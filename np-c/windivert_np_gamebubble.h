@@ -1,0 +1,292 @@
+#ifndef __WINDIVERT_NP_GAMEBUBBLE_H
+#define __WINDIVERT_NP_GAMEBUBBLE_H
+
+#include "windivert_np.h"
+#include "windivert_np_config.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define WDNP_GB_BUCKETS     512u
+#define WDNP_GB_PROBE_LIMIT 16u
+
+typedef enum {
+    WDNP_GB_SPIN_OFF = 0,
+    WDNP_GB_SPIN_CONSERVATIVE = 1, /* Reserved: disabled until Task 1.4. */
+    WDNP_GB_SPIN_FULL = 2
+} WDNP_GB_SPIN_MODE;
+
+typedef struct WDNP_CORE WDNP_CORE;
+
+typedef struct {
+    WDNP_FLOW_KEY Key;
+    BOOL          InUse;
+
+    /* Holt double-EWMA per direction */
+    double        TxLevelUs,  TxTrendUs,  TxVarUs;
+    double        RxLevelUs,  RxTrendUs,  RxVarUs;
+    UINT64        TxLastArrivalUs, TxNextArrivalUs;
+    UINT64        RxLastArrivalUs, RxNextArrivalUs;
+    UINT64        TxEligibleDeadlineUs, RxEligibleDeadlineUs;
+    UINT32        TxConfidencePct, RxConfidencePct;
+    UINT32        TxSamples, TxPredErrors;
+    UINT32        RxSamples, RxPredErrors;
+    UINT64        TxPredErrSumUs, RxPredErrSumUs;
+    BOOL          TxArmed, RxArmed;
+
+    /* ★ NEW — per-flow hit/miss (both directions) */
+    UINT64        TxArmedHits, TxArmedMisses;
+    UINT64        RxArmedHits, RxArmedMisses;
+
+    /* Direction-isolated burst tracking. Legacy fields are retained. */
+    UINT32        TxBurstCount;
+    UINT32        RxBurstCount;
+    UINT32        BurstCount;        /* legacy/reserved; not used */
+    UINT64        LastIntervalUs;    /* legacy/reserved; not used */
+    double        TxPredErrEwmaUs;
+    double        RxPredErrEwmaUs;
+    double        TxPredErrContributionUs, RxPredErrContributionUs;
+    BOOL          TxPredErrContributionActive, RxPredErrContributionActive;
+
+    /* ★ Phase 3 — effective window, lag, burst-to-burst */
+    UINT32        TxEffectiveWindowUs;
+    UINT32        RxEffectiveWindowUs;
+    double        LagEwmaUs;
+    UINT32        LagSamples;
+    /* Reserved legacy telemetry fields: no current producer/consumer.
+     * Retained to avoid changing the flow-state layout in this fix. */
+    double        TxBurstToBurstUs;
+    double        RxBurstToBurstUs;
+    UINT32        TxBurstToBurstSamples;
+    UINT32        RxBurstToBurstSamples;
+    UINT64        TxLastBurstEndUs;
+    UINT64        RxLastBurstEndUs;
+
+    UINT64        LastSeenMs;
+
+    /* Additive adaptive ensemble: independent Holt and fast-EWMA forecasts. */
+    double        TxFastLevelUs, RxFastLevelUs;
+    double        TxHoltPredIntervalUs, RxHoltPredIntervalUs;
+    double        TxFastPredIntervalUs, RxFastPredIntervalUs;
+    double        TxHoltPredErrEwmaUs, RxHoltPredErrEwmaUs;
+    double        TxFastPredErrEwmaUs, RxFastPredErrEwmaUs;
+    UINT32        TxFastSamples, RxFastSamples;
+    UINT32        TxHoltErrSamples, RxHoltErrSamples;
+    UINT32        TxFastErrSamples, RxFastErrSamples;
+
+    /* Directional sustained-change counters for regime-shift detection. */
+    UINT32        TxShiftUpCount, TxShiftDownCount;
+    UINT32        RxShiftUpCount, RxShiftDownCount;
+
+    /* Per-model, per-direction empirical calibration (EWMA hit rate). */
+    double        TxHoltCalHitRatePct, RxHoltCalHitRatePct;
+    double        TxFastCalHitRatePct, RxFastCalHitRatePct;
+    double        TxEnsembleCalHitRatePct, RxEnsembleCalHitRatePct;
+    UINT32        TxHoltCalSamples, RxHoltCalSamples;
+    UINT32        TxFastCalSamples, RxFastCalSamples;
+    UINT32        TxEnsembleCalSamples, RxEnsembleCalSamples;
+    double        TxEnsemblePredIntervalUs, RxEnsemblePredIntervalUs;
+
+    /* Opt-in robust interval history; fixed-size, per direction, no heap. */
+    UINT32        TxRobustHistoryUs[9], RxRobustHistoryUs[9];
+    UINT8         TxRobustHistoryCount, TxRobustHistoryNext;
+    UINT8         RxRobustHistoryCount, RxRobustHistoryNext;
+
+    /* Optional slow-timescale EWMA model, isolated per direction. */
+    double        TxLongLevelUs, RxLongLevelUs;
+    double        TxLongPredIntervalUs, RxLongPredIntervalUs;
+    double        TxLongPredErrEwmaUs, RxLongPredErrEwmaUs;
+    UINT32        TxLongSamples, RxLongSamples;
+    UINT32        TxLongErrSamples, RxLongErrSamples;
+
+    /* Optional absolute-time PLL predictor; independent per direction. */
+    double        TxPllPeriodUs, RxPllPeriodUs;
+    double        TxPllPredIntervalUs, RxPllPredIntervalUs;
+    double        TxPllPredErrEwmaUs, RxPllPredErrEwmaUs;
+    UINT64        TxPllNextArrivalUs, RxPllNextArrivalUs;
+    UINT32        TxPllSamples, RxPllSamples;
+    UINT32        TxPllErrSamples, RxPllErrSamples;
+
+    /* Optional Bayesian hit/trial counters, isolated by model and direction. */
+    UINT32        TxBayesHoltHits, TxBayesHoltTrials;
+    UINT32        TxBayesFastHits, TxBayesFastTrials;
+    UINT32        TxBayesLongHits, TxBayesLongTrials;
+    UINT32        TxBayesPllHits, TxBayesPllTrials;
+    UINT32        RxBayesHoltHits, RxBayesHoltTrials;
+    UINT32        RxBayesFastHits, RxBayesFastTrials;
+    UINT32        RxBayesLongHits, RxBayesLongTrials;
+    UINT32        RxBayesPllHits, RxBayesPllTrials;
+} WDNP_GB_FLOW;
+
+typedef struct WDNP_GAMEBUBBLE {
+    WDNP_CONFIG  *Cfg;
+    /* Tracks runtime gate transitions so legacy aggregate counters can drop
+     * old RX contributions once without disturbing TX history. */
+    BOOL          InboundRuntimeEnabled;
+    BOOL          OutboundRuntimeEnabled;
+    WDNP_GB_FLOW  Flows[WDNP_GB_BUCKETS];
+    UINT32        Count;
+    /* Dense index of InUse slots; Tick/Stats visit only active flows. */
+    UINT32        ActiveCount;
+    UINT32        ActiveIndices[WDNP_GB_BUCKETS];
+    double        TxPredErrContributionSumUs, RxPredErrContributionSumUs;
+    UINT32        TxPredErrContributionCount, RxPredErrContributionCount;
+
+    UINT32        CurrentTimerPeriod;
+    UINT64        TimerHighSinceMs;
+
+    double        PreArmJitterUs;
+    double        PostArmJitterUs;
+
+    volatile LONG64 TotalPktsTx;
+    volatile LONG64 TotalPktsRx;
+    volatile LONG64 TimerBoosts;
+    volatile LONG64 TimerRestores;
+
+    volatile LONG64 ArmedHits;
+    volatile LONG64 ArmedMisses;
+    volatile LONG64 TxArmedHits;
+    volatile LONG64 TxArmedMisses;
+    volatile LONG64 RxArmedHits;
+    volatile LONG64 RxArmedMisses;
+
+    /* Independent OUT/TX and IN/RX adaptive-window controllers.
+     * AdaptiveWindowUs/LastAdaptiveAdjustMs remain legacy aggregate diagnostics. */
+    UINT32        AdaptiveWindowUs;
+    UINT64        LastAdaptiveAdjustMs;
+    UINT32        TxAdaptiveWindowUs;
+    UINT32        RxAdaptiveWindowUs;
+    UINT64        TxLastAdaptiveAdjustMs;
+    UINT64        RxLastAdaptiveAdjustMs;
+    UINT64        TxLastAdaptiveHits;
+    UINT64        TxLastAdaptiveMisses;
+    UINT64        RxLastAdaptiveHits;
+    UINT64        RxLastAdaptiveMisses;
+
+    /* ★ NEW — earliest arrival cache (min of TX & RX deadlines).
+     *      Read by fast-path spin query without lock. */
+    UINT64        EarliestNextArrivalUs;
+    UINT64        RxEarliestNextArrivalUs; /* S2C-only deadline for Relay */
+    UINT32        EarliestFlowIdx; /* invalidates EarliestNextArrivalUs on LRU eviction */
+
+    BOOL          ExecutionStateActive;
+    BOOL          VirtuallyLocked;
+
+    CRITICAL_SECTION Lock;
+
+    /* ★ Phase 3 — lead EWMA + ping compensation state machine */
+    double        RxLeadErrorEwmaUs;
+    UINT32        RxLeadErrorEwmaSamples;
+    double        RttBaselineEwmaUs;
+    UINT32        RttBaselineSamples;
+    BOOL          CompensationActive;
+    UINT32        CompensationBadStreak;
+    UINT32        CompensationGoodStreak;
+    UINT64        LastCompUpdateMs;
+    volatile LONG64 CompensationEnters;
+    volatile LONG64 CompensationExits;
+    UINT32        LastAggHitRatePct;
+    UINT32        LastAggAvgPredErrUs;
+
+    /* ★ Phase 3 — TX earliest deadline (for OUT-direction spin) */
+    UINT64        TxEarliestNextArrivalUs;
+    volatile LONG64 TxDeadlinePublishCount, RxDeadlinePublishCount;
+
+    /* Max RX prediction error among flows with an eligible RX deadline. */
+    volatile LONG64 RxLeadErrorUs;
+    double        RxLeadErrorExactUs;
+    UINT32        RxLeadErrorFlowIdx;
+    BOOL          RxLeadErrorCacheValid;
+
+    /* Snapshot of cumulative counters used by interval-based adaptation. */
+    UINT64        LastAdaptiveHits;
+    UINT64        LastAdaptiveMisses;
+    UINT64        LastAdjustTickMs; /* Tick feedback cadence timestamp */
+
+    /* Sparse sampling cadence for validated transport RTT lookups. */
+    volatile LONG RttProbeCounter;
+
+    /* Confidence-based spin lead state; RX/IN and TX/OUT are independent. */
+    UINT32        LastRxConfidencePct, LastTxConfidencePct;
+    UINT32        RxConfidenceLeadTier, TxConfidenceLeadTier;
+    UINT32        RxConfidenceLeadPendingTier, TxConfidenceLeadPendingTier;
+    UINT32        RxConfidenceLeadPendingTicks, TxConfidenceLeadPendingTicks;
+    UINT32        RxConfidenceLeadScalePermille, TxConfidenceLeadScalePermille;
+
+    /* Spin-poll outcome feedback state; RX and TX have separate writers.
+     * Legacy GoodStreak storage tracks confirmed misses (increase lead);
+     * legacy BadStreak storage tracks useful over-spin (decrease lead). */
+    volatile LONG RxSpinFbEpisodes, RxSpinFbUseful, RxSpinFbEmptyPolls, RxSpinFbMaxBusyUs;
+    volatile LONG RxSpinFbGoodStreak, RxSpinFbBadStreak, RxSpinFbLeadAdjustUs;
+    volatile LONG64 RxSpinFbLastAdjustMs;
+    volatile LONG TxSpinFbEpisodes, TxSpinFbUseful, TxSpinFbEmptyPolls, TxSpinFbMaxBusyUs;
+    volatile LONG TxSpinFbGoodStreak, TxSpinFbBadStreak, TxSpinFbLeadAdjustUs;
+    volatile LONG64 TxSpinFbLastAdjustMs;
+} WDNP_GAMEBUBBLE;
+
+/* Lifecycle */
+BOOL   WdnpGameBubbleInit(WDNP_GAMEBUBBLE *gb, WDNP_CONFIG *cfg);
+VOID   WdnpGameBubbleDestroy(WDNP_GAMEBUBBLE *gb);
+VOID   WdnpGameBubbleOnPacket(WDNP_GAMEBUBBLE *gb, WDNP_CORE *core,
+                               const WDNP_FLOW_KEY *key,
+                               const WDNP_FLOW_KEY *rtt_key, UINT8 dir,
+                               UINT32 pkt_len, UINT64 now_us);
+VOID   WdnpGameBubbleTick(WDNP_GAMEBUBBLE *gb, UINT64 now_ms);
+char  *WdnpGameBubbleStatsJson(WDNP_GAMEBUBBLE *gb);
+
+/* Spin-Poll API */
+/* Legacy name: reports whether the high-resolution timer request is held. */
+BOOL   WdnpGameBubbleIsArmed(WDNP_GAMEBUBBLE *gb);
+/* Reports whether any active flow currently has a TX or RX prediction armed. */
+BOOL   WdnpGameBubbleHasArmedFlows(WDNP_GAMEBUBBLE *gb);
+UINT64 WdnpGameBubbleGetNextArrivalDeadline(WDNP_GAMEBUBBLE *gb);
+BOOL   WdnpGameBubbleShouldSpinPoll(WDNP_GAMEBUBBLE *gb, UINT64 now_us);
+BOOL   WdnpGameBubbleContainsFlow(WDNP_GAMEBUBBLE *gb, const WDNP_FLOW_KEY *key);
+BOOL   WdnpGameBubbleGetSpinPollDecision(WDNP_GAMEBUBBLE *gb, UINT64 now_us, BOOL outbound, UINT32 *wait_ms);
+BOOL   WdnpGameBubbleGetSpinPollDecisionEx(WDNP_GAMEBUBBLE *gb,
+                                               UINT64 now_us, BOOL outbound,
+                                               UINT32 *wait_ms, BOOL *deadline_missed);
+BOOL   WdnpGameBubbleShouldSpinPollDirection(WDNP_GAMEBUBBLE *gb, UINT64 now_us, BOOL outbound);
+UINT32 WdnpGameBubbleGetSpinLeadUs(WDNP_GAMEBUBBLE *gb);
+/* Legacy report has no confirmed-miss bit; useful=FALSE is neutral. */
+VOID   WdnpGameBubbleReportSpinPollEpisode(WDNP_GAMEBUBBLE *gb, BOOL outbound,
+                                            BOOL useful, UINT32 empty_polls,
+                                            UINT32 busy_us);
+VOID   WdnpGameBubbleReportSpinPollEpisodeEx(WDNP_GAMEBUBBLE *gb,
+                                              BOOL outbound, BOOL useful,
+                                              BOOL missed, UINT32 empty_polls,
+                                              UINT32 busy_us);
+
+/* ★★ Relay-facing wrapper — defined ONCE, in windivert_np.c */
+BOOL WinDivertNpGameBubbleShouldSpinPoll(UINT64 now_us);
+UINT32 WinDivertNpGameBubbleGetSpinWaitMs(UINT64 now_us);
+UINT32 WinDivertNpGameBubbleGetSpinEpisodeMaxUs(BOOL outbound);
+BOOL   WinDivertNpGameBubbleShouldSpinPollInbound(UINT64 now_us);
+BOOL   WinDivertNpGameBubbleShouldSpinPollOutbound(UINT64 now_us);
+UINT32 WinDivertNpGameBubbleGetSpinWaitMsInbound(UINT64 now_us);
+UINT32 WinDivertNpGameBubbleGetSpinWaitMsOutbound(UINT64 now_us);
+BOOL   WinDivertNpGameBubbleGetSpinPollState(UINT64 now_us, BOOL outbound,
+                                               UINT32 *wait_ms, BOOL *deadline_missed);
+/* Legacy wrapper: no explicit miss signal, so false is never guessed as a miss. */
+VOID   WinDivertNpGameBubbleReportSpinPollEpisode(BOOL outbound, BOOL useful,
+                                                   UINT32 empty_polls,
+                                                   UINT32 busy_us);
+VOID   WinDivertNpGameBubbleReportSpinPollEpisodeEx(
+    BOOL outbound, BOOL useful, BOOL missed, UINT32 empty_polls, UINT32 busy_us);
+
+/* ★ Phase 3 — new public APIs (additive) */
+BOOL   WdnpGameBubbleIsCompensating(WDNP_GAMEBUBBLE *gb);
+/* Compatibility helper with historical 65/85 defaults; runtime paths use
+ * the direction-aware configured thresholds below. */
+UINT32 WdnpGameBubbleGetConfidenceTier(UINT32 conf_pct);
+UINT32 WdnpGameBubbleGetConfidenceTierForDirection(
+    WDNP_GAMEBUBBLE *gb, UINT32 conf_pct, BOOL outbound);
+UINT64 WdnpGameBubbleGetTxEarliestDeadline(WDNP_GAMEBUBBLE *gb);
+BOOL   WdnpGameBubbleHasPendingDeadline(WDNP_GAMEBUBBLE *gb, UINT64 now_us, BOOL include_outbound);
+UINT32 WdnpGameBubbleGetEffectiveLeadUs(WDNP_GAMEBUBBLE *gb, BOOL for_outbound);
+
+#ifdef __cplusplus
+}
+#endif
+#endif

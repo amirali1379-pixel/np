@@ -1,0 +1,1284 @@
+/*
+ * windivert_np.c
+ *
+ * NetPriority entry point.
+ *
+ * Owns the global WDNP_CORE instance, provides refcounted lifecycle,
+ * and exposes the shared low-level helpers used by all other
+ * windivert_np_*.c files.
+ *
+ * Packets are handed in from windivert.c on the recv/send paths.
+ * NP never allocates or owns packets; it only inspects or modifies
+ * them in-place, and queues ACK payloads for the caller to send.
+ */
+
+#ifndef UNICODE
+#define UNICODE
+#endif
+
+#include <winsock2.h>
+#include <windows.h>
+#include <stdio.h>
+
+#include "windivert_np.h"
+#include "windivert_np_config.h"
+#include "windivert_np_core.h"
+#include "config/windivert_control_center.h"
+
+/* ============================================================ */
+/* ★★ QPC init-once — رفع باگ syscall در هر پکت                  */
+/* ============================================================ */
+
+static INIT_ONCE g_qpc_once = INIT_ONCE_STATIC_INIT;
+static LARGE_INTEGER g_qpc_freq;
+
+static BOOL CALLBACK WdnpQpcInitOnce(PINIT_ONCE once, PVOID param, PVOID *ctx)
+{
+    (VOID)once; (VOID)param; (VOID)ctx;
+    QueryPerformanceFrequency(&g_qpc_freq);
+    if (g_qpc_freq.QuadPart == 0) g_qpc_freq.QuadPart = 1;
+    return TRUE;
+}
+
+
+/* ============================================================ */
+/* Global state                                                  */
+/* ============================================================ */
+
+static WDNP_CORE        g_np_core;
+static volatile LONG    g_np_refcount  = 0;
+static volatile LONG    g_np_inited    = 0;
+static CRITICAL_SECTION g_np_init_lock;
+static BOOL             g_np_lock_ready = FALSE;
+/* CAKE queue ownership is enabled only while Relay's dequeue consumer is alive. */
+static volatile LONG    g_np_queue_consumer_enabled = 0;
+/* In-flight context-aware packet calls; shutdown waits before stopping CAKE drain. */
+static volatile LONG    g_np_active_context_calls = 0;
+static HANDLE           g_np_active_zero_event = NULL;
+static volatile LONG    g_np_active_dequeue_calls = 0;
+static HANDLE           g_np_dequeue_zero_event = NULL;
+
+/* ============================================================ */
+/* Shared helpers (used by every windivert_np_*.c)               */
+/* ============================================================ */
+
+VOID WdnpZero(PVOID p, SIZE_T n)
+{
+    UINT8 *b = (UINT8 *)p;
+    while (n--) *b++ = 0;
+}
+
+VOID WdnpCopy(PVOID d, const VOID *s, SIZE_T n)
+{
+    UINT8 *dd = (UINT8 *)d;
+    const UINT8 *ss = (const UINT8 *)s;
+    while (n--) *dd++ = *ss++;
+}
+
+UINT32 WdnpBe32(const UINT8 *p)
+{
+    return ((UINT32)p[0] << 24) |
+           ((UINT32)p[1] << 16) |
+           ((UINT32)p[2] << 8)  |
+           ((UINT32)p[3]);
+}
+
+UINT16 WdnpBe16(const UINT8 *p)
+{
+    return (UINT16)(((UINT16)p[0] << 8) | (UINT16)p[1]);
+}
+
+VOID WdnpWbe32(UINT8 *p, UINT32 v)
+{
+    p[0] = (UINT8)(v >> 24);
+    p[1] = (UINT8)(v >> 16);
+    p[2] = (UINT8)(v >> 8);
+    p[3] = (UINT8)(v);
+}
+
+VOID WdnpWbe16(UINT8 *p, UINT16 v)
+{
+    p[0] = (UINT8)(v >> 8);
+    p[1] = (UINT8)(v);
+}
+
+UINT64 WdnpNowMs(VOID)
+{
+    return (UINT64)GetTickCount64();
+}
+
+UINT64 WdnpNowUs(VOID)
+{
+    LARGE_INTEGER cnt;
+    InitOnceExecuteOnce(&g_qpc_once, WdnpQpcInitOnce, NULL, NULL);
+    QueryPerformanceCounter(&cnt);
+    if (cnt.QuadPart < 0 || g_qpc_freq.QuadPart <= 0) return 0;
+    return ((UINT64)cnt.QuadPart / (UINT64)g_qpc_freq.QuadPart) * 1000000ULL +
+           (((UINT64)cnt.QuadPart % (UINT64)g_qpc_freq.QuadPart) * 1000000ULL) /
+               (UINT64)g_qpc_freq.QuadPart;
+}
+
+/* ---- Flow key helpers (shared by flow/ack/rel tables) ---- */
+
+BOOL WdnpKeyEqual(const WDNP_FLOW_KEY *a, const WDNP_FLOW_KEY *b)
+{
+    if (a->SrcPort  != b->SrcPort)  return FALSE;
+    if (a->DstPort  != b->DstPort)  return FALSE;
+    if (a->Protocol != b->Protocol) return FALSE;
+    if (a->Family   != b->Family)   return FALSE;
+
+    return (a->SrcIP[0] == b->SrcIP[0]) &&
+           (a->SrcIP[1] == b->SrcIP[1]) &&
+           (a->SrcIP[2] == b->SrcIP[2]) &&
+           (a->SrcIP[3] == b->SrcIP[3]) &&
+           (a->DstIP[0] == b->DstIP[0]) &&
+           (a->DstIP[1] == b->DstIP[1]) &&
+           (a->DstIP[2] == b->DstIP[2]) &&
+           (a->DstIP[3] == b->DstIP[3]);
+}
+
+UINT32 WdnpKeyHash(const WDNP_FLOW_KEY *a)
+{
+    UINT32 h = 2166136261u;
+    UINT32 i;
+
+    for (i = 0; i < 4; i++) { h ^= a->SrcIP[i]; h *= 16777619u; }
+    for (i = 0; i < 4; i++) { h ^= a->DstIP[i]; h *= 16777619u; }
+    h ^= (UINT32)a->SrcPort;  h *= 16777619u;
+    h ^= (UINT32)a->DstPort;  h *= 16777619u;
+    h ^= (UINT32)a->Protocol; h *= 16777619u;
+    h ^= (UINT32)a->Family;   h *= 16777619u;
+
+    return h ^ (h >> 16);
+}
+
+VOID WdnpKeyFromIpv4(WDNP_FLOW_KEY *k,
+                     UINT32 src_ip_be, UINT16 src_port,
+                     UINT32 dst_ip_be, UINT16 dst_port,
+                     UINT8  proto)
+{
+    WdnpZero(k, sizeof(*k));
+    k->SrcIP[0] = src_ip_be;
+    k->DstIP[0] = dst_ip_be;
+    k->SrcPort  = src_port;
+    k->DstPort  = dst_port;
+    k->Protocol = proto;
+    k->Family   = 4;
+}
+
+/* ============================================================ */
+/* Internal lifecycle                                            */
+/* ============================================================ */
+
+static INIT_ONCE g_np_init_once = INIT_ONCE_STATIC_INIT;
+
+static BOOL CALLBACK NpInitLockOnce(PINIT_ONCE once, PVOID parameter, PVOID *context)
+{
+    (VOID)once;
+    (VOID)parameter;
+    (VOID)context;
+    InitializeCriticalSection(&g_np_init_lock);
+    g_np_active_zero_event = CreateEventA(NULL, TRUE, TRUE, NULL);
+    g_np_dequeue_zero_event = CreateEventA(NULL, TRUE, TRUE, NULL);
+    g_np_lock_ready = TRUE;
+    return TRUE;
+}
+
+static VOID NpEnsureLock(VOID)
+{
+    (VOID)InitOnceExecuteOnce(&g_np_init_once, NpInitLockOnce, NULL, NULL);
+}
+
+static VOID NpLeaveCoreCall(VOID)
+{
+    if (InterlockedDecrement(&g_np_active_context_calls) == 0 &&
+        g_np_active_zero_event)
+        SetEvent(g_np_active_zero_event);
+}
+
+static BOOL NpEnterCoreCall(VOID)
+{
+    if (InterlockedIncrement(&g_np_active_context_calls) == 1 &&
+        g_np_active_zero_event)
+        ResetEvent(g_np_active_zero_event);
+
+    if (InterlockedCompareExchange(&g_np_inited, 0, 0) != 1) {
+        NpLeaveCoreCall();
+        return FALSE;
+    }
+    return TRUE;
+}
+
+static VOID NpWaitCoreCalls(VOID)
+{
+    if (g_np_active_zero_event)
+        (VOID)WaitForSingleObject(g_np_active_zero_event, INFINITE);
+    else
+        while (InterlockedCompareExchange(&g_np_active_context_calls, 0, 0) != 0)
+            Sleep(1);
+}
+
+static VOID NpLeaveDequeueCall(VOID)
+{
+    if (InterlockedDecrement(&g_np_active_dequeue_calls) == 0 &&
+        g_np_dequeue_zero_event)
+        SetEvent(g_np_dequeue_zero_event);
+}
+
+static BOOL NpEnterDequeueCall(VOID)
+{
+    if (InterlockedIncrement(&g_np_active_dequeue_calls) == 1 &&
+        g_np_dequeue_zero_event)
+        ResetEvent(g_np_dequeue_zero_event);
+
+    if (!WinDivertNpQueueConsumerEnabled()) {
+        NpLeaveDequeueCall();
+        return FALSE;
+    }
+    return TRUE;
+}
+
+static VOID NpWaitDequeueCalls(VOID)
+{
+    if (g_np_dequeue_zero_event)
+        (VOID)WaitForSingleObject(g_np_dequeue_zero_event, INFINITE);
+    else
+        while (InterlockedCompareExchange(&g_np_active_dequeue_calls, 0, 0) != 0)
+            Sleep(1);
+}
+
+static BOOL NpStartCore(const char *config_path)
+{
+    /* Caller holds g_np_init_lock, so initialization is already serialized.
+     * Publish the ready flag only after every core subsystem is initialized. */
+    if (g_np_inited)
+        return TRUE;
+
+    if (!WdnpCoreInit(&g_np_core, config_path))
+        return FALSE;
+
+    InterlockedExchange(&g_np_inited, 1);
+    return TRUE;
+}
+
+static VOID NpStopCore(VOID)
+{
+    if (InterlockedCompareExchange(&g_np_inited, 0, 1) == 0)
+        return;
+    NpWaitCoreCalls();
+    WdnpCoreDestroy(&g_np_core);
+}
+
+/* ============================================================ */
+/* Public lifecycle                                              */
+/* ============================================================ */
+
+BOOL WinDivertNpInit(const char *config_path)
+{
+    LONG prev;
+    BOOL ok;
+
+    NpEnsureLock();
+    EnterCriticalSection(&g_np_init_lock);
+
+    prev = InterlockedIncrement(&g_np_refcount);
+    if (prev > 1) {
+        LeaveCriticalSection(&g_np_init_lock);
+        return (g_np_inited != 0);
+    }
+
+    if (config_path) {
+        WDNP_CONFIG cfg;
+        WinDivertNpConfigLoad(&cfg, config_path);
+        if (!cfg.Enabled) {
+            InterlockedDecrement(&g_np_refcount);
+            LeaveCriticalSection(&g_np_init_lock);
+            return FALSE;
+        }
+    } else {
+        WDNP_CONFIG cfg;
+        WinDivertNpConfigLoad(&cfg, NULL);
+        if (!cfg.Enabled) {
+            InterlockedDecrement(&g_np_refcount);
+            LeaveCriticalSection(&g_np_init_lock);
+            return FALSE;
+        }
+    }
+
+    ok = NpStartCore(config_path);
+    if (!ok) {
+        InterlockedDecrement(&g_np_refcount);
+    }
+
+    LeaveCriticalSection(&g_np_init_lock);
+    return ok;
+}
+
+VOID WinDivertNpOnHandleClosed(HANDLE h)
+{
+    LONG prev;
+
+    (VOID)h;
+
+    if (!g_np_lock_ready) return;
+
+    EnterCriticalSection(&g_np_init_lock);
+
+    prev = InterlockedDecrement(&g_np_refcount);
+    if (prev <= 0) {
+        InterlockedExchange(&g_np_refcount, 0);
+        NpStopCore();
+    }
+
+    LeaveCriticalSection(&g_np_init_lock);
+}
+
+BOOL WinDivertNpIsEnabled(VOID)
+{
+    BOOL enabled;
+    if (!NpEnterCoreCall()) return FALSE;
+    enabled = (g_np_core.Cfg.Enabled != 0);
+    NpLeaveCoreCall();
+    return enabled;
+}
+
+BOOL WinDivertNpSetQueueConsumerEnabled(BOOL enabled)
+{
+    InterlockedExchange(&g_np_queue_consumer_enabled, enabled ? 1 : 0);
+    if (!enabled) {
+        /* Prevent new dequeues, then drain only consumers already inside
+         * the dequeue API. Packet processing can continue normally. */
+        NpWaitDequeueCalls();
+    }
+    return TRUE;
+}
+
+BOOL WinDivertNpQueueConsumerEnabled(VOID)
+{
+    return InterlockedCompareExchange(&g_np_queue_consumer_enabled, 0, 0) != 0;
+}
+
+BOOL WinDivertNpReloadConfig(VOID)
+{
+    BOOL ok;
+
+    NpEnsureLock();
+    EnterCriticalSection(&g_np_init_lock);
+    if (!g_np_inited) {
+        LeaveCriticalSection(&g_np_init_lock);
+        return FALSE;
+    }
+
+    /* Config fields are read directly on the packet hot path. Quiesce all
+     * core/dequeue calls before replacing the live config snapshot. */
+    InterlockedExchange(&g_np_inited, 0);
+    NpWaitCoreCalls();
+    ok = WdnpCoreReloadConfig(&g_np_core);
+    InterlockedExchange(&g_np_inited, 1);
+
+    LeaveCriticalSection(&g_np_init_lock);
+    return ok;
+}
+
+/* ============================================================ */
+/* Per-packet entry points                                       */
+/* ============================================================ */
+
+WDNP_PACKET_ACTION WinDivertNpProcessL3(UINT8 *raw, UINT len)
+{
+    return WinDivertNpProcessL3Ex(raw, len, 0);
+}
+
+/* Relay-only explicit-direction entry point. dir: 0=TX/OUT, 1=RX/IN. */
+WDNP_PACKET_ACTION WinDivertNpProcessL3Dir(
+    UINT8 *raw, UINT len, UINT64 context_id, UINT8 dir)
+{
+    WDNP_PACKET_ACTION np_act;
+    if (dir > 1u || !NpEnterCoreCall())
+        return WDNP_ACTION_FORWARD;
+    np_act = WdnpCoreProcessL3Dir(&g_np_core, raw, len, context_id, dir);
+    /*
+     * PASS is the common hot path. Do not synchronously log every packet:
+     * that turns packet processing into file/log-lock work at game PPS rates.
+     * Keep exceptional actions visible for diagnostics.
+     */
+    if (np_act == WDNP_ACTION_DROP)
+        WdxControlLog("NP L3 DROP len=%u\n", len);
+    else if (np_act == WDNP_ACTION_MODIFY)
+        WdxControlLog("NP L3 MODIFY len=%u\n", len);
+    NpLeaveCoreCall();
+    return np_act;
+}
+
+/* Relay-aware variant: translate reverse-NAT identity only for GameBubble. */
+WDNP_PACKET_ACTION WinDivertNpProcessL3DirMapped(
+    UINT8 *raw, UINT len, UINT64 context_id, UINT8 dir,
+    UINT32 relay_fake_ip, UINT32 relay_real_ip)
+{
+    WDNP_PACKET_ACTION np_act;
+    if (dir > 1u || !NpEnterCoreCall())
+        return WDNP_ACTION_FORWARD;
+    np_act = WdnpCoreProcessL3DirMapped(&g_np_core, raw, len, context_id, dir,
+                                        relay_fake_ip, relay_real_ip);
+    if (np_act == WDNP_ACTION_DROP)
+        WdxControlLog("NP L3 DROP len=%u\n", len);
+    else if (np_act == WDNP_ACTION_MODIFY)
+        WdxControlLog("NP L3 MODIFY len=%u\n", len);
+    NpLeaveCoreCall();
+    return np_act;
+}
+
+/* Backward-compatible API for callers without capture-direction metadata. */
+WDNP_PACKET_ACTION WinDivertNpProcessL3Ex(UINT8 *raw, UINT len, UINT64 context_id)
+{
+    WDNP_PACKET_ACTION np_act;
+    if (!NpEnterCoreCall())
+        return WDNP_ACTION_FORWARD;
+    np_act = WdnpCoreProcessL3Ex(&g_np_core, raw, len, context_id);
+    if (np_act == WDNP_ACTION_DROP)
+        WdxControlLog("NP L3 DROP len=%u\n", len);
+    else if (np_act == WDNP_ACTION_MODIFY)
+        WdxControlLog("NP L3 MODIFY len=%u\n", len);
+    NpLeaveCoreCall();
+    return np_act;
+}
+
+WDNP_PACKET_ACTION WinDivertNpProcessL2(UINT8 *raw, UINT len)
+{
+    WDNP_PACKET_ACTION np_act;
+    if (!NpEnterCoreCall()) return WDNP_ACTION_FORWARD;
+    np_act = WdnpCoreProcessL2(&g_np_core, raw, len);
+    if (np_act == WDNP_ACTION_DROP)
+        WdxControlLog("NP L2 DROP len=%u\\n", len);
+    else if (np_act == WDNP_ACTION_MODIFY)
+        WdxControlLog("NP L2 MODIFY len=%u\\n", len);
+    NpLeaveCoreCall();
+    return np_act;
+}
+
+VOID WinDivertNpTick(VOID)
+{
+    if (!NpEnterCoreCall()) return;
+    WdnpCoreTick(&g_np_core);
+    NpLeaveCoreCall();
+}
+
+/* Dedicated GameBubble tick; Relay schedules this independently from NP
+ * housekeeping so GameBubble cadence is not coupled to WdnpCoreTick. */
+VOID WinDivertNpGameBubbleTick(VOID)
+{
+    if (!NpEnterCoreCall()) return;
+    if (g_np_core.Cfg.GameBubble.Enabled)
+        WdnpGameBubbleTick(&g_np_core.GameBubble, WdnpNowMs());
+    NpLeaveCoreCall();
+}
+
+BOOL WinDivertNpGameBubbleContainsFlowKey(const WDNP_FLOW_KEY *key)
+{
+    BOOL found;
+    if (!key || !NpEnterCoreCall()) return FALSE;
+    found = WdnpGameBubbleContainsFlow(&g_np_core.GameBubble, key);
+    NpLeaveCoreCall();
+    return found;
+}
+
+/* ============================================================ */
+/* Pending ACKs                                                  */
+/* ============================================================ */
+
+UINT32 WinDivertNpPopPendingAcks(WDNP_ACK_PACKET *out, UINT32 max_out)
+{
+    UINT32 n;
+    if (!NpEnterCoreCall()) return 0;
+    n = WdnpCorePopPendingAcks(&g_np_core, out, max_out);
+    NpLeaveCoreCall();
+    return n;
+}
+
+/* ============================================================ */
+/* Pending retransmits (UDP Reliability)                          */
+/* ============================================================ */
+
+/*
+ * Drain retransmit records collected by the NP tick worker. Each record
+ * carries the original IPv4 tuple, sequence number and exact payload length.
+ * Payload ownership transfers to Relay; caller frees it with HeapFree.
+ */
+UINT32 WinDivertNpPopPendingRetransmits(WDNP_RETX_PACKET *out, UINT32 max_out)
+{
+    UINT32 n;
+    if (!out || max_out == 0) return 0;
+    if (!NpEnterCoreCall())
+        return 0;
+
+    /* Retransmits are collected by the tick worker with full tuple/length
+     * metadata, then drained here. Never expose an unknown sentinel length. */
+    n = WdnpCorePopPendingRetransmits(&g_np_core, out, max_out);
+    NpLeaveCoreCall();
+    return n;
+}
+
+/* ============================================================ */
+/* Diagnostics (aggregate)                                       */
+/* ============================================================ */
+
+char *WinDivertNpGetStatsJson(VOID)
+{
+    char *buf;
+    if (!NpEnterCoreCall()) {
+        buf = (char *)HeapAlloc(GetProcessHeap(), 0, 64);
+        if (!buf) return NULL;
+        _snprintf_s(buf, 64, _TRUNCATE,
+                    "{\"enabled\":false,\"reason\":\"not initialized\"}");
+        return buf;
+    }
+    buf = WdnpCoreStatsJson(&g_np_core);
+    NpLeaveCoreCall();
+    return buf;
+}
+
+char *WinDivertNpGetSystemTweaksJson(VOID)
+{
+    char *result;
+    if (!NpEnterCoreCall()) return NULL;
+    result = WdnpCoreSystemTweaksJson(&g_np_core);
+    NpLeaveCoreCall();
+    return result;
+}
+
+/* ============================================================ */
+/* ★ NEW — Per-subsystem diagnostics                             */
+/* ============================================================ */
+
+char *WinDivertNpGetAdaptiveJson(VOID)
+{
+    char *result;
+    if (!NpEnterCoreCall()) return NULL;
+    result = WdnpAdaptiveStatsJson(&g_np_core.Adaptive);
+    NpLeaveCoreCall();
+    return result;
+}
+
+char *WinDivertNpGetBbrJson(VOID)
+{
+    char *result;
+    if (!NpEnterCoreCall()) return NULL;
+    result = WdnpBbrStatsJson(&g_np_core.Bbr);
+    NpLeaveCoreCall();
+    return result;
+}
+
+char *WinDivertNpGetEcnJson(VOID)
+{
+    char *result;
+    if (!NpEnterCoreCall()) return NULL;
+    result = WdnpEcnStatsJson(&g_np_core.Ecn);
+    NpLeaveCoreCall();
+    return result;
+}
+
+char *WinDivertNpGetQueueJson(VOID)
+{
+    char *result;
+    if (!NpEnterCoreCall()) return NULL;
+    result = WdnpQueueStatsJson(&g_np_core.Queue);
+    NpLeaveCoreCall();
+    return result;
+}
+
+char *WinDivertNpGetDedupJson(VOID)
+{
+    char *result;
+    if (!NpEnterCoreCall()) return NULL;
+    result = WdnpDedupStatsJson(&g_np_core.Dedup);
+    NpLeaveCoreCall();
+    return result;
+}
+
+char *WinDivertNpGetProcessJson(VOID)
+{
+    char *result;
+    if (!NpEnterCoreCall()) return NULL;
+    result = WdnpProcStatsJson(&g_np_core.Proc);
+    NpLeaveCoreCall();
+    return result;
+}
+
+char *WinDivertNpGetRttJson(VOID)
+{
+    char *buf;
+    if (!NpEnterCoreCall()) return NULL;
+    buf = (char *)HeapAlloc(GetProcessHeap(), 0, 128);
+    if (!buf) { NpLeaveCoreCall(); return NULL; }
+    {
+        UINT32 count;
+        double aggregate;
+        EnterCriticalSection(&g_np_core.Rtt.Lock);
+        count = g_np_core.Rtt.Count;
+        aggregate = g_np_core.Rtt.AggregateRtt;
+        LeaveCriticalSection(&g_np_core.Rtt.Lock);
+        _snprintf_s(buf, 128, _TRUNCATE,
+                    "{\"flows_tracked\":%u,\"aggregate_rtt\":%.2f}",
+                    (unsigned)count, aggregate);
+    }
+    NpLeaveCoreCall();
+    return buf;
+}
+
+/* ============================================================ */
+/* ★ NEW — Runtime control                                       */
+/* ============================================================ */
+
+VOID WinDivertNpSetTuningMode(UINT32 mode)
+{
+    if (!NpEnterCoreCall()) return;
+    EnterCriticalSection(&g_np_core.Adaptive.Lock);
+    g_np_core.Adaptive.TuningMode = mode;
+    LeaveCriticalSection(&g_np_core.Adaptive.Lock);
+    NpLeaveCoreCall();
+}
+
+UINT32 WinDivertNpGetTuningMode(VOID)
+{
+    UINT32 mode;
+    if (!NpEnterCoreCall()) return 0;
+    EnterCriticalSection(&g_np_core.Adaptive.Lock);
+    mode = g_np_core.Adaptive.TuningMode;
+    LeaveCriticalSection(&g_np_core.Adaptive.Lock);
+    NpLeaveCoreCall();
+    return mode;
+}
+
+VOID WinDivertNpForceQuality(UINT32 quality)
+{
+    if (!NpEnterCoreCall()) return;
+    EnterCriticalSection(&g_np_core.Adaptive.Lock);
+    g_np_core.Adaptive.Output.Quality = (WDNP_NET_QUALITY)quality;
+    g_np_core.Adaptive.TuningMode     = 1;
+    LeaveCriticalSection(&g_np_core.Adaptive.Lock);
+    NpLeaveCoreCall();
+}
+
+VOID WinDivertNpClearForcedQuality(VOID)
+{
+    if (!NpEnterCoreCall()) return;
+    EnterCriticalSection(&g_np_core.Adaptive.Lock);
+    g_np_core.Adaptive.TuningMode = 0;
+    LeaveCriticalSection(&g_np_core.Adaptive.Lock);
+    NpLeaveCoreCall();
+}
+
+VOID WinDivertNpResetCounters(VOID)
+{
+    if (!NpEnterCoreCall()) return;
+    InterlockedExchange64(&g_np_core.PacketsProcessed, 0);
+    InterlockedExchange64(&g_np_core.PacketsDropped,   0);
+    InterlockedExchange64(&g_np_core.PacketsPaced,     0);
+    InterlockedExchange64(&g_np_core.BytesOptimized,   0);
+    NpLeaveCoreCall();
+}
+
+/* ============================================================ */
+/* ★★ Phase 4 — Performance JSON                                 */
+/* ============================================================ */
+
+char *WinDivertNpGetDpcJson(VOID)
+{
+    char *result;
+    if (!NpEnterCoreCall()) return NULL;
+    result = WdnpDpcStatsJson(&g_np_core.Dpc);
+    NpLeaveCoreCall();
+    return result;
+}
+
+char *WinDivertNpGetPtiJson(VOID)
+{
+    char *result;
+    if (!NpEnterCoreCall()) return NULL;
+    result = WdnpPtiStatsJson(&g_np_core.Pti);
+    NpLeaveCoreCall();
+    return result;
+}
+
+char *WinDivertNpGetCpuSteerJson(VOID)
+{
+    char *result;
+    if (!NpEnterCoreCall()) return NULL;
+    result = WdnpCpuSteerStatsJson(&g_np_core.CpuSteer);
+    NpLeaveCoreCall();
+    return result;
+}
+
+UINT64 WinDivertNpGetLockfreeContention(VOID)
+{
+    UINT64 value;
+    if (!NpEnterCoreCall()) return 0;
+    value = (UINT64)InterlockedCompareExchange64(
+        &g_np_core.AckFreelist.Free.TotalContention, 0, 0);
+    NpLeaveCoreCall();
+    return value;
+}
+
+
+/* ============================================================ */
+/* ★★ Missing exports — پیاده‌سازی ۳۶ تابعی که در .def هستن     */
+/* ============================================================ */
+
+/* ---- Profile ---- */
+VOID WinDivertNpForceProfile(UINT32 profile_id)
+{
+    if (!NpEnterCoreCall()) return;
+    WdnpProfileForce(&g_np_core.Profile,
+                     (WDNP_PR_PROFILE)profile_id,
+                     WdnpNowMs());
+    NpLeaveCoreCall();
+}
+
+VOID WinDivertNpClearForcedProfile(VOID)
+{
+    if (!NpEnterCoreCall()) return;
+    WdnpProfileClearForce(&g_np_core.Profile);
+    NpLeaveCoreCall();
+}
+
+const char *WinDivertNpGetProfileName(VOID)
+{
+    const char *name;
+    if (!NpEnterCoreCall()) return "unknown";
+    name = WdnpProfileGetCurrentName(&g_np_core.Profile);
+    NpLeaveCoreCall();
+    return name;
+}
+
+/* ---- JSON diagnostics ---- */
+char *WinDivertNpGetProfileJson(VOID)
+{
+    char *result;
+    if (!NpEnterCoreCall()) return NULL;
+    result = WdnpProfileStatsJson(&g_np_core.Profile);
+    NpLeaveCoreCall();
+    return result;
+}
+
+char *WinDivertNpGetAblationJson(VOID)
+{
+    char *result;
+    if (!NpEnterCoreCall()) return NULL;
+    result = WdnpAblationStatsJson(&g_np_core.Ablation);
+    NpLeaveCoreCall();
+    return result;
+}
+
+char *WinDivertNpGetAckCompressJson(VOID)
+{
+    char *result;
+    if (!NpEnterCoreCall()) return NULL;
+    result = WdnpAckCompressStatsJson(&g_np_core.AckCompress);
+    NpLeaveCoreCall();
+    return result;
+}
+
+char *WinDivertNpGetBufferbloatJson(VOID)
+{
+    char *result;
+    if (!NpEnterCoreCall()) return NULL;
+    result = WdnpBufferbloatStatsJson(&g_np_core.Bufferbloat);
+    NpLeaveCoreCall();
+    return result;
+}
+
+char *WinDivertNpGetCadenceJson(VOID)
+{
+    char *result;
+    if (!NpEnterCoreCall()) return NULL;
+    result = WdnpCadenceStatsJson(&g_np_core.Cadence);
+    NpLeaveCoreCall();
+    return result;
+}
+
+char *WinDivertNpGetCircuitBreakerJson(VOID)
+{
+    char *result;
+    if (!NpEnterCoreCall()) return NULL;
+    result = WdnpCircuitBreakerStatsJson(&g_np_core.CircuitBreaker);
+    NpLeaveCoreCall();
+    return result;
+}
+
+char *WinDivertNpGetCongestionFusionJson(VOID)
+{
+    char *result;
+    if (!NpEnterCoreCall()) return NULL;
+    result = WdnpCongestionFusionStatsJson(&g_np_core.Fusion);
+    NpLeaveCoreCall();
+    return result;
+}
+
+double WinDivertNpGetCongestionScore(VOID)
+{
+    double value;
+    if (!NpEnterCoreCall()) return 0.0;
+    value = WdnpCongestionFusionGetScore(&g_np_core.Fusion);
+    NpLeaveCoreCall();
+    return value;
+}
+
+UINT32 WinDivertNpGetCongestionVerdict(VOID)
+{
+    UINT32 value;
+    if (!NpEnterCoreCall()) return 0;
+    value = (UINT32)WdnpCongestionFusionGetVerdict(&g_np_core.Fusion);
+    NpLeaveCoreCall();
+    return value;
+}
+
+char *WinDivertNpGetCrossLayerJson(VOID)
+{
+    char *result;
+    if (!NpEnterCoreCall()) return NULL;
+    result = WdnpCrossLayerStatsJson(&g_np_core.CrossLayer);
+    NpLeaveCoreCall();
+    return result;
+}
+
+char *WinDivertNpGetDeadlineJson(VOID)
+{
+    char *result;
+    if (!NpEnterCoreCall()) return NULL;
+    result = WdnpDeadlineStatsJson(&g_np_core.Deadline);
+    NpLeaveCoreCall();
+    return result;
+}
+
+char *WinDivertNpGetFairnessJson(VOID)
+{
+    char *result;
+    if (!NpEnterCoreCall()) return NULL;
+    result = WdnpFairnessStatsJson(&g_np_core.Fairness);
+    NpLeaveCoreCall();
+    return result;
+}
+
+UINT8 WinDivertNpGetFeatureBenefit(UINT32 feature_id)
+{
+    UINT8 value;
+    if (!NpEnterCoreCall()) return 0;
+    value = WdnpFeatureScorerGetBenefit(&g_np_core.FeatureScorer,
+                                        (WDNP_FS_FEATURE_ID)feature_id);
+    NpLeaveCoreCall();
+    return value;
+}
+
+char *WinDivertNpGetFeatureMatrixJson(VOID)
+{
+    char *result;
+    if (!NpEnterCoreCall()) return NULL;
+    result = WdnpFeatureMatrixStatsJson(&g_np_core.FeatureMatrix);
+    NpLeaveCoreCall();
+    return result;
+}
+
+char *WinDivertNpGetFeatureScorerJson(VOID)
+{
+    char *result;
+    if (!NpEnterCoreCall()) return NULL;
+    result = WdnpFeatureScorerStatsJson(&g_np_core.FeatureScorer);
+    NpLeaveCoreCall();
+    return result;
+}
+
+char *WinDivertNpGetFingerprintJson(VOID)
+{
+    char *result;
+    if (!NpEnterCoreCall()) return NULL;
+    result = WdnpFingerprintStatsJson(&g_np_core.Fingerprint);
+    NpLeaveCoreCall();
+    return result;
+}
+
+char *WinDivertNpGetFragmentJson(VOID)
+{
+    char *buf;
+    WDNP_FRAG_STATS st;
+    int n;
+
+    if (!NpEnterCoreCall()) return NULL;
+
+    WdnpFragGetStats(&st);
+
+    buf = (char *)HeapAlloc(GetProcessHeap(), 0, 512);
+    if (!buf) { NpLeaveCoreCall(); return NULL; }
+
+    n = _snprintf_s(buf, 512, _TRUNCATE,
+        "{"
+        "\"ipv4_fragments\":%lld,"
+        "\"ipv6_fragments\":%lld,"
+        "\"first_fragments\":%lld,"
+        "\"nonfirst_fragments\":%lld,"
+        "\"ipv6_ext_walked\":%lld,"
+        "\"ipv6_ext_too_many\":%lld,"
+        "\"malformed\":%lld"
+        "}",
+        (long long)InterlockedCompareExchange64(&st.TotalIpv4Fragments, 0, 0),
+        (long long)InterlockedCompareExchange64(&st.TotalIpv6Fragments, 0, 0),
+        (long long)InterlockedCompareExchange64(&st.TotalFirstFragments, 0, 0),
+        (long long)InterlockedCompareExchange64(&st.TotalNonFirstFragments, 0, 0),
+        (long long)InterlockedCompareExchange64(&st.TotalIpv6ExtWalked, 0, 0),
+        (long long)InterlockedCompareExchange64(&st.TotalIpv6ExtTooMany, 0, 0),
+        (long long)InterlockedCompareExchange64(&st.TotalMalformed, 0, 0));
+
+    if (n < 0) { HeapFree(GetProcessHeap(), 0, buf); NpLeaveCoreCall(); return NULL; }
+    NpLeaveCoreCall();
+    return buf;
+}
+
+char *WinDivertNpGetLossClassifierJson(VOID)
+{
+    char *result;
+    if (!NpEnterCoreCall()) return NULL;
+    result = WdnpLossClassifierStatsJson(&g_np_core.LossClassifier);
+    NpLeaveCoreCall();
+    return result;
+}
+
+char *WinDivertNpGetPathAnomalyJson(VOID)
+{
+    char *result;
+    if (!NpEnterCoreCall()) return NULL;
+    result = WdnpPathAnomalyStatsJson(&g_np_core.PathAnomaly);
+    NpLeaveCoreCall();
+    return result;
+}
+
+char *WinDivertNpGetPathTraceJson(VOID)
+{
+    char *result;
+    if (!NpEnterCoreCall()) return NULL;
+    result = WdnpPathTraceStatsJson(&g_np_core.PathTrace);
+    NpLeaveCoreCall();
+    return result;
+}
+
+char *WinDivertNpGetPlpmtudJson(VOID)
+{
+    char *result;
+    if (!NpEnterCoreCall()) return NULL;
+    result = WdnpPlpmtudStatsJson(&g_np_core.Plpmtud);
+    NpLeaveCoreCall();
+    return result;
+}
+
+char *WinDivertNpGetPoolJson(VOID)
+{
+    char *result;
+    if (!NpEnterCoreCall()) return NULL;
+    result = WdnpPoolStatsJson(&g_np_core.Pool);
+    NpLeaveCoreCall();
+    return result;
+}
+
+char *WinDivertNpGetQueueResidenceJson(VOID)
+{
+    char *result;
+    if (!NpEnterCoreCall()) return NULL;
+    result = WdnpQueueResidenceStatsJson(&g_np_core.QueueResidence);
+    NpLeaveCoreCall();
+    return result;
+}
+
+char *WinDivertNpGetRollbackJson(VOID)
+{
+    char *result;
+    if (!NpEnterCoreCall()) return NULL;
+    result = WdnpRollbackStatsJson(&g_np_core.Rollback);
+    NpLeaveCoreCall();
+    return result;
+}
+
+char *WinDivertNpGetRsFecJson(VOID)
+{
+    char *result;
+    if (!NpEnterCoreCall()) return NULL;
+    result = WdnpRsFecStatsJson(&g_np_core.RsFec);
+    NpLeaveCoreCall();
+    return result;
+}
+
+char *WinDivertNpGetShaperJson(VOID)
+{
+    char *result;
+    if (!NpEnterCoreCall()) return NULL;
+    result = WdnpShaperStatsJson(&g_np_core.Shaper);
+    NpLeaveCoreCall();
+    return result;
+}
+
+char *WinDivertNpGetTcpInferJson(VOID)
+{
+    char *result;
+    if (!NpEnterCoreCall()) return NULL;
+    result = WdnpTcpInferStatsJson(&g_np_core.TcpInfer);
+    NpLeaveCoreCall();
+    return result;
+}
+
+/* ---- Reset ---- */
+BOOL WinDivertNpResetFingerprint(VOID)
+{
+    if (!NpEnterCoreCall()) return FALSE;
+
+    EnterCriticalSection(&g_np_core.Fingerprint.Lock);
+    WdnpZero(g_np_core.Fingerprint.Flows,
+             sizeof(g_np_core.Fingerprint.Flows));
+    g_np_core.Fingerprint.Count = 0;
+    InterlockedExchange64(&g_np_core.Fingerprint.TotalClassified, 0);
+    InterlockedExchange64(&g_np_core.Fingerprint.TotalReclassified, 0);
+    InterlockedExchange64(&g_np_core.Fingerprint.TotalGamingDetected, 0);
+    InterlockedExchange64(&g_np_core.Fingerprint.TotalRealtimeDetected, 0);
+    LeaveCriticalSection(&g_np_core.Fingerprint.Lock);
+    NpLeaveCoreCall();
+    return TRUE;
+}
+
+BOOL WinDivertNpResetPlpmtud(VOID)
+{
+    if (!NpEnterCoreCall()) return FALSE;
+    WdnpPlpmtudResetAll(&g_np_core.Plpmtud);
+    NpLeaveCoreCall();
+    return TRUE;
+}
+
+BOOL WinDivertNpResetPoolStats(VOID)
+{
+    if (!NpEnterCoreCall()) return FALSE;
+    WdnpPoolResetStats(&g_np_core.Pool);
+    NpLeaveCoreCall();
+    return TRUE;
+}
+
+BOOL WinDivertNpResetRollback(VOID)
+{
+    if (!NpEnterCoreCall()) return FALSE;
+    WdnpRollbackResetAll(&g_np_core.Rollback);
+    NpLeaveCoreCall();
+    return TRUE;
+}
+
+/* ---- Setters ---- */
+VOID WinDivertNpSetShaperCapacity(UINT64 capacity_bps)
+{
+    if (!NpEnterCoreCall()) return;
+    WdnpShaperSetCapacity(&g_np_core.Shaper, capacity_bps);
+    NpLeaveCoreCall();
+}
+
+VOID WinDivertNpSetTunnelOverhead(UINT16 overhead_bytes)
+{
+    if (!NpEnterCoreCall()) return;
+    WdnpPlpmtudSetTunnelOverhead(&g_np_core.Plpmtud, overhead_bytes);
+    NpLeaveCoreCall();
+}
+
+
+/* ============================================================ */
+/* ★★ CAKE Dequeue — برای relay                                  */
+/* ============================================================ */
+
+UINT32 WinDivertNpDequeue(WDNP_DEQUEUED_PKT *out, UINT32 max_out)
+{
+    WDNP_DEQUEUED_PACKET tmp[64];
+    UINT32 n, i, total = 0;
+    UINT32 chunk;
+
+    if (!out || max_out == 0) return 0;
+    if (!NpEnterCoreCall()) return 0;
+    if (!NpEnterDequeueCall()) {
+        NpLeaveCoreCall();
+        return 0;
+    }
+
+    while (total < max_out) {
+        chunk = max_out - total;
+        if (chunk > 64) chunk = 64;
+
+        n = WdnpCoreDequeue(&g_np_core, tmp, chunk, WdnpNowMs());
+        if (n == 0) break;
+
+        for (i = 0; i < n; i++) {
+            out[total].PktData  = tmp[i].PktData;
+            out[total].PktLen   = tmp[i].PktLen;
+            out[total].PaceUs   = tmp[i].PaceUs;
+            out[total].FlowHash = tmp[i].FlowHash;
+            out[total].ContextId = tmp[i].ContextId;
+            out[total].PaceAtNs = tmp[i].PaceAtNs;
+            total++;
+        }
+    }
+
+    NpLeaveDequeueCall();
+    NpLeaveCoreCall();
+    return total;
+}
+
+
+/* ============================================================ */
+/* ★★ NEW — GameBubble spin-poll wrapper for Relay              */
+/* ============================================================ */
+/*
+ * Relay این تابع را در حلقه‌ی recv خود صدا می‌زند تا بفهمد آیا
+ * باید spin-poll کند (non-blocking WinDivertRecv در busy-loop)
+ * یا blocking recv. وقتی TRUE برمی‌گرداند، یک game packet به‌زودی
+ * می‌رسد و Relay باید آماده منتظر بماند تا kernel wakeup latency
+ * (1-15ms) حذف شود.
+ *
+ * g_np_core در همین فایل static تعریف شده، پس wrapper باید اینجا
+ * باشد — نه در windivert_np_gamebubble.c.
+ */
+/* ============================================================ */
+/* GameBubble spin-poll wrappers                                 */
+/*                                                              */
+/* Each entry participates in NpEnterCoreCall/LeaveCoreCall so  */
+/* config reload cannot replace the GameBubble config/state     */
+/* while a reader is evaluating a deadline or reporting a poll. */
+/* ============================================================ */
+BOOL WinDivertNpGameBubbleShouldSpinPollInbound(UINT64 now_us)
+{
+    BOOL result;
+    if (!NpEnterCoreCall()) return FALSE;
+    result = WdnpGameBubbleShouldSpinPollDirection(&g_np_core.GameBubble, now_us, FALSE);
+    NpLeaveCoreCall();
+    return result;
+}
+
+BOOL WinDivertNpGameBubbleShouldSpinPollOutbound(UINT64 now_us)
+{
+    BOOL result;
+    if (!NpEnterCoreCall()) return FALSE;
+    result = WdnpGameBubbleShouldSpinPollDirection(&g_np_core.GameBubble, now_us, TRUE);
+    NpLeaveCoreCall();
+    return result;
+}
+
+UINT32 WinDivertNpGameBubbleGetSpinWaitMsInbound(UINT64 now_us)
+{
+    UINT32 wait_ms = 0;
+    if (!NpEnterCoreCall()) return 100;
+    (VOID)WdnpGameBubbleGetSpinPollDecision(&g_np_core.GameBubble, now_us, FALSE, &wait_ms);
+    NpLeaveCoreCall();
+    return wait_ms;
+}
+
+UINT32 WinDivertNpGameBubbleGetSpinWaitMsOutbound(UINT64 now_us)
+{
+    UINT32 wait_ms = 0;
+    if (!NpEnterCoreCall()) return 100;
+    (VOID)WdnpGameBubbleGetSpinPollDecision(&g_np_core.GameBubble, now_us, TRUE, &wait_ms);
+    NpLeaveCoreCall();
+    return wait_ms;
+}
+
+/* One read of the directional deadline returns both wait policy and the
+ * exact miss reason, avoiding a race with Tick clearing an expired cache. */
+BOOL WinDivertNpGameBubbleGetSpinPollState(UINT64 now_us, BOOL outbound,
+                                            UINT32 *wait_ms,
+                                            BOOL *deadline_missed)
+{
+    BOOL spin;
+    if (wait_ms) *wait_ms = 100;
+    if (deadline_missed) *deadline_missed = FALSE;
+    if (!NpEnterCoreCall()) return FALSE;
+    spin = WdnpGameBubbleGetSpinPollDecisionEx(
+        &g_np_core.GameBubble, now_us, outbound, wait_ms, deadline_missed);
+    NpLeaveCoreCall();
+    return spin;
+}
+
+/* Read the configured cap through the same NP lifecycle guard as other
+ * relay-facing GameBubble accessors. Zero deliberately means no cap. */
+UINT32 WinDivertNpGameBubbleGetSpinEpisodeMaxUs(BOOL outbound)
+{
+    UINT32 limit_us = 0;
+    (VOID)outbound; /* Reserved for future direction-specific limits. */
+    if (!NpEnterCoreCall()) return 0;
+    limit_us = g_np_core.Cfg.GameBubble.SpinEpisodeMaxUs;
+    NpLeaveCoreCall();
+    return limit_us;
+}
+
+/* Zero preserves the current thread priority; callers restore the captured
+ * priority when the corresponding spin episode ends. */
+LONG WinDivertNpGameBubbleGetSpinEpisodePriority(VOID)
+{
+    LONG priority = 0;
+    if (!NpEnterCoreCall()) return 0;
+    priority = g_np_core.Cfg.GameBubble.SpinEpisodePriority;
+    NpLeaveCoreCall();
+    return priority;
+}
+
+BOOL WinDivertNpGameBubbleGetSpinUsefulDeferred(VOID)
+{
+    BOOL deferred = TRUE;
+    if (!NpEnterCoreCall()) return TRUE;
+    deferred = g_np_core.Cfg.GameBubble.SpinUsefulDeferred;
+    NpLeaveCoreCall();
+    return deferred;
+}
+
+VOID WinDivertNpGameBubbleReportSpinPollEpisode(BOOL outbound, BOOL useful,
+                                                 UINT32 empty_polls,
+                                                 UINT32 busy_us)
+{
+    if (!NpEnterCoreCall()) return;
+    WdnpGameBubbleReportSpinPollEpisode(&g_np_core.GameBubble, outbound, useful,
+                                        empty_polls, busy_us);
+    NpLeaveCoreCall();
+}
+
+VOID WinDivertNpGameBubbleReportSpinPollEpisodeEx(BOOL outbound, BOOL useful,
+                                                   BOOL missed, UINT32 empty_polls,
+                                                   UINT32 busy_us)
+{
+    if (!NpEnterCoreCall()) return;
+    WdnpGameBubbleReportSpinPollEpisodeEx(&g_np_core.GameBubble, outbound,
+                                          useful, missed, empty_polls, busy_us);
+    NpLeaveCoreCall();
+}
+
+BOOL WinDivertNpGameBubbleShouldSpinPoll(UINT64 now_us)
+{
+    return WinDivertNpGameBubbleShouldSpinPollInbound(now_us) ||
+           WinDivertNpGameBubbleShouldSpinPollOutbound(now_us);
+}
+
+UINT32 WinDivertNpGameBubbleGetSpinWaitMs(UINT64 now_us)
+{
+    UINT32 inbound = WinDivertNpGameBubbleGetSpinWaitMsInbound(now_us);
+    UINT32 outbound = WinDivertNpGameBubbleGetSpinWaitMsOutbound(now_us);
+    return (inbound < outbound) ? inbound : outbound;
+}
+
+/* ============================================================ */
+/* Debug: install/uninstall a manual test core (optional)        */
+/* ============================================================ */
+
+BOOL WinDivertNpForceEnable(VOID)
+{
+    NpEnsureLock();
+    EnterCriticalSection(&g_np_init_lock);
+
+    if (g_np_inited) {
+        LeaveCriticalSection(&g_np_init_lock);
+        return TRUE;
+    }
+
+    g_np_core.Cfg.Enabled = TRUE;
+    if (!WdnpCoreInit(&g_np_core, NULL)) {
+        LeaveCriticalSection(&g_np_init_lock);
+        return FALSE;
+    }
+    InterlockedExchange(&g_np_inited, 1);
+
+    LeaveCriticalSection(&g_np_init_lock);
+    return TRUE;
+}
