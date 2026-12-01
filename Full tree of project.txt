@@ -1,0 +1,344 @@
+D:.
+│   CHANGELOG
+│   CHANGES.md
+│   dirs
+│   LICENSE
+│   mingw-build.sh
+│   msvc-build.bat
+│   README
+│   release-build.sh
+│   VERSION
+│   wddk-build.bat
+│
+├───dll
+│   │   mirror_buffer.c
+│   │   mirror_pipe.c
+│   │   windivert.c
+│   │   windivert.def
+│   │   WinDivert.exp
+│   │   WinDivert.lib
+│   │   windivert.vcxproj
+│   │   windivert_config.c
+│   │   windivert_dns_cache.c
+│   │   windivert_ebpf.c
+│   │   windivert_ebpf_engine.c
+│   │   windivert_ebpf_runtime.c
+│   │   windivert_hash.c
+│   │   windivert_helper.c
+│   │   windivert_l2.c
+│   │   windivert_l2_capture.c
+│   │   windivert_l2_engine.c
+│   │   windivert_l2_runtime.c
+│   │   windivert_mt.c
+│   │   windivert_mt_engine.c
+│   │   windivert_mt_lane.c
+│   │   windivert_mt_runtime old hook.c
+│   │   windivert_mt_runtime.c
+│   │   windivert_mt_shard.c
+│   │   windivert_parser.c
+│   │   windivert_parser_l2.c
+│   │   windivert_parser_l3.c
+│   │   windivert_parser_l4.c
+│   │   windivert_plus.c
+│   │   windivert_probe.c
+│   │   windivert_shared.c
+│   │   windivert_xdp.c
+│   │   windivert_xdp_glue.c
+│   │   xsk
+│   │
+│   ├───config
+│   │   │   windivert_control_center.c
+│   │   │   windivert_dispatch.c
+│   │   │   windivert_dns_mux.c
+│   │   │   windivert_engine.c
+│   │   │
+│   │   └───dns_mux
+│   │           windivert_dns_mux_cache.c
+│   │           windivert_dns_mux_calibration.c
+│   │           windivert_dns_mux_control.c
+│   │           windivert_dns_mux_core.c
+│   │           windivert_dns_mux_parse.c
+│   │           windivert_dns_mux_policy.c
+│   │           windivert_dns_mux_resolver.c
+│   │
+│   ├───np
+│   │       windivert_np.c
+│   │       windivert_np_ablation.c
+│   │       windivert_np_ack_compress.c
+│   │       windivert_np_ack_tracker.c
+│   │       windivert_np_adaptive.c
+│   │       windivert_np_bbr.c
+│   │       windivert_np_bufferbloat.c
+│   │       windivert_np_cadence.c
+│   │       windivert_np_cake.c
+│   │       windivert_np_cake_cobalt.c
+│   │       windivert_np_cake_drr.c
+│   │       windivert_np_circuit_breaker.c
+│   │       windivert_np_coalesce.c
+│   │       windivert_np_config.c
+│   │       windivert_np_congestion_fusion.c
+│   │       windivert_np_core.c
+│   │       windivert_np_cpusteer.c
+│   │       windivert_np_crosslayer.c
+│   │       windivert_np_deadline.c
+│   │       windivert_np_dedup.c
+│   │       windivert_np_dpc.c
+│   │       windivert_np_ecn.c
+│   │       windivert_np_fairness.c
+│   │       windivert_np_feature_matrix.c
+│   │       windivert_np_feature_score.c
+│   │       windivert_np_fingerprint.c
+│   │       windivert_np_flood_guard.c
+│   │       windivert_np_flow.c
+│   │       windivert_np_fragment.c
+│   │       windivert_np_gamebubble.c
+│   │       windivert_np_lockfree.c
+│   │       windivert_np_loss_classifier.c
+│   │       windivert_np_mtu_activator.c
+│   │       windivert_np_mtu_manager.c
+│   │       windivert_np_nodelay.c
+│   │       windivert_np_pathtrace_internal.c
+│   │       windivert_np_path_anomaly.c
+│   │       windivert_np_path_trace.c
+│   │       windivert_np_plpmtud.c
+│   │       windivert_np_pool.c
+│   │       windivert_np_process.c
+│   │       windivert_np_profile.c
+│   │       windivert_np_queue.c
+│   │       windivert_np_queue_residence.c
+│   │       windivert_np_reliability.c
+│   │       windivert_np_rollback.c
+│   │       windivert_np_rs_fec.c
+│   │       windivert_np_rtt.c
+│   │       windivert_np_shaper.c
+│   │       windivert_np_tcp_infer.c
+│   │       windivert_np_udp_engine.c
+│   │
+│   └───relay
+│       │   windivert_qos_engine.c
+│       │   windivert_relay_bridge.c
+│       │   windivert_relay_control_hub.c
+│       │   windivert_relay_core.c
+│       │
+│       └───qos_engine
+│               wqe_anti_censor.c
+│               wqe_classify.c
+│               wqe_config.c
+│               wqe_control.c
+│               wqe_core.c
+│               wqe_crossflow.c
+│               wqe_dpi.c
+│               wqe_dpi_ext.c
+│               wqe_drop_gate.c
+│               wqe_features.c
+│               wqe_flow.c
+│               wqe_line.c
+│               wqe_nat.c
+│               wqe_nm_common.c
+│               wqe_nm_config.c
+│               wqe_parser.c
+│               wqe_periodicity.c
+│               wqe_policy.c
+│               wqe_profiles.c
+│               wqe_route.c
+│               wqe_sched.c
+│               wqe_sched_ext.c
+│               wqe_score.c
+│               wqe_stats.c
+│               wqe_stealth.c
+│               wqe_util.c
+│
+├───doc
+│       log.txt
+│       OPTIMIZATION_FILES.txt
+│       QOS_FILES.txt
+│       windivert.html
+│
+├───examples
+│   ├───flowtrack
+│   │       flowtrack.c
+│   │       flowtrack.vcxproj
+│   │
+│   ├───netfilter
+│   │       netfilter.c
+│   │       netfilter.vcxproj
+│   │
+│   ├───passthru
+│   │   │   passthru.c
+│   │   │   passthru.vcxproj
+│   │   │
+│   │   └───x64
+│   │       └───Release
+│   │           │   passthru.obj
+│   │           │   vc143.pdb
+│   │           │
+│   │           └───passthru.tlog
+│   │                   CL.command.1.tlog
+│   │                   CL.read.1.tlog
+│   │                   CL.write.1.tlog
+│   │                   link.command.1.tlog
+│   │                   link.read.1.tlog
+│   │                   link.write.1.tlog
+│   │                   passthru.lastbuildstate
+│   │                   unsuccessfulbuild
+│   │
+│   ├───socketdump
+│   │       socketdump.c
+│   │       socketdump.vcxproj
+│   │
+│   ├───streamdump
+│   │       streamdump.c
+│   │       streamdump.vcxproj
+│   │
+│   ├───webfilter
+│   │       webfilter.c
+│   │       webfilter.vcxproj
+│   │
+│   └───windivertctl
+│           windivertctl.c
+│           windivertctl.vcxproj
+│
+├───include
+│   │   mirror_buffer.h
+│   │   windivert.h
+│   │   windivert_config.h
+│   │   windivert_device.h
+│   │   windivert_dns_cache.h
+│   │   windivert_ebpf.h
+│   │   windivert_ebpf_internal.h
+│   │   windivert_l2.h
+│   │   windivert_l2_internal.h
+│   │   windivert_mt.h
+│   │   windivert_mt_internal.h
+│   │   windivert_mt_lane.h
+│   │   windivert_parser.h
+│   │   windivert_parser_internal.h
+│   │   windivert_xdp.h
+│   │   windivert_xdp_glue.h
+│   │   windivert_xdp_inline.h
+│   │
+│   ├───config
+│   │   │   windivert_control_center.h
+│   │   │   windivert_dispatch.h
+│   │   │   windivert_dns_mux.h
+│   │   │   windivert_engine.h
+│   │   │
+│   │   └───dns_mux
+│   │           windivert_dns_mux_cache.h
+│   │           windivert_dns_mux_calibration.h
+│   │           windivert_dns_mux_control.h
+│   │           windivert_dns_mux_core.h
+│   │           windivert_dns_mux_parse.h
+│   │           windivert_dns_mux_policy.h
+│   │           windivert_dns_mux_resolver.h
+│   │
+│   ├───np
+│   │       windivert_np.h
+│   │       windivert_np_ablation.h
+│   │       windivert_np_ack_compress.h
+│   │       windivert_np_ack_tracker.h
+│   │       windivert_np_adaptive.h
+│   │       windivert_np_bbr.h
+│   │       windivert_np_bufferbloat.h
+│   │       windivert_np_cadence.h
+│   │       windivert_np_cake.h
+│   │       windivert_np_circuit_breaker.h
+│   │       windivert_np_coalesce.h
+│   │       windivert_np_config.h
+│   │       windivert_np_congestion_fusion.h
+│   │       windivert_np_core.h
+│   │       windivert_np_cpusteer.h
+│   │       windivert_np_crosslayer.h
+│   │       windivert_np_deadline.h
+│   │       windivert_np_dedup.h
+│   │       windivert_np_dpc.h
+│   │       windivert_np_ecn.h
+│   │       windivert_np_fairness.h
+│   │       windivert_np_feature_matrix.h
+│   │       windivert_np_feature_score.h
+│   │       windivert_np_fingerprint.h
+│   │       windivert_np_flood_guard.h
+│   │       windivert_np_flow.h
+│   │       windivert_np_fragment.h
+│   │       windivert_np_gamebubble.h
+│   │       windivert_np_lockfree.h
+│   │       windivert_np_loss_classifier.h
+│   │       windivert_np_mtu_activator.h
+│   │       windivert_np_mtu_manager.h
+│   │       windivert_np_nodelay.h
+│   │       windivert_np_pathtrace_internal.h
+│   │       windivert_np_path_anomaly.h
+│   │       windivert_np_path_trace.h
+│   │       windivert_np_plpmtud.h
+│   │       windivert_np_pool.h
+│   │       windivert_np_process.h
+│   │       windivert_np_profile.h
+│   │       windivert_np_queue.h
+│   │       windivert_np_queue_residence.h
+│   │       windivert_np_reliability.h
+│   │       windivert_np_rollback.h
+│   │       windivert_np_rs_fec.h
+│   │       windivert_np_rtt.h
+│   │       windivert_np_shaper.h
+│   │       windivert_np_tcp_infer.h
+│   │       windivert_np_udp_engine.h
+│   │
+│   └───relay
+│       │   windivert_qos_engine.h
+│       │   windivert_relay_control_hub.h
+│       │   windivert_relay_core.h
+│       │
+│       └───qos_engine
+│               wqe_anti_censor.h
+│               wqe_classify.h
+│               wqe_config.h
+│               wqe_control.h
+│               wqe_core.h
+│               wqe_crossflow.h
+│               wqe_dpi.h
+│               wqe_dpi_ext.h
+│               wqe_drop_gate.h
+│               wqe_features.h
+│               wqe_flow.h
+│               wqe_line.h
+│               wqe_nat.h
+│               wqe_nm_common.h
+│               wqe_nm_config.h
+│               wqe_parser.h
+│               wqe_periodicity.h
+│               wqe_policy.h
+│               wqe_profiles.h
+│               wqe_route.h
+│               wqe_sched.h
+│               wqe_sched_ext.h
+│               wqe_score.h
+│               wqe_stats.h
+│               wqe_stealth.h
+│               wqe_types.h
+│               wqe_util.h
+│
+├───inf
+│       windivert32.inf
+│       windivert64.inf
+│
+├───PacketConfig
+│       anti_censor.ini
+│       control_center.ini
+│       dns_mux.ini
+│       engine_config.ini
+│       mirror.ini
+│       np_config - gamebuble configs only.ini
+│       np_config.ini
+│       packet_config.ini
+│       QOS_CONFIG_GUIDE_v2.txt
+│       qos_rules.ini
+│       README.txt
+│
+└───sys
+        Makefile
+        Makefile.inc
+        sources
+        windivert.c
+        windivert.rc
+        windivert.vcxproj
+        windivert_log.mc
