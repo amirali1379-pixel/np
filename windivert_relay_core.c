@@ -1529,6 +1529,12 @@ static DWORD WINAPI rly_thread_in(LPVOID param)
     UINT32 configured_spin_limit_us = WinDivertNpGameBubbleGetSpinPollMaxDurationUs();
     UINT32 spin_max_iter = WinDivertNpGameBubbleGetSpinPollMaxIter();
     UINT32 spin_episode_iterations = 0;
+    UINT32 spin_cpu_budget_us = 0, spin_cpu_window_ms = 1000;
+    BOOL spin_cpu_budget_enabled = WinDivertNpGameBubbleGetSpinPollCpuBudget(
+        &spin_cpu_budget_us, &spin_cpu_window_ms);
+    UINT64 spin_cpu_window_start_ms = 0, spin_cpu_used_100ns = 0;
+    UINT64 spin_cpu_last_100ns = 0;
+    BOOL spin_cpu_budget_exhausted = FALSE;
     if (configured_spin_limit_us != 0 &&
         (spin_limit_us == 0 || configured_spin_limit_us < spin_limit_us))
         spin_limit_us = configured_spin_limit_us;
@@ -1600,6 +1606,35 @@ static DWORD WINAPI rly_thread_in(LPVOID param)
                     now_us, FALSE, &wait_ms, &spin_deadline_missed);
                 BOOL spin_active = (spin_now || wait_ms == 0);
                 DWORD wr;
+                if (spin_cpu_budget_enabled) {
+                    UINT64 now_ms = rly_now_ms();
+                    FILETIME created, exited, kernel, user;
+                    if (spin_cpu_window_start_ms == 0 ||
+                        now_ms < spin_cpu_window_start_ms ||
+                        now_ms - spin_cpu_window_start_ms >= spin_cpu_window_ms) {
+                        spin_cpu_window_start_ms = now_ms;
+                        spin_cpu_used_100ns = 0;
+                        spin_cpu_budget_exhausted = FALSE;
+                    }
+                    if (GetThreadTimes(GetCurrentThread(), &created, &exited, &kernel, &user)) {
+                        ULARGE_INTEGER k, u;
+                        UINT64 cpu_now;
+                        k.LowPart=kernel.dwLowDateTime; k.HighPart=kernel.dwHighDateTime;
+                        u.LowPart=user.dwLowDateTime; u.HighPart=user.dwHighDateTime;
+                        cpu_now=k.QuadPart+u.QuadPart;
+                        if (spin_episode_active && spin_cpu_last_100ns != 0 &&
+                            cpu_now >= spin_cpu_last_100ns)
+                            spin_cpu_used_100ns += cpu_now - spin_cpu_last_100ns;
+                        spin_cpu_last_100ns=cpu_now;
+                    }
+                    if (spin_cpu_used_100ns >= (UINT64)spin_cpu_budget_us * 10ULL)
+                        spin_cpu_budget_exhausted = TRUE;
+                    if (spin_cpu_budget_exhausted) {
+                        spin_now = FALSE;
+                        wait_ms = 1;
+                        spin_active = FALSE;
+                    }
+                }
 
                 /* Relay IN treats the zero-ms pre-spin wait as an episode,
                  * matching its existing episode accounting. Cap it by
@@ -1622,6 +1657,10 @@ static DWORD WINAPI rly_thread_in(LPVOID param)
 
                 if (spin_active) {
                     if (!spin_episode_active) {
+                        spin_limit_us = WinDivertNpGameBubbleGetSpinEpisodeMaxUs(FALSE);
+                        if (configured_spin_limit_us != 0 &&
+                            (spin_limit_us == 0 || configured_spin_limit_us < spin_limit_us))
+                            spin_limit_us = configured_spin_limit_us;
                         if (spin_priority != 0 && !spin_priority_changed) {
                             LONG previous = GetThreadPriority(GetCurrentThread());
                             if (previous != THREAD_PRIORITY_ERROR_RETURN &&
