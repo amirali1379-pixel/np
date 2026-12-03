@@ -2000,8 +2000,8 @@ BOOL WinDivertNpConfigValidate(WDNP_CONFIG *io)
         io->GameBubble.LongTimescaleMinSamples = 2000;
     if (io->GameBubble.LongTimescaleMaxWeightPermille < 1)
         io->GameBubble.LongTimescaleMaxWeightPermille = 1;
-    if (io->GameBubble.LongTimescaleMaxWeightPermille > 500)
-        io->GameBubble.LongTimescaleMaxWeightPermille = 500;
+    if (io->GameBubble.LongTimescaleMaxWeightPermille > 1000)
+        io->GameBubble.LongTimescaleMaxWeightPermille = 1000;
     io->GameBubble.EnablePhaseLockedPrediction = io->GameBubble.EnablePhaseLockedPrediction ? TRUE : FALSE;
     if (io->GameBubble.PhasePllFrequencyAlphaPermille < 1) io->GameBubble.PhasePllFrequencyAlphaPermille = 1;
     if (io->GameBubble.PhasePllFrequencyAlphaPermille > 1000) io->GameBubble.PhasePllFrequencyAlphaPermille = 1000;
@@ -2632,22 +2632,22 @@ BOOL WinDivertNpConfigValidate(WDNP_CONFIG *io)
     if ((v) < (lo)) (v) = (fallback); \
     if ((v) > (hi)) (v) = (hi); \
 } while (0)
-    NPGB_CLAMP_DIR(io->GameBubble.InboundPreemptWindowUs, 500, 20000, io->GameBubble.PreemptWindowUs);
-    NPGB_CLAMP_DIR(io->GameBubble.OutboundPreemptWindowUs, 500, 20000, io->GameBubble.PreemptWindowUs);
-    NPGB_CLAMP_DIR(io->GameBubble.InboundAdaptiveWindowMinUs, 500, 50000, io->GameBubble.AdaptiveWindowMinUs);
-    NPGB_CLAMP_DIR(io->GameBubble.OutboundAdaptiveWindowMinUs, 500, 50000, io->GameBubble.AdaptiveWindowMinUs);
-    NPGB_CLAMP_DIR(io->GameBubble.InboundAdaptiveWindowMaxUs, 500, 50000, io->GameBubble.AdaptiveWindowMaxUs);
-    NPGB_CLAMP_DIR(io->GameBubble.OutboundAdaptiveWindowMaxUs, 500, 50000, io->GameBubble.AdaptiveWindowMaxUs);
+    NPGB_CLAMP_DIR(io->GameBubble.InboundPreemptWindowUs, 500, 40000, io->GameBubble.PreemptWindowUs);
+    NPGB_CLAMP_DIR(io->GameBubble.OutboundPreemptWindowUs, 500, 40000, io->GameBubble.PreemptWindowUs);
+    NPGB_CLAMP_DIR(io->GameBubble.InboundAdaptiveWindowMinUs, 500, 100000, io->GameBubble.AdaptiveWindowMinUs);
+    NPGB_CLAMP_DIR(io->GameBubble.OutboundAdaptiveWindowMinUs, 500, 100000, io->GameBubble.AdaptiveWindowMinUs);
+    NPGB_CLAMP_DIR(io->GameBubble.InboundAdaptiveWindowMaxUs, 500, 100000, io->GameBubble.AdaptiveWindowMaxUs);
+    NPGB_CLAMP_DIR(io->GameBubble.OutboundAdaptiveWindowMaxUs, 500, 100000, io->GameBubble.AdaptiveWindowMaxUs);
     if (io->GameBubble.InboundAdaptiveWindowMaxUs < io->GameBubble.InboundAdaptiveWindowMinUs)
         io->GameBubble.InboundAdaptiveWindowMaxUs = io->GameBubble.InboundAdaptiveWindowMinUs;
     if (io->GameBubble.OutboundAdaptiveWindowMaxUs < io->GameBubble.OutboundAdaptiveWindowMinUs)
         io->GameBubble.OutboundAdaptiveWindowMaxUs = io->GameBubble.OutboundAdaptiveWindowMinUs;
-    NPGB_CLAMP_DIR(io->GameBubble.InboundAdaptiveAdjustIntervalMs, 1000, 60000, io->GameBubble.AdaptiveAdjustIntervalMs);
-    NPGB_CLAMP_DIR(io->GameBubble.OutboundAdaptiveAdjustIntervalMs, 1000, 60000, io->GameBubble.AdaptiveAdjustIntervalMs);
+    NPGB_CLAMP_DIR(io->GameBubble.InboundAdaptiveAdjustIntervalMs, 1000, 120000, io->GameBubble.AdaptiveAdjustIntervalMs);
+    NPGB_CLAMP_DIR(io->GameBubble.OutboundAdaptiveAdjustIntervalMs, 1000, 120000, io->GameBubble.AdaptiveAdjustIntervalMs);
     NPGB_CLAMP_DIR(io->GameBubble.InboundAdaptiveTargetHitRatePct, 0, 100, io->GameBubble.AdaptiveTargetHitRatePct);
     NPGB_CLAMP_DIR(io->GameBubble.OutboundAdaptiveTargetHitRatePct, 0, 100, io->GameBubble.AdaptiveTargetHitRatePct);
-    NPGB_CLAMP_DIR(io->GameBubble.InboundAdaptiveMinObservations, 1, 10000, io->GameBubble.AdaptiveMinObservations);
-    NPGB_CLAMP_DIR(io->GameBubble.OutboundAdaptiveMinObservations, 1, 10000, io->GameBubble.AdaptiveMinObservations);
+    NPGB_CLAMP_DIR(io->GameBubble.InboundAdaptiveMinObservations, 1, 20000, io->GameBubble.AdaptiveMinObservations);
+    NPGB_CLAMP_DIR(io->GameBubble.OutboundAdaptiveMinObservations, 1, 20000, io->GameBubble.AdaptiveMinObservations);
     NPGB_CLAMP_DIR(io->GameBubble.InboundAdaptiveIncreasePct, 1, 100, io->GameBubble.AdaptiveIncreasePct);
     NPGB_CLAMP_DIR(io->GameBubble.OutboundAdaptiveIncreasePct, 1, 100, io->GameBubble.AdaptiveIncreasePct);
     NPGB_CLAMP_DIR(io->GameBubble.InboundAdaptiveDecreasePct, 1, 100, io->GameBubble.AdaptiveDecreasePct);
@@ -2661,31 +2661,31 @@ BOOL WinDivertNpConfigValidate(WDNP_CONFIG *io)
     NPGB_CLAMP_DIR(io->GameBubble.P##VarianceEwmaAlphaPermille, 1, 1000, io->GameBubble.VarianceEwmaAlphaPermille); \
     NPGB_CLAMP_DIR(io->GameBubble.P##PredictionErrorEwmaAlphaPermille, 1, 1000, io->GameBubble.PredictionErrorEwmaAlphaPermille); \
     NPGB_CLAMP_DIR(io->GameBubble.P##FastEwmaAlphaFloorPermille, 10, 1000, io->GameBubble.FastEwmaAlphaFloorPermille); \
-    NPGB_CLAMP_DIR(io->GameBubble.P##PredictionMinIntervalUs, 100, 1000000, io->GameBubble.PredictionMinIntervalUs); \
-    NPGB_CLAMP_DIR(io->GameBubble.P##PredictionMaxIntervalUs, 101, 10000000, io->GameBubble.PredictionMaxIntervalUs); \
+    NPGB_CLAMP_DIR(io->GameBubble.P##PredictionMinIntervalUs, 100, 2000000, io->GameBubble.PredictionMinIntervalUs); \
+    NPGB_CLAMP_DIR(io->GameBubble.P##PredictionMaxIntervalUs, 101, 20000000, io->GameBubble.PredictionMaxIntervalUs); \
     if (io->GameBubble.P##PredictionMaxIntervalUs <= io->GameBubble.P##PredictionMinIntervalUs) \
         io->GameBubble.P##PredictionMaxIntervalUs = io->GameBubble.P##PredictionMinIntervalUs + 1; \
-    NPGB_CLAMP_DIR(io->GameBubble.P##PredictionErrorMinSamples, 1, 10000, io->GameBubble.PredictionErrorMinSamples); \
-    NPGB_CLAMP_DIR(io->GameBubble.P##ConfidenceMinSamples, 1, 10000, io->GameBubble.ConfidenceMinSamples); \
-    NPGB_CLAMP_DIR(io->GameBubble.P##ConfidenceMinPredictionErrors, 1, 10000, io->GameBubble.ConfidenceMinPredictionErrors); \
-    NPGB_CLAMP_DIR(io->GameBubble.P##CalibrationMinSamples, 1, 10000, io->GameBubble.CalibrationMinSamples); \
-    NPGB_CLAMP_DIR(io->GameBubble.P##CalibrationToleranceFloorUs, 1, 1000000, io->GameBubble.CalibrationToleranceFloorUs); \
+    NPGB_CLAMP_DIR(io->GameBubble.P##PredictionErrorMinSamples, 1, 20000, io->GameBubble.PredictionErrorMinSamples); \
+    NPGB_CLAMP_DIR(io->GameBubble.P##ConfidenceMinSamples, 1, 20000, io->GameBubble.ConfidenceMinSamples); \
+    NPGB_CLAMP_DIR(io->GameBubble.P##ConfidenceMinPredictionErrors, 1, 20000, io->GameBubble.ConfidenceMinPredictionErrors); \
+    NPGB_CLAMP_DIR(io->GameBubble.P##CalibrationMinSamples, 1, 20000, io->GameBubble.CalibrationMinSamples); \
+    NPGB_CLAMP_DIR(io->GameBubble.P##CalibrationToleranceFloorUs, 1, 2000000, io->GameBubble.CalibrationToleranceFloorUs); \
     NPGB_CLAMP_DIR(io->GameBubble.P##CalibrationTolerancePermille, 1, 1000, io->GameBubble.CalibrationTolerancePermille); \
     NPGB_CLAMP_DIR(io->GameBubble.P##CalibrationEwmaAlphaPermille, 1, 1000, io->GameBubble.CalibrationEwmaAlphaPermille); \
-    NPGB_CLAMP_DIR(io->GameBubble.P##ChangePointMinConsecutiveSamples, 3, 100, io->GameBubble.ChangePointMinConsecutiveSamples); \
-    NPGB_CLAMP_DIR(io->GameBubble.P##ChangePointRelativeThresholdPermille, 10, 5000, io->GameBubble.ChangePointRelativeThresholdPermille); \
-    NPGB_CLAMP_DIR(io->GameBubble.P##ChangePointSigmaMultiplierPermille, 100, 10000, io->GameBubble.ChangePointSigmaMultiplierPermille); \
-    NPGB_CLAMP_DIR(io->GameBubble.P##ChangePointAbsoluteThresholdUs, 1, 1000000, io->GameBubble.ChangePointAbsoluteThresholdUs); \
+    NPGB_CLAMP_DIR(io->GameBubble.P##ChangePointMinConsecutiveSamples, 3, 200, io->GameBubble.ChangePointMinConsecutiveSamples); \
+    NPGB_CLAMP_DIR(io->GameBubble.P##ChangePointRelativeThresholdPermille, 10, 10000, io->GameBubble.ChangePointRelativeThresholdPermille); \
+    NPGB_CLAMP_DIR(io->GameBubble.P##ChangePointSigmaMultiplierPermille, 100, 20000, io->GameBubble.ChangePointSigmaMultiplierPermille); \
+    NPGB_CLAMP_DIR(io->GameBubble.P##ChangePointAbsoluteThresholdUs, 1, 2000000, io->GameBubble.ChangePointAbsoluteThresholdUs); \
 } while (0)
     NPGB_VALIDATE_DIRECTION(Inbound);
     NPGB_VALIDATE_DIRECTION(Outbound);
 #undef NPGB_VALIDATE_DIRECTION
-    NPGB_CLAMP_DIR(io->GameBubble.InboundJitterWindowKPermille, 100, 5000, io->GameBubble.JitterWindowKPermille);
-    NPGB_CLAMP_DIR(io->GameBubble.OutboundJitterWindowKPermille, 100, 5000, io->GameBubble.JitterWindowKPermille);
-    NPGB_CLAMP_DIR(io->GameBubble.InboundJitterWindowFloorUs, 100, 100000, io->GameBubble.JitterWindowFloorUs);
-    NPGB_CLAMP_DIR(io->GameBubble.OutboundJitterWindowFloorUs, 100, 100000, io->GameBubble.JitterWindowFloorUs);
-    NPGB_CLAMP_DIR(io->GameBubble.InboundJitterWindowCeilingUs, 1000, 100000, io->GameBubble.JitterWindowCeilingUs);
-    NPGB_CLAMP_DIR(io->GameBubble.OutboundJitterWindowCeilingUs, 1000, 100000, io->GameBubble.JitterWindowCeilingUs);
+    NPGB_CLAMP_DIR(io->GameBubble.InboundJitterWindowKPermille, 100, 10000, io->GameBubble.JitterWindowKPermille);
+    NPGB_CLAMP_DIR(io->GameBubble.OutboundJitterWindowKPermille, 100, 10000, io->GameBubble.JitterWindowKPermille);
+    NPGB_CLAMP_DIR(io->GameBubble.InboundJitterWindowFloorUs, 100, 200000, io->GameBubble.JitterWindowFloorUs);
+    NPGB_CLAMP_DIR(io->GameBubble.OutboundJitterWindowFloorUs, 100, 200000, io->GameBubble.JitterWindowFloorUs);
+    NPGB_CLAMP_DIR(io->GameBubble.InboundJitterWindowCeilingUs, 1000, 200000, io->GameBubble.JitterWindowCeilingUs);
+    NPGB_CLAMP_DIR(io->GameBubble.OutboundJitterWindowCeilingUs, 1000, 200000, io->GameBubble.JitterWindowCeilingUs);
     if (io->GameBubble.InboundJitterWindowCeilingUs < io->GameBubble.InboundJitterWindowFloorUs)
         io->GameBubble.InboundJitterWindowCeilingUs = io->GameBubble.InboundJitterWindowFloorUs;
     if (io->GameBubble.OutboundJitterWindowCeilingUs < io->GameBubble.OutboundJitterWindowFloorUs)
@@ -2698,34 +2698,34 @@ BOOL WinDivertNpConfigValidate(WDNP_CONFIG *io)
         io->GameBubble.InboundConfidenceMediumThresholdPct = io->GameBubble.InboundConfidenceHighThresholdPct;
     if (io->GameBubble.OutboundConfidenceMediumThresholdPct > io->GameBubble.OutboundConfidenceHighThresholdPct)
         io->GameBubble.OutboundConfidenceMediumThresholdPct = io->GameBubble.OutboundConfidenceHighThresholdPct;
-    NPGB_CLAMP_DIR(io->GameBubble.InboundMediumConfidenceWindowMultPermille, 1000, 3000, io->GameBubble.MediumConfidenceWindowMultPermille);
-    NPGB_CLAMP_DIR(io->GameBubble.OutboundMediumConfidenceWindowMultPermille, 1000, 3000, io->GameBubble.MediumConfidenceWindowMultPermille);
+    NPGB_CLAMP_DIR(io->GameBubble.InboundMediumConfidenceWindowMultPermille, 1000, 6000, io->GameBubble.MediumConfidenceWindowMultPermille);
+    NPGB_CLAMP_DIR(io->GameBubble.OutboundMediumConfidenceWindowMultPermille, 1000, 6000, io->GameBubble.MediumConfidenceWindowMultPermille);
     NPGB_CLAMP_DIR(io->GameBubble.InboundConfidenceWindowThresholdPct, 0, 100, io->GameBubble.ConfidenceWindowThresholdPct);
     NPGB_CLAMP_DIR(io->GameBubble.OutboundConfidenceWindowThresholdPct, 0, 100, io->GameBubble.ConfidenceWindowThresholdPct);
-    NPGB_CLAMP_DIR(io->GameBubble.InboundLowConfidenceWindowMultiplier, 1, 8, io->GameBubble.LowConfidenceWindowMultiplier);
-    NPGB_CLAMP_DIR(io->GameBubble.OutboundLowConfidenceWindowMultiplier, 1, 8, io->GameBubble.LowConfidenceWindowMultiplier);
-    NPGB_CLAMP_DIR(io->GameBubble.InboundSpinLeadUs, 100, 6000, io->GameBubble.SpinPollLeadUs);
-    NPGB_CLAMP_DIR(io->GameBubble.OutboundSpinLeadUs, 100, 6000, io->GameBubble.SpinPollLeadUs);
-    NPGB_CLAMP_DIR(io->GameBubble.InboundHighRttExtraLeadUs, 0, 50000, io->GameBubble.HighRttExtraLeadUs);
-    NPGB_CLAMP_DIR(io->GameBubble.OutboundHighRttExtraLeadUs, 0, 50000, io->GameBubble.HighRttExtraLeadUs);
-    NPGB_CLAMP_DIR(io->GameBubble.InboundHighRttExtraWindowPermille, 0, 2000, io->GameBubble.HighRttExtraWindowPermille);
-    NPGB_CLAMP_DIR(io->GameBubble.OutboundHighRttExtraWindowPermille, 0, 2000, io->GameBubble.HighRttExtraWindowPermille);
-    NPGB_CLAMP_DIR(io->GameBubble.InboundIdleResetMs, 100, 60000, io->GameBubble.IdleResetMs);
-    NPGB_CLAMP_DIR(io->GameBubble.OutboundIdleResetMs, 100, 60000, io->GameBubble.IdleResetMs);
-    NPGB_CLAMP_DIR(io->GameBubble.InboundPreemptMissTimeoutUs, 100, 1000000, io->GameBubble.PreemptMissTimeoutUs);
-    NPGB_CLAMP_DIR(io->GameBubble.OutboundPreemptMissTimeoutUs, 100, 1000000, io->GameBubble.PreemptMissTimeoutUs);
-    NPGB_CLAMP_DIR(io->GameBubble.InboundBurstIntervalThresholdUs, 100, 100000, io->GameBubble.BurstIntervalThresholdUs);
-    NPGB_CLAMP_DIR(io->GameBubble.OutboundBurstIntervalThresholdUs, 100, 100000, io->GameBubble.BurstIntervalThresholdUs);
-    NPGB_CLAMP_DIR(io->GameBubble.InboundBurstMinConsecutiveIntervals, 1, 100, io->GameBubble.BurstMinConsecutiveIntervals);
-    NPGB_CLAMP_DIR(io->GameBubble.OutboundBurstMinConsecutiveIntervals, 1, 100, io->GameBubble.BurstMinConsecutiveIntervals);
+    NPGB_CLAMP_DIR(io->GameBubble.InboundLowConfidenceWindowMultiplier, 1, 16, io->GameBubble.LowConfidenceWindowMultiplier);
+    NPGB_CLAMP_DIR(io->GameBubble.OutboundLowConfidenceWindowMultiplier, 1, 16, io->GameBubble.LowConfidenceWindowMultiplier);
+    NPGB_CLAMP_DIR(io->GameBubble.InboundSpinLeadUs, 100, 12000, io->GameBubble.SpinPollLeadUs);
+    NPGB_CLAMP_DIR(io->GameBubble.OutboundSpinLeadUs, 100, 12000, io->GameBubble.SpinPollLeadUs);
+    NPGB_CLAMP_DIR(io->GameBubble.InboundHighRttExtraLeadUs, 0, 100000, io->GameBubble.HighRttExtraLeadUs);
+    NPGB_CLAMP_DIR(io->GameBubble.OutboundHighRttExtraLeadUs, 0, 100000, io->GameBubble.HighRttExtraLeadUs);
+    NPGB_CLAMP_DIR(io->GameBubble.InboundHighRttExtraWindowPermille, 0, 4000, io->GameBubble.HighRttExtraWindowPermille);
+    NPGB_CLAMP_DIR(io->GameBubble.OutboundHighRttExtraWindowPermille, 0, 4000, io->GameBubble.HighRttExtraWindowPermille);
+    NPGB_CLAMP_DIR(io->GameBubble.InboundIdleResetMs, 100, 120000, io->GameBubble.IdleResetMs);
+    NPGB_CLAMP_DIR(io->GameBubble.OutboundIdleResetMs, 100, 120000, io->GameBubble.IdleResetMs);
+    NPGB_CLAMP_DIR(io->GameBubble.InboundPreemptMissTimeoutUs, 100, 2000000, io->GameBubble.PreemptMissTimeoutUs);
+    NPGB_CLAMP_DIR(io->GameBubble.OutboundPreemptMissTimeoutUs, 100, 2000000, io->GameBubble.PreemptMissTimeoutUs);
+    NPGB_CLAMP_DIR(io->GameBubble.InboundBurstIntervalThresholdUs, 100, 200000, io->GameBubble.BurstIntervalThresholdUs);
+    NPGB_CLAMP_DIR(io->GameBubble.OutboundBurstIntervalThresholdUs, 100, 200000, io->GameBubble.BurstIntervalThresholdUs);
+    NPGB_CLAMP_DIR(io->GameBubble.InboundBurstMinConsecutiveIntervals, 1, 200, io->GameBubble.BurstMinConsecutiveIntervals);
+    NPGB_CLAMP_DIR(io->GameBubble.OutboundBurstMinConsecutiveIntervals, 1, 200, io->GameBubble.BurstMinConsecutiveIntervals);
     NPGB_CLAMP_DIR(io->GameBubble.InboundMinConfidencePct, 0, 100, io->GameBubble.MinConfidencePct);
     NPGB_CLAMP_DIR(io->GameBubble.OutboundMinConfidencePct, 0, 100, io->GameBubble.MinConfidencePct);
     NPGB_CLAMP_DIR(io->GameBubble.InboundRttLeadScalePermille, 0, 1000, io->GameBubble.RttLeadScalePermille);
     NPGB_CLAMP_DIR(io->GameBubble.OutboundRttLeadScalePermille, 0, 1000, io->GameBubble.RttLeadScalePermille);
-    NPGB_CLAMP_DIR(io->GameBubble.InboundRttLeadCapUs, 0, 100000, io->GameBubble.RttLeadCapUs);
-    NPGB_CLAMP_DIR(io->GameBubble.OutboundRttLeadCapUs, 0, 100000, io->GameBubble.RttLeadCapUs);
-    NPGB_CLAMP_DIR(io->GameBubble.InboundRttLeadFloorUs, 0, 100000, io->GameBubble.RttLeadFloorUs);
-    NPGB_CLAMP_DIR(io->GameBubble.OutboundRttLeadFloorUs, 0, 100000, io->GameBubble.RttLeadFloorUs);
+    NPGB_CLAMP_DIR(io->GameBubble.InboundRttLeadCapUs, 0, 200000, io->GameBubble.RttLeadCapUs);
+    NPGB_CLAMP_DIR(io->GameBubble.OutboundRttLeadCapUs, 0, 200000, io->GameBubble.RttLeadCapUs);
+    NPGB_CLAMP_DIR(io->GameBubble.InboundRttLeadFloorUs, 0, 200000, io->GameBubble.RttLeadFloorUs);
+    NPGB_CLAMP_DIR(io->GameBubble.OutboundRttLeadFloorUs, 0, 200000, io->GameBubble.RttLeadFloorUs);
     if (io->GameBubble.InboundRttLeadFloorUs > io->GameBubble.InboundRttLeadCapUs)
         io->GameBubble.InboundRttLeadFloorUs = io->GameBubble.InboundRttLeadCapUs;
     if (io->GameBubble.OutboundRttLeadFloorUs > io->GameBubble.OutboundRttLeadCapUs)
