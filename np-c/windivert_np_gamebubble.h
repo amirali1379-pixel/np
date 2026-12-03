@@ -74,6 +74,9 @@ typedef struct {
     UINT32        TxFastSamples, RxFastSamples;
     /* Consecutive post-change-point predictions that have re-entered tolerance. */
     UINT32        TxRecoverySamples, RxRecoverySamples;
+    UINT8         TxSelectedModel, RxSelectedModel;
+    UINT8         TxChallengerModel, RxChallengerModel;
+    UINT32        TxChallengerStreak, RxChallengerStreak;
     BOOL          TxRecoveryActive, RxRecoveryActive;
     UINT32        TxHoltErrSamples, RxHoltErrSamples;
     UINT32        TxFastErrSamples, RxFastErrSamples;

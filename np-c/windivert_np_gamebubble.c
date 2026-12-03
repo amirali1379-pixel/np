@@ -1814,6 +1814,77 @@ static VOID npgb_publish_flow_deadline_locked(WDNP_GAMEBUBBLE *gb,
         npgb_recompute_deadline_caches_locked(gb);
 }
 
+/* Directional online model selector. It compares only models with enough
+ * walk-forward error observations; a challenger must beat the active model
+ * by the configured margin for N consecutive packet updates. */
+static VOID npgb_adaptive_model_select(WDNP_GB_FLOW *f,
+                                        const WDNP_CFG_GAME_BUBBLE *gc,
+                                        BOOL outbound, double *prediction,
+                                        UINT32 min_interval_us,
+                                        UINT32 max_interval_us)
+{
+    double pred[4], err[4], threshold;
+    UINT32 samples[4], best = 0xFFFFFFFFu, i, *streak;
+    UINT8 *selected, *challenger;
+    if (!f || !gc || !prediction || !gc->EnableAdaptiveModelSelection)
+        return;
+    if (outbound) {
+        pred[0]=f->TxHoltPredIntervalUs; pred[1]=f->TxFastPredIntervalUs;
+        pred[2]=f->TxLongPredIntervalUs; pred[3]=f->TxPllPredIntervalUs;
+        err[0]=f->TxHoltPredErrEwmaUs; err[1]=f->TxFastPredErrEwmaUs;
+        err[2]=f->TxLongPredErrEwmaUs; err[3]=f->TxPllPredErrEwmaUs;
+        samples[0]=f->TxHoltErrSamples; samples[1]=f->TxFastErrSamples;
+        samples[2]=(f->TxLongSamples<f->TxLongErrSamples)?f->TxLongSamples:f->TxLongErrSamples;
+        samples[3]=(f->TxPllSamples<f->TxPllErrSamples)?f->TxPllSamples:f->TxPllErrSamples;
+        selected=&f->TxSelectedModel; challenger=&f->TxChallengerModel;
+        streak=&f->TxChallengerStreak;
+    } else {
+        pred[0]=f->RxHoltPredIntervalUs; pred[1]=f->RxFastPredIntervalUs;
+        pred[2]=f->RxLongPredIntervalUs; pred[3]=f->RxPllPredIntervalUs;
+        err[0]=f->RxHoltPredErrEwmaUs; err[1]=f->RxFastPredErrEwmaUs;
+        err[2]=f->RxLongPredErrEwmaUs; err[3]=f->RxPllPredErrEwmaUs;
+        samples[0]=f->RxHoltErrSamples; samples[1]=f->RxFastErrSamples;
+        samples[2]=(f->RxLongSamples<f->RxLongErrSamples)?f->RxLongSamples:f->RxLongErrSamples;
+        samples[3]=(f->RxPllSamples<f->RxPllErrSamples)?f->RxPllSamples:f->RxPllErrSamples;
+        selected=&f->RxSelectedModel; challenger=&f->RxChallengerModel;
+        streak=&f->RxChallengerStreak;
+    }
+    for (i=0;i<4;i++) {
+        if (samples[i] < gc->ModelSelectionMinSamples ||
+            !npgb_double_valid(err[i]) || err[i] < 0.0 ||
+            !npgb_double_valid(pred[i]) || pred[i] <= 0.0)
+            continue;
+        if (best==0xFFFFFFFFu || err[i] < err[best]) best=i;
+    }
+    if (best==0xFFFFFFFFu) return;
+    if (*selected > 3u || samples[*selected] < gc->ModelSelectionMinSamples ||
+        !npgb_double_valid(err[*selected])) {
+        *selected=(UINT8)best;
+        *challenger=(UINT8)best;
+        *streak=0;
+    } else if (best != *selected) {
+        threshold = err[*selected] *
+            (1000.0-(double)gc->ModelSelectionMinImprovementPermille)/1000.0;
+        if (err[best] < threshold) {
+            if (*challenger != (UINT8)best) {
+                *challenger=(UINT8)best; *streak=1u;
+            } else if (*streak < 0xFFFFFFFFu) (*streak)++;
+            if (*streak >= gc->ModelSelectionHysteresisSamples) {
+                *selected=(UINT8)best; *streak=0;
+            }
+        } else {
+            *challenger=*selected; *streak=0;
+        }
+    } else {
+        *challenger=*selected; *streak=0;
+    }
+    if (*selected < 4u && npgb_double_valid(pred[*selected]) && pred[*selected] > 0.0) {
+        *prediction=pred[*selected];
+        if (*prediction < (double)min_interval_us) *prediction=(double)min_interval_us;
+        if (*prediction > (double)max_interval_us) *prediction=(double)max_interval_us;
+    }
+}
+
 /* Confidence-only guard: eligible model forecasts may disagree without
  * changing the selected prediction or its deadline. */
 static UINT32 npgb_apply_disagreement_guard(UINT32 confidence,
@@ -2520,6 +2591,9 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
                         dc->PredictionMaxIntervalUs, &best_prediction))
                     p = best_prediction;
             }
+            if (gc->EnableAdaptiveModelSelection)
+                npgb_adaptive_model_select(f, gc, TRUE, &p,
+                    dc->PredictionMinIntervalUs, dc->PredictionMaxIntervalUs);
             if (!npgb_double_valid(p) || p <= 0.0) {
                 if (gc->EnableStableTickFallback && f->TxBurstCount == 0) {
                     UINT32 stable_tick = npgb_stable_tick_period(
@@ -2932,6 +3006,9 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
                         dc->PredictionMaxIntervalUs, &best_prediction))
                     p = best_prediction;
             }
+            if (gc->EnableAdaptiveModelSelection)
+                npgb_adaptive_model_select(f, gc, FALSE, &p,
+                    dc->PredictionMinIntervalUs, dc->PredictionMaxIntervalUs);
             if (!npgb_double_valid(p) || p <= 0.0) {
                 if (gc->EnableStableTickFallback && f->RxBurstCount == 0) {
                     UINT32 stable_tick = npgb_stable_tick_period(
@@ -3441,6 +3518,9 @@ static VOID WdnpGameBubbleOnPacketPre64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *cor
                         dc->PredictionMaxIntervalUs, &best_prediction))
                     p = best_prediction;
             }
+            if (gc->EnableAdaptiveModelSelection)
+                npgb_adaptive_model_select(f, gc, TRUE, &p,
+                    dc->PredictionMinIntervalUs, dc->PredictionMaxIntervalUs);
             if (!npgb_double_valid(p) || p <= 0.0) {
                 if (gc->EnableStableTickFallback && f->TxBurstCount == 0) {
                     UINT32 stable_tick = npgb_stable_tick_period(
@@ -3827,6 +3907,9 @@ static VOID WdnpGameBubbleOnPacketPre64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *cor
                         dc->PredictionMaxIntervalUs, &best_prediction))
                     p = best_prediction;
             }
+            if (gc->EnableAdaptiveModelSelection)
+                npgb_adaptive_model_select(f, gc, FALSE, &p,
+                    dc->PredictionMinIntervalUs, dc->PredictionMaxIntervalUs);
             if (!npgb_double_valid(p) || p <= 0.0) {
                 if (gc->EnableStableTickFallback && f->RxBurstCount == 0) {
                     UINT32 stable_tick = npgb_stable_tick_period(
