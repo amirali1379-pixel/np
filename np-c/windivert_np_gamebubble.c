@@ -1062,8 +1062,17 @@ static UINT32 npgb_apply_calibration_conf(UINT32 confidence,
     if (gc->EnableWilsonConfidenceCalibration &&
         samples >= gc->CalibrationWilsonMinEffectiveSamples) {
         double p = hit_rate_pct / 100.0;
+        double alpha = (double)(outbound ?
+            gc->OutboundCalibrationEwmaAlphaPermille :
+            gc->InboundCalibrationEwmaAlphaPermille) / 1000.0;
         double n = (double)samples;
         double z = (double)gc->CalibrationWilsonZPermille / 1000.0;
+        /* Effective sample size of an EWMA with fixed alpha:
+         * Neff ~= (2-alpha)/alpha, bounded by observed samples. */
+        if (alpha > 0.0 && alpha <= 1.0) {
+            double neff = (2.0 - alpha) / alpha;
+            if (neff < n) n = neff;
+        }
         double z2 = z * z;
         double denom, center, margin, lower;
         if (p < 0.0) p = 0.0;
@@ -1347,19 +1356,12 @@ static VOID npgb_update_comp_state_locked(WDNP_GAMEBUBBLE *gb,
     else
         gb->LastAggAvgPredErrUs = (UINT32)avg_pred_err_us;
 
-    {
-        BOOL rtt_gate = (gc->RttCompensationThresholdMs == 0u) ||
-            (gb->RttBaselineSamples >= 2u &&
-             npgb_double_valid(gb->RttBaselineEwmaUs) &&
-             gb->RttBaselineEwmaUs >=
-                (double)gc->RttCompensationThresholdMs * 1000.0);
-        bad  = rtt_gate &&
-            ((hr < gc->HighRttHitRateLowPct) ||
-             (avg_pred_err_us > (double)gc->HighRttAggPredErrThresholdUs));
-        good = !rtt_gate ||
-            ((hr >= gc->HighRttHitRateHighPct) &&
-             (avg_pred_err_us < (double)gc->HighRttAggPredErrThresholdUs * 0.5));
-    }
+    /* RttCompensationThresholdMs is documented as reserved in this INI.
+     * Keep it parsed/visible but do not change the existing hit/error state machine. */
+    bad  = (hr < gc->HighRttHitRateLowPct) ||
+           (avg_pred_err_us > (double)gc->HighRttAggPredErrThresholdUs);
+    good = (hr >= gc->HighRttHitRateHighPct) &&
+           (avg_pred_err_us < (double)gc->HighRttAggPredErrThresholdUs * 0.5);
 
     if (!gb->CompensationActive) {
         if (bad) {
@@ -4679,6 +4681,9 @@ char *WdnpGameBubbleStatsJson(WDNP_GAMEBUBBLE *gb)
         "\"tx_empty_polls\":%ld,\"rx_empty_polls\":%ld,"
         "\"tx_spin_max_busy_us\":%ld,\"rx_spin_max_busy_us\":%ld,"
         "\"tx_spin_lead_adjust_us\":%ld,\"rx_spin_lead_adjust_us\":%ld,"
+        "\"spin_poll_diagnostics\":{\"enabled\":%s,\"tx_episodes\":%lld,\"rx_episodes\":%lld,"
+        "\"tx_buckets\":[%lld,%lld,%lld,%lld,%lld,%lld,%lld,%lld],"
+        "\"rx_buckets\":[%lld,%lld,%lld,%lld,%lld,%lld,%lld,%lld]},"
         "\"exec_state_active\":%s,"
         "\"pre_arm_jitter_us\":%.1f,"
         "\"post_arm_jitter_us\":%.1f,"
@@ -4790,6 +4795,25 @@ char *WdnpGameBubbleStatsJson(WDNP_GAMEBUBBLE *gb)
         (long)InterlockedCompareExchange(&gb->RxSpinFbMaxBusyUs, 0, 0),
         (long)InterlockedCompareExchange(&gb->TxSpinFbLeadAdjustUs, 0, 0),
         (long)InterlockedCompareExchange(&gb->RxSpinFbLeadAdjustUs, 0, 0),
+        gb->Cfg->GameBubble.EnableSpinPollDiagnostics ? "true" : "false",
+        (long long)InterlockedCompareExchange64(&gb->TxSpinDiagEpisodes, 0, 0),
+        (long long)InterlockedCompareExchange64(&gb->RxSpinDiagEpisodes, 0, 0),
+        (long long)InterlockedCompareExchange64(&gb->TxSpinDiagBuckets[0], 0, 0),
+        (long long)InterlockedCompareExchange64(&gb->TxSpinDiagBuckets[1], 0, 0),
+        (long long)InterlockedCompareExchange64(&gb->TxSpinDiagBuckets[2], 0, 0),
+        (long long)InterlockedCompareExchange64(&gb->TxSpinDiagBuckets[3], 0, 0),
+        (long long)InterlockedCompareExchange64(&gb->TxSpinDiagBuckets[4], 0, 0),
+        (long long)InterlockedCompareExchange64(&gb->TxSpinDiagBuckets[5], 0, 0),
+        (long long)InterlockedCompareExchange64(&gb->TxSpinDiagBuckets[6], 0, 0),
+        (long long)InterlockedCompareExchange64(&gb->TxSpinDiagBuckets[7], 0, 0),
+        (long long)InterlockedCompareExchange64(&gb->RxSpinDiagBuckets[0], 0, 0),
+        (long long)InterlockedCompareExchange64(&gb->RxSpinDiagBuckets[1], 0, 0),
+        (long long)InterlockedCompareExchange64(&gb->RxSpinDiagBuckets[2], 0, 0),
+        (long long)InterlockedCompareExchange64(&gb->RxSpinDiagBuckets[3], 0, 0),
+        (long long)InterlockedCompareExchange64(&gb->RxSpinDiagBuckets[4], 0, 0),
+        (long long)InterlockedCompareExchange64(&gb->RxSpinDiagBuckets[5], 0, 0),
+        (long long)InterlockedCompareExchange64(&gb->RxSpinDiagBuckets[6], 0, 0),
+        (long long)InterlockedCompareExchange64(&gb->RxSpinDiagBuckets[7], 0, 0),
         gb->ExecutionStateActive ? "true" : "false",
         gb->PreArmJitterUs, gb->PostArmJitterUs, red,
         gb->Cfg->GameBubble.OutboundEnablePredictionCalibration ? "true" : "false",
