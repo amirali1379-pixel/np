@@ -2151,7 +2151,7 @@ BOOL WinDivertNpConfigValidate(WDNP_CONFIG *io)
     if (io->Adaptive.AdaptiveEcnBackoffPct < 5)  io->Adaptive.AdaptiveEcnBackoffPct = 5;
     if (io->Adaptive.AdaptiveEcnBackoffPct > 80) io->Adaptive.AdaptiveEcnBackoffPct = 80;
     if (io->Adaptive.AdaptiveEcnMarkThresholdPct < 0.1) io->Adaptive.AdaptiveEcnMarkThresholdPct = 0.1;
-    if (io->Adaptive.AdaptiveEcnMarkThresholdPct > 100.0) io->Adaptive.AdaptiveEcnMarkThresholdPct = 100.0;
+    if (io->Adaptive.AdaptiveEcnMarkThresholdPct > 50.0) io->Adaptive.AdaptiveEcnMarkThresholdPct = 50.0;
     if (io->Adaptive.AdaptiveAggressiveThreshold < 50)  io->Adaptive.AdaptiveAggressiveThreshold = 50;
     if (io->Adaptive.AdaptiveAggressiveThreshold > 100) io->Adaptive.AdaptiveAggressiveThreshold = 100;
     if (io->Adaptive.AdaptiveHistoryLength < 10)   io->Adaptive.AdaptiveHistoryLength = 10;
@@ -2260,11 +2260,11 @@ BOOL WinDivertNpConfigValidate(WDNP_CONFIG *io)
 
     /* ---------------- EcnEngine ---------------- */
     if (io->Ecn.EchoThresholdPct < 0.1)  io->Ecn.EchoThresholdPct = 0.1;
-    if (io->Ecn.EchoThresholdPct > 100.0) io->Ecn.EchoThresholdPct = 100.0;
+    if (io->Ecn.EchoThresholdPct > 50.0) io->Ecn.EchoThresholdPct = 50.0;
     if (io->Ecn.BackoffPct < 5)  io->Ecn.BackoffPct = 5;
     if (io->Ecn.BackoffPct > 80) io->Ecn.BackoffPct = 80;
     if (io->Ecn.RecoveryPct < 1)  io->Ecn.RecoveryPct = 1;
-    if (io->Ecn.RecoveryPct > 100) io->Ecn.RecoveryPct = 100;
+    if (io->Ecn.RecoveryPct > 50) io->Ecn.RecoveryPct = 50;
     if (io->Ecn.MinBackoffIntervalMs < 10)   io->Ecn.MinBackoffIntervalMs = 10;
     if (io->Ecn.MinBackoffIntervalMs > 2000) io->Ecn.MinBackoffIntervalMs = 2000;
     if (io->Ecn.MaxBackoffPerSec < 1)  io->Ecn.MaxBackoffPerSec = 1;
@@ -2313,7 +2313,7 @@ BOOL WinDivertNpConfigValidate(WDNP_CONFIG *io)
     if (io->Stats.SlowRttMs < 50)   io->Stats.SlowRttMs = 50;
     if (io->Stats.SlowRttMs > 2000) io->Stats.SlowRttMs = 2000;
     if (io->Stats.SlowLossPct < 0.1)  io->Stats.SlowLossPct = 0.1;
-    if (io->Stats.SlowLossPct > 100.0) io->Stats.SlowLossPct = 100.0;
+    if (io->Stats.SlowLossPct > 50.0) io->Stats.SlowLossPct = 50.0;
     if (io->Stats.PrometheusPort < 1024)  io->Stats.PrometheusPort = 1024;
     if (io->Stats.PrometheusPort > 65535) io->Stats.PrometheusPort = 65535;
     if (io->Stats.StatsFilePath[0] == '\0')
@@ -2349,8 +2349,8 @@ BOOL WinDivertNpConfigValidate(WDNP_CONFIG *io)
     if (io->PlpmtudCfg.MaxMtu < io->PlpmtudCfg.BaseMtu)
         io->PlpmtudCfg.MaxMtu = io->PlpmtudCfg.BaseMtu;
     if (io->PlpmtudCfg.MaxMtu > 9000) io->PlpmtudCfg.MaxMtu = 9000;
-    if (io->PlpmtudCfg.TunnelOverheadBytes > 400)
-        io->PlpmtudCfg.TunnelOverheadBytes = 400;
+    if (io->PlpmtudCfg.TunnelOverheadBytes > 200)
+        io->PlpmtudCfg.TunnelOverheadBytes = 200;
 
     if (io->DeadlineCfg.DeadlineGamingMs < 5)   io->DeadlineCfg.DeadlineGamingMs = 5;
     if (io->DeadlineCfg.DeadlineRealtimeMs < 5) io->DeadlineCfg.DeadlineRealtimeMs = 5;
