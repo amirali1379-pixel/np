@@ -2811,6 +2811,8 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
                         dc->PredictionMaxIntervalUs, &best_prediction))
                     p = best_prediction;
             }
+            f->TxHoltPredIntervalUs = holt_p;
+            f->TxFastPredIntervalUs = fast_p;
             if (gc->EnableAdaptiveModelSelection)
                 npgb_adaptive_model_select(f, gc, TRUE, &p,
                     dc->PredictionMinIntervalUs, dc->PredictionMaxIntervalUs);
@@ -3237,6 +3239,8 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
                         dc->PredictionMaxIntervalUs, &best_prediction))
                     p = best_prediction;
             }
+            f->RxHoltPredIntervalUs = holt_p;
+            f->RxFastPredIntervalUs = fast_p;
             if (gc->EnableAdaptiveModelSelection)
                 npgb_adaptive_model_select(f, gc, FALSE, &p,
                     dc->PredictionMinIntervalUs, dc->PredictionMaxIntervalUs);
@@ -3431,6 +3435,12 @@ static VOID WdnpGameBubbleOnPacketPre64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *cor
             FALSE, dc->PredictionMinIntervalUs, dc->PredictionMaxIntervalUs);
         f->TxLastIntervalUs = delta;
         f->TxIntervalObservedAtUs = now_us;
+        if (gc->EnableOutboundTailErrorLead) {
+            double prior = f->TxEnsemblePredIntervalUs;
+            if (prior > 0.0 && npgb_double_valid(prior))
+                npgb_tail_error_record_locked(gb, TRUE,
+                    (UINT64)fabs((double)delta - prior));
+        }
         if (gc->EnablePredictionErrorRecovery && f->TxRecoveryActive)
             npgb_recovery_observe(TRUE, &f->TxRecoveryActive, &f->TxRecoverySamples,
                 f->TxEnsemblePredIntervalUs, delta, gc);
@@ -3833,6 +3843,12 @@ static VOID WdnpGameBubbleOnPacketPre64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *cor
             FALSE, dc->PredictionMinIntervalUs, dc->PredictionMaxIntervalUs);
         npgb_lag_pattern_observe(f, gc, now_us, delta,
             dc->PredictionMinIntervalUs, dc->PredictionMaxIntervalUs);
+        if (gc->EnableInboundTailErrorLead) {
+            double prior = f->RxEnsemblePredIntervalUs;
+            if (prior > 0.0 && npgb_double_valid(prior))
+                npgb_tail_error_record_locked(gb, FALSE,
+                    (UINT64)fabs((double)delta - prior));
+        }
         if (gc->EnablePredictionErrorRecovery && f->RxRecoveryActive)
             npgb_recovery_observe(TRUE, &f->RxRecoveryActive, &f->RxRecoverySamples,
                 f->RxEnsemblePredIntervalUs, delta, gc);
