@@ -209,6 +209,7 @@ WDNP_FRAG_RESULT WdnpFragParseIpv4(const UINT8 *raw, UINT len, WDNP_FRAG_INFO *o
     BOOL mf;
     UINT8 proto;
 
+    if (max_ipv6_ext_headers == 0 || max_ipv6_ext_headers > 64) max_ipv6_ext_headers = 64;
     if (!raw || !out) return WDNP_FRAG_ERR_MALFORMED;
     if (len < 20)     return WDNP_FRAG_ERR_SHORT;
     if ((raw[0] >> 4) != 4) return WDNP_FRAG_ERR_NOT_IP;
@@ -271,7 +272,7 @@ static BOOL npfr_is_ext_header(UINT8 next_header)
     }
 }
 
-WDNP_FRAG_RESULT WdnpFragParseIpv6(const UINT8 *raw, UINT len, WDNP_FRAG_INFO *out)
+WDNP_FRAG_RESULT WdnpFragParseIpv6(const UINT8 *raw, UINT len, UINT32 max_ipv6_ext_headers, WDNP_FRAG_INFO *out)
 {
     UINT8  next_header;
     UINT   cursor;
@@ -291,7 +292,7 @@ WDNP_FRAG_RESULT WdnpFragParseIpv6(const UINT8 *raw, UINT len, WDNP_FRAG_INFO *o
     next_header = raw[6];
     cursor      = 40;
 
-    while (npfr_is_ext_header(next_header) && walk_count < 16) {
+    while (npfr_is_ext_header(next_header) && walk_count < max_ipv6_ext_headers) {
         UINT8 cur_nh;
         UINT  ext_len;
 
@@ -347,7 +348,7 @@ WDNP_FRAG_RESULT WdnpFragParseIpv6(const UINT8 *raw, UINT len, WDNP_FRAG_INFO *o
         walk_count++;
     }
 
-    if (walk_count >= 16) {
+    if (walk_count >= max_ipv6_ext_headers) {
         InterlockedIncrement64(&g_frag_stats.TotalIpv6ExtTooMany);
         return WDNP_FRAG_ERR_TOO_MANY;
     }
@@ -375,12 +376,13 @@ WDNP_FRAG_RESULT WdnpFragParseIpv6(const UINT8 *raw, UINT len, WDNP_FRAG_INFO *o
     return WDNP_FRAG_OK;
 }
 
-WDNP_FRAG_RESULT WdnpFragParse(const UINT8 *raw, UINT len, WDNP_FRAG_INFO *out)
+WDNP_FRAG_RESULT WdnpFragParse(const UINT8 *raw, UINT len, UINT32 max_ipv6_ext_headers, WDNP_FRAG_INFO *out)
 {
+    if (max_ipv6_ext_headers == 0 || max_ipv6_ext_headers > 64) max_ipv6_ext_headers = 64;
     if (!raw || len < 1 || !out) return WDNP_FRAG_ERR_MALFORMED;
     switch ((raw[0] >> 4) & 0x0F) {
     case 4: return WdnpFragParseIpv4(raw, len, out);
-    case 6: return WdnpFragParseIpv6(raw, len, out);
+    case 6: return WdnpFragParseIpv6(raw, len, max_ipv6_ext_headers, out);
     default: return WDNP_FRAG_ERR_NOT_IP;
     }
 }
