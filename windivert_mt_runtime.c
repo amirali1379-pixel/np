@@ -847,6 +847,12 @@ DWORD WINAPI wdmt_reader_thread(LPVOID param)
             UINT32 spin_episode_empty_polls = 0;
             UINT64 spin_episode_start_us = 0;
             UINT32 spin_limit_us = WinDivertNpGameBubbleGetSpinEpisodeMaxUs(TRUE);
+            UINT32 configured_spin_limit_us = WinDivertNpGameBubbleGetSpinPollMaxDurationUs();
+            UINT32 spin_max_iter = WinDivertNpGameBubbleGetSpinPollMaxIter();
+            UINT32 spin_episode_iterations = 0;
+            if (configured_spin_limit_us != 0 &&
+                (spin_limit_us == 0 || configured_spin_limit_us < spin_limit_us))
+                spin_limit_us = configured_spin_limit_us;
             BOOL spin_cap_latched = FALSE;
             LONG spin_priority = spin_episode_priority;
             LONG spin_previous_priority = THREAD_PRIORITY_ERROR_RETURN;
@@ -891,9 +897,10 @@ DWORD WINAPI wdmt_reader_thread(LPVOID param)
                     } else if (spin_cap_latched) {
                         spin_now = FALSE;
                         wait_ms = 1;
-                    } else if (spin_limit_us != 0 && spin_episode_active &&
-                               now_us >= spin_episode_start_us &&
-                               (now_us - spin_episode_start_us) > spin_limit_us) {
+                    } else if (spin_episode_active &&
+                               ((spin_limit_us != 0 && now_us >= spin_episode_start_us &&
+                                 (now_us - spin_episode_start_us) >= spin_limit_us) ||
+                                spin_episode_iterations >= spin_max_iter)) {
                         spin_cap_latched = TRUE;
                         spin_now = FALSE;
                         wait_ms = 1;
@@ -911,6 +918,7 @@ DWORD WINAPI wdmt_reader_thread(LPVOID param)
                         spin_episode_active = TRUE;
                         spin_episode_start_us = now_us;
                         spin_episode_empty_polls = 0;
+                        spin_episode_iterations = 0;
                     } else if (!spin_now && spin_episode_active) {
                         UINT64 elapsed_us = (now_us >= spin_episode_start_us) ?
                                             now_us - spin_episode_start_us : 0;
@@ -924,7 +932,9 @@ DWORD WINAPI wdmt_reader_thread(LPVOID param)
                             spin_priority_changed = FALSE;
                         }
                     }
-                    wr = WaitForSingleObject(spin_event, wait_ms);
+                    if (spin_now && spin_episode_iterations < 0xFFFFFFFFu)
+                        spin_episode_iterations++;
+                                        wr = WaitForSingleObject(spin_event, wait_ms);
                     if (wr == WAIT_TIMEOUT) {
                         if (spin_now) {
                             if (spin_episode_empty_polls < 0xFFFFFFFFu)

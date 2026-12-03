@@ -1205,6 +1205,26 @@ UINT32 WinDivertNpGameBubbleGetSpinEpisodeMaxUs(BOOL outbound)
     return limit_us;
 }
 
+/* Read the GameBubble hard spin limits under the NP lifecycle guard.
+ * A zero duration means unlimited; the iteration cap is always positive. */
+UINT32 WinDivertNpGameBubbleGetSpinPollMaxIter(VOID)
+{
+    UINT32 value = 8000u;
+    if (!NpEnterCoreCall()) return value;
+    value = g_np_core.Cfg.GameBubble.SpinPollMaxIter;
+    NpLeaveCoreCall();
+    return value ? value : 1u;
+}
+
+UINT32 WinDivertNpGameBubbleGetSpinPollMaxDurationUs(VOID)
+{
+    UINT32 value = 0;
+    if (!NpEnterCoreCall()) return 0;
+    value = g_np_core.Cfg.GameBubble.SpinPollMaxDurationUs;
+    NpLeaveCoreCall();
+    return value;
+}
+
 /* Zero preserves the current thread priority; callers restore the captured
  * priority when the corresponding spin episode ends. */
 LONG WinDivertNpGameBubbleGetSpinEpisodePriority(VOID)

@@ -1526,6 +1526,12 @@ static DWORD WINAPI rly_thread_in(LPVOID param)
     UINT64 spin_episode_start_us = 0;
     UINT32 spin_episode_empty_polls = 0;
     UINT32 spin_limit_us = WinDivertNpGameBubbleGetSpinEpisodeMaxUs(FALSE);
+    UINT32 configured_spin_limit_us = WinDivertNpGameBubbleGetSpinPollMaxDurationUs();
+    UINT32 spin_max_iter = WinDivertNpGameBubbleGetSpinPollMaxIter();
+    UINT32 spin_episode_iterations = 0;
+    if (configured_spin_limit_us != 0 &&
+        (spin_limit_us == 0 || configured_spin_limit_us < spin_limit_us))
+        spin_limit_us = configured_spin_limit_us;
     BOOL spin_cap_latched = FALSE;
     LONG spin_priority = WinDivertNpGameBubbleGetSpinEpisodePriority();
     LONG spin_previous_priority = THREAD_PRIORITY_ERROR_RETURN;
@@ -1604,9 +1610,10 @@ static DWORD WINAPI rly_thread_in(LPVOID param)
                     spin_now = FALSE;
                     wait_ms = 1;
                     spin_active = FALSE;
-                } else if (spin_limit_us != 0 && spin_episode_active &&
-                           now_us >= spin_episode_start_us &&
-                           (now_us - spin_episode_start_us) > spin_limit_us) {
+                } else if (spin_episode_active &&
+                           ((spin_limit_us != 0 && now_us >= spin_episode_start_us &&
+                             (now_us - spin_episode_start_us) >= spin_limit_us) ||
+                            spin_episode_iterations >= spin_max_iter)) {
                     spin_cap_latched = TRUE;
                     spin_now = FALSE;
                     wait_ms = 1;
@@ -1626,6 +1633,7 @@ static DWORD WINAPI rly_thread_in(LPVOID param)
                         spin_episode_active = TRUE;
                         spin_episode_start_us = now_us;
                         spin_episode_empty_polls = 0;
+                        spin_episode_iterations = 0;
                     }
                 } else if (spin_episode_active) {
                     UINT64 elapsed_us = (now_us >= spin_episode_start_us) ?
@@ -1640,6 +1648,8 @@ static DWORD WINAPI rly_thread_in(LPVOID param)
                         spin_priority_changed = FALSE;
                     }
                 }
+                if (spin_active && spin_episode_iterations < 0xFFFFFFFFu)
+                    spin_episode_iterations++;
                 wr = WaitForSingleObject(spin_event, wait_ms);
                 if (wr == WAIT_TIMEOUT) {
                     if (wait_ms == 0) {
