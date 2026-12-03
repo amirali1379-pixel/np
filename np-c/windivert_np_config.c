@@ -2770,12 +2770,12 @@ BOOL WinDivertNpConfigValidate(WDNP_CONFIG *io)
     if (io->GameBubble.Ar2MaxWeightPermille > 1000u) io->GameBubble.Ar2MaxWeightPermille = 1000u;
     if (io->GameBubble.Ar2MinErrorImprovementPermille > 1000u) io->GameBubble.Ar2MinErrorImprovementPermille = 1000u;
     if (io->GameBubble.ModelSelectionMinSamples < 1u) io->GameBubble.ModelSelectionMinSamples = 1u;
-    if (io->GameBubble.ModelSelectionMinSamples > 100000u) io->GameBubble.ModelSelectionMinSamples = 100000u;
+    if (io->GameBubble.ModelSelectionMinSamples > 200000u) io->GameBubble.ModelSelectionMinSamples = 200000u;
     if (io->GameBubble.ModelSelectionMinImprovementPermille > 1000u) io->GameBubble.ModelSelectionMinImprovementPermille = 1000u;
     if (io->GameBubble.ModelSelectionHysteresisSamples < 1u) io->GameBubble.ModelSelectionHysteresisSamples = 1u;
-    if (io->GameBubble.ModelSelectionHysteresisSamples > 1000u) io->GameBubble.ModelSelectionHysteresisSamples = 1000u;
+    if (io->GameBubble.ModelSelectionHysteresisSamples > 2000u) io->GameBubble.ModelSelectionHysteresisSamples = 2000u;
     if (io->GameBubble.EnsembleDisagreementMinModelSamples < 1u) io->GameBubble.EnsembleDisagreementMinModelSamples = 1u;
-    if (io->GameBubble.EnsembleDisagreementMinModelSamples > 100000u) io->GameBubble.EnsembleDisagreementMinModelSamples = 100000u;
+    if (io->GameBubble.EnsembleDisagreementMinModelSamples > 200000u) io->GameBubble.EnsembleDisagreementMinModelSamples = 200000u;
     if (io->GameBubble.EnsembleDisagreementMinSpreadPermille > 1000u) io->GameBubble.EnsembleDisagreementMinSpreadPermille = 1000u;
     if (io->GameBubble.EnsembleDisagreementPenaltyScalePermille > 20000u) io->GameBubble.EnsembleDisagreementPenaltyScalePermille = 20000u;
     if (io->GameBubble.EnsembleDisagreementMaxPenaltyPermille > 1000u) io->GameBubble.EnsembleDisagreementMaxPenaltyPermille = 1000u;
