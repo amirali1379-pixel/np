@@ -2639,7 +2639,7 @@ BOOL WinDivertNpConfigValidate(WDNP_CONFIG *io)
     NPGB_CLAMP_DIR(io->GameBubble.OutboundPreemptWindowUs, 500, 40000, io->GameBubble.PreemptWindowUs);
     NPGB_CLAMP_DIR(io->GameBubble.InboundAdaptiveWindowMinUs, 500, 100000, io->GameBubble.AdaptiveWindowMinUs);
     NPGB_CLAMP_DIR(io->GameBubble.OutboundAdaptiveWindowMinUs, 500, 100000, io->GameBubble.AdaptiveWindowMinUs);
-    NPGB_CLAMP_DIR(io->GameBubble.InboundAdaptiveWindowMaxUs, 500, 100000, io->GameBubble.AdaptiveWindowMaxUs);
+    NPGB_CLAMP_DIR(io->GameBubble.InboundAdaptiveWindowMaxUs, 500, 200000, io->GameBubble.AdaptiveWindowMaxUs);
     NPGB_CLAMP_DIR(io->GameBubble.OutboundAdaptiveWindowMaxUs, 500, 100000, io->GameBubble.AdaptiveWindowMaxUs);
     if (io->GameBubble.InboundAdaptiveWindowMaxUs < io->GameBubble.InboundAdaptiveWindowMinUs)
         io->GameBubble.InboundAdaptiveWindowMaxUs = io->GameBubble.InboundAdaptiveWindowMinUs;
@@ -2687,8 +2687,8 @@ BOOL WinDivertNpConfigValidate(WDNP_CONFIG *io)
     NPGB_CLAMP_DIR(io->GameBubble.OutboundJitterWindowKPermille, 100, 10000, io->GameBubble.JitterWindowKPermille);
     NPGB_CLAMP_DIR(io->GameBubble.InboundJitterWindowFloorUs, 100, 200000, io->GameBubble.JitterWindowFloorUs);
     NPGB_CLAMP_DIR(io->GameBubble.OutboundJitterWindowFloorUs, 100, 200000, io->GameBubble.JitterWindowFloorUs);
-    NPGB_CLAMP_DIR(io->GameBubble.InboundJitterWindowCeilingUs, 1000, 200000, io->GameBubble.JitterWindowCeilingUs);
-    NPGB_CLAMP_DIR(io->GameBubble.OutboundJitterWindowCeilingUs, 1000, 200000, io->GameBubble.JitterWindowCeilingUs);
+    NPGB_CLAMP_DIR(io->GameBubble.InboundJitterWindowCeilingUs, 100, 1000, io->GameBubble.JitterWindowCeilingUs);
+    NPGB_CLAMP_DIR(io->GameBubble.OutboundJitterWindowCeilingUs, 100, 1000, io->GameBubble.JitterWindowCeilingUs);
     if (io->GameBubble.InboundJitterWindowCeilingUs < io->GameBubble.InboundJitterWindowFloorUs)
         io->GameBubble.InboundJitterWindowCeilingUs = io->GameBubble.InboundJitterWindowFloorUs;
     if (io->GameBubble.OutboundJitterWindowCeilingUs < io->GameBubble.OutboundJitterWindowFloorUs)
