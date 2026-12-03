@@ -39,8 +39,8 @@ extern "C" {
 /* Constants                                                     */
 /* ============================================================ */
 
-#define WDNP_RS_MAX_DATA_BLOCKS   16u   /* k */
-#define WDNP_RS_MAX_PARITY_BLOCKS 8u    /* m */
+#define WDNP_RS_MAX_DATA_BLOCKS 32u   /* k */
+#define WDNP_RS_MAX_PARITY_BLOCKS 16u    /* m */
 #define WDNP_RS_MAX_BLOCK_SIZE    1400u /* بایت — اندازه‌ی هر بلوک */
 #define WDNP_RS_MAX_TOTAL         (WDNP_RS_MAX_DATA_BLOCKS + WDNP_RS_MAX_PARITY_BLOCKS)
 
