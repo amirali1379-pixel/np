@@ -109,7 +109,7 @@ typedef struct {
     double        TxEnsemblePredIntervalUs, RxEnsemblePredIntervalUs;
 
     /* Opt-in robust interval history; fixed-size, per direction, no heap. */
-    UINT32        TxRobustHistoryUs[9], RxRobustHistoryUs[9];
+    UINT32        TxRobustHistoryUs[18], RxRobustHistoryUs[18];
     UINT8         TxRobustHistoryCount, TxRobustHistoryNext;
     UINT8         RxRobustHistoryCount, RxRobustHistoryNext;
 
