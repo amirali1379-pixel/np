@@ -2047,7 +2047,6 @@ BOOL WinDivertNpConfigValidate(WDNP_CONFIG *io)
     if (io->GameBubble.SpinFbLeadFloorUs < -2000) io->GameBubble.SpinFbLeadFloorUs = -2000;
     if (io->GameBubble.SpinFbLeadFloorUs > 0) io->GameBubble.SpinFbLeadFloorUs = 0;
     if (io->GameBubble.RttLeadScalePermille > 2000) io->GameBubble.RttLeadScalePermille = 2000;
-    if (io->GameBubble.HighRttExtraLeadUs > 40000) io->GameBubble.HighRttExtraLeadUs = 40000;
     if (io->GameBubble.RttLeadCapUs > 200000) io->GameBubble.RttLeadCapUs = 200000;
     if (io->GameBubble.RttLeadFloorUs > 200000) io->GameBubble.RttLeadFloorUs = 200000;
     if (io->GameBubble.IntervalEwmaAlphaPermille < 10) io->GameBubble.IntervalEwmaAlphaPermille = 10;
