@@ -21,6 +21,67 @@ extern UINT32 WdnpKeyHash(const WDNP_FLOW_KEY *a);
 extern BOOL   WdnpKeyEqual(const WDNP_FLOW_KEY *a, const WDNP_FLOW_KEY *b);
 
 /* Used by the early compensation-cache updater before its definition below. */
+static VOID npgb_tail_error_record_locked(WDNP_GAMEBUBBLE *gb,
+                                               BOOL outbound, UINT64 error_us)
+{
+    UINT32 *ring, *count, *next;
+    UINT32 values[32], n, i, j, value, rank;
+    UINT64 *unused = NULL;
+    volatile LONG64 *published;
+    (VOID)unused;
+    if (!gb) return;
+    if (outbound) {
+        ring = gb->TxTailErrorUs; count = &gb->TxTailErrorCount;
+        next = &gb->TxTailErrorNext; published = &gb->TxTailErrorP90Us;
+    } else {
+        ring = gb->RxTailErrorUs; count = &gb->RxTailErrorCount;
+        next = &gb->RxTailErrorNext; published = &gb->RxTailErrorP90Us;
+    }
+    value = error_us > 0xFFFFFFFFULL ? 0xFFFFFFFFu : (UINT32)error_us;
+    ring[*next] = value;
+    *next = (*next + 1u) % 32u;
+    if (*count < 32u) (*count)++;
+    n = *count;
+    for (i = 0; i < n; i++) values[i] = ring[i];
+    for (i = 1; i < n; i++) {
+        value = values[i]; j = i;
+        while (j > 0 && values[j - 1u] > value) {
+            values[j] = values[j - 1u]; j--;
+        }
+        values[j] = value;
+    }
+    rank = (n * 900u + 999u) / 1000u;
+    if (rank == 0u) rank = 1u;
+    if (rank > n) rank = n;
+    InterlockedExchange64(published, (LONG64)values[rank - 1u]);
+}
+
+static VOID npgb_spin_diag_record(WDNP_GAMEBUBBLE *gb, BOOL outbound,
+                                   UINT32 busy_us)
+{
+    volatile LONG64 *episodes, *buckets;
+    UINT32 bucket;
+    if (!gb || !gb->Cfg || !gb->Cfg->GameBubble.EnableSpinPollDiagnostics)
+        return;
+    if (outbound) {
+        episodes = &gb->TxSpinDiagEpisodes;
+        buckets = gb->TxSpinDiagBuckets;
+    } else {
+        episodes = &gb->RxSpinDiagEpisodes;
+        buckets = gb->RxSpinDiagBuckets;
+    }
+    if (busy_us <= 50u) bucket = 0u;
+    else if (busy_us <= 100u) bucket = 1u;
+    else if (busy_us <= 250u) bucket = 2u;
+    else if (busy_us <= 500u) bucket = 3u;
+    else if (busy_us <= 1000u) bucket = 4u;
+    else if (busy_us <= 2000u) bucket = 5u;
+    else if (busy_us <= 5000u) bucket = 6u;
+    else bucket = 7u;
+    InterlockedIncrement64(episodes);
+    InterlockedIncrement64(&buckets[bucket]);
+}
+
 static VOID npgb_update_comp_state_locked(WDNP_GAMEBUBBLE *gb,
                                            double avg_pred_err_us);
 
@@ -1539,6 +1600,8 @@ BOOL WdnpGameBubbleInit(WDNP_GAMEBUBBLE *gb, WDNP_CONFIG *cfg)
     gb->RxLeadErrorExactUs = 0.0;
     gb->RxLeadErrorFlowIdx = 0xFFFFFFFFu;
     gb->RxLeadErrorCacheValid = FALSE;
+    InterlockedExchange64(&gb->TxTailErrorP90Us, 0);
+    InterlockedExchange64(&gb->RxTailErrorP90Us, 0);
     if (!cfg->GameBubble.EnableInboundSpinPollWasSet) {
         cfg->GameBubble.EnableInboundSpinPoll = cfg->GameBubble.EnableInbound ? TRUE : FALSE;
         WdxControlLogAt(CC_LOG_INFO,
@@ -2124,6 +2187,12 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
         f->TxLastArrivalUs = now_us;
         delta = now_us - prev;
         model_delta = delta;
+        if (gc->EnableInboundTailErrorLead || gc->EnableOutboundTailErrorLead) {
+            double prior = f->TxEnsemblePredIntervalUs;
+            if (prior > 0.0 && npgb_double_valid(prior))
+                npgb_tail_error_record_locked(gb, TRUE,
+                    (UINT64)fabs((double)delta - prior));
+        }
         if (gc->EnablePredictionErrorRecovery && f->TxRecoveryActive)
             npgb_recovery_observe(TRUE, &f->TxRecoveryActive, &f->TxRecoverySamples,
                 f->TxEnsemblePredIntervalUs, delta, gc);
@@ -2532,6 +2601,12 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
         f->RxLastArrivalUs = now_us;
         delta = now_us - prev;
         model_delta = delta;
+        if (gc->EnableInboundTailErrorLead || gc->EnableOutboundTailErrorLead) {
+            double prior = f->RxEnsemblePredIntervalUs;
+            if (prior > 0.0 && npgb_double_valid(prior))
+                npgb_tail_error_record_locked(gb, FALSE,
+                    (UINT64)fabs((double)delta - prior));
+        }
         if (gc->EnablePredictionErrorRecovery && f->RxRecoveryActive)
             npgb_recovery_observe(TRUE, &f->RxRecoveryActive, &f->RxRecoverySamples,
                 f->RxEnsemblePredIntervalUs, delta, gc);
@@ -5061,6 +5136,7 @@ VOID WdnpGameBubbleReportSpinPollEpisodeEx(WDNP_GAMEBUBBLE *gb,
     max_busy_us = gc->SpinPollFeedbackMaxBusyUs;
     step_us = gc->SpinPollFeedbackAdjustStepUs;
 
+    npgb_spin_diag_record(gb, outbound, busy_us);
     total_episodes = npgb_spin_feedback_atomic_increment(episodes);
     if (useful) npgb_spin_feedback_atomic_increment(useful_count);
     npgb_spin_feedback_atomic_add(empty_total, empty_polls);
@@ -5134,6 +5210,13 @@ UINT32 WdnpGameBubbleGetEffectiveLeadUs(WDNP_GAMEBUBBLE *gb, BOOL for_outbound)
     lead_max_us = npgb_get_lead_hard_ceiling_us(gc, for_outbound);
 
     if (for_outbound) {
+        if (gc->EnableOutboundTailErrorLead) {
+            UINT64 tail = (UINT64)InterlockedCompareExchange64(&gb->TxTailErrorP90Us, 0, 0);
+            UINT64 extra = tail * (UINT64)gc->TailErrorLeadScalePermille / 1000ULL;
+            if (extra > gc->TailErrorLeadCapUs) extra = gc->TailErrorLeadCapUs;
+            if (extra + base_lead > lead_max_us) extra = lead_max_us > base_lead ? lead_max_us - base_lead : 0;
+            base_lead += (UINT32)extra;
+        }
         base_lead = gc->OutboundSpinLeadUs;
         if (gc->TxLeadBoostUs > 0) {
             UINT64 b = (UINT64)base_lead + (UINT64)gc->TxLeadBoostUs;
@@ -5171,7 +5254,14 @@ UINT32 WdnpGameBubbleGetEffectiveLeadUs(WDNP_GAMEBUBBLE *gb, BOOL for_outbound)
     else
         err_for_lead = 0.0;
 
-    if (err_for_lead > NPGB_SPIN_LEAD_JITTER_THRESHOLD_US) {
+    if (gc->EnableInboundTailErrorLead) {
+        UINT64 tail = (UINT64)InterlockedCompareExchange64(&gb->RxTailErrorP90Us, 0, 0);
+        UINT64 extra = tail * (UINT64)gc->TailErrorLeadScalePermille / 1000ULL;
+        if (extra > gc->TailErrorLeadCapUs) extra = gc->TailErrorLeadCapUs;
+        if (extra + gc->InboundSpinLeadUs > lead_max_us)
+            extra = lead_max_us > gc->InboundSpinLeadUs ? lead_max_us - gc->InboundSpinLeadUs : 0;
+        base_lead = gc->InboundSpinLeadUs + (UINT32)extra;
+    } else if (err_for_lead > NPGB_SPIN_LEAD_JITTER_THRESHOLD_US) {
         adaptive_lead_us = err_for_lead * 0.5;
         if (adaptive_lead_us < NPGB_SPIN_LEAD_MIN_US)
             adaptive_lead_us = NPGB_SPIN_LEAD_MIN_US;

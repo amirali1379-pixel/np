@@ -195,6 +195,14 @@ typedef struct WDNP_GAMEBUBBLE {
     /* ★ Phase 3 — TX earliest deadline (for OUT-direction spin) */
     UINT64        TxEarliestNextArrivalUs;
     volatile LONG64 TxDeadlinePublishCount, RxDeadlinePublishCount;
+    /* Bounded per-direction recent absolute forecast-error windows. */
+    UINT32 TxTailErrorUs[32], RxTailErrorUs[32];
+    UINT32 TxTailErrorCount, RxTailErrorCount;
+    UINT32 TxTailErrorNext, RxTailErrorNext;
+    volatile LONG64 TxTailErrorP90Us, RxTailErrorP90Us;
+    /* Passive per-direction episode histogram (<=50..>5000us). */
+    volatile LONG64 TxSpinDiagEpisodes, RxSpinDiagEpisodes;
+    volatile LONG64 TxSpinDiagBuckets[8], RxSpinDiagBuckets[8];
 
     /* Max RX prediction error among flows with an eligible RX deadline. */
     volatile LONG64 RxLeadErrorUs;
