@@ -2044,8 +2044,12 @@ BOOL WinDivertNpConfigValidate(WDNP_CONFIG *io)
     if (io->GameBubble.SpinPollFeedbackMaxBusyUs > 200000) io->GameBubble.SpinPollFeedbackMaxBusyUs = 200000;
     if (io->GameBubble.SpinPollFeedbackAdjustStepUs < 1) io->GameBubble.SpinPollFeedbackAdjustStepUs = 1;
     if (io->GameBubble.SpinPollFeedbackAdjustStepUs > 1000) io->GameBubble.SpinPollFeedbackAdjustStepUs = 1000;
-    if (io->GameBubble.SpinFbLeadFloorUs < -2000) io->GameBubble.SpinFbLeadFloorUs = -2000;
+    if (io->GameBubble.SpinFbLeadFloorUs < -4000) io->GameBubble.SpinFbLeadFloorUs = -4000;
     if (io->GameBubble.SpinFbLeadFloorUs > 0) io->GameBubble.SpinFbLeadFloorUs = 0;
+    if (io->GameBubble.RttLeadScalePermille > 2000) io->GameBubble.RttLeadScalePermille = 2000;
+    if (io->GameBubble.HighRttExtraLeadUs > 40000) io->GameBubble.HighRttExtraLeadUs = 40000;
+    if (io->GameBubble.RttLeadCapUs > 200000) io->GameBubble.RttLeadCapUs = 200000;
+    if (io->GameBubble.RttLeadFloorUs > 200000) io->GameBubble.RttLeadFloorUs = 200000;
     if (io->GameBubble.IntervalEwmaAlphaPermille < 10) io->GameBubble.IntervalEwmaAlphaPermille = 10;
     if (io->GameBubble.IntervalEwmaAlphaPermille > 1000) io->GameBubble.IntervalEwmaAlphaPermille = 1000;
     if (io->GameBubble.JitterEwmaAlphaPermille < 10) io->GameBubble.JitterEwmaAlphaPermille = 10;
@@ -2507,10 +2511,10 @@ BOOL WinDivertNpConfigValidate(WDNP_CONFIG *io)
     /* ============================================================ */
     if (io->GameBubble.AdaptiveWindowMinUs < 500)
         io->GameBubble.AdaptiveWindowMinUs = 500;
-    if (io->GameBubble.AdaptiveWindowMinUs > 100000)
-        io->GameBubble.AdaptiveWindowMinUs = 100000;
-    if (io->GameBubble.AdaptiveWindowMaxUs > 100000)
-        io->GameBubble.AdaptiveWindowMaxUs = 100000;
+    if (io->GameBubble.AdaptiveWindowMinUs > 200000)
+        io->GameBubble.AdaptiveWindowMinUs = 200000;
+    if (io->GameBubble.AdaptiveWindowMaxUs > 200000)
+        io->GameBubble.AdaptiveWindowMaxUs = 200000;
     if (io->GameBubble.AdaptiveWindowMaxUs < io->GameBubble.AdaptiveWindowMinUs)
         io->GameBubble.AdaptiveWindowMaxUs = io->GameBubble.AdaptiveWindowMinUs + 1;
     if (io->GameBubble.AdaptiveAdjustIntervalMs < 1000)
@@ -2720,8 +2724,8 @@ BOOL WinDivertNpConfigValidate(WDNP_CONFIG *io)
     NPGB_CLAMP_DIR(io->GameBubble.OutboundBurstMinConsecutiveIntervals, 1, 200, io->GameBubble.BurstMinConsecutiveIntervals);
     NPGB_CLAMP_DIR(io->GameBubble.InboundMinConfidencePct, 0, 100, io->GameBubble.MinConfidencePct);
     NPGB_CLAMP_DIR(io->GameBubble.OutboundMinConfidencePct, 0, 100, io->GameBubble.MinConfidencePct);
-    NPGB_CLAMP_DIR(io->GameBubble.InboundRttLeadScalePermille, 0, 1000, io->GameBubble.RttLeadScalePermille);
-    NPGB_CLAMP_DIR(io->GameBubble.OutboundRttLeadScalePermille, 0, 1000, io->GameBubble.RttLeadScalePermille);
+    NPGB_CLAMP_DIR(io->GameBubble.InboundRttLeadScalePermille, 0, 2000, io->GameBubble.RttLeadScalePermille);
+    NPGB_CLAMP_DIR(io->GameBubble.OutboundRttLeadScalePermille, 0, 2000, io->GameBubble.RttLeadScalePermille);
     NPGB_CLAMP_DIR(io->GameBubble.InboundRttLeadCapUs, 0, 200000, io->GameBubble.RttLeadCapUs);
     NPGB_CLAMP_DIR(io->GameBubble.OutboundRttLeadCapUs, 0, 200000, io->GameBubble.RttLeadCapUs);
     NPGB_CLAMP_DIR(io->GameBubble.InboundRttLeadFloorUs, 0, 200000, io->GameBubble.RttLeadFloorUs);
