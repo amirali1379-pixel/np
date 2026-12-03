@@ -2174,11 +2174,11 @@ BOOL WinDivertNpConfigValidate(WDNP_CONFIG *io)
     if (io->RttTracker.ReorderWindowSeq < 8)   io->RttTracker.ReorderWindowSeq = 8;
     if (io->RttTracker.ReorderWindowSeq > 512) io->RttTracker.ReorderWindowSeq = 512;
     if (io->RttTracker.AggregateEwmaAlpha < 0.001) io->RttTracker.AggregateEwmaAlpha = 0.001;
-    if (io->RttTracker.AggregateEwmaAlpha > 0.5)   io->RttTracker.AggregateEwmaAlpha = 0.5;
+    if (io->RttTracker.AggregateEwmaAlpha > 1.0)   io->RttTracker.AggregateEwmaAlpha = 1.0;
     if (io->RttTracker.JitterEwmaAlpha < 0.01) io->RttTracker.JitterEwmaAlpha = 0.01;
-    if (io->RttTracker.JitterEwmaAlpha > 0.5)  io->RttTracker.JitterEwmaAlpha = 0.5;
+    if (io->RttTracker.JitterEwmaAlpha > 1.0)  io->RttTracker.JitterEwmaAlpha = 1.0;
     if (io->RttTracker.VarianceEwmaAlpha < 0.01) io->RttTracker.VarianceEwmaAlpha = 0.01;
-    if (io->RttTracker.VarianceEwmaAlpha > 0.5)  io->RttTracker.VarianceEwmaAlpha = 0.5;
+    if (io->RttTracker.VarianceEwmaAlpha > 1.0)  io->RttTracker.VarianceEwmaAlpha = 1.0;
     if (io->RttTracker.MaxRttClampMs < 1000)   io->RttTracker.MaxRttClampMs = 1000;
     if (io->RttTracker.MaxRttClampMs > 120000)  io->RttTracker.MaxRttClampMs = 120000;
     if (io->RttTracker.CleanupIdleMs < 10000)  io->RttTracker.CleanupIdleMs = 10000;
