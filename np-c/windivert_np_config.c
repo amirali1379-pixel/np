@@ -2149,9 +2149,9 @@ BOOL WinDivertNpConfigValidate(WDNP_CONFIG *io)
     if (io->Adaptive.AdaptiveDscpInBadNet  > 63) io->Adaptive.AdaptiveDscpInBadNet  = 0;
     if (io->Adaptive.AdaptiveDscpInGoodNet > 63) io->Adaptive.AdaptiveDscpInGoodNet = 0;
     if (io->Adaptive.AdaptiveEcnBackoffPct < 5)  io->Adaptive.AdaptiveEcnBackoffPct = 5;
-    if (io->Adaptive.AdaptiveEcnBackoffPct > 80) io->Adaptive.AdaptiveEcnBackoffPct = 80;
+    if (io->Adaptive.AdaptiveEcnBackoffPct > 100) io->Adaptive.AdaptiveEcnBackoffPct = 100;
     if (io->Adaptive.AdaptiveEcnMarkThresholdPct < 0.1) io->Adaptive.AdaptiveEcnMarkThresholdPct = 0.1;
-    if (io->Adaptive.AdaptiveEcnMarkThresholdPct > 50.0) io->Adaptive.AdaptiveEcnMarkThresholdPct = 50.0;
+    if (io->Adaptive.AdaptiveEcnMarkThresholdPct > 100.0) io->Adaptive.AdaptiveEcnMarkThresholdPct = 100.0;
     if (io->Adaptive.AdaptiveAggressiveThreshold < 50)  io->Adaptive.AdaptiveAggressiveThreshold = 50;
     if (io->Adaptive.AdaptiveAggressiveThreshold > 100) io->Adaptive.AdaptiveAggressiveThreshold = 100;
     if (io->Adaptive.AdaptiveHistoryLength < 10)   io->Adaptive.AdaptiveHistoryLength = 10;
@@ -2197,7 +2197,7 @@ BOOL WinDivertNpConfigValidate(WDNP_CONFIG *io)
     if (io->Process.MaxTrackedProcesses < 64)    io->Process.MaxTrackedProcesses = 64;
     if (io->Process.MaxTrackedProcesses > 8192)  io->Process.MaxTrackedProcesses = 8192;
     if (io->Process.CacheTTLMs < 500)   io->Process.CacheTTLMs = 500;
-    if (io->Process.CacheTTLMs > 60000) io->Process.CacheTTLMs = 60000;
+    if (io->Process.CacheTTLMs > 120000) io->Process.CacheTTLMs = 120000;
     if (io->Process.GamePriority     > 7) io->Process.GamePriority = 7;
     if (io->Process.VoicePriority    > 7) io->Process.VoicePriority = 7;
     if (io->Process.StreamPriority   > 7) io->Process.StreamPriority = 7;
@@ -2211,7 +2211,7 @@ BOOL WinDivertNpConfigValidate(WDNP_CONFIG *io)
     if (io->Deduplication.MaxFlows < 256)     io->Deduplication.MaxFlows = 256;
     if (io->Deduplication.MaxFlows > 32768)   io->Deduplication.MaxFlows = 32768;
     if (io->Deduplication.TTLMs < 1000)       io->Deduplication.TTLMs = 1000;
-    if (io->Deduplication.TTLMs > 300000)     io->Deduplication.TTLMs = 300000;
+    if (io->Deduplication.TTLMs > 600000)     io->Deduplication.TTLMs = 600000;
     if (io->Deduplication.MinWindowSize < 8)  io->Deduplication.MinWindowSize = 8;
     if (io->Deduplication.MaxWindowSize < io->Deduplication.MinWindowSize)
         io->Deduplication.MaxWindowSize = io->Deduplication.MinWindowSize * 2;
@@ -2247,9 +2247,9 @@ BOOL WinDivertNpConfigValidate(WDNP_CONFIG *io)
     if (io->Bbr.CwndGainProbeBw < 1.5)   io->Bbr.CwndGainProbeBw = 1.5;
     if (io->Bbr.CwndGainProbeBw > 6)   io->Bbr.CwndGainProbeBw = 6;
     if (io->Bbr.LossBackoffPct < 10) io->Bbr.LossBackoffPct = 10;
-    if (io->Bbr.LossBackoffPct > 80) io->Bbr.LossBackoffPct = 80;
+    if (io->Bbr.LossBackoffPct > 100) io->Bbr.LossBackoffPct = 100;
     if (io->Bbr.EcnBackoffPct < 5)   io->Bbr.EcnBackoffPct = 5;
-    if (io->Bbr.EcnBackoffPct > 60)  io->Bbr.EcnBackoffPct = 60;
+    if (io->Bbr.EcnBackoffPct > 100)  io->Bbr.EcnBackoffPct = 100;
     if (io->Bbr.SendQuantumBytes < 500)   io->Bbr.SendQuantumBytes = 500;
     if (io->Bbr.SendQuantumBytes > 30000) io->Bbr.SendQuantumBytes = 30000;
     if (io->Bbr.MinPacingRateBps < 1000)  io->Bbr.MinPacingRateBps = 1000;
@@ -2260,11 +2260,11 @@ BOOL WinDivertNpConfigValidate(WDNP_CONFIG *io)
 
     /* ---------------- EcnEngine ---------------- */
     if (io->Ecn.EchoThresholdPct < 0.1)  io->Ecn.EchoThresholdPct = 0.1;
-    if (io->Ecn.EchoThresholdPct > 50.0) io->Ecn.EchoThresholdPct = 50.0;
+    if (io->Ecn.EchoThresholdPct > 100.0) io->Ecn.EchoThresholdPct = 100.0;
     if (io->Ecn.BackoffPct < 5)  io->Ecn.BackoffPct = 5;
-    if (io->Ecn.BackoffPct > 80) io->Ecn.BackoffPct = 80;
+    if (io->Ecn.BackoffPct > 100) io->Ecn.BackoffPct = 100;
     if (io->Ecn.RecoveryPct < 1)  io->Ecn.RecoveryPct = 1;
-    if (io->Ecn.RecoveryPct > 50) io->Ecn.RecoveryPct = 50;
+    if (io->Ecn.RecoveryPct > 100) io->Ecn.RecoveryPct = 100;
     if (io->Ecn.MinBackoffIntervalMs < 10)   io->Ecn.MinBackoffIntervalMs = 10;
     if (io->Ecn.MinBackoffIntervalMs > 2000) io->Ecn.MinBackoffIntervalMs = 2000;
     if (io->Ecn.MaxBackoffPerSec < 1)  io->Ecn.MaxBackoffPerSec = 1;
@@ -2313,7 +2313,7 @@ BOOL WinDivertNpConfigValidate(WDNP_CONFIG *io)
     if (io->Stats.SlowRttMs < 50)   io->Stats.SlowRttMs = 50;
     if (io->Stats.SlowRttMs > 2000) io->Stats.SlowRttMs = 2000;
     if (io->Stats.SlowLossPct < 0.1)  io->Stats.SlowLossPct = 0.1;
-    if (io->Stats.SlowLossPct > 50.0) io->Stats.SlowLossPct = 50.0;
+    if (io->Stats.SlowLossPct > 100.0) io->Stats.SlowLossPct = 100.0;
     if (io->Stats.PrometheusPort < 1024)  io->Stats.PrometheusPort = 1024;
     if (io->Stats.PrometheusPort > 65535) io->Stats.PrometheusPort = 65535;
     if (io->Stats.StatsFilePath[0] == '\0')
@@ -2349,8 +2349,8 @@ BOOL WinDivertNpConfigValidate(WDNP_CONFIG *io)
     if (io->PlpmtudCfg.MaxMtu < io->PlpmtudCfg.BaseMtu)
         io->PlpmtudCfg.MaxMtu = io->PlpmtudCfg.BaseMtu;
     if (io->PlpmtudCfg.MaxMtu > 9000) io->PlpmtudCfg.MaxMtu = 9000;
-    if (io->PlpmtudCfg.TunnelOverheadBytes > 200)
-        io->PlpmtudCfg.TunnelOverheadBytes = 200;
+    if (io->PlpmtudCfg.TunnelOverheadBytes > 400)
+        io->PlpmtudCfg.TunnelOverheadBytes = 400;
 
     if (io->DeadlineCfg.DeadlineGamingMs < 5)   io->DeadlineCfg.DeadlineGamingMs = 5;
     if (io->DeadlineCfg.DeadlineRealtimeMs < 5) io->DeadlineCfg.DeadlineRealtimeMs = 5;
@@ -2360,8 +2360,8 @@ BOOL WinDivertNpConfigValidate(WDNP_CONFIG *io)
 
     if (io->FairnessCfg.ThrottleThresholdPct < 100)
         io->FairnessCfg.ThrottleThresholdPct = 100;
-    if (io->FairnessCfg.ThrottleThresholdPct > 500)
-        io->FairnessCfg.ThrottleThresholdPct = 500;
+    if (io->FairnessCfg.ThrottleThresholdPct > 1000)
+        io->FairnessCfg.ThrottleThresholdPct = 1000;
     if (io->FairnessCfg.BoostThresholdPct < 5)
         io->FairnessCfg.BoostThresholdPct = 5;
 
@@ -2427,13 +2427,13 @@ BOOL WinDivertNpConfigValidate(WDNP_CONFIG *io)
     if (io->CircuitBreakerCfg.CriticalThresholdPps < io->CircuitBreakerCfg.HighThresholdPps)
         io->CircuitBreakerCfg.CriticalThresholdPps = io->CircuitBreakerCfg.HighThresholdPps * 2;
     if (io->CircuitBreakerCfg.ElevatedCpuPct < 30) io->CircuitBreakerCfg.ElevatedCpuPct = 30;
-    if (io->CircuitBreakerCfg.ElevatedCpuPct > 90) io->CircuitBreakerCfg.ElevatedCpuPct = 90;
+    if (io->CircuitBreakerCfg.ElevatedCpuPct > 100) io->CircuitBreakerCfg.ElevatedCpuPct = 100;
     if (io->CircuitBreakerCfg.HighCpuPct < io->CircuitBreakerCfg.ElevatedCpuPct + 5)
         io->CircuitBreakerCfg.HighCpuPct = io->CircuitBreakerCfg.ElevatedCpuPct + 5;
-    if (io->CircuitBreakerCfg.HighCpuPct > 95) io->CircuitBreakerCfg.HighCpuPct = 95;
+    if (io->CircuitBreakerCfg.HighCpuPct > 100) io->CircuitBreakerCfg.HighCpuPct = 100;
     if (io->CircuitBreakerCfg.CriticalCpuPct < io->CircuitBreakerCfg.HighCpuPct + 3)
         io->CircuitBreakerCfg.CriticalCpuPct = io->CircuitBreakerCfg.HighCpuPct + 3;
-    if (io->CircuitBreakerCfg.CriticalCpuPct > 99) io->CircuitBreakerCfg.CriticalCpuPct = 99;
+    if (io->CircuitBreakerCfg.CriticalCpuPct > 100) io->CircuitBreakerCfg.CriticalCpuPct = 100;
     if (io->CircuitBreakerCfg.HysteresisMs < 500) io->CircuitBreakerCfg.HysteresisMs = 500;
     if (io->CircuitBreakerCfg.HysteresisMs > 60000) io->CircuitBreakerCfg.HysteresisMs = 60000;
 
