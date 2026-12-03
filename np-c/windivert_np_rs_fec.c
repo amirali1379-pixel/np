@@ -102,10 +102,10 @@ static VOID nprs_mat_mul(UINT8 *y, const UINT8 *a, UINT32 rows,
 /* معکوس ماتریس n x n (Gauss-Jordan) */
 static BOOL nprs_mat_inv(UINT8 *in_out, UINT32 n)
 {
-    UINT8 aug[32 * 64];   /* n<=32, 2n<=64 */
+    UINT8 aug[48 * 96];   /* n<=48, 2n<=96 */
     UINT32 i, j, k;
 
-    if (n > 32) return FALSE;
+    if (n > 48) return FALSE;
 
     /* ساخت augmented matrix [A | I] */
     for (i = 0; i < n; i++) {
