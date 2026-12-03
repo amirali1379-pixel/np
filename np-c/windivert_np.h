@@ -243,6 +243,7 @@ UINT32 WinDivertNpGameBubbleGetSpinWaitMsOutbound(UINT64 now_us);
 UINT32 WinDivertNpGameBubbleGetSpinEpisodeMaxUs(BOOL outbound);
 UINT32 WinDivertNpGameBubbleGetSpinPollMaxIter(VOID);
 UINT32 WinDivertNpGameBubbleGetSpinPollMaxDurationUs(VOID);
+BOOL WinDivertNpGameBubbleGetSpinPollCpuBudget(UINT32 *budget_us, UINT32 *window_ms);
 LONG   WinDivertNpGameBubbleGetSpinEpisodePriority(VOID);
 BOOL   WinDivertNpGameBubbleGetSpinUsefulDeferred(VOID);
 VOID WinDivertNpGameBubbleReportSpinPollEpisodeEx(

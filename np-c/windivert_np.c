@@ -1201,6 +1201,13 @@ UINT32 WinDivertNpGameBubbleGetSpinEpisodeMaxUs(BOOL outbound)
     (VOID)outbound; /* Reserved for future direction-specific limits. */
     if (!NpEnterCoreCall()) return 0;
     limit_us = g_np_core.Cfg.GameBubble.SpinEpisodeMaxUs;
+    if (g_np_core.Cfg.GameBubble.EnableAdaptiveSpinPollDuration) {
+        LONG adaptive = outbound ?
+            InterlockedCompareExchange(&g_np_core.GameBubble.TxAdaptiveSpinDurationUs, 0, 0) :
+            InterlockedCompareExchange(&g_np_core.GameBubble.RxAdaptiveSpinDurationUs, 0, 0);
+        if (adaptive > 0 && (limit_us == 0 || (UINT32)adaptive < limit_us))
+            limit_us = (UINT32)adaptive;
+    }
     NpLeaveCoreCall();
     return limit_us;
 }
@@ -1227,6 +1234,19 @@ UINT32 WinDivertNpGameBubbleGetSpinPollMaxDurationUs(VOID)
 
 /* Zero preserves the current thread priority; callers restore the captured
  * priority when the corresponding spin episode ends. */
+BOOL WinDivertNpGameBubbleGetSpinPollCpuBudget(UINT32 *budget_us, UINT32 *window_ms)
+{
+    BOOL enabled = FALSE;
+    if (budget_us) *budget_us = 0;
+    if (window_ms) *window_ms = 1000;
+    if (!NpEnterCoreCall()) return FALSE;
+    enabled = g_np_core.Cfg.GameBubble.EnableSpinPollCpuBudget;
+    if (budget_us) *budget_us = g_np_core.Cfg.GameBubble.SpinPollCpuBudgetUsPerWindow;
+    if (window_ms) *window_ms = g_np_core.Cfg.GameBubble.SpinPollCpuBudgetWindowMs;
+    NpLeaveCoreCall();
+    return enabled;
+}
+
 LONG WinDivertNpGameBubbleGetSpinEpisodePriority(VOID)
 {
     LONG priority = 0;

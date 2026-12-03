@@ -205,6 +205,7 @@ typedef struct WDNP_GAMEBUBBLE {
     volatile LONG64 TxTailErrorP90Us, RxTailErrorP90Us;
     /* Passive per-direction episode histogram (<=50..>5000us). */
     volatile LONG64 TxSpinDiagEpisodes, RxSpinDiagEpisodes;
+    volatile LONG TxAdaptiveSpinDurationUs, RxAdaptiveSpinDurationUs;
     volatile LONG64 TxSpinDiagBuckets[8], RxSpinDiagBuckets[8];
 
     /* Max RX prediction error among flows with an eligible RX deadline. */

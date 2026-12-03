@@ -1602,6 +1602,10 @@ BOOL WdnpGameBubbleInit(WDNP_GAMEBUBBLE *gb, WDNP_CONFIG *cfg)
     gb->RxLeadErrorExactUs = 0.0;
     gb->RxLeadErrorFlowIdx = 0xFFFFFFFFu;
     gb->RxLeadErrorCacheValid = FALSE;
+    InterlockedExchange(&gb->TxAdaptiveSpinDurationUs,
+        (LONG)cfg->GameBubble.SpinPollDurationMinUs);
+    InterlockedExchange(&gb->RxAdaptiveSpinDurationUs,
+        (LONG)cfg->GameBubble.SpinPollDurationMinUs);
     InterlockedExchange64(&gb->TxTailErrorP90Us, 0);
     InterlockedExchange64(&gb->RxTailErrorP90Us, 0);
     if (!cfg->GameBubble.EnableInboundSpinPollWasSet) {
@@ -5245,6 +5249,22 @@ VOID WdnpGameBubbleReportSpinPollEpisodeEx(WDNP_GAMEBUBBLE *gb,
 
     npgb_spin_diag_record(gb, outbound, busy_us);
     total_episodes = npgb_spin_feedback_atomic_increment(episodes);
+    if (gc->EnableAdaptiveSpinPollDuration &&
+        (UINT32)total_episodes >= gc->SpinPollDurationMinEpisodes) {
+        volatile LONG *duration = outbound ?
+            &gb->TxAdaptiveSpinDurationUs : &gb->RxAdaptiveSpinDurationUs;
+        LONG current = InterlockedCompareExchange(duration, 0, 0);
+        LONG next = current;
+        BOOL shrink = (!useful && empty_polls != 0) ||
+                      (busy_us >= (UINT32)(current > 0 ? current : 1));
+        if (useful && !shrink) next += (LONG)gc->SpinPollDurationAdjustStepUs;
+        else if (shrink) next -= (LONG)gc->SpinPollDurationAdjustStepUs;
+        if (next < (LONG)gc->SpinPollDurationMinUs)
+            next = (LONG)gc->SpinPollDurationMinUs;
+        if (next > (LONG)gc->SpinPollDurationMaxUs)
+            next = (LONG)gc->SpinPollDurationMaxUs;
+        InterlockedExchange(duration, next);
+    }
     if (useful) npgb_spin_feedback_atomic_increment(useful_count);
     npgb_spin_feedback_atomic_add(empty_total, empty_polls);
     npgb_spin_feedback_atomic_max(max_busy, busy_us);
