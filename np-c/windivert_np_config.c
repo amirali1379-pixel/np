@@ -2294,13 +2294,13 @@ BOOL WinDivertNpConfigValidate(WDNP_CONFIG *io)
         if ((b & (b - 1)) != 0) io->Queue.FlowHashBuckets = 4096;
     }
     if (io->Queue.WeightGames  < 1) io->Queue.WeightGames  = 1;
-    if (io->Queue.WeightGames  > 16) io->Queue.WeightGames  = 16;
+    if (io->Queue.WeightGames  > 32) io->Queue.WeightGames  = 32;
     if (io->Queue.WeightVoice  < 1) io->Queue.WeightVoice  = 1;
-    if (io->Queue.WeightVoice  > 16) io->Queue.WeightVoice  = 16;
+    if (io->Queue.WeightVoice  > 32) io->Queue.WeightVoice  = 32;
     if (io->Queue.WeightStream < 1) io->Queue.WeightStream = 1;
-    if (io->Queue.WeightStream > 16) io->Queue.WeightStream = 16;
+    if (io->Queue.WeightStream > 32) io->Queue.WeightStream = 32;
     if (io->Queue.WeightBulk   < 1) io->Queue.WeightBulk   = 1;
-    if (io->Queue.WeightBulk   > 16) io->Queue.WeightBulk   = 16;
+    if (io->Queue.WeightBulk   > 32) io->Queue.WeightBulk   = 32;
     if (io->Queue.BurstAbsorbBytes < 1000)   io->Queue.BurstAbsorbBytes = 1000;
     if (io->Queue.BurstAbsorbBytes > 200000) io->Queue.BurstAbsorbBytes = 200000;
 
