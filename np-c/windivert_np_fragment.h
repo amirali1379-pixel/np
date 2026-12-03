@@ -48,8 +48,8 @@ typedef enum {
 } WDNP_FRAG_RESULT;
 
 WDNP_FRAG_RESULT WdnpFragParseIpv4(const UINT8 *raw, UINT len, WDNP_FRAG_INFO *out);
-WDNP_FRAG_RESULT WdnpFragParseIpv6(const UINT8 *raw, UINT len, WDNP_FRAG_INFO *out);
-WDNP_FRAG_RESULT WdnpFragParse(const UINT8 *raw, UINT len, WDNP_FRAG_INFO *out);
+WDNP_FRAG_RESULT WdnpFragParseIpv6(const UINT8 *raw, UINT len, UINT32 max_ipv6_ext_headers, WDNP_FRAG_INFO *out);
+WDNP_FRAG_RESULT WdnpFragParse(const UINT8 *raw, UINT len, UINT32 max_ipv6_ext_headers, WDNP_FRAG_INFO *out);
 BOOL WdnpFragIsFragment(const UINT8 *raw, UINT len);
 BOOL WdnpFragReadL4Ports(const UINT8 *raw, UINT len, const WDNP_FRAG_INFO *info, UINT16 *out_src_port, UINT16 *out_dst_port);
 
