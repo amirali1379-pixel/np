@@ -72,6 +72,9 @@ typedef struct {
     double        TxHoltPredErrEwmaUs, RxHoltPredErrEwmaUs;
     double        TxFastPredErrEwmaUs, RxFastPredErrEwmaUs;
     UINT32        TxFastSamples, RxFastSamples;
+    /* Consecutive post-change-point predictions that have re-entered tolerance. */
+    UINT32        TxRecoverySamples, RxRecoverySamples;
+    BOOL          TxRecoveryActive, RxRecoveryActive;
     UINT32        TxHoltErrSamples, RxHoltErrSamples;
     UINT32        TxFastErrSamples, RxFastErrSamples;
 

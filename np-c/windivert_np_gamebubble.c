@@ -152,6 +152,13 @@ static VOID npgb_get_direction_cfg(const WDNP_CFG_GAME_BUBBLE *gc,
         dc->LongTimescaleRawCadence = TRUE;
         dc->LongTimescaleIdleReseedBound = TRUE;
     }
+    /* Global interval bounds are an additional hard clamp on both directions. */
+    if (gc->MinIntervalUs != 0 && dc->PredictionMinIntervalUs < gc->MinIntervalUs)
+        dc->PredictionMinIntervalUs = gc->MinIntervalUs;
+    if (gc->MaxIntervalUs != 0 && dc->PredictionMaxIntervalUs > gc->MaxIntervalUs)
+        dc->PredictionMaxIntervalUs = gc->MaxIntervalUs;
+    if (dc->PredictionMaxIntervalUs < dc->PredictionMinIntervalUs)
+        dc->PredictionMaxIntervalUs = dc->PredictionMinIntervalUs;
 }
 
 /* Fixed estimator safeguards; deliberately not new config keys. */
@@ -991,9 +998,51 @@ static UINT32 npgb_apply_calibration_conf(UINT32 confidence,
     if (samples < min_samples ||
         !npgb_double_valid(hit_rate_pct) || hit_rate_pct <= 0.0)
         return 0;
+    if (gc->EnableWilsonConfidenceCalibration &&
+        samples >= gc->CalibrationWilsonMinEffectiveSamples) {
+        double p = hit_rate_pct / 100.0;
+        double n = (double)samples;
+        double z = (double)gc->CalibrationWilsonZPermille / 1000.0;
+        double z2 = z * z;
+        double denom, center, margin, lower;
+        if (p < 0.0) p = 0.0;
+        if (p > 1.0) p = 1.0;
+        if (n < 1.0) n = 1.0;
+        denom = 1.0 + z2 / n;
+        center = p + z2 / (2.0 * n);
+        margin = z * sqrt((p * (1.0 - p) / n) +
+                          (z2 / (4.0 * n * n)));
+        lower = (center - margin) / denom;
+        if (!npgb_double_valid(lower) || lower < 0.0) lower = 0.0;
+        if (lower > 1.0) lower = 1.0;
+        hit_rate_pct = lower * 100.0;
+    }
     if (hit_rate_pct < (double)confidence)
         return (UINT32)hit_rate_pct;
     return confidence;
+}
+
+/* A confirmed change-point keeps confidence capped until consecutive
+ * subsequent intervals agree with the new-regime forecast. */
+static VOID npgb_recovery_observe(BOOL enabled, BOOL *active, UINT32 *samples,
+                                  double predicted_us, UINT64 actual_us,
+                                  const WDNP_CFG_GAME_BUBBLE *gc)
+{
+    double tolerance, relative;
+    if (!enabled || !active || !samples || !gc || !*active) return;
+    if (!npgb_double_valid(predicted_us) || predicted_us <= 0.0) {
+        *samples = 0;
+        return;
+    }
+    tolerance = (double)gc->RecoveryErrorThresholdUs;
+    relative = predicted_us * (double)gc->RecoveryErrorTolerancePermille / 1000.0;
+    if (relative > tolerance) tolerance = relative;
+    if (fabs((double)actual_us - predicted_us) <= tolerance) {
+        if (*samples < 0xFFFFFFFFu) (*samples)++;
+        if (*samples >= gc->RecoveryWarmupSamples) *active = FALSE;
+    } else {
+        *samples = 0;
+    }
 }
 
 /* Detect a sustained same-direction interval shift using configured
@@ -1237,10 +1286,19 @@ static VOID npgb_update_comp_state_locked(WDNP_GAMEBUBBLE *gb,
     else
         gb->LastAggAvgPredErrUs = (UINT32)avg_pred_err_us;
 
-    bad  = (hr < gc->HighRttHitRateLowPct) ||
-           (avg_pred_err_us > (double)gc->HighRttAggPredErrThresholdUs);
-    good = (hr >= gc->HighRttHitRateHighPct) &&
-           (avg_pred_err_us < (double)gc->HighRttAggPredErrThresholdUs * 0.5);
+    {
+        BOOL rtt_gate = (gc->RttCompensationThresholdMs == 0u) ||
+            (gb->RttBaselineSamples >= 2u &&
+             npgb_double_valid(gb->RttBaselineEwmaUs) &&
+             gb->RttBaselineEwmaUs >=
+                (double)gc->RttCompensationThresholdMs * 1000.0);
+        bad  = rtt_gate &&
+            ((hr < gc->HighRttHitRateLowPct) ||
+             (avg_pred_err_us > (double)gc->HighRttAggPredErrThresholdUs));
+        good = !rtt_gate ||
+            ((hr >= gc->HighRttHitRateHighPct) &&
+             (avg_pred_err_us < (double)gc->HighRttAggPredErrThresholdUs * 0.5));
+    }
 
     if (!gb->CompensationActive) {
         if (bad) {
@@ -1693,6 +1751,52 @@ static VOID npgb_publish_flow_deadline_locked(WDNP_GAMEBUBBLE *gb,
         npgb_recompute_deadline_caches_locked(gb);
 }
 
+/* Confidence-only guard: eligible model forecasts may disagree without
+ * changing the selected prediction or its deadline. */
+static UINT32 npgb_apply_disagreement_guard(UINT32 confidence,
+                                             const WDNP_GB_FLOW *f,
+                                             const WDNP_CFG_GAME_BUBBLE *gc,
+                                             BOOL outbound)
+{
+    double values[4], min_v = DBL_MAX, max_v = 0.0, mean = 0.0, spread;
+    UINT32 n = 0, i, penalty;
+    if (!gc || !f || !gc->EnableEnsembleDisagreementGuard || confidence == 0)
+        return confidence;
+#define NPGB_ADD_MODEL(v, ok) do { \
+    if ((ok) && npgb_double_valid(v) && (v) > 0.0) values[n++] = (v); \
+} while (0)
+    if (outbound) {
+        NPGB_ADD_MODEL(f->TxHoltPredIntervalUs, f->TxHoltErrSamples >= gc->EnsembleDisagreementMinModelSamples);
+        NPGB_ADD_MODEL(f->TxFastPredIntervalUs, f->TxFastErrSamples >= gc->EnsembleDisagreementMinModelSamples);
+        NPGB_ADD_MODEL(f->TxLongPredIntervalUs, f->TxLongErrSamples >= gc->EnsembleDisagreementMinModelSamples);
+        NPGB_ADD_MODEL(f->TxPllPredIntervalUs, f->TxPllErrSamples >= gc->EnsembleDisagreementMinModelSamples);
+    } else {
+        NPGB_ADD_MODEL(f->RxHoltPredIntervalUs, f->RxHoltErrSamples >= gc->EnsembleDisagreementMinModelSamples);
+        NPGB_ADD_MODEL(f->RxFastPredIntervalUs, f->RxFastErrSamples >= gc->EnsembleDisagreementMinModelSamples);
+        NPGB_ADD_MODEL(f->RxLongPredIntervalUs, f->RxLongErrSamples >= gc->EnsembleDisagreementMinModelSamples);
+        NPGB_ADD_MODEL(f->RxPllPredIntervalUs, f->RxPllErrSamples >= gc->EnsembleDisagreementMinModelSamples);
+    }
+#undef NPGB_ADD_MODEL
+    if (n < 2u) return confidence;
+    for (i = 0; i < n; i++) {
+        if (values[i] < min_v) min_v = values[i];
+        if (values[i] > max_v) max_v = values[i];
+        mean += values[i];
+    }
+    mean /= (double)n;
+    if (mean <= 0.0 || !npgb_double_valid(mean)) return confidence;
+    spread = (max_v - min_v) / mean * 1000.0;
+    if (!npgb_double_valid(spread) ||
+        spread < (double)gc->EnsembleDisagreementMinSpreadPermille)
+        return confidence;
+    penalty = (UINT32)(spread *
+        (double)gc->EnsembleDisagreementPenaltyScalePermille / 1000.0);
+    if (penalty > gc->EnsembleDisagreementMaxPenaltyPermille)
+        penalty = gc->EnsembleDisagreementMaxPenaltyPermille;
+    if (penalty > 1000u) penalty = 1000u;
+    return (confidence * (1000u - penalty)) / 1000u;
+}
+
 static VOID npgb_update_flow_schedule_locked(WDNP_GAMEBUBBLE *gb,
                                                WDNP_GB_FLOW *f,
                                                BOOL outbound)
@@ -1724,6 +1828,11 @@ static VOID npgb_update_flow_schedule_locked(WDNP_GAMEBUBBLE *gb,
         }
         confidence = npgb_apply_calibration_conf(confidence,
             f->TxEnsembleCalHitRatePct, f->TxEnsembleCalSamples, gc, TRUE);
+        confidence = npgb_apply_disagreement_guard(confidence, f, gc, TRUE);
+        if (gc->EnablePredictionErrorRecovery && f->TxRecoveryActive) {
+            UINT32 cap = gc->RecoveryMaxConfidencePermille / 10u;
+            if (confidence > cap) confidence = cap;
+        }
         min_confidence = gc->OutboundMinConfidencePct;
         if (f->TxPredErrEwmaUs > NPGB_CONF_HIGH_ERROR_US &&
             min_confidence > NPGB_CONF_HIGH_ERROR_MIN_PCT)
@@ -1767,6 +1876,11 @@ static VOID npgb_update_flow_schedule_locked(WDNP_GAMEBUBBLE *gb,
         }
         confidence = npgb_apply_calibration_conf(confidence,
             f->RxEnsembleCalHitRatePct, f->RxEnsembleCalSamples, gc, FALSE);
+        confidence = npgb_apply_disagreement_guard(confidence, f, gc, FALSE);
+        if (gc->EnablePredictionErrorRecovery && f->RxRecoveryActive) {
+            UINT32 cap = gc->RecoveryMaxConfidencePermille / 10u;
+            if (confidence > cap) confidence = cap;
+        }
         min_confidence = gc->InboundMinConfidencePct;
         if (f->RxPredErrEwmaUs > NPGB_CONF_HIGH_ERROR_US &&
             min_confidence > NPGB_CONF_HIGH_ERROR_MIN_PCT)
@@ -2010,6 +2124,9 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
         f->TxLastArrivalUs = now_us;
         delta = now_us - prev;
         model_delta = delta;
+        if (gc->EnablePredictionErrorRecovery && f->TxRecoveryActive)
+            npgb_recovery_observe(TRUE, &f->TxRecoveryActive, &f->TxRecoverySamples,
+                f->TxEnsemblePredIntervalUs, delta, gc);
         if (delta < dc->BurstIntervalThresholdUs) {
             if (f->TxBurstCount < dc->BurstMinConsecutiveIntervals) f->TxBurstCount++;
         }
@@ -2090,6 +2207,10 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
                 f->TxShiftUpCount = f->TxShiftDownCount = 0;
             }
             if (tx_change_point) {
+                if (gc->EnablePredictionErrorRecovery) {
+                    f->TxRecoveryActive = TRUE;
+                    f->TxRecoverySamples = 0;
+                }
                 /* Rebase predictor state only; diagnostics and burst history remain. */
                 f->TxLevelUs = (double)delta;
                 f->TxTrendUs = f->TxVarUs = 0.0;
@@ -2411,6 +2532,9 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
         f->RxLastArrivalUs = now_us;
         delta = now_us - prev;
         model_delta = delta;
+        if (gc->EnablePredictionErrorRecovery && f->RxRecoveryActive)
+            npgb_recovery_observe(TRUE, &f->RxRecoveryActive, &f->RxRecoverySamples,
+                f->RxEnsemblePredIntervalUs, delta, gc);
         if (delta < dc->BurstIntervalThresholdUs) {
             if (f->RxBurstCount < dc->BurstMinConsecutiveIntervals) f->RxBurstCount++;
         }
@@ -2492,6 +2616,10 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
                 f->RxShiftUpCount = f->RxShiftDownCount = 0;
             }
             if (rx_change_point) {
+                if (gc->EnablePredictionErrorRecovery) {
+                    f->RxRecoveryActive = TRUE;
+                    f->RxRecoverySamples = 0;
+                }
                 f->RxLevelUs = (double)delta;
                 f->RxTrendUs = f->RxVarUs = 0.0;
                 f->RxSamples = 0;
@@ -2907,6 +3035,9 @@ static VOID WdnpGameBubbleOnPacketPre64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *cor
         f->TxLastArrivalUs = now_us;
         delta = now_us - prev;
         model_delta = delta;
+        if (gc->EnablePredictionErrorRecovery && f->TxRecoveryActive)
+            npgb_recovery_observe(TRUE, &f->TxRecoveryActive, &f->TxRecoverySamples,
+                f->TxEnsemblePredIntervalUs, delta, gc);
         if (delta < dc->BurstIntervalThresholdUs) {
             if (f->TxBurstCount < dc->BurstMinConsecutiveIntervals) f->TxBurstCount++;
         }
@@ -2976,6 +3107,10 @@ static VOID WdnpGameBubbleOnPacketPre64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *cor
                 f->TxShiftUpCount = f->TxShiftDownCount = 0;
             }
             if (tx_change_point) {
+                if (gc->EnablePredictionErrorRecovery) {
+                    f->TxRecoveryActive = TRUE;
+                    f->TxRecoverySamples = 0;
+                }
                 /* Rebase predictor state only; diagnostics and burst history remain. */
                 f->TxLevelUs = (double)model_delta;
                 f->TxTrendUs = f->TxVarUs = 0.0;
@@ -3288,6 +3423,9 @@ static VOID WdnpGameBubbleOnPacketPre64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *cor
         f->RxLastArrivalUs = now_us;
         delta = now_us - prev;
         model_delta = delta;
+        if (gc->EnablePredictionErrorRecovery && f->RxRecoveryActive)
+            npgb_recovery_observe(TRUE, &f->RxRecoveryActive, &f->RxRecoverySamples,
+                f->RxEnsemblePredIntervalUs, delta, gc);
         if (delta < dc->BurstIntervalThresholdUs) {
             if (f->RxBurstCount < dc->BurstMinConsecutiveIntervals) f->RxBurstCount++;
         }
@@ -3357,6 +3495,10 @@ static VOID WdnpGameBubbleOnPacketPre64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *cor
                 f->RxShiftUpCount = f->RxShiftDownCount = 0;
             }
             if (rx_change_point) {
+                if (gc->EnablePredictionErrorRecovery) {
+                    f->RxRecoveryActive = TRUE;
+                    f->RxRecoverySamples = 0;
+                }
                 f->RxLevelUs = (double)model_delta;
                 f->RxTrendUs = f->RxVarUs = 0.0;
                 f->RxSamples = 0;
