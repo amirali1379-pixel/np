@@ -2187,7 +2187,7 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
         f->TxLastArrivalUs = now_us;
         delta = now_us - prev;
         model_delta = delta;
-        if (gc->EnableInboundTailErrorLead || gc->EnableOutboundTailErrorLead) {
+        if (gc->EnableOutboundTailErrorLead) {
             double prior = f->TxEnsemblePredIntervalUs;
             if (prior > 0.0 && npgb_double_valid(prior))
                 npgb_tail_error_record_locked(gb, TRUE,
@@ -2601,7 +2601,7 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
         f->RxLastArrivalUs = now_us;
         delta = now_us - prev;
         model_delta = delta;
-        if (gc->EnableInboundTailErrorLead || gc->EnableOutboundTailErrorLead) {
+        if (gc->EnableInboundTailErrorLead) {
             double prior = f->RxEnsemblePredIntervalUs;
             if (prior > 0.0 && npgb_double_valid(prior))
                 npgb_tail_error_record_locked(gb, FALSE,
@@ -5210,18 +5210,19 @@ UINT32 WdnpGameBubbleGetEffectiveLeadUs(WDNP_GAMEBUBBLE *gb, BOOL for_outbound)
     lead_max_us = npgb_get_lead_hard_ceiling_us(gc, for_outbound);
 
     if (for_outbound) {
-        if (gc->EnableOutboundTailErrorLead) {
-            UINT64 tail = (UINT64)InterlockedCompareExchange64(&gb->TxTailErrorP90Us, 0, 0);
-            UINT64 extra = tail * (UINT64)gc->TailErrorLeadScalePermille / 1000ULL;
-            if (extra > gc->TailErrorLeadCapUs) extra = gc->TailErrorLeadCapUs;
-            if (extra + base_lead > lead_max_us) extra = lead_max_us > base_lead ? lead_max_us - base_lead : 0;
-            base_lead += (UINT32)extra;
-        }
         base_lead = gc->OutboundSpinLeadUs;
         if (gc->TxLeadBoostUs > 0) {
             UINT64 b = (UINT64)base_lead + (UINT64)gc->TxLeadBoostUs;
             if (b > (UINT64)lead_max_us) b = (UINT64)lead_max_us;
             base_lead = (UINT32)b;
+        }
+        if (gc->EnableOutboundTailErrorLead) {
+            UINT64 tail = (UINT64)InterlockedCompareExchange64(&gb->TxTailErrorP90Us, 0, 0);
+            UINT64 extra = tail * (UINT64)gc->TailErrorLeadScalePermille / 1000ULL;
+            if (extra > gc->TailErrorLeadCapUs) extra = gc->TailErrorLeadCapUs;
+            if (extra + base_lead > lead_max_us)
+                extra = lead_max_us > base_lead ? lead_max_us - base_lead : 0;
+            base_lead += (UINT32)extra;
         }
         if (gb->CompensationActive && gc->EnableHighRttCompensation && gc->OutboundEnableRttAdaptiveLead) {
             UINT64 extra = npgb_rtt_scaled_extra_lead_us(gb, TRUE);
