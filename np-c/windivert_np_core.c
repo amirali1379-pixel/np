@@ -1673,7 +1673,7 @@ static WDNP_PACKET_ACTION wdnp_core_process_l3_internal(
     /* ---- ★★ Fragment check ---- */
     if (c->Cfg.Fragment.Enabled) {
         WDNP_FRAG_INFO frag_info;
-        WDNP_FRAG_RESULT fres = WdnpFragParse(raw, len, &frag_info);
+        WDNP_FRAG_RESULT fres = WdnpFragParse(raw, len, c->Cfg.Fragment.MaxIpv6ExtHeaders, &frag_info);
         if (fres == WDNP_FRAG_ERR_MALFORMED) {
             /* Fail open: the fragment parser is diagnostic, not a packet
              * validity authority. Preserve the original bytes for the OS. */
