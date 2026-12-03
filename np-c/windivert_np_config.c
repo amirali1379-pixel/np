@@ -1986,8 +1986,8 @@ BOOL WinDivertNpConfigValidate(WDNP_CONFIG *io)
     if (!io) return FALSE;
     if (io->GameBubble.ConfidenceLeadHysteresisTicks < 1)
         io->GameBubble.ConfidenceLeadHysteresisTicks = 1;
-    if (io->GameBubble.ConfidenceLeadHysteresisTicks > 20)
-        io->GameBubble.ConfidenceLeadHysteresisTicks = 20;
+    if (io->GameBubble.ConfidenceLeadHysteresisTicks > 40)
+        io->GameBubble.ConfidenceLeadHysteresisTicks = 40;
     io->GameBubble.EnableLongTimescalePrediction =
         io->GameBubble.EnableLongTimescalePrediction ? TRUE : FALSE;
     if (io->GameBubble.LongTimescaleAlphaPermille < 1)
@@ -2573,8 +2573,8 @@ BOOL WinDivertNpConfigValidate(WDNP_CONFIG *io)
         io->GameBubble.ChangePointMinConsecutiveSamples = 64;
     if (io->GameBubble.ChangePointRelativeThresholdPermille < 1)
         io->GameBubble.ChangePointRelativeThresholdPermille = 1;
-    if (io->GameBubble.ChangePointRelativeThresholdPermille > 1000)
-        io->GameBubble.ChangePointRelativeThresholdPermille = 1000;
+    if (io->GameBubble.ChangePointRelativeThresholdPermille > 2000)
+        io->GameBubble.ChangePointRelativeThresholdPermille = 2000;
     if (io->GameBubble.ChangePointSigmaMultiplierPermille < 1000)
         io->GameBubble.ChangePointSigmaMultiplierPermille = 1000;
     if (io->GameBubble.ChangePointSigmaMultiplierPermille > 20000)
@@ -2589,7 +2589,7 @@ BOOL WinDivertNpConfigValidate(WDNP_CONFIG *io)
         io->GameBubble.FastEwmaAlphaFloorPermille = 1000;
     if (io->GameBubble.ConfidenceWindowThresholdPct > 100) io->GameBubble.ConfidenceWindowThresholdPct = 100;
     if (io->GameBubble.LowConfidenceWindowMultiplier < 1) io->GameBubble.LowConfidenceWindowMultiplier = 1;
-    if (io->GameBubble.LowConfidenceWindowMultiplier > 8) io->GameBubble.LowConfidenceWindowMultiplier = 8;
+    if (io->GameBubble.LowConfidenceWindowMultiplier > 16) io->GameBubble.LowConfidenceWindowMultiplier = 16;
     if (io->GameBubble.BurstIntervalThresholdUs < 100) io->GameBubble.BurstIntervalThresholdUs = 100;
     if (io->GameBubble.BurstIntervalThresholdUs > 200000) io->GameBubble.BurstIntervalThresholdUs = 200000;
     if (io->GameBubble.BurstMinConsecutiveIntervals < 1) io->GameBubble.BurstMinConsecutiveIntervals = 1;
