@@ -76,6 +76,11 @@ static __forceinline UINT64 wdmt_now_us(VOID) {
     return WdnpNowUs();
 }
 
+/* Monotonic millisecond clock for runtime budget windows. */
+static __forceinline UINT64 wdmt_now_ms(VOID) {
+    return GetTickCount64();
+}
+
 #ifndef YieldProcessor
 #define YieldProcessor() __nop()
 #endif
