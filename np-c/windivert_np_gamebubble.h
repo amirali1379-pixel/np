@@ -77,6 +77,12 @@ typedef struct {
     UINT8         TxSelectedModel, RxSelectedModel;
     UINT8         TxChallengerModel, RxChallengerModel;
     UINT32        TxChallengerStreak, RxChallengerStreak;
+    /* Per-flow TX/RX inter-arrival correlation model (RX predictor input). */
+    UINT64        TxLastIntervalUs, TxIntervalObservedAtUs;
+    UINT32        LagPatternPairCount, LagPatternErrorSamples;
+    double        LagPatternXMean, LagPatternYMean;
+    double        LagPatternX2Mean, LagPatternY2Mean, LagPatternXYMean;
+    double        LagPatternPredIntervalUs, LagPatternPredErrorEwmaUs;
     BOOL          TxRecoveryActive, RxRecoveryActive;
     UINT32        TxHoltErrSamples, RxHoltErrSamples;
     UINT32        TxFastErrSamples, RxFastErrSamples;

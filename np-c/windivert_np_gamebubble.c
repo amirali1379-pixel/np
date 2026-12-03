@@ -1896,6 +1896,92 @@ static VOID npgb_adaptive_model_select(WDNP_GB_FLOW *f,
     }
 }
 
+/* Update and validate the cross-direction interval correlation model.
+ * Pairing is bounded by the configured timestamp skew and all state is per flow. */
+static VOID npgb_lag_pattern_observe(WDNP_GB_FLOW *f,
+                                      const WDNP_CFG_GAME_BUBBLE *gc,
+                                      UINT64 now_us, UINT64 rx_interval_us,
+                                      UINT32 min_interval_us,
+                                      UINT32 max_interval_us)
+{
+    double alpha, x, y, vx, vy, cov, corr, slope, prediction;
+    if (!f || !gc || !gc->EnableLagPatternCorrelation) return;
+    if (f->LagPatternPredIntervalUs > 0.0 &&
+        npgb_double_valid(f->LagPatternPredIntervalUs)) {
+        double error = fabs((double)rx_interval_us - f->LagPatternPredIntervalUs);
+        alpha = (double)gc->LagPatternErrorAlphaPermille / 1000.0;
+        if (alpha < 0.0) alpha = 0.0;
+        if (alpha > 1.0) alpha = 1.0;
+        if (f->LagPatternErrorSamples == 0)
+            f->LagPatternPredErrorEwmaUs = error;
+        else
+            f->LagPatternPredErrorEwmaUs =
+                (1.0-alpha)*f->LagPatternPredErrorEwmaUs + alpha*error;
+        if (f->LagPatternErrorSamples < 0xFFFFFFFFu)
+            f->LagPatternErrorSamples++;
+    }
+    if (f->TxLastIntervalUs == 0 || f->TxIntervalObservedAtUs == 0 ||
+        now_us < f->TxIntervalObservedAtUs ||
+        now_us - f->TxIntervalObservedAtUs > gc->LagPatternMaxPairSkewUs)
+        return;
+    x = (double)f->TxLastIntervalUs;
+    y = (double)rx_interval_us;
+    alpha = (double)gc->LagPatternErrorAlphaPermille / 1000.0;
+    if (alpha <= 0.0 || alpha > 1.0) alpha = 0.2;
+    if (f->LagPatternPairCount == 0) {
+        f->LagPatternXMean=x; f->LagPatternYMean=y;
+        f->LagPatternX2Mean=x*x; f->LagPatternY2Mean=y*y;
+        f->LagPatternXYMean=x*y;
+    } else {
+        f->LagPatternXMean=(1.0-alpha)*f->LagPatternXMean+alpha*x;
+        f->LagPatternYMean=(1.0-alpha)*f->LagPatternYMean+alpha*y;
+        f->LagPatternX2Mean=(1.0-alpha)*f->LagPatternX2Mean+alpha*x*x;
+        f->LagPatternY2Mean=(1.0-alpha)*f->LagPatternY2Mean+alpha*y*y;
+        f->LagPatternXYMean=(1.0-alpha)*f->LagPatternXYMean+alpha*x*y;
+    }
+    if (f->LagPatternPairCount < 0xFFFFFFFFu) f->LagPatternPairCount++;
+    vx=f->LagPatternX2Mean-f->LagPatternXMean*f->LagPatternXMean;
+    vy=f->LagPatternY2Mean-f->LagPatternYMean*f->LagPatternYMean;
+    cov=f->LagPatternXYMean-f->LagPatternXMean*f->LagPatternYMean;
+    if (vx <= 0.0 || vy <= 0.0) return;
+    corr=cov/sqrt(vx*vy);
+    if (!npgb_double_valid(corr) ||
+        fabs(corr) < (double)gc->LagPatternMinAbsCorrelationPermille/1000.0)
+        return;
+    slope=cov/vx;
+    prediction=f->LagPatternYMean+slope*(x-f->LagPatternXMean);
+    if (!npgb_double_valid(prediction) || prediction <= 0.0) return;
+    if (prediction < (double)min_interval_us) prediction=(double)min_interval_us;
+    if (prediction > (double)max_interval_us) prediction=(double)max_interval_us;
+    f->LagPatternPredIntervalUs=prediction;
+}
+
+static VOID npgb_lag_pattern_blend(const WDNP_GB_FLOW *f,
+                                    const WDNP_CFG_GAME_BUBBLE *gc,
+                                    double *prediction, double base_error,
+                                    UINT32 min_interval_us,
+                                    UINT32 max_interval_us)
+{
+    double required, weight, result;
+    if (!f || !gc || !prediction || !gc->EnableLagPatternCorrelation ||
+        f->LagPatternPairCount < gc->LagPatternMinPairs ||
+        f->LagPatternErrorSamples < gc->LagPatternMinPairs ||
+        !npgb_double_valid(f->LagPatternPredIntervalUs) ||
+        f->LagPatternPredIntervalUs <= 0.0 ||
+        !npgb_double_valid(f->LagPatternPredErrorEwmaUs) ||
+        !npgb_double_valid(base_error) || base_error <= 0.0)
+        return;
+    required=base_error*(1000.0-(double)gc->LagPatternMinErrorImprovementPermille)/1000.0;
+    if (f->LagPatternPredErrorEwmaUs >= required) return;
+    weight=(double)gc->LagPatternMaxWeightPermille/1000.0;
+    if (weight > 1.0) weight=1.0;
+    result=(1.0-weight)*(*prediction)+weight*f->LagPatternPredIntervalUs;
+    if (!npgb_double_valid(result) || result <= 0.0) return;
+    if (result < (double)min_interval_us) result=(double)min_interval_us;
+    if (result > (double)max_interval_us) result=(double)max_interval_us;
+    *prediction=result;
+}
+
 /* Confidence-only guard: eligible model forecasts may disagree without
  * changing the selected prediction or its deadline. */
 static UINT32 npgb_apply_disagreement_guard(UINT32 confidence,
@@ -2269,6 +2355,8 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
         f->TxLastArrivalUs = now_us;
         delta = now_us - prev;
         model_delta = delta;
+        f->TxLastIntervalUs = delta;
+        f->TxIntervalObservedAtUs = now_us;
         if (gc->EnableOutboundTailErrorLead) {
             double prior = f->TxEnsemblePredIntervalUs;
             if (prior > 0.0 && npgb_double_valid(prior))
@@ -2686,6 +2774,8 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
         f->RxLastArrivalUs = now_us;
         delta = now_us - prev;
         model_delta = delta;
+        npgb_lag_pattern_observe(f, gc, now_us, delta,
+            dc->PredictionMinIntervalUs, dc->PredictionMaxIntervalUs);
         if (gc->EnableInboundTailErrorLead) {
             double prior = f->RxEnsemblePredIntervalUs;
             if (prior > 0.0 && npgb_double_valid(prior))
@@ -3020,6 +3110,9 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
             if (gc->EnableAdaptiveModelSelection)
                 npgb_adaptive_model_select(f, gc, FALSE, &p,
                     dc->PredictionMinIntervalUs, dc->PredictionMaxIntervalUs);
+            if (gc->EnableLagPatternCorrelation)
+                npgb_lag_pattern_blend(f, gc, &p, f->RxPredErrEwmaUs,
+                    dc->PredictionMinIntervalUs, dc->PredictionMaxIntervalUs);
             if (!npgb_double_valid(p) || p <= 0.0) {
                 if (gc->EnableStableTickFallback && f->RxBurstCount == 0) {
                     UINT32 stable_tick = npgb_stable_tick_period(
@@ -3198,6 +3291,8 @@ static VOID WdnpGameBubbleOnPacketPre64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *cor
         f->TxLastArrivalUs = now_us;
         delta = now_us - prev;
         model_delta = delta;
+        f->TxLastIntervalUs = delta;
+        f->TxIntervalObservedAtUs = now_us;
         if (gc->EnablePredictionErrorRecovery && f->TxRecoveryActive)
             npgb_recovery_observe(TRUE, &f->TxRecoveryActive, &f->TxRecoverySamples,
                 f->TxEnsemblePredIntervalUs, delta, gc);
@@ -3589,6 +3684,8 @@ static VOID WdnpGameBubbleOnPacketPre64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *cor
         f->RxLastArrivalUs = now_us;
         delta = now_us - prev;
         model_delta = delta;
+        npgb_lag_pattern_observe(f, gc, now_us, delta,
+            dc->PredictionMinIntervalUs, dc->PredictionMaxIntervalUs);
         if (gc->EnablePredictionErrorRecovery && f->RxRecoveryActive)
             npgb_recovery_observe(TRUE, &f->RxRecoveryActive, &f->RxRecoverySamples,
                 f->RxEnsemblePredIntervalUs, delta, gc);
@@ -3920,6 +4017,9 @@ static VOID WdnpGameBubbleOnPacketPre64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *cor
             }
             if (gc->EnableAdaptiveModelSelection)
                 npgb_adaptive_model_select(f, gc, FALSE, &p,
+                    dc->PredictionMinIntervalUs, dc->PredictionMaxIntervalUs);
+            if (gc->EnableLagPatternCorrelation)
+                npgb_lag_pattern_blend(f, gc, &p, f->RxPredErrEwmaUs,
                     dc->PredictionMinIntervalUs, dc->PredictionMaxIntervalUs);
             if (!npgb_double_valid(p) || p <= 0.0) {
                 if (gc->EnableStableTickFallback && f->RxBurstCount == 0) {
