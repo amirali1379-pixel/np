@@ -1982,6 +1982,122 @@ static VOID npgb_lag_pattern_blend(const WDNP_GB_FLOW *f,
     *prediction=result;
 }
 
+static VOID npgb_ar2_reset(WDNP_GB_FLOW *f, BOOL outbound)
+{
+    if (!f) return;
+    if (outbound) {
+        f->TxAr2Prev1Us=f->TxAr2Prev2Us=0.0;
+        f->TxAr2XX11=f->TxAr2XX22=f->TxAr2XX12=0.0;
+        f->TxAr2XY1=f->TxAr2XY2=0.0;
+        f->TxAr2PredIntervalUs=f->TxAr2PredErrorEwmaUs=0.0;
+        f->TxAr2Samples=f->TxAr2ErrorSamples=0;
+    } else {
+        f->RxAr2Prev1Us=f->RxAr2Prev2Us=0.0;
+        f->RxAr2XX11=f->RxAr2XX22=f->RxAr2XX12=0.0;
+        f->RxAr2XY1=f->RxAr2XY2=0.0;
+        f->RxAr2PredIntervalUs=f->RxAr2PredErrorEwmaUs=0.0;
+        f->RxAr2Samples=f->RxAr2ErrorSamples=0;
+    }
+}
+
+/* Online AR(2): fit y[n] = a1*x[n-1] + a2*x[n-2] by exponentially
+ * weighted least squares. Burst and change-point samples never train it. */
+static VOID npgb_ar2_observe(WDNP_GB_FLOW *f,
+                              const WDNP_CFG_GAME_BUBBLE *gc,
+                              BOOL outbound, UINT64 interval_us,
+                              BOOL burst, BOOL change_point,
+                              UINT32 min_interval_us,
+                              UINT32 max_interval_us)
+{
+    double *prev1,*prev2,*xx11,*xx22,*xx12,*xy1,*xy2,*pred,*error;
+    UINT32 *samples,*error_samples;
+    double alpha, x1, x2, y, determinant, a1, a2, next;
+    if (!f || !gc || !gc->EnableAr2Prediction) return;
+    if (outbound) {
+        prev1=&f->TxAr2Prev1Us; prev2=&f->TxAr2Prev2Us;
+        xx11=&f->TxAr2XX11; xx22=&f->TxAr2XX22; xx12=&f->TxAr2XX12;
+        xy1=&f->TxAr2XY1; xy2=&f->TxAr2XY2;
+        pred=&f->TxAr2PredIntervalUs; error=&f->TxAr2PredErrorEwmaUs;
+        samples=&f->TxAr2Samples; error_samples=&f->TxAr2ErrorSamples;
+    } else {
+        prev1=&f->RxAr2Prev1Us; prev2=&f->RxAr2Prev2Us;
+        xx11=&f->RxAr2XX11; xx22=&f->RxAr2XX22; xx12=&f->RxAr2XX12;
+        xy1=&f->RxAr2XY1; xy2=&f->RxAr2XY2;
+        pred=&f->RxAr2PredIntervalUs; error=&f->RxAr2PredErrorEwmaUs;
+        samples=&f->RxAr2Samples; error_samples=&f->RxAr2ErrorSamples;
+    }
+    if (change_point) {
+        npgb_ar2_reset(f, outbound);
+        if (outbound) { prev1=&f->TxAr2Prev1Us; prev2=&f->TxAr2Prev2Us; }
+        else { prev1=&f->RxAr2Prev1Us; prev2=&f->RxAr2Prev2Us; }
+    }
+    if (burst) {
+        npgb_ar2_reset(f, outbound);
+        if (outbound) { prev1=&f->TxAr2Prev1Us; prev2=&f->TxAr2Prev2Us; }
+        else { prev1=&f->RxAr2Prev1Us; prev2=&f->RxAr2Prev2Us; }
+        return;
+    }
+    alpha=(double)gc->Ar2AlphaPermille/1000.0;
+    if (alpha <= 0.0 || alpha > 1.0) alpha=0.1;
+    if (*pred > 0.0 && npgb_double_valid(*pred)) {
+        double e=fabs((double)interval_us-*pred);
+        *error=(*error_samples==0)?e:(1.0-alpha)*(*error)+alpha*e;
+        if (*error_samples<0xFFFFFFFFu) (*error_samples)++;
+    }
+    if (*prev1 > 0.0 && *prev2 > 0.0) {
+        x1=*prev1; x2=*prev2; y=(double)interval_us;
+        *xx11=(1.0-alpha)*(*xx11)+alpha*x1*x1;
+        *xx22=(1.0-alpha)*(*xx22)+alpha*x2*x2;
+        *xx12=(1.0-alpha)*(*xx12)+alpha*x1*x2;
+        *xy1=(1.0-alpha)*(*xy1)+alpha*x1*y;
+        *xy2=(1.0-alpha)*(*xy2)+alpha*x2*y;
+        if (*samples<0xFFFFFFFFu) (*samples)++;
+    }
+    *pred=0.0;
+    determinant=(*xx11)*(*xx22)-(*xx12)*(*xx12);
+    if (*samples>=2u && npgb_double_valid(determinant) &&
+        determinant > DBL_EPSILON) {
+        a1=((*xy1)*(*xx22)-(*xy2)*(*xx12))/determinant;
+        a2=((*xy2)*(*xx11)-(*xy1)*(*xx12))/determinant;
+        next=a1*(double)interval_us+a2*(*prev1);
+        if (npgb_double_valid(next) && next>0.0) {
+            if (next<(double)min_interval_us) next=(double)min_interval_us;
+            if (next>(double)max_interval_us) next=(double)max_interval_us;
+            *pred=next;
+        }
+    }
+    *prev2=*prev1;
+    *prev1=(double)interval_us;
+}
+
+static VOID npgb_ar2_blend(const WDNP_GB_FLOW *f,
+                            const WDNP_CFG_GAME_BUBBLE *gc,
+                            BOOL outbound, double *prediction,
+                            double base_error, UINT32 min_interval_us,
+                            UINT32 max_interval_us)
+{
+    double ar2_pred, ar2_error, required, weight, result;
+    UINT32 samples, errors;
+    if (!f || !gc || !prediction || !gc->EnableAr2Prediction) return;
+    ar2_pred=outbound?f->TxAr2PredIntervalUs:f->RxAr2PredIntervalUs;
+    ar2_error=outbound?f->TxAr2PredErrorEwmaUs:f->RxAr2PredErrorEwmaUs;
+    samples=outbound?f->TxAr2Samples:f->RxAr2Samples;
+    errors=outbound?f->TxAr2ErrorSamples:f->RxAr2ErrorSamples;
+    if (samples<gc->Ar2MinSamples || errors<gc->Ar2MinErrorSamples ||
+        !npgb_double_valid(ar2_pred) || ar2_pred<=0.0 ||
+        !npgb_double_valid(ar2_error) || !npgb_double_valid(base_error) ||
+        base_error<=0.0) return;
+    required=base_error*(1000.0-(double)gc->Ar2MinErrorImprovementPermille)/1000.0;
+    if (ar2_error>=required) return;
+    weight=(double)gc->Ar2MaxWeightPermille/1000.0;
+    if (weight>1.0) weight=1.0;
+    result=(1.0-weight)*(*prediction)+weight*ar2_pred;
+    if (!npgb_double_valid(result) || result<=0.0) return;
+    if (result<(double)min_interval_us) result=(double)min_interval_us;
+    if (result>(double)max_interval_us) result=(double)max_interval_us;
+    *prediction=result;
+}
+
 /* Confidence-only guard: eligible model forecasts may disagree without
  * changing the selected prediction or its deadline. */
 static UINT32 npgb_apply_disagreement_guard(UINT32 confidence,
@@ -2355,6 +2471,10 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
         f->TxLastArrivalUs = now_us;
         delta = now_us - prev;
         model_delta = delta;
+        npgb_ar2_observe(f, gc, TRUE, delta,
+            (delta < dc->BurstIntervalThresholdUs ||
+             f->TxBurstCount >= dc->BurstMinConsecutiveIntervals),
+            FALSE, dc->PredictionMinIntervalUs, dc->PredictionMaxIntervalUs);
         f->TxLastIntervalUs = delta;
         f->TxIntervalObservedAtUs = now_us;
         if (gc->EnableOutboundTailErrorLead) {
@@ -2446,6 +2566,7 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
                 f->TxShiftUpCount = f->TxShiftDownCount = 0;
             }
             if (tx_change_point) {
+                npgb_ar2_reset(f, TRUE);
                 if (gc->EnablePredictionErrorRecovery) {
                     f->TxRecoveryActive = TRUE;
                     f->TxRecoverySamples = 0;
@@ -2693,6 +2814,10 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
             if (gc->EnableAdaptiveModelSelection)
                 npgb_adaptive_model_select(f, gc, TRUE, &p,
                     dc->PredictionMinIntervalUs, dc->PredictionMaxIntervalUs);
+            if (gc->EnableAr2Prediction)
+                npgb_ar2_blend(f, gc, TRUE, &p,
+                    f->TxPredErrEwmaUs,
+                    dc->PredictionMinIntervalUs, dc->PredictionMaxIntervalUs);
             if (!npgb_double_valid(p) || p <= 0.0) {
                 if (gc->EnableStableTickFallback && f->TxBurstCount == 0) {
                     UINT32 stable_tick = npgb_stable_tick_period(
@@ -2774,6 +2899,10 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
         f->RxLastArrivalUs = now_us;
         delta = now_us - prev;
         model_delta = delta;
+        npgb_ar2_observe(f, gc, FALSE, delta,
+            (delta < dc->BurstIntervalThresholdUs ||
+             f->RxBurstCount >= dc->BurstMinConsecutiveIntervals),
+            FALSE, dc->PredictionMinIntervalUs, dc->PredictionMaxIntervalUs);
         npgb_lag_pattern_observe(f, gc, now_us, delta,
             dc->PredictionMinIntervalUs, dc->PredictionMaxIntervalUs);
         if (gc->EnableInboundTailErrorLead) {
@@ -2866,6 +2995,7 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
                 f->RxShiftUpCount = f->RxShiftDownCount = 0;
             }
             if (rx_change_point) {
+                npgb_ar2_reset(f, FALSE);
                 if (gc->EnablePredictionErrorRecovery) {
                     f->RxRecoveryActive = TRUE;
                     f->RxRecoverySamples = 0;
@@ -3113,6 +3243,10 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
             if (gc->EnableLagPatternCorrelation)
                 npgb_lag_pattern_blend(f, gc, &p, f->RxPredErrEwmaUs,
                     dc->PredictionMinIntervalUs, dc->PredictionMaxIntervalUs);
+            if (gc->EnableAr2Prediction)
+                npgb_ar2_blend(f, gc, FALSE, &p,
+                    f->RxPredErrEwmaUs,
+                    dc->PredictionMinIntervalUs, dc->PredictionMaxIntervalUs);
             if (!npgb_double_valid(p) || p <= 0.0) {
                 if (gc->EnableStableTickFallback && f->RxBurstCount == 0) {
                     UINT32 stable_tick = npgb_stable_tick_period(
@@ -3291,6 +3425,10 @@ static VOID WdnpGameBubbleOnPacketPre64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *cor
         f->TxLastArrivalUs = now_us;
         delta = now_us - prev;
         model_delta = delta;
+        npgb_ar2_observe(f, gc, TRUE, delta,
+            (delta < dc->BurstIntervalThresholdUs ||
+             f->TxBurstCount >= dc->BurstMinConsecutiveIntervals),
+            FALSE, dc->PredictionMinIntervalUs, dc->PredictionMaxIntervalUs);
         f->TxLastIntervalUs = delta;
         f->TxIntervalObservedAtUs = now_us;
         if (gc->EnablePredictionErrorRecovery && f->TxRecoveryActive)
@@ -3365,6 +3503,7 @@ static VOID WdnpGameBubbleOnPacketPre64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *cor
                 f->TxShiftUpCount = f->TxShiftDownCount = 0;
             }
             if (tx_change_point) {
+                npgb_ar2_reset(f, TRUE);
                 if (gc->EnablePredictionErrorRecovery) {
                     f->TxRecoveryActive = TRUE;
                     f->TxRecoverySamples = 0;
@@ -3627,6 +3766,10 @@ static VOID WdnpGameBubbleOnPacketPre64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *cor
             if (gc->EnableAdaptiveModelSelection)
                 npgb_adaptive_model_select(f, gc, TRUE, &p,
                     dc->PredictionMinIntervalUs, dc->PredictionMaxIntervalUs);
+            if (gc->EnableAr2Prediction)
+                npgb_ar2_blend(f, gc, TRUE, &p,
+                    f->TxPredErrEwmaUs,
+                    dc->PredictionMinIntervalUs, dc->PredictionMaxIntervalUs);
             if (!npgb_double_valid(p) || p <= 0.0) {
                 if (gc->EnableStableTickFallback && f->TxBurstCount == 0) {
                     UINT32 stable_tick = npgb_stable_tick_period(
@@ -3684,6 +3827,10 @@ static VOID WdnpGameBubbleOnPacketPre64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *cor
         f->RxLastArrivalUs = now_us;
         delta = now_us - prev;
         model_delta = delta;
+        npgb_ar2_observe(f, gc, FALSE, delta,
+            (delta < dc->BurstIntervalThresholdUs ||
+             f->RxBurstCount >= dc->BurstMinConsecutiveIntervals),
+            FALSE, dc->PredictionMinIntervalUs, dc->PredictionMaxIntervalUs);
         npgb_lag_pattern_observe(f, gc, now_us, delta,
             dc->PredictionMinIntervalUs, dc->PredictionMaxIntervalUs);
         if (gc->EnablePredictionErrorRecovery && f->RxRecoveryActive)
@@ -3758,6 +3905,7 @@ static VOID WdnpGameBubbleOnPacketPre64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *cor
                 f->RxShiftUpCount = f->RxShiftDownCount = 0;
             }
             if (rx_change_point) {
+                npgb_ar2_reset(f, FALSE);
                 if (gc->EnablePredictionErrorRecovery) {
                     f->RxRecoveryActive = TRUE;
                     f->RxRecoverySamples = 0;
@@ -4020,6 +4168,10 @@ static VOID WdnpGameBubbleOnPacketPre64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *cor
                     dc->PredictionMinIntervalUs, dc->PredictionMaxIntervalUs);
             if (gc->EnableLagPatternCorrelation)
                 npgb_lag_pattern_blend(f, gc, &p, f->RxPredErrEwmaUs,
+                    dc->PredictionMinIntervalUs, dc->PredictionMaxIntervalUs);
+            if (gc->EnableAr2Prediction)
+                npgb_ar2_blend(f, gc, FALSE, &p,
+                    f->RxPredErrEwmaUs,
                     dc->PredictionMinIntervalUs, dc->PredictionMaxIntervalUs);
             if (!npgb_double_valid(p) || p <= 0.0) {
                 if (gc->EnableStableTickFallback && f->RxBurstCount == 0) {

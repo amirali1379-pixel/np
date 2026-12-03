@@ -83,6 +83,14 @@ typedef struct {
     double        LagPatternXMean, LagPatternYMean;
     double        LagPatternX2Mean, LagPatternY2Mean, LagPatternXYMean;
     double        LagPatternPredIntervalUs, LagPatternPredErrorEwmaUs;
+    /* Per-direction AR(2) least-squares state with exponential forgetting. */
+    double        TxAr2Prev1Us, TxAr2Prev2Us, RxAr2Prev1Us, RxAr2Prev2Us;
+    double        TxAr2XX11, TxAr2XX22, TxAr2XX12, TxAr2XY1, TxAr2XY2;
+    double        RxAr2XX11, RxAr2XX22, RxAr2XX12, RxAr2XY1, RxAr2XY2;
+    double        TxAr2PredIntervalUs, RxAr2PredIntervalUs;
+    double        TxAr2PredErrorEwmaUs, RxAr2PredErrorEwmaUs;
+    UINT32        TxAr2Samples, RxAr2Samples;
+    UINT32        TxAr2ErrorSamples, RxAr2ErrorSamples;
     BOOL          TxRecoveryActive, RxRecoveryActive;
     UINT32        TxHoltErrSamples, RxHoltErrSamples;
     UINT32        TxFastErrSamples, RxFastErrSamples;
