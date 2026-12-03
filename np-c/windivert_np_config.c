@@ -2407,9 +2407,9 @@ BOOL WinDivertNpConfigValidate(WDNP_CONFIG *io)
 
     /* ---- RS FEC ---- */
     if (io->RsFecCfg.DefaultK < 1)  io->RsFecCfg.DefaultK = 1;
-    if (io->RsFecCfg.DefaultK > 16) io->RsFecCfg.DefaultK = 16;
+    if (io->RsFecCfg.DefaultK > 32) io->RsFecCfg.DefaultK = 32;
     if (io->RsFecCfg.DefaultM < 1)  io->RsFecCfg.DefaultM = 1;
-    if (io->RsFecCfg.DefaultM > 8)  io->RsFecCfg.DefaultM = 8;
+    if (io->RsFecCfg.DefaultM > 16) io->RsFecCfg.DefaultM = 16;
     if (io->RsFecCfg.MaxFlows < 16) io->RsFecCfg.MaxFlows = 16;
     if (io->RsFecCfg.MaxFlows > 512) io->RsFecCfg.MaxFlows = 512;
     if (io->RsFecCfg.LossLowPct < 0.01) io->RsFecCfg.LossLowPct = 0.01;
