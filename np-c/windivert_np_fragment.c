@@ -209,7 +209,6 @@ WDNP_FRAG_RESULT WdnpFragParseIpv4(const UINT8 *raw, UINT len, WDNP_FRAG_INFO *o
     BOOL mf;
     UINT8 proto;
 
-    if (max_ipv6_ext_headers == 0 || max_ipv6_ext_headers > 64) max_ipv6_ext_headers = 64;
     if (!raw || !out) return WDNP_FRAG_ERR_MALFORMED;
     if (len < 20)     return WDNP_FRAG_ERR_SHORT;
     if ((raw[0] >> 4) != 4) return WDNP_FRAG_ERR_NOT_IP;
