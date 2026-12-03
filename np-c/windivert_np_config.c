@@ -1992,41 +1992,41 @@ BOOL WinDivertNpConfigValidate(WDNP_CONFIG *io)
         io->GameBubble.EnableLongTimescalePrediction ? TRUE : FALSE;
     if (io->GameBubble.LongTimescaleAlphaPermille < 1)
         io->GameBubble.LongTimescaleAlphaPermille = 1;
-    if (io->GameBubble.LongTimescaleAlphaPermille > 500)
-        io->GameBubble.LongTimescaleAlphaPermille = 500;
+    if (io->GameBubble.LongTimescaleAlphaPermille > 1000)
+        io->GameBubble.LongTimescaleAlphaPermille = 1000;
     if (io->GameBubble.LongTimescaleMinSamples < 8)
         io->GameBubble.LongTimescaleMinSamples = 8;
-    if (io->GameBubble.LongTimescaleMinSamples > 1000)
-        io->GameBubble.LongTimescaleMinSamples = 1000;
+    if (io->GameBubble.LongTimescaleMinSamples > 2000)
+        io->GameBubble.LongTimescaleMinSamples = 2000;
     if (io->GameBubble.LongTimescaleMaxWeightPermille < 1)
         io->GameBubble.LongTimescaleMaxWeightPermille = 1;
     if (io->GameBubble.LongTimescaleMaxWeightPermille > 500)
         io->GameBubble.LongTimescaleMaxWeightPermille = 500;
     io->GameBubble.EnablePhaseLockedPrediction = io->GameBubble.EnablePhaseLockedPrediction ? TRUE : FALSE;
     if (io->GameBubble.PhasePllFrequencyAlphaPermille < 1) io->GameBubble.PhasePllFrequencyAlphaPermille = 1;
-    if (io->GameBubble.PhasePllFrequencyAlphaPermille > 500) io->GameBubble.PhasePllFrequencyAlphaPermille = 500;
+    if (io->GameBubble.PhasePllFrequencyAlphaPermille > 1000) io->GameBubble.PhasePllFrequencyAlphaPermille = 1000;
     if (io->GameBubble.PhasePllPhaseAlphaPermille < 1) io->GameBubble.PhasePllPhaseAlphaPermille = 1;
     if (io->GameBubble.PhasePllPhaseAlphaPermille > 1000) io->GameBubble.PhasePllPhaseAlphaPermille = 1000;
     if (io->GameBubble.PhasePllMaxCorrectionUs < 1) io->GameBubble.PhasePllMaxCorrectionUs = 1;
-    if (io->GameBubble.PhasePllMaxCorrectionUs > 100000) io->GameBubble.PhasePllMaxCorrectionUs = 100000;
+    if (io->GameBubble.PhasePllMaxCorrectionUs > 200000) io->GameBubble.PhasePllMaxCorrectionUs = 200000;
     if (io->GameBubble.PhasePllMinSamples < 8) io->GameBubble.PhasePllMinSamples = 8;
-    if (io->GameBubble.PhasePllMinSamples > 1000) io->GameBubble.PhasePllMinSamples = 1000;
+    if (io->GameBubble.PhasePllMinSamples > 2000) io->GameBubble.PhasePllMinSamples = 2000;
     io->GameBubble.EnableBayesianEnsemble = io->GameBubble.EnableBayesianEnsemble ? TRUE : FALSE;
     io->GameBubble.EnableBestOfEnsemble = io->GameBubble.EnableBestOfEnsemble ? TRUE : FALSE;
     io->GameBubble.EnableConfidenceLeadTier0Fix = io->GameBubble.EnableConfidenceLeadTier0Fix ? TRUE : FALSE;
     io->GameBubble.EnableLeadHardCeilingExt = io->GameBubble.EnableLeadHardCeilingExt ? TRUE : FALSE;
     if (io->GameBubble.SpinLeadHardMaxUs > 0 && io->GameBubble.SpinLeadHardMaxUs < 1000)
         io->GameBubble.SpinLeadHardMaxUs = 1000;
-    if (io->GameBubble.SpinLeadHardMaxUs > 100000)
-        io->GameBubble.SpinLeadHardMaxUs = 100000;
+    if (io->GameBubble.SpinLeadHardMaxUs > 200000)
+        io->GameBubble.SpinLeadHardMaxUs = 200000;
     if (io->GameBubble.InboundSpinLeadHardMaxUs > 0 && io->GameBubble.InboundSpinLeadHardMaxUs < 1000)
         io->GameBubble.InboundSpinLeadHardMaxUs = 1000;
-    if (io->GameBubble.InboundSpinLeadHardMaxUs > 100000)
-        io->GameBubble.InboundSpinLeadHardMaxUs = 100000;
+    if (io->GameBubble.InboundSpinLeadHardMaxUs > 200000)
+        io->GameBubble.InboundSpinLeadHardMaxUs = 200000;
     if (io->GameBubble.OutboundSpinLeadHardMaxUs > 0 && io->GameBubble.OutboundSpinLeadHardMaxUs < 1000)
         io->GameBubble.OutboundSpinLeadHardMaxUs = 1000;
-    if (io->GameBubble.OutboundSpinLeadHardMaxUs > 100000)
-        io->GameBubble.OutboundSpinLeadHardMaxUs = 100000;
+    if (io->GameBubble.OutboundSpinLeadHardMaxUs > 200000)
+        io->GameBubble.OutboundSpinLeadHardMaxUs = 200000;
     if (io->GameBubble.SpinLeadHardMaxUs > 20000 ||
         io->GameBubble.InboundSpinLeadHardMaxUs > 20000 ||
         io->GameBubble.OutboundSpinLeadHardMaxUs > 20000)
@@ -2034,27 +2034,27 @@ BOOL WinDivertNpConfigValidate(WDNP_CONFIG *io)
     io->GameBubble.EnableStableTickFallback = io->GameBubble.EnableStableTickFallback ? TRUE : FALSE;
     io->GameBubble.EnableStableTickAnchor = io->GameBubble.EnableStableTickAnchor ? TRUE : FALSE;
     if (io->GameBubble.BayesianMinSamples < 8) io->GameBubble.BayesianMinSamples = 8;
-    if (io->GameBubble.BayesianMinSamples > 1000) io->GameBubble.BayesianMinSamples = 1000;
+    if (io->GameBubble.BayesianMinSamples > 2000) io->GameBubble.BayesianMinSamples = 2000;
     if (io->GameBubble.MaxModelSharePermille > 1000) io->GameBubble.MaxModelSharePermille = 1000;
     io->GameBubble.EnableSpinPollFeedback = io->GameBubble.EnableSpinPollFeedback ? TRUE : FALSE;
     if (io->GameBubble.SpinPollFeedbackMinEpisodes < 2) io->GameBubble.SpinPollFeedbackMinEpisodes = 2;
-    if (io->GameBubble.SpinPollFeedbackMinEpisodes > 1000) io->GameBubble.SpinPollFeedbackMinEpisodes = 1000;
-    if (io->GameBubble.SpinPollFeedbackEmptyPollThreshold > 100000) io->GameBubble.SpinPollFeedbackEmptyPollThreshold = 100000;
+    if (io->GameBubble.SpinPollFeedbackMinEpisodes > 2000) io->GameBubble.SpinPollFeedbackMinEpisodes = 2000;
+    if (io->GameBubble.SpinPollFeedbackEmptyPollThreshold > 200000) io->GameBubble.SpinPollFeedbackEmptyPollThreshold = 200000;
     if (io->GameBubble.SpinPollFeedbackMaxBusyUs < 100) io->GameBubble.SpinPollFeedbackMaxBusyUs = 100;
-    if (io->GameBubble.SpinPollFeedbackMaxBusyUs > 100000) io->GameBubble.SpinPollFeedbackMaxBusyUs = 100000;
+    if (io->GameBubble.SpinPollFeedbackMaxBusyUs > 200000) io->GameBubble.SpinPollFeedbackMaxBusyUs = 200000;
     if (io->GameBubble.SpinPollFeedbackAdjustStepUs < 1) io->GameBubble.SpinPollFeedbackAdjustStepUs = 1;
-    if (io->GameBubble.SpinPollFeedbackAdjustStepUs > 500) io->GameBubble.SpinPollFeedbackAdjustStepUs = 500;
+    if (io->GameBubble.SpinPollFeedbackAdjustStepUs > 1000) io->GameBubble.SpinPollFeedbackAdjustStepUs = 1000;
     if (io->GameBubble.SpinFbLeadFloorUs < -2000) io->GameBubble.SpinFbLeadFloorUs = -2000;
     if (io->GameBubble.SpinFbLeadFloorUs > 0) io->GameBubble.SpinFbLeadFloorUs = 0;
     if (io->GameBubble.IntervalEwmaAlphaPermille < 10) io->GameBubble.IntervalEwmaAlphaPermille = 10;
-    if (io->GameBubble.IntervalEwmaAlphaPermille > 500) io->GameBubble.IntervalEwmaAlphaPermille = 500;
+    if (io->GameBubble.IntervalEwmaAlphaPermille > 1000) io->GameBubble.IntervalEwmaAlphaPermille = 1000;
     if (io->GameBubble.JitterEwmaAlphaPermille < 10) io->GameBubble.JitterEwmaAlphaPermille = 10;
-    if (io->GameBubble.JitterEwmaAlphaPermille > 500) io->GameBubble.JitterEwmaAlphaPermille = 500;
+    if (io->GameBubble.JitterEwmaAlphaPermille > 1000) io->GameBubble.JitterEwmaAlphaPermille = 1000;
     if (io->GameBubble.IdleResetMs < 100) io->GameBubble.IdleResetMs = 100;
-    if (io->GameBubble.IdleResetMs > 60000) io->GameBubble.IdleResetMs = 60000;
+    if (io->GameBubble.IdleResetMs > 120000) io->GameBubble.IdleResetMs = 120000;
     /* ---------------- ConnectionCore ---------------- */
     if (io->ConnectionCore.UdpMaxFlows < 2) io->ConnectionCore.UdpMaxFlows = 2;
-    if (io->ConnectionCore.UdpMaxFlows > 0x100000u) io->ConnectionCore.UdpMaxFlows = 0x100000u;
+    if (io->ConnectionCore.UdpMaxFlows > 0x200000u) io->ConnectionCore.UdpMaxFlows = 0x200000u;
     if (io->ConnectionCore.UdpMaxFreeFlows > io->ConnectionCore.UdpMaxFlows)
         io->ConnectionCore.UdpMaxFreeFlows = io->ConnectionCore.UdpMaxFlows;
     if (io->ConnectionCore.UdpFlowTimeout == 0) io->ConnectionCore.UdpFlowTimeout = 60;
@@ -2063,7 +2063,7 @@ BOOL WinDivertNpConfigValidate(WDNP_CONFIG *io)
     if (io->ConnectionCore.UdpMaxFlowsPerHost == 0) io->ConnectionCore.UdpMaxFlowsPerHost = 200;
     if (io->ConnectionCore.UdpFloodProtect > 1) io->ConnectionCore.UdpFloodProtect = 1;
     if (io->ConnectionCore.UdpFloodPps < 1000) io->ConnectionCore.UdpFloodPps = 1000;
-    if (io->ConnectionCore.UdpFloodPps > 10000000) io->ConnectionCore.UdpFloodPps = 10000000;
+    if (io->ConnectionCore.UdpFloodPps > 20000000) io->ConnectionCore.UdpFloodPps = 20000000;
     if (io->ConnectionCore.UdpFloodBps < 10000000ULL) io->ConnectionCore.UdpFloodBps = 10000000ULL;
     if (io->ConnectionCore.UdpConnectionRateLimit == 0) io->ConnectionCore.UdpConnectionRateLimit = 5000;
 
@@ -2122,7 +2122,7 @@ BOOL WinDivertNpConfigValidate(WDNP_CONFIG *io)
 
     /* ---------------- Adaptive ---------------- */
     if (io->Adaptive.AdaptiveTickMs < 5)   io->Adaptive.AdaptiveTickMs = 5;
-    if (io->Adaptive.AdaptiveTickMs > 100) io->Adaptive.AdaptiveTickMs = 100;
+    if (io->Adaptive.AdaptiveTickMs > 200) io->Adaptive.AdaptiveTickMs = 200;
     if (io->Adaptive.AdaptiveJitterLowMs < 1.0) io->Adaptive.AdaptiveJitterLowMs = 1.0;
     if (io->Adaptive.AdaptiveJitterHighMs < io->Adaptive.AdaptiveJitterLowMs)
         io->Adaptive.AdaptiveJitterHighMs = io->Adaptive.AdaptiveJitterLowMs + 1.0;
@@ -2130,19 +2130,19 @@ BOOL WinDivertNpConfigValidate(WDNP_CONFIG *io)
     if (io->Adaptive.AdaptiveLossHighPct < io->Adaptive.AdaptiveLossLowPct)
         io->Adaptive.AdaptiveLossHighPct = io->Adaptive.AdaptiveLossLowPct + 1.0;
     if (io->Adaptive.AdaptiveSpikeMultiplier < 1.5) io->Adaptive.AdaptiveSpikeMultiplier = 1.5;
-    if (io->Adaptive.AdaptiveSpikeMultiplier > 10.0) io->Adaptive.AdaptiveSpikeMultiplier = 10.0;
+    if (io->Adaptive.AdaptiveSpikeMultiplier > 20) io->Adaptive.AdaptiveSpikeMultiplier = 20;
     if (io->Adaptive.AdaptiveFecMinRatio < 1)   io->Adaptive.AdaptiveFecMinRatio = 1;
     if (io->Adaptive.AdaptiveFecMaxRatio < io->Adaptive.AdaptiveFecMinRatio)
         io->Adaptive.AdaptiveFecMaxRatio = io->Adaptive.AdaptiveFecMinRatio + 1;
     if (io->Adaptive.AdaptiveFecMaxRatio > 100) io->Adaptive.AdaptiveFecMaxRatio = 100;
     if (io->Adaptive.AdaptiveFecIncreaseFactor < 1.1) io->Adaptive.AdaptiveFecIncreaseFactor = 1.1;
-    if (io->Adaptive.AdaptiveFecIncreaseFactor > 5.0) io->Adaptive.AdaptiveFecIncreaseFactor = 5.0;
+    if (io->Adaptive.AdaptiveFecIncreaseFactor > 10) io->Adaptive.AdaptiveFecIncreaseFactor = 10;
     if (io->Adaptive.AdaptiveFecDecayPerSec < 0.5) io->Adaptive.AdaptiveFecDecayPerSec = 0.5;
     if (io->Adaptive.AdaptiveFecDecayPerSec > 1.0) io->Adaptive.AdaptiveFecDecayPerSec = 1.0;
     if (io->Adaptive.AdaptiveAckMinInterval < 1) io->Adaptive.AdaptiveAckMinInterval = 1;
     if (io->Adaptive.AdaptiveAckMaxInterval < io->Adaptive.AdaptiveAckMinInterval)
         io->Adaptive.AdaptiveAckMaxInterval = io->Adaptive.AdaptiveAckMinInterval;
-    if (io->Adaptive.AdaptiveAckMaxInterval > 20) io->Adaptive.AdaptiveAckMaxInterval = 20;
+    if (io->Adaptive.AdaptiveAckMaxInterval > 40) io->Adaptive.AdaptiveAckMaxInterval = 40;
     if (io->Adaptive.AdaptiveDscpInBadNet  > 63) io->Adaptive.AdaptiveDscpInBadNet  = 0;
     if (io->Adaptive.AdaptiveDscpInGoodNet > 63) io->Adaptive.AdaptiveDscpInGoodNet = 0;
     if (io->Adaptive.AdaptiveEcnBackoffPct < 5)  io->Adaptive.AdaptiveEcnBackoffPct = 5;
@@ -2152,27 +2152,27 @@ BOOL WinDivertNpConfigValidate(WDNP_CONFIG *io)
     if (io->Adaptive.AdaptiveAggressiveThreshold < 50)  io->Adaptive.AdaptiveAggressiveThreshold = 50;
     if (io->Adaptive.AdaptiveAggressiveThreshold > 100) io->Adaptive.AdaptiveAggressiveThreshold = 100;
     if (io->Adaptive.AdaptiveHistoryLength < 10)   io->Adaptive.AdaptiveHistoryLength = 10;
-    if (io->Adaptive.AdaptiveHistoryLength > 1000) io->Adaptive.AdaptiveHistoryLength = 1000;
+    if (io->Adaptive.AdaptiveHistoryLength > 2000) io->Adaptive.AdaptiveHistoryLength = 2000;
 
     /* ---------------- RttTracker ---------------- */
     if (io->RttTracker.HistorySize < 10)   io->RttTracker.HistorySize = 10;
-    if (io->RttTracker.HistorySize > 1000) io->RttTracker.HistorySize = 1000;
+    if (io->RttTracker.HistorySize > 2000) io->RttTracker.HistorySize = 2000;
     if (io->RttTracker.Buckets < 256)      io->RttTracker.Buckets = 256;
-    if (io->RttTracker.Buckets > 65536)    io->RttTracker.Buckets = 65536;
+    if (io->RttTracker.Buckets > 131072)    io->RttTracker.Buckets = 131072;
     {
         UINT32 b = io->RttTracker.Buckets;
         if ((b & (b - 1)) != 0) io->RttTracker.Buckets = 4096;   /* power of two */
     }
     if (io->RttTracker.MinSamplesForTrend < 5)  io->RttTracker.MinSamplesForTrend = 5;
-    if (io->RttTracker.MinSamplesForTrend > 100) io->RttTracker.MinSamplesForTrend = 100;
+    if (io->RttTracker.MinSamplesForTrend > 200) io->RttTracker.MinSamplesForTrend = 200;
     if (io->RttTracker.SpikeMultiplier < 1.5) io->RttTracker.SpikeMultiplier = 1.5;
-    if (io->RttTracker.SpikeMultiplier > 10.0) io->RttTracker.SpikeMultiplier = 10.0;
+    if (io->RttTracker.SpikeMultiplier > 20) io->RttTracker.SpikeMultiplier = 20;
     if (io->RttTracker.SpikeMinMs < 50)   io->RttTracker.SpikeMinMs = 50;
-    if (io->RttTracker.SpikeMinMs > 1000) io->RttTracker.SpikeMinMs = 1000;
+    if (io->RttTracker.SpikeMinMs > 2000) io->RttTracker.SpikeMinMs = 2000;
     if (io->RttTracker.LossRateWindowPct < 0.001) io->RttTracker.LossRateWindowPct = 0.001;
     if (io->RttTracker.LossRateWindowPct > 1.0)   io->RttTracker.LossRateWindowPct = 1.0;
     if (io->RttTracker.ReorderWindowSeq < 8)   io->RttTracker.ReorderWindowSeq = 8;
-    if (io->RttTracker.ReorderWindowSeq > 256) io->RttTracker.ReorderWindowSeq = 256;
+    if (io->RttTracker.ReorderWindowSeq > 512) io->RttTracker.ReorderWindowSeq = 512;
     if (io->RttTracker.AggregateEwmaAlpha < 0.001) io->RttTracker.AggregateEwmaAlpha = 0.001;
     if (io->RttTracker.AggregateEwmaAlpha > 0.5)   io->RttTracker.AggregateEwmaAlpha = 0.5;
     if (io->RttTracker.JitterEwmaAlpha < 0.01) io->RttTracker.JitterEwmaAlpha = 0.01;
@@ -2180,19 +2180,19 @@ BOOL WinDivertNpConfigValidate(WDNP_CONFIG *io)
     if (io->RttTracker.VarianceEwmaAlpha < 0.01) io->RttTracker.VarianceEwmaAlpha = 0.01;
     if (io->RttTracker.VarianceEwmaAlpha > 0.5)  io->RttTracker.VarianceEwmaAlpha = 0.5;
     if (io->RttTracker.MaxRttClampMs < 1000)   io->RttTracker.MaxRttClampMs = 1000;
-    if (io->RttTracker.MaxRttClampMs > 60000)  io->RttTracker.MaxRttClampMs = 60000;
+    if (io->RttTracker.MaxRttClampMs > 120000)  io->RttTracker.MaxRttClampMs = 120000;
     if (io->RttTracker.CleanupIdleMs < 10000)  io->RttTracker.CleanupIdleMs = 10000;
-    if (io->RttTracker.CleanupIdleMs > 3600000) io->RttTracker.CleanupIdleMs = 3600000;
+    if (io->RttTracker.CleanupIdleMs > 7200000) io->RttTracker.CleanupIdleMs = 7200000;
     if (io->RttTracker.CleanupIntervalSec < 1)  io->RttTracker.CleanupIntervalSec = 1;
-    if (io->RttTracker.CleanupIntervalSec > 60) io->RttTracker.CleanupIntervalSec = 60;
+    if (io->RttTracker.CleanupIntervalSec > 120) io->RttTracker.CleanupIntervalSec = 120;
     if (io->RttTracker.SamplingRatePct < 1)   io->RttTracker.SamplingRatePct = 1;
     if (io->RttTracker.SamplingRatePct > 100) io->RttTracker.SamplingRatePct = 100;
 
     /* ---------------- ProcessClassifier ---------------- */
     if (io->Process.RefreshIntervalMs < 500)   io->Process.RefreshIntervalMs = 500;
-    if (io->Process.RefreshIntervalMs > 30000) io->Process.RefreshIntervalMs = 30000;
+    if (io->Process.RefreshIntervalMs > 60000) io->Process.RefreshIntervalMs = 60000;
     if (io->Process.MaxTrackedProcesses < 64)    io->Process.MaxTrackedProcesses = 64;
-    if (io->Process.MaxTrackedProcesses > 4096)  io->Process.MaxTrackedProcesses = 4096;
+    if (io->Process.MaxTrackedProcesses > 8192)  io->Process.MaxTrackedProcesses = 8192;
     if (io->Process.CacheTTLMs < 500)   io->Process.CacheTTLMs = 500;
     if (io->Process.CacheTTLMs > 60000) io->Process.CacheTTLMs = 60000;
     if (io->Process.GamePriority     > 7) io->Process.GamePriority = 7;
@@ -2204,15 +2204,15 @@ BOOL WinDivertNpConfigValidate(WDNP_CONFIG *io)
 
     /* ---------------- Deduplication ---------------- */
     if (io->Deduplication.WindowSize < 16)    io->Deduplication.WindowSize = 16;
-    if (io->Deduplication.WindowSize > 512)   io->Deduplication.WindowSize = 512;
+    if (io->Deduplication.WindowSize > 1024)   io->Deduplication.WindowSize = 1024;
     if (io->Deduplication.MaxFlows < 256)     io->Deduplication.MaxFlows = 256;
-    if (io->Deduplication.MaxFlows > 16384)   io->Deduplication.MaxFlows = 16384;
+    if (io->Deduplication.MaxFlows > 32768)   io->Deduplication.MaxFlows = 32768;
     if (io->Deduplication.TTLMs < 1000)       io->Deduplication.TTLMs = 1000;
     if (io->Deduplication.TTLMs > 300000)     io->Deduplication.TTLMs = 300000;
     if (io->Deduplication.MinWindowSize < 8)  io->Deduplication.MinWindowSize = 8;
     if (io->Deduplication.MaxWindowSize < io->Deduplication.MinWindowSize)
         io->Deduplication.MaxWindowSize = io->Deduplication.MinWindowSize * 2;
-    if (io->Deduplication.MaxWindowSize > 1024) io->Deduplication.MaxWindowSize = 1024;
+    if (io->Deduplication.MaxWindowSize > 2048) io->Deduplication.MaxWindowSize = 2048;
 
     /* ---------------- AdaptiveFec ---------------- */
     if (io->AdaptiveFec.MinRatio < 1)  io->AdaptiveFec.MinRatio = 1;
@@ -2222,38 +2222,38 @@ BOOL WinDivertNpConfigValidate(WDNP_CONFIG *io)
     if (io->AdaptiveFec.BaseRatio < io->AdaptiveFec.MinRatio) io->AdaptiveFec.BaseRatio = io->AdaptiveFec.MinRatio;
     if (io->AdaptiveFec.BaseRatio > io->AdaptiveFec.MaxRatio) io->AdaptiveFec.BaseRatio = io->AdaptiveFec.MaxRatio;
     if (io->AdaptiveFec.ParityGroupSize < 2)  io->AdaptiveFec.ParityGroupSize = 2;
-    if (io->AdaptiveFec.ParityGroupSize > 16) io->AdaptiveFec.ParityGroupSize = 16;
+    if (io->AdaptiveFec.ParityGroupSize > 32) io->AdaptiveFec.ParityGroupSize = 32;
     if (io->AdaptiveFec.NackTimeoutMs < 10)   io->AdaptiveFec.NackTimeoutMs = 10;
-    if (io->AdaptiveFec.NackTimeoutMs > 500)  io->AdaptiveFec.NackTimeoutMs = 500;
-    if (io->AdaptiveFec.MaxNackRetries > 10)  io->AdaptiveFec.MaxNackRetries = 10;
+    if (io->AdaptiveFec.NackTimeoutMs > 1000)  io->AdaptiveFec.NackTimeoutMs = 1000;
+    if (io->AdaptiveFec.MaxNackRetries > 20)  io->AdaptiveFec.MaxNackRetries = 20;
 
     /* ---------------- BbrPacer ---------------- */
     if (io->Bbr.ProbeRttIntervalMs < 1000)   io->Bbr.ProbeRttIntervalMs = 1000;
-    if (io->Bbr.ProbeRttIntervalMs > 60000)  io->Bbr.ProbeRttIntervalMs = 60000;
+    if (io->Bbr.ProbeRttIntervalMs > 120000)  io->Bbr.ProbeRttIntervalMs = 120000;
     if (io->Bbr.ProbeRttDurationMs < 50)     io->Bbr.ProbeRttDurationMs = 50;
-    if (io->Bbr.ProbeRttDurationMs > 1000)   io->Bbr.ProbeRttDurationMs = 1000;
+    if (io->Bbr.ProbeRttDurationMs > 2000)   io->Bbr.ProbeRttDurationMs = 2000;
     if (io->Bbr.MinCwndPackets < 2)          io->Bbr.MinCwndPackets = 2;
     if (io->Bbr.InitialCwndPackets < io->Bbr.MinCwndPackets)
         io->Bbr.InitialCwndPackets = io->Bbr.MinCwndPackets;
     if (io->Bbr.PacingGainStartup < 2.0) io->Bbr.PacingGainStartup = 2.0;
-    if (io->Bbr.PacingGainStartup > 4.0) io->Bbr.PacingGainStartup = 4.0;
+    if (io->Bbr.PacingGainStartup > 8) io->Bbr.PacingGainStartup = 8;
     if (io->Bbr.PacingGainDrain < 0.1)   io->Bbr.PacingGainDrain = 0.1;
     if (io->Bbr.PacingGainDrain > 1.0)   io->Bbr.PacingGainDrain = 1.0;
     if (io->Bbr.PacingGainProbeBw < 1.0) io->Bbr.PacingGainProbeBw = 1.0;
-    if (io->Bbr.PacingGainProbeBw > 2.0) io->Bbr.PacingGainProbeBw = 2.0;
+    if (io->Bbr.PacingGainProbeBw > 4) io->Bbr.PacingGainProbeBw = 4;
     if (io->Bbr.CwndGainProbeBw < 1.5)   io->Bbr.CwndGainProbeBw = 1.5;
-    if (io->Bbr.CwndGainProbeBw > 3.0)   io->Bbr.CwndGainProbeBw = 3.0;
+    if (io->Bbr.CwndGainProbeBw > 6)   io->Bbr.CwndGainProbeBw = 6;
     if (io->Bbr.LossBackoffPct < 10) io->Bbr.LossBackoffPct = 10;
     if (io->Bbr.LossBackoffPct > 80) io->Bbr.LossBackoffPct = 80;
     if (io->Bbr.EcnBackoffPct < 5)   io->Bbr.EcnBackoffPct = 5;
     if (io->Bbr.EcnBackoffPct > 60)  io->Bbr.EcnBackoffPct = 60;
     if (io->Bbr.SendQuantumBytes < 500)   io->Bbr.SendQuantumBytes = 500;
-    if (io->Bbr.SendQuantumBytes > 15000) io->Bbr.SendQuantumBytes = 15000;
+    if (io->Bbr.SendQuantumBytes > 30000) io->Bbr.SendQuantumBytes = 30000;
     if (io->Bbr.MinPacingRateBps < 1000)  io->Bbr.MinPacingRateBps = 1000;
     if (io->Bbr.MaxPacingRateBps < io->Bbr.MinPacingRateBps)
         io->Bbr.MaxPacingRateBps = io->Bbr.MinPacingRateBps * 10;
     if (io->Bbr.BucketSizeMs < 1)  io->Bbr.BucketSizeMs = 1;
-    if (io->Bbr.BucketSizeMs > 50) io->Bbr.BucketSizeMs = 50;
+    if (io->Bbr.BucketSizeMs > 100) io->Bbr.BucketSizeMs = 100;
 
     /* ---------------- EcnEngine ---------------- */
     if (io->Ecn.EchoThresholdPct < 0.1)  io->Ecn.EchoThresholdPct = 0.1;
@@ -2263,28 +2263,28 @@ BOOL WinDivertNpConfigValidate(WDNP_CONFIG *io)
     if (io->Ecn.RecoveryPct < 1)  io->Ecn.RecoveryPct = 1;
     if (io->Ecn.RecoveryPct > 50) io->Ecn.RecoveryPct = 50;
     if (io->Ecn.MinBackoffIntervalMs < 10)   io->Ecn.MinBackoffIntervalMs = 10;
-    if (io->Ecn.MinBackoffIntervalMs > 1000) io->Ecn.MinBackoffIntervalMs = 1000;
+    if (io->Ecn.MinBackoffIntervalMs > 2000) io->Ecn.MinBackoffIntervalMs = 2000;
     if (io->Ecn.MaxBackoffPerSec < 1)  io->Ecn.MaxBackoffPerSec = 1;
-    if (io->Ecn.MaxBackoffPerSec > 50) io->Ecn.MaxBackoffPerSec = 50;
+    if (io->Ecn.MaxBackoffPerSec > 100) io->Ecn.MaxBackoffPerSec = 100;
     if (io->Ecn.L4sDscpValue > 63)   io->Ecn.L4sDscpValue = 45;
     if (io->Ecn.ClassicEcnDscp > 63) io->Ecn.ClassicEcnDscp = 46;
 
     /* ---------------- PerFlowQueue ---------------- */
     if (io->Queue.MaxQueues < 64)    io->Queue.MaxQueues = 64;
-    if (io->Queue.MaxQueues > 65536) io->Queue.MaxQueues = 65536;
+    if (io->Queue.MaxQueues > 131072) io->Queue.MaxQueues = 131072;
     if (io->Queue.TargetDelayMs < 1)   io->Queue.TargetDelayMs = 1;
-    if (io->Queue.TargetDelayMs > 100) io->Queue.TargetDelayMs = 100;
+    if (io->Queue.TargetDelayMs > 200) io->Queue.TargetDelayMs = 200;
     if (io->Queue.IntervalMs < 10)   io->Queue.IntervalMs = 10;
-    if (io->Queue.IntervalMs > 1000) io->Queue.IntervalMs = 1000;
+    if (io->Queue.IntervalMs > 2000) io->Queue.IntervalMs = 2000;
     if (io->Queue.QuantumBytes < 500)   io->Queue.QuantumBytes = 500;
-    if (io->Queue.QuantumBytes > 15000) io->Queue.QuantumBytes = 15000;
+    if (io->Queue.QuantumBytes > 30000) io->Queue.QuantumBytes = 30000;
     if (io->Queue.MaxQueueDepthPkts < 8)   io->Queue.MaxQueueDepthPkts = 8;
-    if (io->Queue.MaxQueueDepthPkts > 512) io->Queue.MaxQueueDepthPkts = 512;
+    if (io->Queue.MaxQueueDepthPkts > 1024) io->Queue.MaxQueueDepthPkts = 1024;
     if (io->Queue.MinQueueDepthPkts < 2)   io->Queue.MinQueueDepthPkts = 2;
     if (io->Queue.MinQueueDepthPkts > io->Queue.MaxQueueDepthPkts)
         io->Queue.MinQueueDepthPkts = io->Queue.MaxQueueDepthPkts / 2;
     if (io->Queue.FlowHashBuckets < 256)   io->Queue.FlowHashBuckets = 256;
-    if (io->Queue.FlowHashBuckets > 65536) io->Queue.FlowHashBuckets = 65536;
+    if (io->Queue.FlowHashBuckets > 131072) io->Queue.FlowHashBuckets = 131072;
     {
         UINT32 b = io->Queue.FlowHashBuckets;
         if ((b & (b - 1)) != 0) io->Queue.FlowHashBuckets = 4096;
@@ -2298,17 +2298,17 @@ BOOL WinDivertNpConfigValidate(WDNP_CONFIG *io)
     if (io->Queue.WeightBulk   < 1) io->Queue.WeightBulk   = 1;
     if (io->Queue.WeightBulk   > 16) io->Queue.WeightBulk   = 16;
     if (io->Queue.BurstAbsorbBytes < 1000)   io->Queue.BurstAbsorbBytes = 1000;
-    if (io->Queue.BurstAbsorbBytes > 100000) io->Queue.BurstAbsorbBytes = 100000;
+    if (io->Queue.BurstAbsorbBytes > 200000) io->Queue.BurstAbsorbBytes = 200000;
 
     /* ---------------- StatsEngine ---------------- */
     if (io->Stats.SnapshotIntervalMs < 100)    io->Stats.SnapshotIntervalMs = 100;
-    if (io->Stats.SnapshotIntervalMs > 60000)  io->Stats.SnapshotIntervalMs = 60000;
+    if (io->Stats.SnapshotIntervalMs > 120000)  io->Stats.SnapshotIntervalMs = 120000;
     if (io->Stats.HistoryLength < 10)    io->Stats.HistoryLength = 10;
-    if (io->Stats.HistoryLength > 3600)  io->Stats.HistoryLength = 3600;
+    if (io->Stats.HistoryLength > 7200)  io->Stats.HistoryLength = 7200;
     if (io->Stats.MaxFlowsStats < 10)    io->Stats.MaxFlowsStats = 10;
-    if (io->Stats.MaxFlowsStats > 4096)  io->Stats.MaxFlowsStats = 4096;
+    if (io->Stats.MaxFlowsStats > 8192)  io->Stats.MaxFlowsStats = 8192;
     if (io->Stats.SlowRttMs < 50)   io->Stats.SlowRttMs = 50;
-    if (io->Stats.SlowRttMs > 1000) io->Stats.SlowRttMs = 1000;
+    if (io->Stats.SlowRttMs > 2000) io->Stats.SlowRttMs = 2000;
     if (io->Stats.SlowLossPct < 0.1)  io->Stats.SlowLossPct = 0.1;
     if (io->Stats.SlowLossPct > 50.0) io->Stats.SlowLossPct = 50.0;
     if (io->Stats.PrometheusPort < 1024)  io->Stats.PrometheusPort = 1024;
@@ -2319,24 +2319,24 @@ BOOL WinDivertNpConfigValidate(WDNP_CONFIG *io)
 
     /* ---------------- Advanced ---------------- */
     if (io->ConfigReloadIntervalMs < 1000)   io->ConfigReloadIntervalMs = 1000;
-    if (io->ConfigReloadIntervalMs > 600000) io->ConfigReloadIntervalMs = 600000;
+    if (io->ConfigReloadIntervalMs > 1200000) io->ConfigReloadIntervalMs = 1200000;
 
     /* ============================================================ */
     /* ★★ Extended sections — Validate                              */
     /* ============================================================ */
 
     if (io->PathTrace.SlowThresholdUs < 1000)   io->PathTrace.SlowThresholdUs = 1000;
-    if (io->PathTrace.SlowThresholdUs > 1000000) io->PathTrace.SlowThresholdUs = 1000000;
+    if (io->PathTrace.SlowThresholdUs > 2000000) io->PathTrace.SlowThresholdUs = 2000000;
     if (io->PathTrace.DumpIntervalMs < 1000)    io->PathTrace.DumpIntervalMs = 1000;
 
     if (io->QueueResidence.SlowThresholdUs < 1000) io->QueueResidence.SlowThresholdUs = 1000;
     if (io->QueueResidence.RingSamples < 8)        io->QueueResidence.RingSamples = 8;
-    if (io->QueueResidence.RingSamples > 256)      io->QueueResidence.RingSamples = 256;
+    if (io->QueueResidence.RingSamples > 512)      io->QueueResidence.RingSamples = 512;
 
     if (io->Bufferbloat.BaselineSamples < 16) io->Bufferbloat.BaselineSamples = 16;
-    if (io->Bufferbloat.BaselineSamples > 256) io->Bufferbloat.BaselineSamples = 256;
+    if (io->Bufferbloat.BaselineSamples > 512) io->Bufferbloat.BaselineSamples = 512;
     if (io->Bufferbloat.ExcessThreshold < 0.05) io->Bufferbloat.ExcessThreshold = 0.05;
-    if (io->Bufferbloat.ExcessThreshold > 2.0)  io->Bufferbloat.ExcessThreshold = 2.0;
+    if (io->Bufferbloat.ExcessThreshold > 4)  io->Bufferbloat.ExcessThreshold = 4;
 
     if (io->ShaperCfg.SafetyMarginPct < 50) io->ShaperCfg.SafetyMarginPct = 50;
     if (io->ShaperCfg.SafetyMarginPct > 100) io->ShaperCfg.SafetyMarginPct = 100;
@@ -2367,13 +2367,13 @@ BOOL WinDivertNpConfigValidate(WDNP_CONFIG *io)
         io->CadenceCfg.IntervalMaxUs = io->CadenceCfg.IntervalMinUs + 1000;
     /* ★ NEW — Preemptive scheduling validation */
     if (io->CadenceCfg.PreemptWindowUs < 500)         io->CadenceCfg.PreemptWindowUs = 500;
-    if (io->CadenceCfg.PreemptWindowUs > 20000)       io->CadenceCfg.PreemptWindowUs = 20000;
+    if (io->CadenceCfg.PreemptWindowUs > 40000)       io->CadenceCfg.PreemptWindowUs = 40000;
     if (io->CadenceCfg.PreemptHitToleranceUs < 200)   io->CadenceCfg.PreemptHitToleranceUs = 200;
-    if (io->CadenceCfg.PreemptHitToleranceUs > 50000) io->CadenceCfg.PreemptHitToleranceUs = 50000;
+    if (io->CadenceCfg.PreemptHitToleranceUs > 100000) io->CadenceCfg.PreemptHitToleranceUs = 100000;
     if (io->CadenceCfg.PreemptGraceMs < 10)           io->CadenceCfg.PreemptGraceMs = 10;
-    if (io->CadenceCfg.PreemptGraceMs > 1000)         io->CadenceCfg.PreemptGraceMs = 1000;
+    if (io->CadenceCfg.PreemptGraceMs > 2000)         io->CadenceCfg.PreemptGraceMs = 2000;
     if (io->CadenceCfg.PreemptMissTimeoutUs < 1000)   io->CadenceCfg.PreemptMissTimeoutUs = 1000;
-    if (io->CadenceCfg.PreemptMissTimeoutUs > 60000000) io->CadenceCfg.PreemptMissTimeoutUs = 60000000;
+    if (io->CadenceCfg.PreemptMissTimeoutUs > 120000000) io->CadenceCfg.PreemptMissTimeoutUs = 120000000;
 
     if (io->PathAnomalyCfg.ZWarn < 1.0)      io->PathAnomalyCfg.ZWarn = 1.0;
     if (io->PathAnomalyCfg.ZAnomaly < io->PathAnomalyCfg.ZWarn)
@@ -2386,7 +2386,7 @@ BOOL WinDivertNpConfigValidate(WDNP_CONFIG *io)
         io->RollbackCfg.MaxEvalMs = io->RollbackCfg.MinEvalMs * 2;
 
     if (io->ProfileCfg.HysteresisTicks < 2)  io->ProfileCfg.HysteresisTicks = 2;
-    if (io->ProfileCfg.HysteresisTicks > 30) io->ProfileCfg.HysteresisTicks = 30;
+    if (io->ProfileCfg.HysteresisTicks > 60) io->ProfileCfg.HysteresisTicks = 60;
     if (io->ProfileCfg.MinDwellMs < 3000)    io->ProfileCfg.MinDwellMs = 3000;
 
     if (io->PoolCfg.SmallCount < 256)   io->PoolCfg.SmallCount = 256;
@@ -2395,7 +2395,7 @@ BOOL WinDivertNpConfigValidate(WDNP_CONFIG *io)
 
     /* ---- CrossLayer ---- */
     if (io->CrossLayerCfg.HistorySize < 16)   io->CrossLayerCfg.HistorySize = 16;
-    if (io->CrossLayerCfg.HistorySize > 512)  io->CrossLayerCfg.HistorySize = 512;
+    if (io->CrossLayerCfg.HistorySize > 1024)  io->CrossLayerCfg.HistorySize = 1024;
     if (io->CrossLayerCfg.RttQueueThreshold < -1.0) io->CrossLayerCfg.RttQueueThreshold = -1.0;
     if (io->CrossLayerCfg.RttQueueThreshold >  1.0) io->CrossLayerCfg.RttQueueThreshold =  1.0;
     if (io->CrossLayerCfg.RttPathThreshold < -1.0)  io->CrossLayerCfg.RttPathThreshold = -1.0;
@@ -2411,7 +2411,7 @@ BOOL WinDivertNpConfigValidate(WDNP_CONFIG *io)
     if (io->RsFecCfg.DefaultM < 1)  io->RsFecCfg.DefaultM = 1;
     if (io->RsFecCfg.DefaultM > 8)  io->RsFecCfg.DefaultM = 8;
     if (io->RsFecCfg.MaxFlows < 16) io->RsFecCfg.MaxFlows = 16;
-    if (io->RsFecCfg.MaxFlows > 256) io->RsFecCfg.MaxFlows = 256;
+    if (io->RsFecCfg.MaxFlows > 512) io->RsFecCfg.MaxFlows = 512;
     if (io->RsFecCfg.LossLowPct < 0.01) io->RsFecCfg.LossLowPct = 0.01;
     if (io->RsFecCfg.LossHighPct < io->RsFecCfg.LossLowPct)
         io->RsFecCfg.LossHighPct = io->RsFecCfg.LossLowPct + 1.0;
@@ -2432,21 +2432,21 @@ BOOL WinDivertNpConfigValidate(WDNP_CONFIG *io)
         io->CircuitBreakerCfg.CriticalCpuPct = io->CircuitBreakerCfg.HighCpuPct + 3;
     if (io->CircuitBreakerCfg.CriticalCpuPct > 99) io->CircuitBreakerCfg.CriticalCpuPct = 99;
     if (io->CircuitBreakerCfg.HysteresisMs < 500) io->CircuitBreakerCfg.HysteresisMs = 500;
-    if (io->CircuitBreakerCfg.HysteresisMs > 30000) io->CircuitBreakerCfg.HysteresisMs = 30000;
+    if (io->CircuitBreakerCfg.HysteresisMs > 60000) io->CircuitBreakerCfg.HysteresisMs = 60000;
 
     /* ---- Ablation ---- */
     if (io->AblationCfg.IntervalMs < 10000)   io->AblationCfg.IntervalMs = 10000;
-    if (io->AblationCfg.IntervalMs > 600000)  io->AblationCfg.IntervalMs = 600000;
+    if (io->AblationCfg.IntervalMs > 1200000)  io->AblationCfg.IntervalMs = 1200000;
     if (io->AblationCfg.AblationDurationMs < 2000)  io->AblationCfg.AblationDurationMs = 2000;
-    if (io->AblationCfg.AblationDurationMs > 60000) io->AblationCfg.AblationDurationMs = 60000;
+    if (io->AblationCfg.AblationDurationMs > 120000) io->AblationCfg.AblationDurationMs = 120000;
     if (io->AblationCfg.MinSamples < 5)  io->AblationCfg.MinSamples = 5;
-    if (io->AblationCfg.MinSamples > 200) io->AblationCfg.MinSamples = 200;
+    if (io->AblationCfg.MinSamples > 400) io->AblationCfg.MinSamples = 400;
 
     /* ---- DPC ---- */
     if (io->DpcCfg.SampleIntervalMs < 200)  io->DpcCfg.SampleIntervalMs = 200;
-    if (io->DpcCfg.SampleIntervalMs > 10000) io->DpcCfg.SampleIntervalMs = 10000;
+    if (io->DpcCfg.SampleIntervalMs > 20000) io->DpcCfg.SampleIntervalMs = 20000;
     if (io->DpcCfg.HistorySize < 8)   io->DpcCfg.HistorySize = 8;
-    if (io->DpcCfg.HistorySize > 256) io->DpcCfg.HistorySize = 256;
+    if (io->DpcCfg.HistorySize > 512) io->DpcCfg.HistorySize = 512;
     if (io->DpcCfg.WarnPct < 0.1)     io->DpcCfg.WarnPct = 0.1;
     if (io->DpcCfg.HighPct < io->DpcCfg.WarnPct + 0.5)
         io->DpcCfg.HighPct = io->DpcCfg.WarnPct + 0.5;
@@ -2455,13 +2455,13 @@ BOOL WinDivertNpConfigValidate(WDNP_CONFIG *io)
 
     /* ---- PTI ---- */
     if (io->PtiCfg.SampleEvery < 1)     io->PtiCfg.SampleEvery = 1;
-    if (io->PtiCfg.SampleEvery > 1024)  io->PtiCfg.SampleEvery = 1024;
+    if (io->PtiCfg.SampleEvery > 2048)  io->PtiCfg.SampleEvery = 2048;
     if (io->PtiCfg.RingSamples < 64)    io->PtiCfg.RingSamples = 64;
-    if (io->PtiCfg.RingSamples > 4096)  io->PtiCfg.RingSamples = 4096;
+    if (io->PtiCfg.RingSamples > 8192)  io->PtiCfg.RingSamples = 8192;
     if (io->PtiCfg.HistBins < 16)       io->PtiCfg.HistBins = 16;
-    if (io->PtiCfg.HistBins > 256)      io->PtiCfg.HistBins = 256;
+    if (io->PtiCfg.HistBins > 512)      io->PtiCfg.HistBins = 512;
     if (io->PtiCfg.LogIntervalMs < 5000)  io->PtiCfg.LogIntervalMs = 5000;
-    if (io->PtiCfg.LogIntervalMs > 300000) io->PtiCfg.LogIntervalMs = 300000;
+    if (io->PtiCfg.LogIntervalMs > 600000) io->PtiCfg.LogIntervalMs = 600000;
 
     /* ---- CpuSteer ---- */
     if (io->CpuSteerCfg.GamingMask == 0)     io->CpuSteerCfg.GamingMask = 0x1ULL;
@@ -2470,7 +2470,7 @@ BOOL WinDivertNpConfigValidate(WDNP_CONFIG *io)
 
     /* ---- Lockfree ---- */
     if (io->LockfreeCfg.FreelistCapacity < 64)   io->LockfreeCfg.FreelistCapacity = 64;
-    if (io->LockfreeCfg.FreelistCapacity > 4096) io->LockfreeCfg.FreelistCapacity = 4096;
+    if (io->LockfreeCfg.FreelistCapacity > 8192) io->LockfreeCfg.FreelistCapacity = 8192;
 
     /* ---- CakeNp ---- */
     if (io->CakeNpCfg.Enabled) {
@@ -2488,17 +2488,17 @@ BOOL WinDivertNpConfigValidate(WDNP_CONFIG *io)
     /* GameBubble predictive timer validation */
     if (io->GameBubble.EnableRobustStatistics != FALSE) io->GameBubble.EnableRobustStatistics = TRUE;
     if (io->GameBubble.RobustStatisticsWindowSamples < 5) io->GameBubble.RobustStatisticsWindowSamples = 5;
-    if (io->GameBubble.RobustStatisticsWindowSamples > 9) io->GameBubble.RobustStatisticsWindowSamples = 9;
+    if (io->GameBubble.RobustStatisticsWindowSamples > 18) io->GameBubble.RobustStatisticsWindowSamples = 18;
     if (io->GameBubble.RobustOutlierMadMultiplierPermille < 1000) io->GameBubble.RobustOutlierMadMultiplierPermille = 1000;
-    if (io->GameBubble.RobustOutlierMadMultiplierPermille > 10000) io->GameBubble.RobustOutlierMadMultiplierPermille = 10000;
+    if (io->GameBubble.RobustOutlierMadMultiplierPermille > 20000) io->GameBubble.RobustOutlierMadMultiplierPermille = 20000;
     if (io->GameBubble.PreemptWindowUs < 1000) io->GameBubble.PreemptWindowUs = 1000;
-    if (io->GameBubble.PreemptWindowUs > 20000) io->GameBubble.PreemptWindowUs = 20000;
+    if (io->GameBubble.PreemptWindowUs > 40000) io->GameBubble.PreemptWindowUs = 40000;
     if (io->GameBubble.PreemptMissTimeoutUs < 1000) io->GameBubble.PreemptMissTimeoutUs = 1000;
-    if (io->GameBubble.PreemptMissTimeoutUs > 1000000) io->GameBubble.PreemptMissTimeoutUs = 1000000;
+    if (io->GameBubble.PreemptMissTimeoutUs > 2000000) io->GameBubble.PreemptMissTimeoutUs = 2000000;
     if (io->GameBubble.PreemptGraceMs < 10)
         io->GameBubble.PreemptGraceMs = 10;
-    if (io->GameBubble.PreemptGraceMs > 1000)
-        io->GameBubble.PreemptGraceMs = 1000;
+    if (io->GameBubble.PreemptGraceMs > 2000)
+        io->GameBubble.PreemptGraceMs = 2000;
     if (io->GameBubble.MinConfidencePct > 100)
         io->GameBubble.MinConfidencePct = 100;
 
@@ -2507,30 +2507,30 @@ BOOL WinDivertNpConfigValidate(WDNP_CONFIG *io)
     /* ============================================================ */
     if (io->GameBubble.AdaptiveWindowMinUs < 500)
         io->GameBubble.AdaptiveWindowMinUs = 500;
-    if (io->GameBubble.AdaptiveWindowMinUs > 50000)
-        io->GameBubble.AdaptiveWindowMinUs = 50000;
-    if (io->GameBubble.AdaptiveWindowMaxUs > 50000)
-        io->GameBubble.AdaptiveWindowMaxUs = 50000;
+    if (io->GameBubble.AdaptiveWindowMinUs > 100000)
+        io->GameBubble.AdaptiveWindowMinUs = 100000;
+    if (io->GameBubble.AdaptiveWindowMaxUs > 100000)
+        io->GameBubble.AdaptiveWindowMaxUs = 100000;
     if (io->GameBubble.AdaptiveWindowMaxUs < io->GameBubble.AdaptiveWindowMinUs)
         io->GameBubble.AdaptiveWindowMaxUs = io->GameBubble.AdaptiveWindowMinUs + 1;
     if (io->GameBubble.AdaptiveAdjustIntervalMs < 1000)
         io->GameBubble.AdaptiveAdjustIntervalMs = 1000;
-    if (io->GameBubble.AdaptiveAdjustIntervalMs > 60000)
-        io->GameBubble.AdaptiveAdjustIntervalMs = 60000;
+    if (io->GameBubble.AdaptiveAdjustIntervalMs > 120000)
+        io->GameBubble.AdaptiveAdjustIntervalMs = 120000;
     if (io->GameBubble.TickAdjustIntervalMs < 1)
         io->GameBubble.TickAdjustIntervalMs = 1;
-    if (io->GameBubble.TickAdjustIntervalMs > 1000)
-        io->GameBubble.TickAdjustIntervalMs = 1000;
+    if (io->GameBubble.TickAdjustIntervalMs > 2000)
+        io->GameBubble.TickAdjustIntervalMs = 2000;
     if (io->GameBubble.AdaptiveTargetHitRatePct > 100)
         io->GameBubble.AdaptiveTargetHitRatePct = 100;
     if (io->GameBubble.SpinPollLeadUs < 100)
         io->GameBubble.SpinPollLeadUs = 100;
-    if (io->GameBubble.SpinPollLeadUs > 6000) io->GameBubble.SpinPollLeadUs = 6000;
+    if (io->GameBubble.SpinPollLeadUs > 12000) io->GameBubble.SpinPollLeadUs = 12000;
     if (io->GameBubble.PredictionMinIntervalUs < 100) io->GameBubble.PredictionMinIntervalUs = 100;
-    if (io->GameBubble.PredictionMinIntervalUs > 1000000) io->GameBubble.PredictionMinIntervalUs = 1000000;
+    if (io->GameBubble.PredictionMinIntervalUs > 2000000) io->GameBubble.PredictionMinIntervalUs = 2000000;
     if (io->GameBubble.PredictionMaxIntervalUs < io->GameBubble.PredictionMinIntervalUs)
         io->GameBubble.PredictionMaxIntervalUs = io->GameBubble.PredictionMinIntervalUs;
-    if (io->GameBubble.PredictionMaxIntervalUs > 10000000) io->GameBubble.PredictionMaxIntervalUs = 10000000;
+    if (io->GameBubble.PredictionMaxIntervalUs > 20000000) io->GameBubble.PredictionMaxIntervalUs = 20000000;
     if (io->GameBubble.VarianceEwmaAlphaPermille < 1) io->GameBubble.VarianceEwmaAlphaPermille = 1;
     if (io->GameBubble.VarianceEwmaAlphaPermille > 1000) io->GameBubble.VarianceEwmaAlphaPermille = 1000;
     if (io->GameBubble.PredictionErrorEwmaAlphaPermille < 1) io->GameBubble.PredictionErrorEwmaAlphaPermille = 1;
@@ -2538,21 +2538,21 @@ BOOL WinDivertNpConfigValidate(WDNP_CONFIG *io)
     if (io->GameBubble.ArmJitterEwmaAlphaPermille < 1) io->GameBubble.ArmJitterEwmaAlphaPermille = 1;
     if (io->GameBubble.ArmJitterEwmaAlphaPermille > 1000) io->GameBubble.ArmJitterEwmaAlphaPermille = 1000;
     if (io->GameBubble.ConfidenceMinSamples < 2) io->GameBubble.ConfidenceMinSamples = 2;
-    if (io->GameBubble.ConfidenceMinSamples > 1000) io->GameBubble.ConfidenceMinSamples = 1000;
+    if (io->GameBubble.ConfidenceMinSamples > 2000) io->GameBubble.ConfidenceMinSamples = 2000;
     if (io->GameBubble.PredictionErrorMinSamples < 1) io->GameBubble.PredictionErrorMinSamples = 1;
-    if (io->GameBubble.PredictionErrorMinSamples > 1000) io->GameBubble.PredictionErrorMinSamples = 1000;
+    if (io->GameBubble.PredictionErrorMinSamples > 2000) io->GameBubble.PredictionErrorMinSamples = 2000;
     if (io->GameBubble.ConfidenceMinPredictionErrors < 1) io->GameBubble.ConfidenceMinPredictionErrors = 1;
-    if (io->GameBubble.ConfidenceMinPredictionErrors > 1000) io->GameBubble.ConfidenceMinPredictionErrors = 1000;
+    if (io->GameBubble.ConfidenceMinPredictionErrors > 2000) io->GameBubble.ConfidenceMinPredictionErrors = 2000;
     if (io->GameBubble.EnablePredictionCalibration != FALSE)
         io->GameBubble.EnablePredictionCalibration = TRUE;
     if (io->GameBubble.CalibrationMinSamples < 2)
         io->GameBubble.CalibrationMinSamples = 2;
-    if (io->GameBubble.CalibrationMinSamples > 1000)
-        io->GameBubble.CalibrationMinSamples = 1000;
+    if (io->GameBubble.CalibrationMinSamples > 2000)
+        io->GameBubble.CalibrationMinSamples = 2000;
     if (io->GameBubble.CalibrationToleranceFloorUs < 50)
         io->GameBubble.CalibrationToleranceFloorUs = 50;
-    if (io->GameBubble.CalibrationToleranceFloorUs > 50000)
-        io->GameBubble.CalibrationToleranceFloorUs = 50000;
+    if (io->GameBubble.CalibrationToleranceFloorUs > 100000)
+        io->GameBubble.CalibrationToleranceFloorUs = 100000;
     if (io->GameBubble.CalibrationTolerancePermille < 1)
         io->GameBubble.CalibrationTolerancePermille = 1;
     if (io->GameBubble.CalibrationTolerancePermille > 1000)
@@ -2565,20 +2565,20 @@ BOOL WinDivertNpConfigValidate(WDNP_CONFIG *io)
         io->GameBubble.EnableChangePointDetection = TRUE;
     if (io->GameBubble.ChangePointMinConsecutiveSamples < 3)
         io->GameBubble.ChangePointMinConsecutiveSamples = 3;
-    if (io->GameBubble.ChangePointMinConsecutiveSamples > 32)
-        io->GameBubble.ChangePointMinConsecutiveSamples = 32;
+    if (io->GameBubble.ChangePointMinConsecutiveSamples > 64)
+        io->GameBubble.ChangePointMinConsecutiveSamples = 64;
     if (io->GameBubble.ChangePointRelativeThresholdPermille < 1)
         io->GameBubble.ChangePointRelativeThresholdPermille = 1;
     if (io->GameBubble.ChangePointRelativeThresholdPermille > 1000)
         io->GameBubble.ChangePointRelativeThresholdPermille = 1000;
     if (io->GameBubble.ChangePointSigmaMultiplierPermille < 1000)
         io->GameBubble.ChangePointSigmaMultiplierPermille = 1000;
-    if (io->GameBubble.ChangePointSigmaMultiplierPermille > 10000)
-        io->GameBubble.ChangePointSigmaMultiplierPermille = 10000;
+    if (io->GameBubble.ChangePointSigmaMultiplierPermille > 20000)
+        io->GameBubble.ChangePointSigmaMultiplierPermille = 20000;
     if (io->GameBubble.ChangePointAbsoluteThresholdUs < 50)
         io->GameBubble.ChangePointAbsoluteThresholdUs = 50;
-    if (io->GameBubble.ChangePointAbsoluteThresholdUs > 50000)
-        io->GameBubble.ChangePointAbsoluteThresholdUs = 50000;
+    if (io->GameBubble.ChangePointAbsoluteThresholdUs > 100000)
+        io->GameBubble.ChangePointAbsoluteThresholdUs = 100000;
     if (io->GameBubble.FastEwmaAlphaFloorPermille < 1)
         io->GameBubble.FastEwmaAlphaFloorPermille = 1;
     if (io->GameBubble.FastEwmaAlphaFloorPermille > 1000)
@@ -2587,11 +2587,11 @@ BOOL WinDivertNpConfigValidate(WDNP_CONFIG *io)
     if (io->GameBubble.LowConfidenceWindowMultiplier < 1) io->GameBubble.LowConfidenceWindowMultiplier = 1;
     if (io->GameBubble.LowConfidenceWindowMultiplier > 8) io->GameBubble.LowConfidenceWindowMultiplier = 8;
     if (io->GameBubble.BurstIntervalThresholdUs < 100) io->GameBubble.BurstIntervalThresholdUs = 100;
-    if (io->GameBubble.BurstIntervalThresholdUs > 100000) io->GameBubble.BurstIntervalThresholdUs = 100000;
+    if (io->GameBubble.BurstIntervalThresholdUs > 200000) io->GameBubble.BurstIntervalThresholdUs = 200000;
     if (io->GameBubble.BurstMinConsecutiveIntervals < 1) io->GameBubble.BurstMinConsecutiveIntervals = 1;
-    if (io->GameBubble.BurstMinConsecutiveIntervals > 16) io->GameBubble.BurstMinConsecutiveIntervals = 16;
+    if (io->GameBubble.BurstMinConsecutiveIntervals > 32) io->GameBubble.BurstMinConsecutiveIntervals = 32;
     if (io->GameBubble.AdaptiveMinObservations < 1) io->GameBubble.AdaptiveMinObservations = 1;
-    if (io->GameBubble.AdaptiveMinObservations > 10000) io->GameBubble.AdaptiveMinObservations = 10000;
+    if (io->GameBubble.AdaptiveMinObservations > 20000) io->GameBubble.AdaptiveMinObservations = 20000;
     if (io->GameBubble.AdaptiveIncreasePct < 1) io->GameBubble.AdaptiveIncreasePct = 1;
     if (io->GameBubble.AdaptiveIncreasePct > 100) io->GameBubble.AdaptiveIncreasePct = 100;
     if (io->GameBubble.AdaptiveDecreasePct < 1) io->GameBubble.AdaptiveDecreasePct = 1;
@@ -2600,7 +2600,7 @@ BOOL WinDivertNpConfigValidate(WDNP_CONFIG *io)
     if (io->GameBubble.TimerResolutionMs < 1) io->GameBubble.TimerResolutionMs = 1;
     if (io->GameBubble.TimerResolutionMs > 15) io->GameBubble.TimerResolutionMs = 15;
     if (io->GameBubble.SpinPollMaxWaitMs < 1) io->GameBubble.SpinPollMaxWaitMs = 1;
-    if (io->GameBubble.SpinPollMaxWaitMs > 1000) io->GameBubble.SpinPollMaxWaitMs = 1000;
+    if (io->GameBubble.SpinPollMaxWaitMs > 2000) io->GameBubble.SpinPollMaxWaitMs = 2000;
     if (io->GameBubble.SpinEpisodePriority < -15) io->GameBubble.SpinEpisodePriority = -15;
     if (io->GameBubble.SpinEpisodePriority > 15) io->GameBubble.SpinEpisodePriority = 15;
 
@@ -2733,36 +2733,36 @@ BOOL WinDivertNpConfigValidate(WDNP_CONFIG *io)
 #undef NPGB_CLAMP_DIR
 
     if (io->GameBubble.MinIntervalUs < 1u) io->GameBubble.MinIntervalUs = 1u;
-    if (io->GameBubble.MinIntervalUs > 10000000u) io->GameBubble.MinIntervalUs = 10000000u;
+    if (io->GameBubble.MinIntervalUs > 20000000u) io->GameBubble.MinIntervalUs = 20000000u;
     if (io->GameBubble.MaxIntervalUs < io->GameBubble.MinIntervalUs) io->GameBubble.MaxIntervalUs = io->GameBubble.MinIntervalUs;
-    if (io->GameBubble.MaxIntervalUs > 10000000u) io->GameBubble.MaxIntervalUs = 10000000u;
-    if (io->GameBubble.CalibrationWilsonZPermille > 5000u) io->GameBubble.CalibrationWilsonZPermille = 5000u;
+    if (io->GameBubble.MaxIntervalUs > 20000000u) io->GameBubble.MaxIntervalUs = 20000000u;
+    if (io->GameBubble.CalibrationWilsonZPermille > 10000u) io->GameBubble.CalibrationWilsonZPermille = 10000u;
     if (io->GameBubble.CalibrationWilsonMinEffectiveSamples < 1u) io->GameBubble.CalibrationWilsonMinEffectiveSamples = 1u;
-    if (io->GameBubble.CalibrationWilsonMinEffectiveSamples > 100000u) io->GameBubble.CalibrationWilsonMinEffectiveSamples = 100000u;
+    if (io->GameBubble.CalibrationWilsonMinEffectiveSamples > 200000u) io->GameBubble.CalibrationWilsonMinEffectiveSamples = 200000u;
     if (io->GameBubble.RecoveryWarmupSamples < 1u) io->GameBubble.RecoveryWarmupSamples = 1u;
-    if (io->GameBubble.RecoveryWarmupSamples > 100000u) io->GameBubble.RecoveryWarmupSamples = 100000u;
-    if (io->GameBubble.RecoveryErrorThresholdUs > 10000000u) io->GameBubble.RecoveryErrorThresholdUs = 10000000u;
+    if (io->GameBubble.RecoveryWarmupSamples > 200000u) io->GameBubble.RecoveryWarmupSamples = 200000u;
+    if (io->GameBubble.RecoveryErrorThresholdUs > 20000000u) io->GameBubble.RecoveryErrorThresholdUs = 20000000u;
     if (io->GameBubble.RecoveryErrorTolerancePermille > 1000u) io->GameBubble.RecoveryErrorTolerancePermille = 1000u;
     if (io->GameBubble.RecoveryMaxConfidencePermille > 1000u) io->GameBubble.RecoveryMaxConfidencePermille = 1000u;
     if (io->GameBubble.SpinPollMaxIter < 1u) io->GameBubble.SpinPollMaxIter = 1u;
-    if (io->GameBubble.SpinPollMaxIter > 10000000u) io->GameBubble.SpinPollMaxIter = 10000000u;
-    if (io->GameBubble.SpinPollMaxDurationUs > 1000000u) io->GameBubble.SpinPollMaxDurationUs = 1000000u;
-    if (io->GameBubble.RttCompensationThresholdMs > 60000u) io->GameBubble.RttCompensationThresholdMs = 60000u;
-    if (io->GameBubble.PreciseTimerLeadUs > 100000u) io->GameBubble.PreciseTimerLeadUs = 100000u;
+    if (io->GameBubble.SpinPollMaxIter > 20000000u) io->GameBubble.SpinPollMaxIter = 20000000u;
+    if (io->GameBubble.SpinPollMaxDurationUs > 2000000u) io->GameBubble.SpinPollMaxDurationUs = 2000000u;
+    if (io->GameBubble.RttCompensationThresholdMs > 120000u) io->GameBubble.RttCompensationThresholdMs = 120000u;
+    if (io->GameBubble.PreciseTimerLeadUs > 200000u) io->GameBubble.PreciseTimerLeadUs = 200000u;
     if (io->GameBubble.PreciseTimerMaxWaitMs < 1u) io->GameBubble.PreciseTimerMaxWaitMs = 1u;
-    if (io->GameBubble.PreciseTimerMaxWaitMs > 1000u) io->GameBubble.PreciseTimerMaxWaitMs = 1000u;
+    if (io->GameBubble.PreciseTimerMaxWaitMs > 2000u) io->GameBubble.PreciseTimerMaxWaitMs = 2000u;
     if (io->GameBubble.LagPatternMinPairs < 3u) io->GameBubble.LagPatternMinPairs = 3u;
-    if (io->GameBubble.LagPatternMinPairs > 100000u) io->GameBubble.LagPatternMinPairs = 100000u;
-    if (io->GameBubble.LagPatternMaxPairSkewUs > 1000000u) io->GameBubble.LagPatternMaxPairSkewUs = 1000000u;
+    if (io->GameBubble.LagPatternMinPairs > 200000u) io->GameBubble.LagPatternMinPairs = 200000u;
+    if (io->GameBubble.LagPatternMaxPairSkewUs > 2000000u) io->GameBubble.LagPatternMaxPairSkewUs = 2000000u;
     if (io->GameBubble.LagPatternMinAbsCorrelationPermille > 1000u) io->GameBubble.LagPatternMinAbsCorrelationPermille = 1000u;
     if (io->GameBubble.LagPatternErrorAlphaPermille > 1000u) io->GameBubble.LagPatternErrorAlphaPermille = 1000u;
     if (io->GameBubble.LagPatternMaxWeightPermille > 1000u) io->GameBubble.LagPatternMaxWeightPermille = 1000u;
     if (io->GameBubble.LagPatternMinErrorImprovementPermille > 1000u) io->GameBubble.LagPatternMinErrorImprovementPermille = 1000u;
     if (io->GameBubble.Ar2AlphaPermille > 1000u) io->GameBubble.Ar2AlphaPermille = 1000u;
     if (io->GameBubble.Ar2MinSamples < 3u) io->GameBubble.Ar2MinSamples = 3u;
-    if (io->GameBubble.Ar2MinSamples > 100000u) io->GameBubble.Ar2MinSamples = 100000u;
+    if (io->GameBubble.Ar2MinSamples > 200000u) io->GameBubble.Ar2MinSamples = 200000u;
     if (io->GameBubble.Ar2MinErrorSamples < 1u) io->GameBubble.Ar2MinErrorSamples = 1u;
-    if (io->GameBubble.Ar2MinErrorSamples > 100000u) io->GameBubble.Ar2MinErrorSamples = 100000u;
+    if (io->GameBubble.Ar2MinErrorSamples > 200000u) io->GameBubble.Ar2MinErrorSamples = 200000u;
     if (io->GameBubble.Ar2MaxWeightPermille > 1000u) io->GameBubble.Ar2MaxWeightPermille = 1000u;
     if (io->GameBubble.Ar2MinErrorImprovementPermille > 1000u) io->GameBubble.Ar2MinErrorImprovementPermille = 1000u;
     if (io->GameBubble.ModelSelectionMinSamples < 1u) io->GameBubble.ModelSelectionMinSamples = 1u;
@@ -2773,22 +2773,22 @@ BOOL WinDivertNpConfigValidate(WDNP_CONFIG *io)
     if (io->GameBubble.EnsembleDisagreementMinModelSamples < 1u) io->GameBubble.EnsembleDisagreementMinModelSamples = 1u;
     if (io->GameBubble.EnsembleDisagreementMinModelSamples > 100000u) io->GameBubble.EnsembleDisagreementMinModelSamples = 100000u;
     if (io->GameBubble.EnsembleDisagreementMinSpreadPermille > 1000u) io->GameBubble.EnsembleDisagreementMinSpreadPermille = 1000u;
-    if (io->GameBubble.EnsembleDisagreementPenaltyScalePermille > 10000u) io->GameBubble.EnsembleDisagreementPenaltyScalePermille = 10000u;
+    if (io->GameBubble.EnsembleDisagreementPenaltyScalePermille > 20000u) io->GameBubble.EnsembleDisagreementPenaltyScalePermille = 20000u;
     if (io->GameBubble.EnsembleDisagreementMaxPenaltyPermille > 1000u) io->GameBubble.EnsembleDisagreementMaxPenaltyPermille = 1000u;
-    if (io->GameBubble.SpinPollCpuBudgetUsPerWindow > 10000000u) io->GameBubble.SpinPollCpuBudgetUsPerWindow = 10000000u;
+    if (io->GameBubble.SpinPollCpuBudgetUsPerWindow > 20000000u) io->GameBubble.SpinPollCpuBudgetUsPerWindow = 20000000u;
     if (io->GameBubble.SpinPollCpuBudgetWindowMs < 1u) io->GameBubble.SpinPollCpuBudgetWindowMs = 1u;
-    if (io->GameBubble.SpinPollCpuBudgetWindowMs > 60000u) io->GameBubble.SpinPollCpuBudgetWindowMs = 60000u;
+    if (io->GameBubble.SpinPollCpuBudgetWindowMs > 120000u) io->GameBubble.SpinPollCpuBudgetWindowMs = 120000u;
     if (io->GameBubble.SpinPollDurationMinUs < 1u) io->GameBubble.SpinPollDurationMinUs = 1u;
     if (io->GameBubble.SpinPollDurationMaxUs < io->GameBubble.SpinPollDurationMinUs) io->GameBubble.SpinPollDurationMaxUs = io->GameBubble.SpinPollDurationMinUs;
-    if (io->GameBubble.SpinPollDurationMaxUs > 1000000u) io->GameBubble.SpinPollDurationMaxUs = 1000000u;
+    if (io->GameBubble.SpinPollDurationMaxUs > 2000000u) io->GameBubble.SpinPollDurationMaxUs = 2000000u;
     if (io->GameBubble.SpinPollDurationAdjustStepUs < 1u) io->GameBubble.SpinPollDurationAdjustStepUs = 1u;
-    if (io->GameBubble.SpinPollDurationAdjustStepUs > 100000u) io->GameBubble.SpinPollDurationAdjustStepUs = 100000u;
+    if (io->GameBubble.SpinPollDurationAdjustStepUs > 200000u) io->GameBubble.SpinPollDurationAdjustStepUs = 200000u;
     if (io->GameBubble.SpinPollDurationMinEpisodes < 1u) io->GameBubble.SpinPollDurationMinEpisodes = 1u;
-    if (io->GameBubble.SpinPollDurationMinEpisodes > 100000u) io->GameBubble.SpinPollDurationMinEpisodes = 100000u;
-    if (io->GameBubble.TailErrorLeadScalePermille > 5000u) io->GameBubble.TailErrorLeadScalePermille = 5000u;
-    if (io->GameBubble.TailErrorLeadCapUs > 100000u) io->GameBubble.TailErrorLeadCapUs = 100000u;
+    if (io->GameBubble.SpinPollDurationMinEpisodes > 200000u) io->GameBubble.SpinPollDurationMinEpisodes = 200000u;
+    if (io->GameBubble.TailErrorLeadScalePermille > 10000u) io->GameBubble.TailErrorLeadScalePermille = 10000u;
+    if (io->GameBubble.TailErrorLeadCapUs > 200000u) io->GameBubble.TailErrorLeadCapUs = 200000u;
     if (io->GameBubble.TailErrorLeadWindowSamples < 1u) io->GameBubble.TailErrorLeadWindowSamples = 1u;
-    if (io->GameBubble.TailErrorLeadWindowSamples > 32u) io->GameBubble.TailErrorLeadWindowSamples = 32u;
+    if (io->GameBubble.TailErrorLeadWindowSamples > 64u) io->GameBubble.TailErrorLeadWindowSamples = 64u;
     if (io->GameBubble.TailErrorLeadPercentilePermille > 1000u) io->GameBubble.TailErrorLeadPercentilePermille = 1000u;
 
     return TRUE;
