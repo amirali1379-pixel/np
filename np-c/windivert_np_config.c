@@ -2149,7 +2149,7 @@ BOOL WinDivertNpConfigValidate(WDNP_CONFIG *io)
     if (io->Adaptive.AdaptiveDscpInBadNet  > 63) io->Adaptive.AdaptiveDscpInBadNet  = 0;
     if (io->Adaptive.AdaptiveDscpInGoodNet > 63) io->Adaptive.AdaptiveDscpInGoodNet = 0;
     if (io->Adaptive.AdaptiveEcnBackoffPct < 5)  io->Adaptive.AdaptiveEcnBackoffPct = 5;
-    if (io->Adaptive.AdaptiveEcnBackoffPct > 100) io->Adaptive.AdaptiveEcnBackoffPct = 100;
+    if (io->Adaptive.AdaptiveEcnBackoffPct > 80) io->Adaptive.AdaptiveEcnBackoffPct = 80;
     if (io->Adaptive.AdaptiveEcnMarkThresholdPct < 0.1) io->Adaptive.AdaptiveEcnMarkThresholdPct = 0.1;
     if (io->Adaptive.AdaptiveEcnMarkThresholdPct > 100.0) io->Adaptive.AdaptiveEcnMarkThresholdPct = 100.0;
     if (io->Adaptive.AdaptiveAggressiveThreshold < 50)  io->Adaptive.AdaptiveAggressiveThreshold = 50;
@@ -2247,9 +2247,9 @@ BOOL WinDivertNpConfigValidate(WDNP_CONFIG *io)
     if (io->Bbr.CwndGainProbeBw < 1.5)   io->Bbr.CwndGainProbeBw = 1.5;
     if (io->Bbr.CwndGainProbeBw > 6)   io->Bbr.CwndGainProbeBw = 6;
     if (io->Bbr.LossBackoffPct < 10) io->Bbr.LossBackoffPct = 10;
-    if (io->Bbr.LossBackoffPct > 100) io->Bbr.LossBackoffPct = 100;
+    if (io->Bbr.LossBackoffPct > 80) io->Bbr.LossBackoffPct = 80;
     if (io->Bbr.EcnBackoffPct < 5)   io->Bbr.EcnBackoffPct = 5;
-    if (io->Bbr.EcnBackoffPct > 100)  io->Bbr.EcnBackoffPct = 100;
+    if (io->Bbr.EcnBackoffPct > 60)  io->Bbr.EcnBackoffPct = 60;
     if (io->Bbr.SendQuantumBytes < 500)   io->Bbr.SendQuantumBytes = 500;
     if (io->Bbr.SendQuantumBytes > 30000) io->Bbr.SendQuantumBytes = 30000;
     if (io->Bbr.MinPacingRateBps < 1000)  io->Bbr.MinPacingRateBps = 1000;
@@ -2262,7 +2262,7 @@ BOOL WinDivertNpConfigValidate(WDNP_CONFIG *io)
     if (io->Ecn.EchoThresholdPct < 0.1)  io->Ecn.EchoThresholdPct = 0.1;
     if (io->Ecn.EchoThresholdPct > 100.0) io->Ecn.EchoThresholdPct = 100.0;
     if (io->Ecn.BackoffPct < 5)  io->Ecn.BackoffPct = 5;
-    if (io->Ecn.BackoffPct > 100) io->Ecn.BackoffPct = 100;
+    if (io->Ecn.BackoffPct > 80) io->Ecn.BackoffPct = 80;
     if (io->Ecn.RecoveryPct < 1)  io->Ecn.RecoveryPct = 1;
     if (io->Ecn.RecoveryPct > 100) io->Ecn.RecoveryPct = 100;
     if (io->Ecn.MinBackoffIntervalMs < 10)   io->Ecn.MinBackoffIntervalMs = 10;
@@ -2427,13 +2427,13 @@ BOOL WinDivertNpConfigValidate(WDNP_CONFIG *io)
     if (io->CircuitBreakerCfg.CriticalThresholdPps < io->CircuitBreakerCfg.HighThresholdPps)
         io->CircuitBreakerCfg.CriticalThresholdPps = io->CircuitBreakerCfg.HighThresholdPps * 2;
     if (io->CircuitBreakerCfg.ElevatedCpuPct < 30) io->CircuitBreakerCfg.ElevatedCpuPct = 30;
-    if (io->CircuitBreakerCfg.ElevatedCpuPct > 100) io->CircuitBreakerCfg.ElevatedCpuPct = 100;
+    if (io->CircuitBreakerCfg.ElevatedCpuPct > 90) io->CircuitBreakerCfg.ElevatedCpuPct = 90;
     if (io->CircuitBreakerCfg.HighCpuPct < io->CircuitBreakerCfg.ElevatedCpuPct + 5)
         io->CircuitBreakerCfg.HighCpuPct = io->CircuitBreakerCfg.ElevatedCpuPct + 5;
-    if (io->CircuitBreakerCfg.HighCpuPct > 100) io->CircuitBreakerCfg.HighCpuPct = 100;
+    if (io->CircuitBreakerCfg.HighCpuPct > 95) io->CircuitBreakerCfg.HighCpuPct = 95;
     if (io->CircuitBreakerCfg.CriticalCpuPct < io->CircuitBreakerCfg.HighCpuPct + 3)
         io->CircuitBreakerCfg.CriticalCpuPct = io->CircuitBreakerCfg.HighCpuPct + 3;
-    if (io->CircuitBreakerCfg.CriticalCpuPct > 100) io->CircuitBreakerCfg.CriticalCpuPct = 100;
+    if (io->CircuitBreakerCfg.CriticalCpuPct > 99) io->CircuitBreakerCfg.CriticalCpuPct = 99;
     if (io->CircuitBreakerCfg.HysteresisMs < 500) io->CircuitBreakerCfg.HysteresisMs = 500;
     if (io->CircuitBreakerCfg.HysteresisMs > 60000) io->CircuitBreakerCfg.HysteresisMs = 60000;
 
