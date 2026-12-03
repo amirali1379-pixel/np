@@ -242,7 +242,7 @@ static const UINT32 NPGB_CONF_HIGH_ERROR_MIN_PCT = 15u;
 static const UINT32 NPGB_CONF_MED_ERROR_MIN_PCT = 30u;
 static const double NPGB_SPIN_LEAD_JITTER_THRESHOLD_US = 5000.0;
 static const double NPGB_SPIN_LEAD_MIN_US = 100.0;
-static const double NPGB_SPIN_LEAD_MAX_US = 6000.0;
+static const double NPGB_SPIN_LEAD_MAX_US = 12000.0;
 
 static UINT32 npgb_get_lead_hard_ceiling_us(const WDNP_CFG_GAME_BUBBLE *gc,
                                                     BOOL outbound)
@@ -265,8 +265,8 @@ static UINT32 npgb_get_lead_hard_ceiling_us(const WDNP_CFG_GAME_BUBBLE *gc,
     dynamic_max = ((UINT64)gc->OutboundJitterWindowCeilingUs * 3ULL) / 2ULL;
     if (dynamic_max < (UINT64)NPGB_SPIN_LEAD_MAX_US)
         dynamic_max = (UINT64)NPGB_SPIN_LEAD_MAX_US;
-    if (dynamic_max > 20000ULL)
-        dynamic_max = 20000ULL;
+    if (dynamic_max > 40000ULL)
+        dynamic_max = 40000ULL;
     return (UINT32)dynamic_max;
 }
 
@@ -768,7 +768,7 @@ static double npgb_median(double *values, UINT32 count)
 {
     UINT32 i, j;
     double value;
-    if (!values || count == 0 || count > 9) return 0.0;
+    if (!values || count == 0 || count > 18) return 0.0;
     for (i = 1; i < count; i++) {
         value = values[i];
         j = i;
@@ -790,11 +790,11 @@ static UINT64 npgb_robust_clip(BOOL enabled, WDNP_GB_FLOW *f,
     UINT32 *ring;
     UINT8 *count_ptr, *next_ptr;
     UINT32 count, next, i;
-    double samples[9], deviations[9], median, mad, radius, filtered;
+    double samples[18], deviations[18], median, mad, radius, filtered;
 
     if (!enabled || !f || sample_us == 0) return sample_us;
     if (window_samples < 5u) window_samples = 5u;
-    if (window_samples > 9u) window_samples = 9u;
+    if (window_samples > 18u) window_samples = 18u;
     if (mad_multiplier_permille < 1000u) mad_multiplier_permille = 1000u;
     if (mad_multiplier_permille > 10000u) mad_multiplier_permille = 10000u;
 
