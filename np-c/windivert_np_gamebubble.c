@@ -25,11 +25,14 @@ static VOID npgb_tail_error_record_locked(WDNP_GAMEBUBBLE *gb,
                                                BOOL outbound, UINT64 error_us)
 {
     UINT32 *ring, *count, *next;
-    UINT32 values[32], n, i, j, value, rank;
-    UINT64 *unused = NULL;
+    UINT32 values[32], n, i, j, value, rank, window, percentile;
     volatile LONG64 *published;
-    (VOID)unused;
-    if (!gb) return;
+    if (!gb || !gb->Cfg) return;
+    window = gb->Cfg->GameBubble.TailErrorLeadWindowSamples;
+    if (window < 1u) window = 1u;
+    if (window > 32u) window = 32u;
+    percentile = gb->Cfg->GameBubble.TailErrorLeadPercentilePermille;
+    if (percentile > 1000u) percentile = 1000u;
     if (outbound) {
         ring = gb->TxTailErrorUs; count = &gb->TxTailErrorCount;
         next = &gb->TxTailErrorNext; published = &gb->TxTailErrorP90Us;
@@ -37,10 +40,12 @@ static VOID npgb_tail_error_record_locked(WDNP_GAMEBUBBLE *gb,
         ring = gb->RxTailErrorUs; count = &gb->RxTailErrorCount;
         next = &gb->RxTailErrorNext; published = &gb->RxTailErrorP90Us;
     }
+    if (*count > window) *count = window;
+    if (*next >= window) *next = 0;
     value = error_us > 0xFFFFFFFFULL ? 0xFFFFFFFFu : (UINT32)error_us;
     ring[*next] = value;
-    *next = (*next + 1u) % 32u;
-    if (*count < 32u) (*count)++;
+    *next = (*next + 1u) % window;
+    if (*count < window) (*count)++;
     n = *count;
     for (i = 0; i < n; i++) values[i] = ring[i];
     for (i = 1; i < n; i++) {
@@ -50,7 +55,7 @@ static VOID npgb_tail_error_record_locked(WDNP_GAMEBUBBLE *gb,
         }
         values[j] = value;
     }
-    rank = (n * 900u + 999u) / 1000u;
+    rank = (n * percentile + 999u) / 1000u;
     if (rank == 0u) rank = 1u;
     if (rank > n) rank = n;
     InterlockedExchange64(published, (LONG64)values[rank - 1u]);
