@@ -2701,9 +2701,10 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
             double p;
             double holt_p = f->TxLevelUs + f->TxTrendUs;
             double fast_p = f->TxFastLevelUs;
-            if (f->TxBurstCount >= dc->BurstMinConsecutiveIntervals && delta < dc->BurstIntervalThresholdUs) {
-                p = (double)delta;
-            } else if (do_bayes && key->Protocol == WDNP_IPPROTO_UDP) {
+            /* Reset-based burst policy clears Bayes/Long/PLL/Robust, but
+             * Holt/Fast remain trained. Use their short-term forecast instead
+             * of bypassing it with the last raw delta. */
+            if (do_bayes && key->Protocol == WDNP_IPPROTO_UDP) {
                 p = npgb_bayes_predict(holt_p, fast_p, f->TxLongPredIntervalUs,
                     f->TxPllPredIntervalUs,
                     f->TxBayesHoltHits, f->TxBayesHoltTrials,
@@ -3129,9 +3130,10 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
             double p;
             double holt_p = f->RxLevelUs + f->RxTrendUs;
             double fast_p = f->RxFastLevelUs;
-            if (f->RxBurstCount >= dc->BurstMinConsecutiveIntervals && delta < dc->BurstIntervalThresholdUs) {
-                p = (double)delta;
-            } else if (do_bayes && key->Protocol == WDNP_IPPROTO_UDP) {
+            /* Reset-based burst policy clears Bayes/Long/PLL/Robust, but
+             * Holt/Fast remain trained. Use their short-term forecast instead
+             * of bypassing it with the last raw delta. */
+            if (do_bayes && key->Protocol == WDNP_IPPROTO_UDP) {
                 p = npgb_bayes_predict(holt_p, fast_p, f->RxLongPredIntervalUs,
                     f->RxPllPredIntervalUs,
                     f->RxBayesHoltHits, f->RxBayesHoltTrials,
