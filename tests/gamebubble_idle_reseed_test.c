@@ -36,8 +36,8 @@ static void test_idle_detection_uses_the_flow_forecast(void)
     assert(WdnpGameBubbleIsIdleGap(
         451000ULL, 451000ULL, 250000ULL, 200000ULL));
 
-    /* Without a prior forecast, retain the configured absolute idle rule. */
-    assert(WdnpGameBubbleIsIdleGap(
+    /* During warm-up there is no cadence baseline, so retain observations. */
+    assert(!WdnpGameBubbleIsIdleGap(
         250000ULL, 250000ULL, 0ULL, 200000ULL));
     assert(!WdnpGameBubbleIsIdleGap(
         150000ULL, 150000ULL, 0ULL, 200000ULL));
