@@ -1301,6 +1301,7 @@
     <ClInclude Include="..\include\np\windivert_np_pathtrace_internal.h" />
     <ClInclude Include="..\include\np\windivert_np_cpusteer.h" />
 	<ClInclude Include="..\include\np\windivert_np_gamebubble.h" />
+    <ClInclude Include="..\include\np\windivert_np_gamebubble_math.h" />
     <ClInclude Include="..\include\np\windivert_np_crosslayer.h" />
     <ClInclude Include="..\include\np\windivert_np_rs_fec.h" />
     <ClInclude Include="..\include\np\windivert_np_circuit_breaker.h" />
