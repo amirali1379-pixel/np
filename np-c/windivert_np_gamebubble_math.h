@@ -15,8 +15,10 @@ static __inline int WdnpGameBubbleIsIdleGap(
 {
     if (observed_interval_us <= idle_grace_us)
         return 0;
+    /* With no prior forecast the flow is still in warm-up. Its observed
+     * interval is the only cadence evidence available, so do not reset it. */
     if (predicted_deadline_us == 0u)
-        return 1;
+        return 0;
     if (now_us <= predicted_deadline_us)
         return 0;
     return (now_us - predicted_deadline_us) > idle_grace_us;
