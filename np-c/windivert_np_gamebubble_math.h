@@ -3,6 +3,25 @@
 
 #include <stdint.h>
 
+/* A fixed idle threshold must not reset a flow whose own forecast says
+ * that the observed packet arrived on time. Treat a gap as idle only when it
+ * exceeds the configured grace period AND is later than the previous forecast
+ * by more than that same grace period. */
+static __inline int WdnpGameBubbleIsIdleGap(
+    uint64_t observed_interval_us,
+    uint64_t now_us,
+    uint64_t predicted_deadline_us,
+    uint64_t idle_grace_us)
+{
+    if (observed_interval_us <= idle_grace_us)
+        return 0;
+    if (predicted_deadline_us == 0u)
+        return 1;
+    if (now_us <= predicted_deadline_us)
+        return 0;
+    return (now_us - predicted_deadline_us) > idle_grace_us;
+}
+
 /* An idle gap is an observation, not a request to seed the model at its
  * configured maximum interval. Preserve the observed cadence when it is
  * representable; clamp only values outside the model's valid interval range.
