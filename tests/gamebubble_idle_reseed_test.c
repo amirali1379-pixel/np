@@ -22,6 +22,31 @@ static void test_clamps_only_out_of_range_observations(void)
         25000000ULL, 200u, 20000000u) == 20000000ULL);
 }
 
+static void test_idle_detection_uses_the_flow_forecast(void)
+{
+    /* A 250ms cadence is not idle just because IdleResetMs is 200ms. */
+    assert(!WdnpGameBubbleIsIdleGap(
+        250000ULL, 250000ULL, 250000ULL, 200000ULL));
+
+    /* A packet modestly late versus its own forecast remains continuous. */
+    assert(!WdnpGameBubbleIsIdleGap(
+        350000ULL, 350000ULL, 250000ULL, 200000ULL));
+
+    /* Reset only after the packet is later than the forecast plus grace. */
+    assert(WdnpGameBubbleIsIdleGap(
+        451000ULL, 451000ULL, 250000ULL, 200000ULL));
+
+    /* Without a prior forecast, retain the configured absolute idle rule. */
+    assert(WdnpGameBubbleIsIdleGap(
+        250000ULL, 250000ULL, 0ULL, 200000ULL));
+    assert(!WdnpGameBubbleIsIdleGap(
+        150000ULL, 150000ULL, 0ULL, 200000ULL));
+
+    /* An arrival before the predicted deadline is never an idle gap. */
+    assert(!WdnpGameBubbleIsIdleGap(
+        250000ULL, 250000ULL, 300000ULL, 200000ULL));
+}
+
 static void test_invalid_bounds_remain_ordered(void)
 {
     assert(WdnpGameBubbleBoundIdleReseedInterval(
@@ -35,6 +60,7 @@ int main(void)
     test_preserves_observed_idle_gap();
     test_clamps_only_out_of_range_observations();
     test_invalid_bounds_remain_ordered();
+    test_idle_detection_uses_the_flow_forecast();
     puts("GameBubble idle-reseed tests: PASS");
     return 0;
 }
