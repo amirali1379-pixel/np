@@ -378,3 +378,39 @@ Add a source-level test plan (before live gameplay) that covers both directions 
 8. **Numeric level interaction:** repeat at levels 0, 500 and 1000. Confirm level 500 is bit-for-bit compatible. Specifically assert whether Reset-based burst output is intentionally invariant under the level until the separate burst-forecast policy is defined.
 
 No build, runtime, packet capture, or live-game test was performed as part of this document-only audit.
+
+
+## 12. First corrective patch: Reset-based burst forecast (implemented; runtime validation pending)
+
+The first low-risk correction addresses the specific source-level defect identified in sections 11.5 and 11.9.
+
+### 12.1 Change
+
+In `WdnpGameBubbleOnPacketPost64641ad`, both TX and RX previously replaced the final prediction with the latest raw `delta` whenever the burst threshold was met. That made the Holt/Fast forecast irrelevant to the published deadline during sustained burst traffic, even though those short-term predictors continued to update.
+
+The raw-delta override has now been removed in both directions. During Reset-based burst traffic:
+
+- Holt and Fast continue to update as before.
+- Bayes, Robust, Long-timescale and PLL retain their existing Reset-based burst clearing behavior.
+- The existing forecast-selection code now runs and, while Bayes has no usable burst trials and the auxiliary models have been reset, its existing fallback selects the valid Holt forecast (or the configured minimum interval if Holt is invalid).
+- Existing prediction min/max clamps, deadline construction, confidence gates, scheduler and packet handling remain unchanged.
+- The Legacy/Pre64641ad implementation is untouched.
+
+This is deliberately narrower than re-enabling Legacy-style continuity in Reset-based. It does not merge the two algorithms or restore Bayes/Long/PLL/Robust learning during bursts.
+
+### 12.2 Expected effect and limitations
+
+The Reset-based path should now publish a forecast derived from its short-term Holt state instead of blindly repeating the most recent observed interval. This allows its trend estimate to influence the next-arrival deadline during a burst.
+
+It does not guarantee better shot registration or a gameplay advantage. Whether it improves timing depends on real packet-gap patterns and on how accurately Holt tracks them.
+
+### 12.3 Validation still required
+
+- Build the affected WinDivert project in the user's Windows toolchain.
+- Run deterministic TX and RX interval-stream tests with repeated 20-ms gaps and the current 100-ms burst threshold / one-interval qualification.
+- Confirm Bayes/Robust/Long/PLL reset state remains as before while Holt/Fast update and the published prediction follows the Holt fallback.
+- Test burst exit, threshold boundaries (99,999 / 100,000 / 100,001 us), idle gaps and timestamp rollback.
+- Compare Legacy selector 0 before/after to confirm it is unchanged.
+- Run a short in-game A/B test with only the selector changed after the build passes.
+
+No Windows build or live-game test was performed by the GitHub source edit itself.
