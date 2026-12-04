@@ -414,3 +414,45 @@ It does not guarantee better shot registration or a gameplay advantage. Whether 
 - Run a short in-game A/B test with only the selector changed after the build passes.
 
 No Windows build or live-game test was performed by the GitHub source edit itself.
+
+## 12. First test fix: preserve auxiliary predictors during Reset-based bursts
+
+Commit: `a70e0988e28c943a55b3df58d202f5ab51a28017`
+
+This is a deliberately narrow first test patch to the `Post64641ad` implementation only. The `Pre64641ad` implementation and the INI profile are unchanged.
+
+### Exact behavior changed
+
+For both TX/OUT and RX/IN in `WdnpGameBubbleOnPacketPost64641ad`:
+
+- Bayesian history is no longer reset merely because the burst counter reached its threshold. It continues scoring prior Holt/Fast/Long/PLL forecasts during burst intervals.
+- Robust-statistics history is no longer cleared merely because the burst counter reached its threshold. Robust clipping continues to operate; a real change-point still resets the robust history.
+- Long-timescale cadence no longer gets zeroed on every burst interval. It continues learning the observed cadence during bursts.
+- PLL is no longer cleared merely because the burst counter reached its threshold. It continues updating from observed packet timing during bursts.
+- Change-point reset behavior remains in place. Idle-reset behavior remains unchanged.
+
+### Deliberate non-changes
+
+- No changes to the Legacy/Pre64641ad function.
+- No changes to burst classification thresholds or counters.
+- No changes to Holt/Fast update equations, prediction selection, model admission thresholds, final prediction clamps, deadlines, scheduling, packet forwarding, packet ownership, or spin polling.
+- No INI values or selectors were changed. The checked-in balanced profile still selects Legacy (selector 0) in both directions. To test this patch, explicitly select Reset-based (selector 1) for the direction(s) under test in a separate test copy of the INI.
+
+### Required test procedure
+
+1. Build the exact branch commit above; do not test with an older DLL.
+2. Use a copy of the current INI and set only the direction selector being tested to `1`. Leave the other direction at its existing value so the test isolates one path.
+3. Keep all other INI values identical between baseline and patched runs.
+4. Test a repeatable continuous-fire/spray scenario and a single-shot scenario. Record separately:
+   - whether shots are registered (game observation; not inferred from predictor counters),
+   - GameBubble TX/RX packet and prediction counters available in the UI/log,
+   - CPU use and any timer/spin diagnostics,
+   - whether the issue appears only in one direction.
+5. Repeat with the selector returned to `0` as the control. Do not compare runs with different INI profiles, game situations, or DLL builds.
+6. If the patched build regresses single-shot behavior, causes unstable predictions, or materially increases CPU use, revert this isolated commit before further tuning.
+
+### Validation status
+
+- GitHub write and subsequent fetch of the modified source succeeded.
+- Source inspection confirms the four burst-only reset conditions were removed from the Post64641ad TX/RX paths and change-point resets remain.
+- A Windows/MSVC project build and live-game test have **not** been run in this environment. This commit is ready for build and controlled user testing, not yet declared runtime-validated.
