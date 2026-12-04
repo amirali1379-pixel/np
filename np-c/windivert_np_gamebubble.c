@@ -9,6 +9,7 @@
 #include <float.h>
 
 #include "windivert_np_gamebubble.h"
+#include "windivert_np_gamebubble_math.h"
 #include "windivert_np_core.h"
 #include "config/windivert_control_center.h"
 
@@ -3467,7 +3468,8 @@ static VOID WdnpGameBubbleOnPacketPre64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *cor
             f->TxBurstCount = 0;
             if (dc->IdleReseedBound && dc->PredictionMaxIntervalUs != 0 &&
                 dc->PredictionMaxIntervalUs >= dc->PredictionMinIntervalUs)
-                model_delta = dc->PredictionMaxIntervalUs;
+                model_delta = WdnpGameBubbleBoundIdleReseedInterval(
+                    delta, dc->PredictionMinIntervalUs, dc->PredictionMaxIntervalUs);
         }
 
         /* Prediction error + exactly-once armed hit/miss accounting. */
@@ -3591,7 +3593,8 @@ static VOID WdnpGameBubbleOnPacketPre64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *cor
                     if (delta > idle_limit_us && dc->LongTimescaleIdleReseedBound &&
                         dc->PredictionMaxIntervalUs != 0 &&
                         dc->PredictionMaxIntervalUs >= dc->PredictionMinIntervalUs)
-                        long_sample = dc->PredictionMaxIntervalUs;
+                        long_sample = WdnpGameBubbleBoundIdleReseedInterval(
+                            delta, dc->PredictionMinIntervalUs, dc->PredictionMaxIntervalUs);
                     if ((!tx_change_point || dc->LongTimescaleChangePointPriorError) &&
                         npgb_double_valid(tx_long_pred_before) &&
                         tx_long_pred_before > 0.0) {
@@ -3876,7 +3879,8 @@ static VOID WdnpGameBubbleOnPacketPre64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *cor
             f->RxBurstCount = 0;
             if (dc->IdleReseedBound && dc->PredictionMaxIntervalUs != 0 &&
                 dc->PredictionMaxIntervalUs >= dc->PredictionMinIntervalUs)
-                model_delta = dc->PredictionMaxIntervalUs;
+                model_delta = WdnpGameBubbleBoundIdleReseedInterval(
+                    delta, dc->PredictionMinIntervalUs, dc->PredictionMaxIntervalUs);
         }
 
         if (f->RxNextArrivalUs != 0) {
@@ -3999,7 +4003,8 @@ static VOID WdnpGameBubbleOnPacketPre64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *cor
                     if (delta > idle_limit_us && dc->LongTimescaleIdleReseedBound &&
                         dc->PredictionMaxIntervalUs != 0 &&
                         dc->PredictionMaxIntervalUs >= dc->PredictionMinIntervalUs)
-                        long_sample = dc->PredictionMaxIntervalUs;
+                        long_sample = WdnpGameBubbleBoundIdleReseedInterval(
+                            delta, dc->PredictionMinIntervalUs, dc->PredictionMaxIntervalUs);
                     if ((!rx_change_point || dc->LongTimescaleChangePointPriorError) &&
                         npgb_double_valid(rx_long_pred_before) &&
                         rx_long_pred_before > 0.0) {
