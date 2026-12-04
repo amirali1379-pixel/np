@@ -9,7 +9,7 @@
 #include <float.h>
 
 #include "windivert_np_gamebubble.h"
-#include "windivert_np_gamebubble_math.h"
+#include "..\\..\\include\\np\\windivert_np_gamebubble_math.h"
 #include "windivert_np_core.h"
 #include "config/windivert_control_center.h"
 
