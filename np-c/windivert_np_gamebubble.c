@@ -2341,6 +2341,7 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
     WDNP_GB_FLOW *f;
     double measured_rtt_us = 0.0;
     UINT64 idle_limit_us, prev, delta, model_delta, miss_limit_us;
+    BOOL idle_gap;
     double alpha, beta;
     UINT32 iv_pm, jit_pm;
     double variance_alpha, prediction_error_alpha, arm_jitter_alpha;
@@ -2472,7 +2473,9 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
         f->TxLastArrivalUs = now_us;
         delta = now_us - prev;
         model_delta = delta;
-        npgb_ar2_observe(f, gc, TRUE, delta,
+        idle_gap = WdnpGameBubbleIsIdleGap(
+            delta, now_us, f->TxNextArrivalUs, idle_limit_us);
+        npgb_ar2_observe(f, gc, TRUE,
             (delta < dc->BurstIntervalThresholdUs ||
              f->TxBurstCount >= dc->BurstMinConsecutiveIntervals),
             FALSE, dc->PredictionMinIntervalUs, dc->PredictionMaxIntervalUs);
@@ -2492,7 +2495,7 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
         }
         else f->TxBurstCount = 0;
 
-        if (delta > idle_limit_us) {
+        if (idle_gap) {
             f->TxLevelUs = f->TxTrendUs = f->TxVarUs = 0.0;
             f->TxSamples = 0;
             f->TxPredErrors = 0;
@@ -2905,6 +2908,8 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
         f->RxLastArrivalUs = now_us;
         delta = now_us - prev;
         model_delta = delta;
+        idle_gap = WdnpGameBubbleIsIdleGap(
+            delta, now_us, f->RxNextArrivalUs, idle_limit_us);
         npgb_ar2_observe(f, gc, FALSE, delta,
             (delta < dc->BurstIntervalThresholdUs ||
              f->RxBurstCount >= dc->BurstMinConsecutiveIntervals),
@@ -2925,7 +2930,7 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
         }
         else f->RxBurstCount = 0;
 
-        if (delta > idle_limit_us) {
+        if (idle_gap) {
             f->RxLevelUs = f->RxTrendUs = f->RxVarUs = 0.0;
             f->RxSamples = 0;
             f->RxPredErrors = 0;
@@ -3329,6 +3334,7 @@ static VOID WdnpGameBubbleOnPacketPre64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *cor
     WDNP_GB_FLOW *f;
     double measured_rtt_us = 0.0;
     UINT64 idle_limit_us, prev, delta, model_delta, miss_limit_us;
+    BOOL idle_gap;
     double alpha, beta;
     UINT32 iv_pm, jit_pm;
     double variance_alpha, prediction_error_alpha, arm_jitter_alpha;
@@ -3436,7 +3442,9 @@ static VOID WdnpGameBubbleOnPacketPre64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *cor
         f->TxLastArrivalUs = now_us;
         delta = now_us - prev;
         model_delta = delta;
-        npgb_ar2_observe(f, gc, TRUE, delta,
+        idle_gap = WdnpGameBubbleIsIdleGap(
+            delta, now_us, f->TxNextArrivalUs, idle_limit_us);
+        npgb_ar2_observe(f, gc, TRUE,
             (delta < dc->BurstIntervalThresholdUs ||
              f->TxBurstCount >= dc->BurstMinConsecutiveIntervals),
             FALSE, dc->PredictionMinIntervalUs, dc->PredictionMaxIntervalUs);
@@ -3456,7 +3464,7 @@ static VOID WdnpGameBubbleOnPacketPre64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *cor
         }
         else f->TxBurstCount = 0;
 
-        if (delta > idle_limit_us) {
+        if (idle_gap) {
             if (!dc->IdleContinuity) {
                 npgb_reset_direction_models(f, TRUE, do_bayes, do_pll, do_long, do_robust);
                 npgb_recompute_deadline_caches_locked(gb);
@@ -3510,7 +3518,7 @@ static VOID WdnpGameBubbleOnPacketPre64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *cor
             double tx_long_pred_before = f->TxLongPredIntervalUs;
             double tx_pll_pred_before = f->TxPllPredIntervalUs;
             double tx_ensemble_pred_before = f->TxEnsemblePredIntervalUs;
-            if (delta > idle_limit_us) {
+            if (idle_gap) {
                 tx_change_point = TRUE;
                 f->TxShiftUpCount = f->TxShiftDownCount = 0;
             } else if (f->TxBurstCount < dc->BurstMinConsecutiveIntervals) {
@@ -3590,7 +3598,7 @@ static VOID WdnpGameBubbleOnPacketPre64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *cor
                 {
                     UINT64 long_sample = dc->LongTimescaleRawCadence ? delta : model_delta;
                     double long_alpha = (double)gc->LongTimescaleAlphaPermille / 1000.0;
-                    if (delta > idle_limit_us && dc->LongTimescaleIdleReseedBound &&
+                    if (idle_gap && dc->LongTimescaleIdleReseedBound &&
                         dc->PredictionMaxIntervalUs != 0 &&
                         dc->PredictionMaxIntervalUs >= dc->PredictionMinIntervalUs)
                         long_sample = WdnpGameBubbleBoundIdleReseedInterval(
@@ -3846,6 +3854,8 @@ static VOID WdnpGameBubbleOnPacketPre64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *cor
         f->RxLastArrivalUs = now_us;
         delta = now_us - prev;
         model_delta = delta;
+        idle_gap = WdnpGameBubbleIsIdleGap(
+            delta, now_us, f->RxNextArrivalUs, idle_limit_us);
         npgb_ar2_observe(f, gc, FALSE, delta,
             (delta < dc->BurstIntervalThresholdUs ||
              f->RxBurstCount >= dc->BurstMinConsecutiveIntervals),
@@ -3866,7 +3876,7 @@ static VOID WdnpGameBubbleOnPacketPre64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *cor
         }
         else f->RxBurstCount = 0;
 
-        if (delta > idle_limit_us) {
+        if (idle_gap) {
             if (!dc->IdleContinuity) {
                 npgb_reset_direction_models(f, FALSE, do_bayes, do_pll, do_long, do_robust);
                 npgb_recompute_deadline_caches_locked(gb);
@@ -3920,7 +3930,7 @@ static VOID WdnpGameBubbleOnPacketPre64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *cor
             double rx_long_pred_before = f->RxLongPredIntervalUs;
             double rx_pll_pred_before = f->RxPllPredIntervalUs;
             double rx_ensemble_pred_before = f->RxEnsemblePredIntervalUs;
-            if (delta > idle_limit_us) {
+            if (idle_gap) {
                 rx_change_point = TRUE;
                 f->RxShiftUpCount = f->RxShiftDownCount = 0;
             } else if (f->RxBurstCount < dc->BurstMinConsecutiveIntervals) {
@@ -4000,7 +4010,7 @@ static VOID WdnpGameBubbleOnPacketPre64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *cor
                 {
                     UINT64 long_sample = dc->LongTimescaleRawCadence ? delta : model_delta;
                     double long_alpha = (double)gc->LongTimescaleAlphaPermille / 1000.0;
-                    if (delta > idle_limit_us && dc->LongTimescaleIdleReseedBound &&
+                    if (idle_gap && dc->LongTimescaleIdleReseedBound &&
                         dc->PredictionMaxIntervalUs != 0 &&
                         dc->PredictionMaxIntervalUs >= dc->PredictionMinIntervalUs)
                         long_sample = WdnpGameBubbleBoundIdleReseedInterval(
