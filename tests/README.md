@@ -6,7 +6,8 @@ PowerShell by executing:
     .\tests\run_gamebubble_idle_reseed_tests.ps1
 
 The tests cover two production rules:
-- A flow is not reset merely because its observed interval exceeds the fixed idle
-  threshold when the packet arrived within the previous prediction plus grace.
-- Idle reseeding preserves the observed interval inside configured bounds and
-  clamps only values outside those bounds.
+- Once a flow has a forecast, an interval above IdleResetMs is not an idle reset
+  unless the packet is later than that forecast by more than the same grace.
+- During warm-up, without a prior forecast, observed intervals are retained as
+  cadence evidence. Idle reseeding preserves the observed interval within
+  configured bounds and clamps only values outside those bounds.
