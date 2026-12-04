@@ -2687,8 +2687,11 @@ BOOL WinDivertNpConfigValidate(WDNP_CONFIG *io)
     NPGB_CLAMP_DIR(io->GameBubble.OutboundJitterWindowKPermille, 100, 10000, io->GameBubble.JitterWindowKPermille);
     NPGB_CLAMP_DIR(io->GameBubble.InboundJitterWindowFloorUs, 100, 200000, io->GameBubble.JitterWindowFloorUs);
     NPGB_CLAMP_DIR(io->GameBubble.OutboundJitterWindowFloorUs, 100, 200000, io->GameBubble.JitterWindowFloorUs);
-    NPGB_CLAMP_DIR(io->GameBubble.InboundJitterWindowCeilingUs, 100, 1000, io->GameBubble.JitterWindowCeilingUs);
-    NPGB_CLAMP_DIR(io->GameBubble.OutboundJitterWindowCeilingUs, 100, 1000, io->GameBubble.JitterWindowCeilingUs);
+    /* Keep directional jitter ceilings consistent with the shared 50ms
+     * default. The former 1ms cap silently disabled most configured jitter
+     * adaptation even when the adaptive preempt window allowed more. */
+    NPGB_CLAMP_DIR(io->GameBubble.InboundJitterWindowCeilingUs, 100, 50000, io->GameBubble.JitterWindowCeilingUs);
+    NPGB_CLAMP_DIR(io->GameBubble.OutboundJitterWindowCeilingUs, 100, 50000, io->GameBubble.JitterWindowCeilingUs);
     if (io->GameBubble.InboundJitterWindowCeilingUs < io->GameBubble.InboundJitterWindowFloorUs)
         io->GameBubble.InboundJitterWindowCeilingUs = io->GameBubble.InboundJitterWindowFloorUs;
     if (io->GameBubble.OutboundJitterWindowCeilingUs < io->GameBubble.OutboundJitterWindowFloorUs)
