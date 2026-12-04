@@ -2594,7 +2594,7 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
                 f->TxShiftUpCount = f->TxShiftDownCount = 0;
             }
             if (do_bayes && key->Protocol == WDNP_IPPROTO_UDP) {
-                if (tx_change_point || f->TxBurstCount >= dc->BurstMinConsecutiveIntervals)
+                if (tx_change_point)
                     npgb_bayes_reset(f, TRUE);
                 else {
                     npgb_bayes_score(f->TxHoltPredIntervalUs, (double)delta,
@@ -2614,19 +2614,22 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
                 }
             }
             if (do_robust) {
-                if (tx_change_point ||
-                    f->TxBurstCount >= dc->BurstMinConsecutiveIntervals)
+                if (tx_change_point)
                     npgb_robust_reset(TRUE, f, TRUE);
-                else model_delta = npgb_robust_clip(TRUE, f, TRUE, delta, gc->RobustStatisticsWindowSamples, gc->RobustOutlierMadMultiplierPermille);
+                else
+                    model_delta = npgb_robust_clip(TRUE, f, TRUE, delta,
+                        gc->RobustStatisticsWindowSamples,
+                        gc->RobustOutlierMadMultiplierPermille);
             }
             /* Long-timescale cadence intentionally learns the raw observed
              * interval; robust clipping belongs to the short-term Holt/fast
              * model, while this predictor tracks sustained real cadence. */
             if (do_long) {
-                if (f->TxBurstCount >= dc->BurstMinConsecutiveIntervals) {
-                    f->TxLongLevelUs = f->TxLongPredIntervalUs = f->TxLongPredErrEwmaUs = 0.0;
-                    f->TxLongSamples = f->TxLongErrSamples = 0;
-                } else {
+                /* Keep long-timescale cadence learning through bursts. A
+                 * burst is a cadence regime to learn, not a reason to erase
+                 * the history on every packet. Change-point handling above
+                 * still resets the model when the regime actually changes. */
+                {
                     double long_alpha = (double)gc->LongTimescaleAlphaPermille / 1000.0;
                     if (!tx_change_point && f->TxLongPredIntervalUs > 0.0) {
                         double long_error = fabs((double)delta - f->TxLongPredIntervalUs);
@@ -2646,9 +2649,8 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
                 }
             }
             if (do_pll) {
-                if (f->TxBurstCount >= dc->BurstMinConsecutiveIntervals) npgb_phase_pll_clear(f, TRUE);
-                else {
-                    if (tx_change_point) npgb_phase_pll_clear(f, TRUE);
+                if (tx_change_point) npgb_phase_pll_clear(f, TRUE);
+                {
                     /* PLL phase/frequency follows actual packet timing, not a
                      * robust-clipped interval estimate. */
                     npgb_phase_pll_update(f, TRUE, now_us, delta, dc->PredictionMinIntervalUs,
@@ -3025,7 +3027,7 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
                 f->RxShiftUpCount = f->RxShiftDownCount = 0;
             }
             if (do_bayes && key->Protocol == WDNP_IPPROTO_UDP) {
-                if (rx_change_point || f->RxBurstCount >= dc->BurstMinConsecutiveIntervals)
+                if (rx_change_point)
                     npgb_bayes_reset(f, FALSE);
                 else {
                     npgb_bayes_score(f->RxHoltPredIntervalUs, (double)delta,
@@ -3045,19 +3047,22 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
                 }
             }
             if (do_robust) {
-                if (rx_change_point ||
-                    f->RxBurstCount >= dc->BurstMinConsecutiveIntervals)
+                if (rx_change_point)
                     npgb_robust_reset(TRUE, f, FALSE);
-                else model_delta = npgb_robust_clip(TRUE, f, FALSE, delta, gc->RobustStatisticsWindowSamples, gc->RobustOutlierMadMultiplierPermille);
+                else
+                    model_delta = npgb_robust_clip(TRUE, f, FALSE, delta,
+                        gc->RobustStatisticsWindowSamples,
+                        gc->RobustOutlierMadMultiplierPermille);
             }
             /* Long-timescale cadence intentionally learns the raw observed
              * interval; robust clipping belongs to the short-term Holt/fast
              * model, while this predictor tracks sustained real cadence. */
             if (do_long) {
-                if (f->RxBurstCount >= dc->BurstMinConsecutiveIntervals) {
-                    f->RxLongLevelUs = f->RxLongPredIntervalUs = f->RxLongPredErrEwmaUs = 0.0;
-                    f->RxLongSamples = f->RxLongErrSamples = 0;
-                } else {
+                /* Keep long-timescale cadence learning through bursts. A
+                 * burst is a cadence regime to learn, not a reason to erase
+                 * the history on every packet. Change-point handling above
+                 * still resets the model when the regime actually changes. */
+                {
                     double long_alpha = (double)gc->LongTimescaleAlphaPermille / 1000.0;
                     if (!rx_change_point && f->RxLongPredIntervalUs > 0.0) {
                         double long_error = fabs((double)delta - f->RxLongPredIntervalUs);
@@ -3077,9 +3082,8 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
                 }
             }
             if (do_pll) {
-                if (f->RxBurstCount >= dc->BurstMinConsecutiveIntervals) npgb_phase_pll_clear(f, FALSE);
-                else {
-                    if (rx_change_point) npgb_phase_pll_clear(f, FALSE);
+                if (rx_change_point) npgb_phase_pll_clear(f, FALSE);
+                {
                     /* PLL phase/frequency follows actual packet timing, not a
                      * robust-clipped interval estimate. */
                     npgb_phase_pll_update(f, FALSE, now_us, delta, dc->PredictionMinIntervalUs,
