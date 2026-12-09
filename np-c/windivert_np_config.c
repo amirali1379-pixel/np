@@ -2659,11 +2659,11 @@ BOOL WinDivertNpConfigValidate(WDNP_CONFIG *io)
     NPGB_CLAMP_DIR(io->GameBubble.OutboundAdaptiveDecreaseMarginPct, 0, 100, io->GameBubble.AdaptiveDecreaseMarginPct);
 
 #define NPGB_VALIDATE_DIRECTION(P) do { \
-    NPGB_CLAMP_DIR(io->GameBubble.P##PredictionAlphaPermille, 10, 1000, io->GameBubble.IntervalEwmaAlphaPermille); \
-    NPGB_CLAMP_DIR(io->GameBubble.P##TrendBetaPermille, 0, 1000, io->GameBubble.JitterEwmaAlphaPermille); \
-    NPGB_CLAMP_DIR(io->GameBubble.P##VarianceEwmaAlphaPermille, 1, 1000, io->GameBubble.VarianceEwmaAlphaPermille); \
-    NPGB_CLAMP_DIR(io->GameBubble.P##PredictionErrorEwmaAlphaPermille, 1, 1000, io->GameBubble.PredictionErrorEwmaAlphaPermille); \
-    NPGB_CLAMP_DIR(io->GameBubble.P##FastEwmaAlphaFloorPermille, 10, 1000, io->GameBubble.FastEwmaAlphaFloorPermille); \
+    NPGB_CLAMP_DIR(io->GameBubble.P##PredictionAlphaPermille, 10, 1500, io->GameBubble.IntervalEwmaAlphaPermille); \
+    NPGB_CLAMP_DIR(io->GameBubble.P##TrendBetaPermille, 0, 1500, io->GameBubble.JitterEwmaAlphaPermille); \
+    NPGB_CLAMP_DIR(io->GameBubble.P##VarianceEwmaAlphaPermille, 1, 1500, io->GameBubble.VarianceEwmaAlphaPermille); \
+    NPGB_CLAMP_DIR(io->GameBubble.P##PredictionErrorEwmaAlphaPermille, 1, 1500, io->GameBubble.PredictionErrorEwmaAlphaPermille); \
+    NPGB_CLAMP_DIR(io->GameBubble.P##FastEwmaAlphaFloorPermille, 10, 1500, io->GameBubble.FastEwmaAlphaFloorPermille); \
     NPGB_CLAMP_DIR(io->GameBubble.P##PredictionMinIntervalUs, 100, 2000000, io->GameBubble.PredictionMinIntervalUs); \
     NPGB_CLAMP_DIR(io->GameBubble.P##PredictionMaxIntervalUs, 101, 20000000, io->GameBubble.PredictionMaxIntervalUs); \
     if (io->GameBubble.P##PredictionMaxIntervalUs <= io->GameBubble.P##PredictionMinIntervalUs) \
