@@ -2290,13 +2290,10 @@ static VOID npgb_reset_direction_models(WDNP_GB_FLOW *f, BOOL outbound,
         f->TxPredErrSumUs = f->TxNextArrivalUs = 0;
         f->TxEligibleDeadlineUs = 0;
         f->TxPredErrEwmaUs = 0.0;
-                if (!npgb_double_valid(f->TxPredErrEwmaUs) || f->TxPredErrEwmaUs < 0.0) f->TxPredErrEwmaUs = 0.0;
         f->TxBurstCount = 0;
         f->TxFastLevelUs = f->TxHoltPredIntervalUs = 0.0;
         f->TxFastPredIntervalUs = 0.0;
         f->TxHoltPredErrEwmaUs = f->TxFastPredErrEwmaUs = 0.0;
-                if (!npgb_double_valid(f->TxFastPredErrEwmaUs) || f->TxFastPredErrEwmaUs < 0.0) f->TxFastPredErrEwmaUs = 0.0;
-                if (!npgb_double_valid(f->TxHoltPredErrEwmaUs) || f->TxHoltPredErrEwmaUs < 0.0) f->TxHoltPredErrEwmaUs = 0.0;
         f->TxFastSamples = f->TxHoltErrSamples = f->TxFastErrSamples = 0;
         f->TxShiftUpCount = f->TxShiftDownCount = 0;
         f->TxHoltCalHitRatePct = f->TxFastCalHitRatePct = 0.0;
@@ -2306,7 +2303,6 @@ static VOID npgb_reset_direction_models(WDNP_GB_FLOW *f, BOOL outbound,
         f->TxEnsemblePredIntervalUs = 0.0;
         if (do_long) {
             f->TxLongLevelUs = f->TxLongPredIntervalUs = f->TxLongPredErrEwmaUs = 0.0;
-                if (!npgb_double_valid(f->TxLongPredErrEwmaUs) || f->TxLongPredErrEwmaUs < 0.0) f->TxLongPredErrEwmaUs = 0.0;
             f->TxLongSamples = f->TxLongErrSamples = 0;
         }
         if (do_robust) npgb_robust_reset(TRUE, f, TRUE);
@@ -2319,13 +2315,10 @@ static VOID npgb_reset_direction_models(WDNP_GB_FLOW *f, BOOL outbound,
         f->RxPredErrSumUs = f->RxNextArrivalUs = 0;
         f->RxEligibleDeadlineUs = 0;
         f->RxPredErrEwmaUs = 0.0;
-                if (!npgb_double_valid(f->RxPredErrEwmaUs) || f->RxPredErrEwmaUs < 0.0) f->RxPredErrEwmaUs = 0.0;
         f->RxBurstCount = 0;
         f->RxFastLevelUs = f->RxHoltPredIntervalUs = 0.0;
         f->RxFastPredIntervalUs = 0.0;
         f->RxHoltPredErrEwmaUs = f->RxFastPredErrEwmaUs = 0.0;
-                if (!npgb_double_valid(f->RxFastPredErrEwmaUs) || f->RxFastPredErrEwmaUs < 0.0) f->RxFastPredErrEwmaUs = 0.0;
-                if (!npgb_double_valid(f->RxHoltPredErrEwmaUs) || f->RxHoltPredErrEwmaUs < 0.0) f->RxHoltPredErrEwmaUs = 0.0;
         f->RxFastSamples = f->RxHoltErrSamples = f->RxFastErrSamples = 0;
         f->RxShiftUpCount = f->RxShiftDownCount = 0;
         f->RxHoltCalHitRatePct = f->RxFastCalHitRatePct = 0.0;
@@ -2335,7 +2328,6 @@ static VOID npgb_reset_direction_models(WDNP_GB_FLOW *f, BOOL outbound,
         f->RxEnsemblePredIntervalUs = 0.0;
         if (do_long) {
             f->RxLongLevelUs = f->RxLongPredIntervalUs = f->RxLongPredErrEwmaUs = 0.0;
-                if (!npgb_double_valid(f->RxLongPredErrEwmaUs) || f->RxLongPredErrEwmaUs < 0.0) f->RxLongPredErrEwmaUs = 0.0;
             f->RxLongSamples = f->RxLongErrSamples = 0;
         }
         if (do_robust) npgb_robust_reset(TRUE, f, FALSE);
@@ -2456,13 +2448,10 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
                 f->TxPredErrSumUs = f->TxNextArrivalUs = 0;
                 f->TxEligibleDeadlineUs = 0;
                 f->TxPredErrEwmaUs = 0.0;
-                if (!npgb_double_valid(f->TxPredErrEwmaUs) || f->TxPredErrEwmaUs < 0.0) f->TxPredErrEwmaUs = 0.0;
                 f->TxBurstCount = 0;
                 f->TxFastLevelUs = f->TxHoltPredIntervalUs = 0.0;
                 f->TxFastPredIntervalUs = 0.0;
                 f->TxHoltPredErrEwmaUs = f->TxFastPredErrEwmaUs = 0.0;
-                if (!npgb_double_valid(f->TxFastPredErrEwmaUs) || f->TxFastPredErrEwmaUs < 0.0) f->TxFastPredErrEwmaUs = 0.0;
-                if (!npgb_double_valid(f->TxHoltPredErrEwmaUs) || f->TxHoltPredErrEwmaUs < 0.0) f->TxHoltPredErrEwmaUs = 0.0;
                 f->TxFastSamples = f->TxHoltErrSamples = f->TxFastErrSamples = 0;
                 f->TxShiftUpCount = f->TxShiftDownCount = 0;
                 f->TxHoltCalHitRatePct = f->TxFastCalHitRatePct = 0.0;
@@ -2472,7 +2461,6 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
                 f->TxEnsemblePredIntervalUs = 0.0;
                 if (do_long) {
                     f->TxLongLevelUs = f->TxLongPredIntervalUs = f->TxLongPredErrEwmaUs = 0.0;
-                if (!npgb_double_valid(f->TxLongPredErrEwmaUs) || f->TxLongPredErrEwmaUs < 0.0) f->TxLongPredErrEwmaUs = 0.0;
                     f->TxLongSamples = f->TxLongErrSamples = 0;
                 }
                 if (do_robust) npgb_robust_reset(TRUE, f, TRUE);
@@ -2523,8 +2511,6 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
             f->TxFastLevelUs = f->TxHoltPredIntervalUs = 0.0;
             f->TxFastPredIntervalUs = 0.0;
             f->TxHoltPredErrEwmaUs = f->TxFastPredErrEwmaUs = 0.0;
-                if (!npgb_double_valid(f->TxFastPredErrEwmaUs) || f->TxFastPredErrEwmaUs < 0.0) f->TxFastPredErrEwmaUs = 0.0;
-                if (!npgb_double_valid(f->TxHoltPredErrEwmaUs) || f->TxHoltPredErrEwmaUs < 0.0) f->TxHoltPredErrEwmaUs = 0.0;
             f->TxFastSamples = f->TxHoltErrSamples = f->TxFastErrSamples = 0;
             f->TxShiftUpCount = f->TxShiftDownCount = 0;
             f->TxHoltCalHitRatePct = f->TxFastCalHitRatePct = 0.0;
@@ -2534,12 +2520,10 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
             f->TxEnsemblePredIntervalUs = 0.0;
             if (do_long) {
                 f->TxLongLevelUs = f->TxLongPredIntervalUs = f->TxLongPredErrEwmaUs = 0.0;
-                if (!npgb_double_valid(f->TxLongPredErrEwmaUs) || f->TxLongPredErrEwmaUs < 0.0) f->TxLongPredErrEwmaUs = 0.0;
                 f->TxLongSamples = f->TxLongErrSamples = 0;
             }
             if (do_robust) npgb_robust_reset(TRUE, f, TRUE);
             f->TxPredErrEwmaUs = 0.0;
-                if (!npgb_double_valid(f->TxPredErrEwmaUs) || f->TxPredErrEwmaUs < 0.0) f->TxPredErrEwmaUs = 0.0;
             f->TxArmed = FALSE;
             npgb_recompute_deadline_caches_locked(gb);
             npgb_update_error_contribution_locked(gb, f, TRUE);
@@ -2603,8 +2587,6 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
                 f->TxHoltPredIntervalUs = f->TxFastPredIntervalUs = (double)delta;
                 f->TxEnsemblePredIntervalUs = (double)delta;
                 f->TxHoltPredErrEwmaUs = f->TxFastPredErrEwmaUs = 0.0;
-                if (!npgb_double_valid(f->TxFastPredErrEwmaUs) || f->TxFastPredErrEwmaUs < 0.0) f->TxFastPredErrEwmaUs = 0.0;
-                if (!npgb_double_valid(f->TxHoltPredErrEwmaUs) || f->TxHoltPredErrEwmaUs < 0.0) f->TxHoltPredErrEwmaUs = 0.0;
                 f->TxHoltErrSamples = f->TxFastErrSamples = 0;
                 /* Old-regime calibration must not bias the new ensemble. */
                 f->TxHoltCalHitRatePct = f->TxFastCalHitRatePct = 0.0;
@@ -2613,11 +2595,9 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
                 f->TxEnsembleCalSamples = 0;
                 if (do_long) {
                     f->TxLongLevelUs = f->TxLongPredIntervalUs = f->TxLongPredErrEwmaUs = 0.0;
-                if (!npgb_double_valid(f->TxLongPredErrEwmaUs) || f->TxLongPredErrEwmaUs < 0.0) f->TxLongPredErrEwmaUs = 0.0;
                     f->TxLongSamples = f->TxLongErrSamples = 0;
                 }
                 f->TxPredErrEwmaUs = 0.0;
-                if (!npgb_double_valid(f->TxPredErrEwmaUs) || f->TxPredErrEwmaUs < 0.0) f->TxPredErrEwmaUs = 0.0;
                 f->TxShiftUpCount = f->TxShiftDownCount = 0;
             }
             if (do_bayes && key->Protocol == WDNP_IPPROTO_UDP) {
@@ -2907,13 +2887,10 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
                 f->RxPredErrSumUs = f->RxNextArrivalUs = 0;
                 f->RxEligibleDeadlineUs = 0;
                 f->RxPredErrEwmaUs = 0.0;
-                if (!npgb_double_valid(f->RxPredErrEwmaUs) || f->RxPredErrEwmaUs < 0.0) f->RxPredErrEwmaUs = 0.0;
                 f->RxBurstCount = 0;
                 f->RxFastLevelUs = f->RxHoltPredIntervalUs = 0.0;
                 f->RxFastPredIntervalUs = 0.0;
                 f->RxHoltPredErrEwmaUs = f->RxFastPredErrEwmaUs = 0.0;
-                if (!npgb_double_valid(f->RxFastPredErrEwmaUs) || f->RxFastPredErrEwmaUs < 0.0) f->RxFastPredErrEwmaUs = 0.0;
-                if (!npgb_double_valid(f->RxHoltPredErrEwmaUs) || f->RxHoltPredErrEwmaUs < 0.0) f->RxHoltPredErrEwmaUs = 0.0;
                 f->RxFastSamples = f->RxHoltErrSamples = f->RxFastErrSamples = 0;
                 f->RxShiftUpCount = f->RxShiftDownCount = 0;
                 f->RxHoltCalHitRatePct = f->RxFastCalHitRatePct = 0.0;
@@ -2923,7 +2900,6 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
                 f->RxEnsemblePredIntervalUs = 0.0;
                 if (do_long) {
                     f->RxLongLevelUs = f->RxLongPredIntervalUs = f->RxLongPredErrEwmaUs = 0.0;
-                if (!npgb_double_valid(f->RxLongPredErrEwmaUs) || f->RxLongPredErrEwmaUs < 0.0) f->RxLongPredErrEwmaUs = 0.0;
                     f->RxLongSamples = f->RxLongErrSamples = 0;
                 }
                 if (do_robust) npgb_robust_reset(TRUE, f, FALSE);
@@ -2975,8 +2951,6 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
             f->RxFastLevelUs = f->RxHoltPredIntervalUs = 0.0;
             f->RxFastPredIntervalUs = 0.0;
             f->RxHoltPredErrEwmaUs = f->RxFastPredErrEwmaUs = 0.0;
-                if (!npgb_double_valid(f->RxFastPredErrEwmaUs) || f->RxFastPredErrEwmaUs < 0.0) f->RxFastPredErrEwmaUs = 0.0;
-                if (!npgb_double_valid(f->RxHoltPredErrEwmaUs) || f->RxHoltPredErrEwmaUs < 0.0) f->RxHoltPredErrEwmaUs = 0.0;
             f->RxFastSamples = f->RxHoltErrSamples = f->RxFastErrSamples = 0;
             f->RxShiftUpCount = f->RxShiftDownCount = 0;
             f->RxHoltCalHitRatePct = f->RxFastCalHitRatePct = 0.0;
@@ -2986,12 +2960,10 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
             f->RxEnsemblePredIntervalUs = 0.0;
             if (do_long) {
                 f->RxLongLevelUs = f->RxLongPredIntervalUs = f->RxLongPredErrEwmaUs = 0.0;
-                if (!npgb_double_valid(f->RxLongPredErrEwmaUs) || f->RxLongPredErrEwmaUs < 0.0) f->RxLongPredErrEwmaUs = 0.0;
                 f->RxLongSamples = f->RxLongErrSamples = 0;
             }
             if (do_robust) npgb_robust_reset(TRUE, f, FALSE);
             f->RxPredErrEwmaUs = 0.0;
-                if (!npgb_double_valid(f->RxPredErrEwmaUs) || f->RxPredErrEwmaUs < 0.0) f->RxPredErrEwmaUs = 0.0;
             f->RxArmed = FALSE;
             npgb_recompute_deadline_caches_locked(gb);
             npgb_update_error_contribution_locked(gb, f, FALSE);
@@ -3055,8 +3027,6 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
                 f->RxHoltPredIntervalUs = f->RxFastPredIntervalUs = (double)delta;
                 f->RxEnsemblePredIntervalUs = (double)delta;
                 f->RxHoltPredErrEwmaUs = f->RxFastPredErrEwmaUs = 0.0;
-                if (!npgb_double_valid(f->RxFastPredErrEwmaUs) || f->RxFastPredErrEwmaUs < 0.0) f->RxFastPredErrEwmaUs = 0.0;
-                if (!npgb_double_valid(f->RxHoltPredErrEwmaUs) || f->RxHoltPredErrEwmaUs < 0.0) f->RxHoltPredErrEwmaUs = 0.0;
                 f->RxHoltErrSamples = f->RxFastErrSamples = 0;
                 /* Old-regime calibration must not bias the new ensemble. */
                 f->RxHoltCalHitRatePct = f->RxFastCalHitRatePct = 0.0;
@@ -3065,11 +3035,9 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
                 f->RxEnsembleCalSamples = 0;
                 if (do_long) {
                     f->RxLongLevelUs = f->RxLongPredIntervalUs = f->RxLongPredErrEwmaUs = 0.0;
-                if (!npgb_double_valid(f->RxLongPredErrEwmaUs) || f->RxLongPredErrEwmaUs < 0.0) f->RxLongPredErrEwmaUs = 0.0;
                     f->RxLongSamples = f->RxLongErrSamples = 0;
                 }
                 f->RxPredErrEwmaUs = 0.0;
-                if (!npgb_double_valid(f->RxPredErrEwmaUs) || f->RxPredErrEwmaUs < 0.0) f->RxPredErrEwmaUs = 0.0;
                 f->RxShiftUpCount = f->RxShiftDownCount = 0;
             }
             if (do_bayes && key->Protocol == WDNP_IPPROTO_UDP) {
@@ -3588,8 +3556,6 @@ static VOID WdnpGameBubbleOnPacketPre64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *cor
                 f->TxHoltPredIntervalUs = f->TxFastPredIntervalUs = (double)model_delta;
                 f->TxEnsemblePredIntervalUs = (double)model_delta;
                 f->TxHoltPredErrEwmaUs = f->TxFastPredErrEwmaUs = 0.0;
-                if (!npgb_double_valid(f->TxFastPredErrEwmaUs) || f->TxFastPredErrEwmaUs < 0.0) f->TxFastPredErrEwmaUs = 0.0;
-                if (!npgb_double_valid(f->TxHoltPredErrEwmaUs) || f->TxHoltPredErrEwmaUs < 0.0) f->TxHoltPredErrEwmaUs = 0.0;
                 f->TxHoltErrSamples = f->TxFastErrSamples = 0;
                 /* Old-regime calibration must not bias the new ensemble. */
                 f->TxHoltCalHitRatePct = f->TxFastCalHitRatePct = 0.0;
@@ -3598,11 +3564,9 @@ static VOID WdnpGameBubbleOnPacketPre64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *cor
                 f->TxEnsembleCalSamples = 0;
                 if (do_long) {
                     f->TxLongLevelUs = f->TxLongPredIntervalUs = f->TxLongPredErrEwmaUs = 0.0;
-                if (!npgb_double_valid(f->TxLongPredErrEwmaUs) || f->TxLongPredErrEwmaUs < 0.0) f->TxLongPredErrEwmaUs = 0.0;
                     f->TxLongSamples = f->TxLongErrSamples = 0;
                 }
                 f->TxPredErrEwmaUs = 0.0;
-                if (!npgb_double_valid(f->TxPredErrEwmaUs) || f->TxPredErrEwmaUs < 0.0) f->TxPredErrEwmaUs = 0.0;
                 f->TxShiftUpCount = f->TxShiftDownCount = 0;
             }
             if (do_bayes && key->Protocol == WDNP_IPPROTO_UDP) {
@@ -3641,7 +3605,6 @@ static VOID WdnpGameBubbleOnPacketPre64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *cor
             if (do_long && !dc->LongTimescaleBurstLearning &&
                 f->TxBurstCount >= dc->BurstMinConsecutiveIntervals) {
                 f->TxLongLevelUs = f->TxLongPredIntervalUs = f->TxLongPredErrEwmaUs = 0.0;
-                if (!npgb_double_valid(f->TxLongPredErrEwmaUs) || f->TxLongPredErrEwmaUs < 0.0) f->TxLongPredErrEwmaUs = 0.0;
                 f->TxLongSamples = f->TxLongErrSamples = 0;
             }
             if (do_long && (dc->LongTimescaleBurstLearning || f->TxBurstCount < dc->BurstMinConsecutiveIntervals)) {
@@ -4009,8 +3972,6 @@ static VOID WdnpGameBubbleOnPacketPre64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *cor
                 f->RxHoltPredIntervalUs = f->RxFastPredIntervalUs = (double)model_delta;
                 f->RxEnsemblePredIntervalUs = (double)model_delta;
                 f->RxHoltPredErrEwmaUs = f->RxFastPredErrEwmaUs = 0.0;
-                if (!npgb_double_valid(f->RxFastPredErrEwmaUs) || f->RxFastPredErrEwmaUs < 0.0) f->RxFastPredErrEwmaUs = 0.0;
-                if (!npgb_double_valid(f->RxHoltPredErrEwmaUs) || f->RxHoltPredErrEwmaUs < 0.0) f->RxHoltPredErrEwmaUs = 0.0;
                 f->RxHoltErrSamples = f->RxFastErrSamples = 0;
                 /* Old-regime calibration must not bias the new ensemble. */
                 f->RxHoltCalHitRatePct = f->RxFastCalHitRatePct = 0.0;
@@ -4019,11 +3980,9 @@ static VOID WdnpGameBubbleOnPacketPre64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *cor
                 f->RxEnsembleCalSamples = 0;
                 if (do_long) {
                     f->RxLongLevelUs = f->RxLongPredIntervalUs = f->RxLongPredErrEwmaUs = 0.0;
-                if (!npgb_double_valid(f->RxLongPredErrEwmaUs) || f->RxLongPredErrEwmaUs < 0.0) f->RxLongPredErrEwmaUs = 0.0;
                     f->RxLongSamples = f->RxLongErrSamples = 0;
                 }
                 f->RxPredErrEwmaUs = 0.0;
-                if (!npgb_double_valid(f->RxPredErrEwmaUs) || f->RxPredErrEwmaUs < 0.0) f->RxPredErrEwmaUs = 0.0;
                 f->RxShiftUpCount = f->RxShiftDownCount = 0;
             }
             if (do_bayes && key->Protocol == WDNP_IPPROTO_UDP) {
@@ -4063,7 +4022,6 @@ static VOID WdnpGameBubbleOnPacketPre64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *cor
             if (do_long && !dc->LongTimescaleBurstLearning &&
                 f->RxBurstCount >= dc->BurstMinConsecutiveIntervals) {
                 f->RxLongLevelUs = f->RxLongPredIntervalUs = f->RxLongPredErrEwmaUs = 0.0;
-                if (!npgb_double_valid(f->RxLongPredErrEwmaUs) || f->RxLongPredErrEwmaUs < 0.0) f->RxLongPredErrEwmaUs = 0.0;
                 f->RxLongSamples = f->RxLongErrSamples = 0;
             }
             if (do_long && (dc->LongTimescaleBurstLearning || f->RxBurstCount < dc->BurstMinConsecutiveIntervals)) {
@@ -4384,7 +4342,6 @@ static VOID npgb_clear_inbound_state_locked(WDNP_GAMEBUBBLE *gb)
         f->RxArmedHits = f->RxArmedMisses = 0;
         f->RxBurstCount = 0;
         f->RxPredErrEwmaUs = f->RxPredErrContributionUs = 0.0;
-                if (!npgb_double_valid(f->RxPredErrEwmaUs) || f->RxPredErrEwmaUs < 0.0) f->RxPredErrEwmaUs = 0.0;
         f->RxPredErrContributionActive = FALSE;
         f->RxEffectiveWindowUs = base_window;
         f->RxBurstToBurstUs = 0.0;
@@ -4396,8 +4353,6 @@ static VOID npgb_clear_inbound_state_locked(WDNP_GAMEBUBBLE *gb)
         f->RxFastLevelUs = f->RxHoltPredIntervalUs = 0.0;
         f->RxFastPredIntervalUs = 0.0;
         f->RxHoltPredErrEwmaUs = f->RxFastPredErrEwmaUs = 0.0;
-                if (!npgb_double_valid(f->RxFastPredErrEwmaUs) || f->RxFastPredErrEwmaUs < 0.0) f->RxFastPredErrEwmaUs = 0.0;
-                if (!npgb_double_valid(f->RxHoltPredErrEwmaUs) || f->RxHoltPredErrEwmaUs < 0.0) f->RxHoltPredErrEwmaUs = 0.0;
         f->RxFastSamples = f->RxHoltErrSamples = f->RxFastErrSamples = 0;
         f->RxShiftUpCount = f->RxShiftDownCount = 0;
         f->RxHoltCalHitRatePct = f->RxFastCalHitRatePct = 0.0;
@@ -4408,7 +4363,6 @@ static VOID npgb_clear_inbound_state_locked(WDNP_GAMEBUBBLE *gb)
         ZeroMemory(f->RxRobustHistoryUs, sizeof(f->RxRobustHistoryUs));
         f->RxRobustHistoryCount = f->RxRobustHistoryNext = 0;
         f->RxLongLevelUs = f->RxLongPredIntervalUs = f->RxLongPredErrEwmaUs = 0.0;
-                if (!npgb_double_valid(f->RxLongPredErrEwmaUs) || f->RxLongPredErrEwmaUs < 0.0) f->RxLongPredErrEwmaUs = 0.0;
         f->RxLongSamples = f->RxLongErrSamples = 0;
         npgb_phase_pll_clear(f, FALSE);
         npgb_bayes_reset(f, FALSE);
@@ -4483,7 +4437,6 @@ static VOID npgb_clear_outbound_state_locked(WDNP_GAMEBUBBLE *gb)
         f->TxArmedHits = f->TxArmedMisses = 0;
         f->TxBurstCount = 0;
         f->TxPredErrEwmaUs = f->TxPredErrContributionUs = 0.0;
-                if (!npgb_double_valid(f->TxPredErrEwmaUs) || f->TxPredErrEwmaUs < 0.0) f->TxPredErrEwmaUs = 0.0;
         f->TxPredErrContributionActive = FALSE;
         f->TxEffectiveWindowUs = base_window;
         f->TxBurstToBurstUs = 0.0;
@@ -4495,8 +4448,6 @@ static VOID npgb_clear_outbound_state_locked(WDNP_GAMEBUBBLE *gb)
         f->TxFastLevelUs = f->TxHoltPredIntervalUs = 0.0;
         f->TxFastPredIntervalUs = 0.0;
         f->TxHoltPredErrEwmaUs = f->TxFastPredErrEwmaUs = 0.0;
-                if (!npgb_double_valid(f->TxFastPredErrEwmaUs) || f->TxFastPredErrEwmaUs < 0.0) f->TxFastPredErrEwmaUs = 0.0;
-                if (!npgb_double_valid(f->TxHoltPredErrEwmaUs) || f->TxHoltPredErrEwmaUs < 0.0) f->TxHoltPredErrEwmaUs = 0.0;
         f->TxFastSamples = f->TxHoltErrSamples = f->TxFastErrSamples = 0;
         f->TxShiftUpCount = f->TxShiftDownCount = 0;
         f->TxHoltCalHitRatePct = f->TxFastCalHitRatePct = 0.0;
@@ -4507,7 +4458,6 @@ static VOID npgb_clear_outbound_state_locked(WDNP_GAMEBUBBLE *gb)
         ZeroMemory(f->TxRobustHistoryUs, sizeof(f->TxRobustHistoryUs));
         f->TxRobustHistoryCount = f->TxRobustHistoryNext = 0;
         f->TxLongLevelUs = f->TxLongPredIntervalUs = f->TxLongPredErrEwmaUs = 0.0;
-                if (!npgb_double_valid(f->TxLongPredErrEwmaUs) || f->TxLongPredErrEwmaUs < 0.0) f->TxLongPredErrEwmaUs = 0.0;
         f->TxLongSamples = f->TxLongErrSamples = 0;
         npgb_phase_pll_clear(f, TRUE);
         npgb_bayes_reset(f, TRUE);
