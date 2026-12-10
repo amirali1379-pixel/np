@@ -2149,7 +2149,8 @@ static UINT32 npgb_apply_disagreement_guard(UINT32 confidence,
 
 static VOID npgb_update_flow_schedule_locked(WDNP_GAMEBUBBLE *gb,
                                                WDNP_GB_FLOW *f,
-                                               BOOL outbound)
+                                               BOOL outbound,
+                                               BOOL prediction_allowed)
 {
     const WDNP_CFG_GAME_BUBBLE *gc;
     UINT32 confidence = 0, min_confidence, base_window, window, ceiling_us;
@@ -2193,7 +2194,7 @@ static VOID npgb_update_flow_schedule_locked(WDNP_GAMEBUBBLE *gb,
 
         f->TxConfidencePct = confidence;
         f->TxEligibleDeadlineUs =
-            (gc->EnableOutbound && confidence != 0 &&
+            (gc->EnableOutbound && prediction_allowed && confidence != 0 &&
              confidence >= min_confidence) ? f->TxNextArrivalUs : 0;
 
         base_window = gc->EnableAdaptiveWindow ?
@@ -2344,6 +2345,7 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
     double measured_rtt_us = 0.0;
     UINT64 idle_limit_us, prev, delta, model_delta, miss_limit_us;
     BOOL idle_gap;
+    BOOL tx_prediction_event = FALSE;
     double alpha, beta;
     UINT32 iv_pm, jit_pm;
     double variance_alpha, prediction_error_alpha, arm_jitter_alpha;
@@ -2529,6 +2531,20 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
             npgb_update_error_contribution_locked(gb, f, TRUE);
             LeaveCriticalSection(&gb->Lock);
             return;
+        }
+
+        /* Mode 2 observes every TX interval, but only grants a scheduling
+         * deadline to a qualified burst or a sustained change-point event.
+         * Isolated jitter/outliers do not qualify as irregular traffic. */
+        if (gc->OutboundUseResetBasedModelLogic == 2u) {
+            if (f->TxBurstCount >= dc->BurstMinConsecutiveIntervals) {
+                f->TxShiftUpCount = f->TxShiftDownCount = 0;
+                tx_prediction_event = TRUE;
+            } else {
+                tx_prediction_event = npgb_change_point((double)delta,
+                    f->TxLevelUs, f->TxVarUs,
+                    &f->TxShiftUpCount, &f->TxShiftDownCount, dc);
+            }
         }
 
         /* Prediction error + exactly-once armed hit/miss accounting. */
@@ -3323,7 +3339,9 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
     }
 
     /* Cache the current direction's scheduling decision and publish its deadline. */
-    npgb_update_flow_schedule_locked(gb, f, dir == 0);
+    npgb_update_flow_schedule_locked(gb, f, dir == 0,
+        (dir != 0 || gc->OutboundUseResetBasedModelLogic != 2u ||
+         tx_prediction_event));
     npgb_update_error_contribution_locked(gb, f, dir == 0);
     npgb_update_compensation_from_cached_errors_locked(gb, f->LastSeenMs);
 
@@ -4280,7 +4298,7 @@ static VOID WdnpGameBubbleOnPacketPre64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *cor
     }
 
     /* Cache the current direction's scheduling decision and publish its deadline. */
-    npgb_update_flow_schedule_locked(gb, f, dir == 0);
+    npgb_update_flow_schedule_locked(gb, f, dir == 0, TRUE);
     npgb_update_error_contribution_locked(gb, f, dir == 0);
     npgb_update_compensation_from_cached_errors_locked(gb, f->LastSeenMs);
 
