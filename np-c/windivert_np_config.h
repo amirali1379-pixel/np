@@ -936,7 +936,7 @@ typedef struct {
     UINT32 InboundChangePointAbsoluteThresholdUs;
     /* Complete pre/post-64641ad behavior selector, independent per direction. */
     BOOL   InboundUseResetBasedModelLogic;
-    BOOL   OutboundUseResetBasedModelLogic;
+    UINT32 OutboundUseResetBasedModelLogic; /* 0=legacy, 1=reset-based, 2=burst/change-point only */
     BOOL   OutboundEnablePredictionCalibration;
     UINT32 OutboundPredictionAlphaPermille;
     UINT32 OutboundTrendBetaPermille;
