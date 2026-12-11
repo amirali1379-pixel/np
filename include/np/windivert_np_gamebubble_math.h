@@ -92,7 +92,7 @@ static __inline double WdnpGameBubbleL3Blend(
     double next[WDNP_GB_L3_EXPERT_COUNT], double incumbent)
 {
     double weights[WDNP_GB_L3_EXPERT_COUNT];
-    double total = 0.0, weighted = 0.0, weighted_bias = 0.0;
+    double total = 0.0, normalized_total = 0.0, weighted = 0.0, weighted_bias = 0.0;
     double weighted_asymmetry = 0.0, correction, bound;
     uint32_t i, valid = 0u;
     for (i = 0u; i < WDNP_GB_L3_EXPERT_COUNT; ++i) {
@@ -132,16 +132,14 @@ static __inline double WdnpGameBubbleL3Blend(
     }
     if (valid < 2u || total <= 1.0e-300 || total > 1.0e300)
         return incumbent;
-    total = 0.0;
     for (i = 0u; i < WDNP_GB_L3_EXPERT_COUNT; ++i) {
         if (weights[i] > 0.0) {
-            weights[i] /= 1.0; /* retain raw loss ratio until capped */
-            weights[i] /= (double)valid; /* scale prevents overflow */
+            weights[i] /= total;
             if (weights[i] > 0.55) weights[i] = 0.55;
-            total += weights[i];
+            normalized_total += weights[i];
         }
     }
-    if (total <= 1.0e-300) return incumbent;
+    if (normalized_total <= 1.0e-300) return incumbent;
     for (i = 0u; i < WDNP_GB_L3_EXPERT_COUNT; ++i) {
         if (weights[i] > 0.0) {
             double b = bias[i], a = early[i], l = late[i];
@@ -154,9 +152,9 @@ static __inline double WdnpGameBubbleL3Blend(
         }
     }
     if (weighted != weighted || weighted <= 0.0) return incumbent;
-    weighted /= total;
-    weighted_bias /= total;
-    weighted_asymmetry /= total;
+    weighted /= normalized_total;
+    weighted_bias /= normalized_total;
+    weighted_asymmetry /= normalized_total;
     correction = 0.10 * weighted_bias - 0.10 * weighted_asymmetry;
     bound = weighted * 0.10;
     if (correction > bound) correction = bound;
