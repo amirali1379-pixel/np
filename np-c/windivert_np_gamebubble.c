@@ -468,6 +468,14 @@ static UINT8 npgb_l3_regime(WDNP_GB_FLOW *f, BOOL outbound,
     return old_regime;
 }
 
+static VOID npgb_l3_discard_pending(WDNP_GB_FLOW *f, BOOL outbound)
+{
+    if (!f) return;
+    WdnpGameBubbleL3ClearPending(
+        outbound ? f->TxL3ForecastUs : f->RxL3ForecastUs,
+        outbound ? &f->TxL3LastFinalForecastUs : &f->RxL3LastFinalForecastUs);
+}
+
 static VOID npgb_l3_score(WDNP_GB_FLOW *f, BOOL outbound,
                            UINT64 actual_us, const NPGB_DIRECTION_CFG *dc)
 {
@@ -2659,6 +2667,7 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
         idle_gap = WdnpGameBubbleIsIdleGap(
             delta, now_us, f->TxNextArrivalUs, idle_limit_us);
         if (model_logic == 3u) npgb_l3_score(f, TRUE, delta, dc);
+        else npgb_l3_discard_pending(f, TRUE);
         npgb_ar2_observe(f, gc, TRUE, delta,
             (delta < dc->BurstIntervalThresholdUs ||
              f->TxBurstCount >= dc->BurstMinConsecutiveIntervals),
@@ -3133,6 +3142,7 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
         idle_gap = WdnpGameBubbleIsIdleGap(
             delta, now_us, f->RxNextArrivalUs, idle_limit_us);
         if (model_logic == 3u) npgb_l3_score(f, FALSE, delta, dc);
+        else npgb_l3_discard_pending(f, FALSE);
         npgb_ar2_observe(f, gc, FALSE, delta,
             (delta < dc->BurstIntervalThresholdUs ||
              f->RxBurstCount >= dc->BurstMinConsecutiveIntervals),
