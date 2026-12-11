@@ -74,6 +74,14 @@ static void test_asymmetric_deadline_quantile_calibration(void)
 }
 
 
+static void test_quantile_offset_application_is_bounded(void)
+{
+    assert(WdnpGameBubbleL3ApplyQuantileOffset(1000.0,-500.0,100u,2000u)==900.0);
+    assert(WdnpGameBubbleL3ApplyQuantileOffset(1000.0,500.0,100u,2000u)==1100.0);
+    assert(WdnpGameBubbleL3ApplyQuantileOffset(50.0,-20.0,100u,2000u)==100.0);
+    assert(WdnpGameBubbleL3ApplyQuantileOffset(1900.0,500.0,100u,2000u)==2000.0);
+}
+
 static void test_regime_detection(void)
 {
     assert(WdnpGameBubbleL3ClassifyRegime(500,1000,0,0.0,100.0,0.1,0.25)==1u);
@@ -141,6 +149,7 @@ int main(void)
     test_context_switches_expert_preference();
     test_regime_specific_learning_overrides_context_prior();
     test_asymmetric_deadline_quantile_calibration();
+    test_quantile_offset_application_is_bounded();
     test_regime_detection();
     test_regime_hysteresis();
     test_regime_loss_ewma();
