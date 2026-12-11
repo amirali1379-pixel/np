@@ -393,14 +393,7 @@ static BOOL npgb_double_valid(double value)
 /* Logic 3 is an isolated contextual online mixture.  It scores only
  * forecasts emitted on the previous observation (prequential learning), so
  * the current interval can never leak into its own forecast. */
-#define NPGB_L3_EXPERTS 7u
-#define NPGB_L3_HOLT 0u
-#define NPGB_L3_FAST 1u
-#define NPGB_L3_LONG 2u
-#define NPGB_L3_PLL 3u
-#define NPGB_L3_AR2 4u
-#define NPGB_L3_LAG 5u
-#define NPGB_L3_ENSEMBLE 6u
+#define NPGB_L3_EXPERTS WDNP_GB_L3_EXPERT_COUNT
 
 static VOID npgb_l3_reset(WDNP_GB_FLOW *f, BOOL outbound)
 {
@@ -472,7 +465,7 @@ static VOID npgb_l3_score(WDNP_GB_FLOW *f, BOOL outbound,
     }
 }
 
-/* Contextual exponential weighting with a loss floor and a per-expert cap.
+/* Contextual inverse-loss weighting with a loss floor and a per-expert cap.
  * It remains useful with only two available predictors and degrades safely
  * to the incumbent ensemble when the online evidence is still sparse. */
 static double npgb_l3_predict(WDNP_GB_FLOW *f, BOOL outbound,
