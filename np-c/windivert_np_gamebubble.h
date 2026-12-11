@@ -133,6 +133,8 @@ typedef struct {
     double        TxL3ForecastUs[7], RxL3ForecastUs[7];
     double        TxL3ErrorEwmaUs[7], RxL3ErrorEwmaUs[7];
     double        TxL3SignedErrorEwmaUs[7], RxL3SignedErrorEwmaUs[7];
+    double        TxL3EarlyErrorEwmaUs[7], RxL3EarlyErrorEwmaUs[7];
+    double        TxL3LateErrorEwmaUs[7], RxL3LateErrorEwmaUs[7];
     UINT32        TxL3ExpertSamples[7], RxL3ExpertSamples[7];
     UINT8         TxL3Regime, RxL3Regime;
     UINT32        TxL3RegimeStreak, RxL3RegimeStreak;
