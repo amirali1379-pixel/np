@@ -76,10 +76,10 @@ static void test_asymmetric_deadline_calibration(void)
 
 static void test_regime_detection(void)
 {
-    assert(WdnpGameBubbleL3ClassifyRegime(500,1000,0,1.0,0.1)==1u);
-    assert(WdnpGameBubbleL3ClassifyRegime(2000,1000,0,2.1,0.1)==2u);
-    assert(WdnpGameBubbleL3ClassifyRegime(1000,1000,0,1.0,0.5)==3u);
-    assert(WdnpGameBubbleL3ClassifyRegime(1000,1000,0,1.0,0.1)==0u);
+    assert(WdnpGameBubbleL3ClassifyRegime(500,1000,0,0.0,100.0,0.1,0.25)==1u);
+    assert(WdnpGameBubbleL3ClassifyRegime(2000,1000,0,1000.0,500.0,0.1,0.25)==2u);
+    assert(WdnpGameBubbleL3ClassifyRegime(1000,1000,0,0.0,500.0,0.5,0.25)==3u);
+    assert(WdnpGameBubbleL3ClassifyRegime(1000,1000,0,0.0,500.0,0.1,0.25)==0u);
 }
 
 static void test_regime_hysteresis(void)
