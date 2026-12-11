@@ -1,6 +1,6 @@
 # GameBubble Logic 3 — Contextual Online Expert Model
 
-**Status:** New online-expert implementation is on feat/gamebubble-logic3-online-expert; source and deterministic math tests added. MSVC build and live-game validation are still pending.
+**Status:** Online-expert implementation and deterministic math tests are on feat/gamebubble-hybrid-logic3. MSVC build and live-game validation are still pending.
 
 ## Selector contract
 
@@ -33,7 +33,7 @@ The expert vector is fixed-size and contains:
 
 Each expert has independent per-direction global state for absolute error, signed error, early residual, late residual and sample count, plus a separate absolute-loss EWMA and sample count for each of the four regimes. The error state is updated only when the next real arrival supplies the outcome for the previous forecast. The active regime's own loss takes precedence once it has enough evidence; otherwise the global loss provides a warm-start prior. Loss is an EWMA; its adaptation rate increases during burst/transition regimes and decreases during stable cadence.
 
-The mixture weights are derived from observed regime-specific loss (falling back to global loss during warm-up), with a context multiplier and a true 70% final normalized share cap; excess weight is redistributed across the other available experts. Invalid or unavailable experts are excluded. When fewer than two experts have usable forecasts, Logic 3 falls back to the incumbent forecast rather than inventing a blend.
+The mixture weights are derived only from observed regime-specific loss (falling back to global loss during warm-up); there are no hand-authored expert preference multipliers. A true 70% final normalized share cap limits any one expert, and excess weight is redistributed across the other available experts. Invalid or unavailable experts are excluded. When fewer than two experts have usable forecasts, Logic 3 falls back to the incumbent forecast rather than inventing a blend.
 
 ### 2. Context-aware regime detection
 
@@ -41,7 +41,7 @@ The classifier distinguishes stable cadence, burst, transition and noisy interva
 
 ### 3. Contextual mixture of experts
 
-Logic 3 combines all available forecasts rather than choosing one model by a static priority. Fast/AR(2) receive more weight during bursts, Holt/AR(2) during transitions, Holt/incumbent during noisy periods, and Long/PLL during stable cadence. These are priors only: measured expert loss still determines the reliability component of each weight.
+Logic 3 combines all available forecasts rather than choosing one model by a static priority. Each expert earns weight only through its measured loss in the active regime; there are no assumed roles such as 'Fast is best for bursts' or 'Long is best for stable cadence'. When a regime has fewer than three scored observations for an expert, its global loss is used as a warm-start prior. This lets the data—not a hard-coded model preference—determine which expert leads in each context.
 
 The online mixture uses the existing model outputs as read-only candidates. It does not run the Pre and Post handlers twice, does not mutate the Legacy adaptive-model selector state, and does not add another packet-processing queue or model allocation.
 
@@ -66,7 +66,8 @@ A Robbins–Monro online quantile estimator tracks residuals of the final Logic 
 
 tests/gamebubble_logic3_online_expert_test.c covers the platform-independent production math for:
 - expert weighting changing with online loss;
-- stable versus burst context changing expert preference;
+- stable versus burst context changing expert preference through measured regime loss;
+- selector changes discarding pending forecasts so a stale Logic 3 prediction is never scored after switching away and back;
 - asymmetric late/early deadline calibration;
 - regime classification;
 - prequential global and regime-specific residual EWMA updates;
