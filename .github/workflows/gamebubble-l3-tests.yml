@@ -37,6 +37,8 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Configure MSVC environment
+        uses: ilammy/msvc-dev-cmd@v1
       - name: Run idle/reseed and Logic 3 tests
         shell: pwsh
         run: .\tests\run_gamebubble_idle_reseed_tests.ps1
