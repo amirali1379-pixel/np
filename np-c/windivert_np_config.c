@@ -409,7 +409,7 @@ VOID WinDivertNpConfigDefaults(WDNP_CONFIG *out)
     out->GameBubble.LowConfidenceWindowMultiplier = 2;
     out->GameBubble.BurstIntervalThresholdUs = 2000;
     out->GameBubble.BurstMinConsecutiveIntervals = 2;
-    out->GameBubble.InboundUseResetBasedModelLogic = FALSE;
+    out->GameBubble.InboundUseResetBasedModelLogic = 0u;
     out->GameBubble.OutboundUseResetBasedModelLogic = 0u;
     out->GameBubble.AdaptiveMinObservations = 10;
     out->GameBubble.AdaptiveIncreasePct = 25;
@@ -1881,7 +1881,7 @@ static BOOL npcfg_load_file(const char *path, WDNP_CONFIG *out)
     CFG_BOOL(out->GameBubble.EnableChangePointDetection, "GameBubble", "EnableChangePointDetection", 1);
     /* IN remains a boolean selector. OUT supports 0=legacy, 1=reset-based,
      * 2=reset-based learning with burst/change-point-only scheduling. */
-    CFG_BOOL(out->GameBubble.InboundUseResetBasedModelLogic, "GameBubble", "InboundUseResetBasedModelLogic", 0);
+    CFG_U32 (out->GameBubble.InboundUseResetBasedModelLogic, "GameBubble", "InboundUseResetBasedModelLogic", 0);
     CFG_U32 (out->GameBubble.OutboundUseResetBasedModelLogic, "GameBubble", "OutboundUseResetBasedModelLogic", 0);
     CFG_U32 (out->GameBubble.ChangePointMinConsecutiveSamples, "GameBubble", "ChangePointMinConsecutiveSamples", 3);
     CFG_U32 (out->GameBubble.ChangePointRelativeThresholdPermille, "GameBubble", "ChangePointRelativeThresholdPermille", 250);
@@ -2725,8 +2725,10 @@ BOOL WinDivertNpConfigValidate(WDNP_CONFIG *io)
     NPGB_CLAMP_DIR(io->GameBubble.OutboundBurstIntervalThresholdUs, 100, 200000, io->GameBubble.BurstIntervalThresholdUs);
     NPGB_CLAMP_DIR(io->GameBubble.InboundBurstMinConsecutiveIntervals, 1, 200, io->GameBubble.BurstMinConsecutiveIntervals);
     NPGB_CLAMP_DIR(io->GameBubble.OutboundBurstMinConsecutiveIntervals, 1, 200, io->GameBubble.BurstMinConsecutiveIntervals);
-    if (io->GameBubble.OutboundUseResetBasedModelLogic > 2u)
-        io->GameBubble.OutboundUseResetBasedModelLogic = 2u;
+    if (io->GameBubble.InboundUseResetBasedModelLogic > 3u)
+        io->GameBubble.InboundUseResetBasedModelLogic = 3u;
+    if (io->GameBubble.OutboundUseResetBasedModelLogic > 3u)
+        io->GameBubble.OutboundUseResetBasedModelLogic = 3u;
     NPGB_CLAMP_DIR(io->GameBubble.InboundMinConfidencePct, 0, 100, io->GameBubble.MinConfidencePct);
     NPGB_CLAMP_DIR(io->GameBubble.OutboundMinConfidencePct, 0, 100, io->GameBubble.MinConfidencePct);
     NPGB_CLAMP_DIR(io->GameBubble.InboundRttLeadScalePermille, 0, 2000, io->GameBubble.RttLeadScalePermille);
