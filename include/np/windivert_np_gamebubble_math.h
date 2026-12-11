@@ -47,4 +47,31 @@ static __inline uint64_t WdnpGameBubbleBoundIdleReseedInterval(
     return observed_interval_us;
 }
 
+/* Hybrid Logic 3 combines the reset-based current-model selection with the
+ * legacy path's timestamp-rollback continuity. These policy helpers are kept
+ * platform-independent so the production gates can be regression-tested. */
+static __inline int WdnpGameBubbleIsHybridModelLogic(uint32_t model_logic)
+{
+    return model_logic == 3u;
+}
+
+static __inline int WdnpGameBubbleHybridPreservesTimestampRollback(
+    uint32_t model_logic, int timestamp_rollback_continuity)
+{
+    return WdnpGameBubbleIsHybridModelLogic(model_logic) &&
+           timestamp_rollback_continuity;
+}
+
+static __inline int WdnpGameBubbleShouldUseAdaptiveModelSelection(
+    uint32_t model_logic, int configured)
+{
+    return configured || WdnpGameBubbleIsHybridModelLogic(model_logic);
+}
+
+static __inline int WdnpGameBubbleShouldUseDisagreementGuard(
+    uint32_t model_logic, int configured)
+{
+    return configured || WdnpGameBubbleIsHybridModelLogic(model_logic);
+}
+
 #endif /* __WINDIVERT_NP_GAMEBUBBLE_MATH_H */
