@@ -439,9 +439,7 @@ static UINT8 npgb_l3_regime(WDNP_GB_FLOW *f, BOOL outbound,
     ratio=(level>1.0)?(double)actual_us/level:1.0;
     candidate=WdnpGameBubbleL3ClassifyRegime(
         actual_us,burst_threshold_us,burst_count,ratio,cv);
-    if(candidate==old_regime) streak=0u;
-    else if(streak<2u) streak++;
-    if(streak>=2u) { old_regime=candidate; streak=0u; }
+    old_regime=WdnpGameBubbleL3AdvanceRegime(old_regime,candidate,&streak);
     if(outbound) { f->TxL3Regime=old_regime; f->TxL3RegimeStreak=streak; }
     else { f->RxL3Regime=old_regime; f->RxL3RegimeStreak=streak; }
     return old_regime;
