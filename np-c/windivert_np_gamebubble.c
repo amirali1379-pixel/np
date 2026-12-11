@@ -452,7 +452,9 @@ static VOID npgb_l3_score(WDNP_GB_FLOW *f, BOOL outbound,
                            UINT64 actual_us, UINT32 burst_threshold_us)
 {
     double *forecast, *error, *bias, *early, *late;
-    UINT32 *samples, i;
+    double (*regime_error)[NPGB_L3_EXPERTS];
+    UINT32 *samples, (*regime_samples)[NPGB_L3_EXPERTS];
+    UINT32 i;
     UINT8 regime;
     double alpha;
     if(!f || actual_us==0) return;
@@ -464,10 +466,14 @@ static VOID npgb_l3_score(WDNP_GB_FLOW *f, BOOL outbound,
     early=outbound?f->TxL3EarlyErrorEwmaUs:f->RxL3EarlyErrorEwmaUs;
     late=outbound?f->TxL3LateErrorEwmaUs:f->RxL3LateErrorEwmaUs;
     samples=outbound?f->TxL3ExpertSamples:f->RxL3ExpertSamples;
+    regime_error=outbound?f->TxL3RegimeErrorEwmaUs:f->RxL3RegimeErrorEwmaUs;
+    regime_samples=outbound?f->TxL3RegimeExpertSamples:f->RxL3RegimeExpertSamples;
     for(i=0;i<NPGB_L3_EXPERTS;i++) {
         if(!npgb_double_valid(forecast[i]) || forecast[i]<=0.0) continue;
         WdnpGameBubbleL3ScoreResidual(forecast[i],(double)actual_us,alpha,
             &error[i],&bias[i],&early[i],&late[i],&samples[i]);
+        WdnpGameBubbleL3ScoreRegimeLoss(forecast[i],(double)actual_us,alpha,
+            &regime_error[regime][i],&regime_samples[regime][i]);
         forecast[i]=0.0;
     }
 }
