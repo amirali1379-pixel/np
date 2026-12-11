@@ -488,7 +488,8 @@ static double npgb_l3_predict(WDNP_GB_FLOW *f, BOOL outbound,
                                UINT32 min_us, UINT32 max_us)
 {
     double candidates[NPGB_L3_EXPERTS], *forecast, *error, *bias, *early, *late;
-    UINT32 *samples;
+    double (*regime_error)[NPGB_L3_EXPERTS];
+    UINT32 *samples, (*regime_samples)[NPGB_L3_EXPERTS];
     if(!f) return incumbent;
     candidates[0]=holt; candidates[1]=fast; candidates[2]=long_pred;
     candidates[3]=pll; candidates[4]=ar2; candidates[5]=lag;
@@ -499,7 +500,11 @@ static double npgb_l3_predict(WDNP_GB_FLOW *f, BOOL outbound,
     early=outbound?f->TxL3EarlyErrorEwmaUs:f->RxL3EarlyErrorEwmaUs;
     late=outbound?f->TxL3LateErrorEwmaUs:f->RxL3LateErrorEwmaUs;
     samples=outbound?f->TxL3ExpertSamples:f->RxL3ExpertSamples;
+    regime_error=outbound?f->TxL3RegimeErrorEwmaUs:f->RxL3RegimeErrorEwmaUs;
+    regime_samples=outbound?f->TxL3RegimeExpertSamples:f->RxL3RegimeExpertSamples;
     return WdnpGameBubbleL3Blend(candidates,error,bias,early,late,samples,
+        (const double (*)[NPGB_L3_EXPERTS])regime_error,
+        (const UINT32 (*)[NPGB_L3_EXPERTS])regime_samples,
         regime,min_us,max_us,forecast,incumbent);
 }
 
