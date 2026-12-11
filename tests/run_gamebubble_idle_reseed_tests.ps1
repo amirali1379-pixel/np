@@ -17,6 +17,19 @@ try {
     if ($LASTEXITCODE -ne 0) {
         throw "GameBubble idle-reseed tests failed with exit code $LASTEXITCODE"
     }
+
+    $l3Source = Join-Path $PSScriptRoot "gamebubble_logic3_online_expert_test.c"
+    $l3Exe = Join-Path $buildDir "gamebubble_logic3_online_expert_test.exe"
+    $l3Obj = Join-Path $buildDir "gamebubble_logic3_online_expert_test.obj"
+    & cl.exe /nologo /W4 /WX /TC "/I$repoRoot\np-c" "$l3Source" "/Fo$l3Obj" "/Fe$l3Exe"
+    if ($LASTEXITCODE -ne 0) {
+        throw "GameBubble Logic 3 test compilation failed with exit code $LASTEXITCODE"
+    }
+
+    & $l3Exe
+    if ($LASTEXITCODE -ne 0) {
+        throw "GameBubble Logic 3 online-expert tests failed with exit code $LASTEXITCODE"
+    }
 }
 finally {
     Pop-Location
