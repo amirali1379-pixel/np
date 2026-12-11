@@ -132,9 +132,6 @@ typedef struct {
      * Expert order: Holt, Fast, Long, PLL, AR2, LagPattern, incumbent ensemble. */
     double        TxL3ForecastUs[7], RxL3ForecastUs[7];
     double        TxL3ErrorEwmaUs[7], RxL3ErrorEwmaUs[7];
-    double        TxL3SignedErrorEwmaUs[7], RxL3SignedErrorEwmaUs[7];
-    double        TxL3EarlyErrorEwmaUs[7], RxL3EarlyErrorEwmaUs[7];
-    double        TxL3LateErrorEwmaUs[7], RxL3LateErrorEwmaUs[7];
     UINT32        TxL3ExpertSamples[7], RxL3ExpertSamples[7];
     double        TxL3RegimeErrorEwmaUs[4][7], RxL3RegimeErrorEwmaUs[4][7];
     UINT32        TxL3RegimeExpertSamples[4][7], RxL3RegimeExpertSamples[4][7];
