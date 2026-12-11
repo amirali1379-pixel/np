@@ -9,7 +9,7 @@ The runner compiles and executes:
 
 - The existing idle/reseed and Logic 3 dispatch-policy tests.
 - The Logic 3 online-expert math tests, covering prequential expert scoring,
-  regime classification, contextual weighting, asymmetric residual calibration,
+  regime classification, regime-specific online loss, contextual weighting, normalized share cap, asymmetric residual calibration,
   invalid-candidate fallback, and configured prediction bounds.
 
 The Logic 3 tests call the same platform-independent math helpers used by the
