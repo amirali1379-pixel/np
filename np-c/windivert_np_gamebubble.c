@@ -418,13 +418,13 @@ static VOID npgb_l3_reset(WDNP_GB_FLOW *f, BOOL outbound)
         f->TxL3QuantileOffsetUs=0.0; f->TxL3QuantileSamples=0;
         f->TxL3LastFinalForecastUs=0.0;
         f->TxL3FinalEarlyMissRateEwma=f->TxL3FinalLateMissRateEwma=0.0;
-        f->TxL3FinalErrorSamples=0;
+        f->TxL3FinalMissSamples=0;
         f->TxL3Regime=0; f->TxL3RegimeStreak=0; f->TxL3PendingRegime=0;
     } else {
         f->RxL3QuantileOffsetUs=0.0; f->RxL3QuantileSamples=0;
         f->RxL3LastFinalForecastUs=0.0;
         f->RxL3FinalEarlyMissRateEwma=f->RxL3FinalLateMissRateEwma=0.0;
-        f->RxL3FinalErrorSamples=0;
+        f->RxL3FinalMissSamples=0;
         f->RxL3Regime=0; f->RxL3RegimeStreak=0; f->RxL3PendingRegime=0;
     }
 }
@@ -510,11 +510,11 @@ static VOID npgb_l3_score(WDNP_GB_FLOW *f, BOOL outbound,
         if(outbound)
             WdnpGameBubbleL3ScoreMissDirection(final_forecast,(double)actual_us,alpha,
                 &f->TxL3FinalEarlyMissRateEwma,&f->TxL3FinalLateMissRateEwma,
-                &f->TxL3FinalErrorSamples);
+                &f->TxL3FinalMissSamples);
         else
             WdnpGameBubbleL3ScoreMissDirection(final_forecast,(double)actual_us,alpha,
                 &f->RxL3FinalEarlyMissRateEwma,&f->RxL3FinalLateMissRateEwma,
-                &f->RxL3FinalErrorSamples);
+                &f->RxL3FinalMissSamples);
         WdnpGameBubbleL3UpdateQuantileOffset(final_forecast,(double)actual_us,
             outbound?f->TxL3FinalEarlyMissRateEwma:f->RxL3FinalEarlyMissRateEwma,
             outbound?f->TxL3FinalLateMissRateEwma:f->RxL3FinalLateMissRateEwma,
