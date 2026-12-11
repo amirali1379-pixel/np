@@ -80,7 +80,8 @@ Run both the existing idle/reseed tests and the new Logic 3 tests from a Visual 
 
 Still required before claiming full validation:
 - Run the PowerShell test runner with MSVC (covered by the added CI workflow).
-- Compile the production `np-c/windivert_np_gamebubble.c` translation unit and build the complete `windivert.vcxproj` target in the target Windows toolchain. The direct compile currently stops at the pre-existing missing `config/windivert_control_center.h` include; that dependency is not present in this repository.
+- The Windows CI syntax-compiles `np-c/windivert_np_gamebubble.c` using a CI-only no-op shim for the source's missing `config/windivert_control_center.h` logger dependency. This validates C syntax but not the real logger integration.
+- Build the complete `windivert.vcxproj` target in the target Windows toolchain.
 - Verify IN/OUT selector values 0, 1, 2 and 3 load correctly from old and new INI files.
 - Run deterministic TX and RX replay traces for stable cadence, burst entry/exit, transition, noisy intervals, idle reseed and timestamp rollback.
 - Compare Logic 0, 1 and 3 on identical captures, measuring absolute prediction error, late-deadline error, early-deadline error, confidence, and deadline eligibility.
