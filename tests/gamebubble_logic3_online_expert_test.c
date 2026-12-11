@@ -44,6 +44,30 @@ static void test_asymmetric_deadline_calibration(void)
     assert(early_heavy>neutral);
 }
 
+static void test_regime_detection(void)
+{
+    assert(WdnpGameBubbleL3ClassifyRegime(500,1000,0,1.0,0.1)==1u);
+    assert(WdnpGameBubbleL3ClassifyRegime(2000,1000,0,2.1,0.1)==2u);
+    assert(WdnpGameBubbleL3ClassifyRegime(1000,1000,0,1.0,0.5)==3u);
+    assert(WdnpGameBubbleL3ClassifyRegime(1000,1000,0,1.0,0.1)==0u);
+}
+
+static void test_prequential_residual_learning(void)
+{
+    double absolute_error=0.0, signed_error=0.0, early=0.0, late=0.0;
+    uint32_t samples=0;
+    WdnpGameBubbleL3ScoreResidual(1000.0,1200.0,0.25,
+        &absolute_error,&signed_error,&early,&late,&samples);
+    assert(samples==1u && absolute_error==200.0);
+    assert(signed_error==200.0 && early==200.0 && late==0.0);
+    WdnpGameBubbleL3ScoreResidual(1000.0,800.0,0.25,
+        &absolute_error,&signed_error,&early,&late,&samples);
+    assert(samples==2u);
+    assert(absolute_error==200.0);
+    assert(signed_error==100.0);
+    assert(early==150.0 && late==50.0);
+}
+
 static void test_invalid_candidates_and_bounds(void)
 {
     double c[7]={5000,0,0,0,0,0,0};
@@ -60,6 +84,8 @@ int main(void)
     test_online_loss_changes_expert_weight();
     test_context_switches_expert_preference();
     test_asymmetric_deadline_calibration();
+    test_regime_detection();
+    test_prequential_residual_learning();
     test_invalid_candidates_and_bounds();
     puts("GameBubble Logic 3 online-expert tests: PASS");
     return 0;
