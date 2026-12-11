@@ -4516,6 +4516,7 @@ static VOID npgb_clear_inbound_state_locked(WDNP_GAMEBUBBLE *gb)
         f = &gb->Flows[flow_idx];
         if (!f->InUse) continue;
 
+        npgb_l3_reset(f, FALSE);
         f->RxLevelUs = f->RxTrendUs = f->RxVarUs = 0.0;
         f->RxLastArrivalUs = f->RxNextArrivalUs = f->RxEligibleDeadlineUs = 0;
         f->RxConfidencePct = f->RxSamples = f->RxPredErrors = 0;
@@ -4611,6 +4612,7 @@ static VOID npgb_clear_outbound_state_locked(WDNP_GAMEBUBBLE *gb)
         f = &gb->Flows[flow_idx];
         if (!f->InUse) continue;
 
+        npgb_l3_reset(f, TRUE);
         f->TxLevelUs = f->TxTrendUs = f->TxVarUs = 0.0;
         f->TxLastArrivalUs = f->TxNextArrivalUs = f->TxEligibleDeadlineUs = 0;
         f->TxConfidencePct = f->TxSamples = f->TxPredErrors = 0;
