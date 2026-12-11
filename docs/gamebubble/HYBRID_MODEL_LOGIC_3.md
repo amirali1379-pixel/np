@@ -1,56 +1,87 @@
-# GameBubble Hybrid Model Logic 3
+# GameBubble Logic 3 — Contextual Online Expert Model
 
-**Status:** Implemented on `feat/gamebubble-hybrid-logic3`; Windows build and live-game validation pending.
+**Status:** New online-expert implementation is on feat/gamebubble-logic3-online-expert; source and deterministic math tests added. MSVC build and live-game validation are still pending.
 
 ## Selector contract
 
-The IN/RX and OUT/TX selectors are numeric and independent.
+The IN/RX and OUT/TX selectors remain independent.
 
-| Value | OUT/TX | IN/RX |
-|---:|---|---|
-| `0` | Legacy / Pre64641ad | Legacy / Pre64641ad |
-| `1` | Reset-based / Post64641ad | Reset-based / Post64641ad |
-| `2` | Existing burst/change-point scheduling gate | Alias of reset-based; preserves the previous nonzero-BOOL behavior |
-| `3` | Hybrid | Hybrid |
+| Value | Behavior |
+|---:|---|
+| 0 | Legacy / Pre64641ad |
+| 1 | Reset-based / Post64641ad |
+| 2 | Existing OUT burst/change-point scheduling gate; IN retains the prior nonzero/reset-based alias behavior |
+| 3 | Reset-based packet-observation path plus the independent contextual online expert model described below |
 
-Existing values 0, 1 and 2 remain supported. The inbound selector was widened from BOOL to UINT32 so that 3 can be represented; numeric 0/1 behavior is unchanged, and inbound value 2 still selects the reset-based path as any nonzero BOOL did previously.
+Values 0, 1 and 2 retain their previous dispatch behavior. Logic 3 is selected only by value 3; the new expert state is per-flow and direction-specific.
 
-## Logic 3 behavior
+## What Logic 3 does
 
-Logic 3 calls the Post64641ad implementation once per packet. It does not call both packet handlers and does not update the same model twice.
+Logic 3 is not just a forced Holt/Fast selector. On each packet arrival it evaluates forecasts emitted for the preceding interval, updates each expert's own loss state, and then builds a new forecast from the currently available experts. The actual interval being observed is never used to score a forecast generated from that same interval.
 
-It combines three source-verified behaviors:
+The expert vector is fixed-size and contains:
 
-1. **Reset-based current-sample model selection.** The Post path publishes the current Holt and Fast forecasts to the model-selection state before invoking adaptive selection. The Legacy path invokes the same selector before refreshing those candidate fields, so it can compare stale candidates from the preceding packet.
-2. **Legacy timestamp-rollback continuity.** If the direction policy allows rollback continuity, Logic 3 ignores a backward timestamp without moving the last-arrival anchor or resetting the predictor. Logic 1 and the existing OUT mode 2 retain their original rollback behavior.
-3. **Confidence protection.** Logic 3 forces the existing adaptive model selector and ensemble-disagreement guard on. Model selection still requires the configured minimum sample count, error evidence, improvement threshold and hysteresis. The disagreement guard only reduces confidence; it does not alter the forecast. A low-confidence or disagreeing forecast therefore becomes less likely to publish an eligible scheduling deadline.
+1. Holt level/trend.
+2. Fast EWMA.
+3. Long-timescale EWMA, when enabled.
+4. Phase-locked predictor, when enabled.
+5. AR(2), when enabled.
+6. TX/RX lag-pattern predictor on the RX direction, when enabled.
+7. The incumbent Post-path ensemble as a safety/reference expert.
 
-Idle-gap handling, bounded reseeding, change-point rebase, per-direction model state, prediction bounds, optional Bayes/Long/PLL/Robust/AR2/LagPattern/Best-of features, and the final scheduler are otherwise reused from the existing Post path. Optional model components remain controlled by their existing config flags.
+### 1. Prequential online learning
 
-## Why no sequential dual-run
+Each expert has independent per-direction state for absolute error, signed error, early residual, late residual and sample count. The error state is updated only when the next real arrival supplies the outcome for the previous forecast. Loss is an EWMA; its adaptation rate increases during burst/transition regimes and decreases during stable cadence.
 
-Running Pre and Post for the same packet would update shared per-flow state twice, distort sample/error counts, and risk publishing a deadline from a mixed state. Logic 3 instead combines the useful Legacy rollback policy with the Post path's current-candidate ordering and model-selection machinery in one pass.
+The mixture weights are derived from observed loss, with a context multiplier and a per-expert normalized weight cap. Invalid or unavailable experts are excluded. When fewer than two experts have usable forecasts, Logic 3 falls back to the incumbent forecast rather than inventing a blend.
 
-## Other NP modules reviewed
+### 2. Context-aware regime detection
 
-- **`windivert_np_nodelay.c`:** this is primarily a per-port advisory profile cache. Its `WdnpNoDelayApplyToPacket` helper edits IPv4 TTL, DF and DSCP; it is not a cadence predictor or a packet wakeup scheduler. No call to that packet-edit helper was found in the Core or runtime packet path inspected for this change, so it is not wired into Logic 3.
-- **`windivert_np_cadence.c`:** has a histogram/dominant-interval estimator and measurement-only preemption telemetry. The Core's gaming-flow fast path returns after GameBubble observation, before the generic Cadence path. GameBubble already has Holt, Fast, Long, PLL, Bayesian, robust, AR2, lag-pattern and model-selection state. Duplicating Cadence state for the same game flow would add another predictor without demonstrated benefit, so it is not mixed into Logic 3.
-- **Deadline, BBR, shaper, fairness, CAKE/per-flow queue, FEC and other generic packet-policy modules:** the Core's recognized gaming-flow path observes the packet in GameBubble and forwards it directly before those packet-policy stages. They are not globally disabled or modified.
-- **Runtime spin polling:** the OUT MT reader and IN Relay reader consume the corresponding GameBubble deadlines. Existing spin episode limits, CPU budgets, priorities and feedback remain unchanged. The Relay CAKE waitable-timer pacing path applies to queued CAKE packets; recognized gaming flows return before entering that queue.
+The classifier distinguishes stable cadence, burst, transition and noisy intervals using the observed interval relative to the current Holt level, the existing burst evidence, and normalized Holt residual variation. A two-observation hysteresis prevents rapid switching between regimes. The context changes expert weighting and learning speed; it does not change packet forwarding.
 
-No unrelated NP module is globally disabled. This avoids breaking non-game traffic and avoids changing packet ownership, forwarding, pacing or packet contents as part of a predictor-mode change.
+### 3. Contextual mixture of experts
 
-## Tests and remaining validation
+Logic 3 combines all available forecasts rather than choosing one model by a static priority. Fast/AR(2) receive more weight during bursts, Holt/AR(2) during transitions, Holt/incumbent during noisy periods, and Long/PLL during stable cadence. These are priors only: measured expert loss still determines the reliability component of each weight.
 
-The standalone GameBubble math test now covers Logic 3 policy gates: hybrid mode identification, timestamp rollback continuity, forced adaptive model selection and forced disagreement guard. The test include was corrected to reference the repository's actual `include/np/windivert_np_gamebubble_math.h` location.
+The online mixture uses the existing model outputs as read-only candidates. It does not run the Pre and Post handlers twice, does not mutate the Legacy adaptive-model selector state, and does not add another packet-processing queue or model allocation.
 
-Still required before treating this as runtime-verified:
+### 4. Asymmetric deadline calibration
 
-- Run `tests/run_gamebubble_idle_reseed_tests.ps1` with MSVC.
-- Build the WinDivert project in the target Windows toolchain.
-- Verify config loading for IN/OUT values 0, 1, 2 and 3, including old INI files with numeric 0/1.
-- Run deterministic TX and RX streams for stable cadence, burst entry/exit, idle gaps and timestamp rollback; inspect model selection, confidence and deadline publication.
-- Compare Logic 0, 1 and 3 with identical INI settings and the same capture/replay stream.
-- Only then perform controlled in-game A/B tests.
+Logic 3 tracks residual direction separately:
+- early: actual arrival was later than predicted (deadline was early).
+- late: actual arrival was earlier than predicted (deadline was late).
 
-Logic 3 changes local timing prediction and deadline eligibility. It cannot guarantee server-side hit registration, remove network RTT, or guarantee a gameplay advantage.
+A bounded correction combines signed bias with the one-sided residual difference. When late forecasts dominate, it moves the prediction earlier; when early forecasts dominate, it can move it later. The correction is capped to 10% of the blended interval and then clamped to the configured prediction bounds. This affects only GameBubble's predicted arrival/deadline, not packet timing, forwarding, pacing or contents.
+
+## Isolation and compatibility
+
+- Logic 3's online expert state is stored separately for TX and RX inside each flow.
+- Legacy and Post predictor outputs remain the source of the candidate forecasts; Logic 3 only reads them.
+- Logic 3 does not call the existing adaptive selector, so it does not contaminate the selector's hysteresis/challenger state when the user later switches back to Logic 1.
+- Existing confidence/disagreement protection and deadline publication remain in the existing scheduler path.
+- No TCP support, packet drop/skip, packet mutation, pacing, shaping, FEC, new queue, CPU-budget feature or global NP-module disable was added.
+- No new INI keys are required. Set the appropriate IN or OUT selector to 3.
+
+## Tests and validation
+
+tests/gamebubble_logic3_online_expert_test.c covers the platform-independent production math for:
+- expert weighting changing with online loss;
+- stable versus burst context changing expert preference;
+- asymmetric late/early deadline calibration;
+- regime classification;
+- prequential residual EWMA updates;
+- invalid-candidate fallback and prediction bounds.
+
+Run both the existing idle/reseed tests and the new Logic 3 tests from a Visual Studio Developer PowerShell:
+
+    .\tests\run_gamebubble_idle_reseed_tests.ps1
+
+Still required before claiming full validation:
+- Run the PowerShell test runner with MSVC.
+- Build the complete windivert.vcxproj target in the target Windows toolchain.
+- Verify IN/OUT selector values 0, 1, 2 and 3 load correctly from old and new INI files.
+- Run deterministic TX and RX replay traces for stable cadence, burst entry/exit, transition, noisy intervals, idle reseed and timestamp rollback.
+- Compare Logic 0, 1 and 3 on identical captures, measuring absolute prediction error, late-deadline error, early-deadline error, confidence, and deadline eligibility.
+- Perform controlled in-game A/B testing only after those checks.
+
+The implementation is not yet runtime-verified. It does not guarantee server-side hit registration, remove RTT, or guarantee a gameplay advantage.
