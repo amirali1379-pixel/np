@@ -478,7 +478,7 @@ static VOID npgb_l3_discard_pending(WDNP_GB_FLOW *f, BOOL outbound)
 static VOID npgb_l3_score(WDNP_GB_FLOW *f, BOOL outbound,
                            UINT64 actual_us, const NPGB_DIRECTION_CFG *dc)
 {
-    double *forecast, *error, *bias, *early, *late;
+    double *forecast, *error;
     double final_forecast, *quantile_offset;
     UINT32 *quantile_samples;
     double (*regime_error)[NPGB_L3_EXPERTS];
@@ -494,9 +494,6 @@ static VOID npgb_l3_score(WDNP_GB_FLOW *f, BOOL outbound,
     alpha=(regime==1u || regime==2u)?0.35:(regime==3u?0.25:0.15);
     forecast=outbound?f->TxL3ForecastUs:f->RxL3ForecastUs;
     error=outbound?f->TxL3ErrorEwmaUs:f->RxL3ErrorEwmaUs;
-    bias=outbound?f->TxL3SignedErrorEwmaUs:f->RxL3SignedErrorEwmaUs;
-    early=outbound?f->TxL3EarlyErrorEwmaUs:f->RxL3EarlyErrorEwmaUs;
-    late=outbound?f->TxL3LateErrorEwmaUs:f->RxL3LateErrorEwmaUs;
     samples=outbound?f->TxL3ExpertSamples:f->RxL3ExpertSamples;
     final_forecast=outbound?f->TxL3LastFinalForecastUs:f->RxL3LastFinalForecastUs;
     quantile_offset=outbound?&f->TxL3QuantileOffsetUs:&f->RxL3QuantileOffsetUs;
