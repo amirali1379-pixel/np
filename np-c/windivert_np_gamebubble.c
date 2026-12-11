@@ -2967,7 +2967,7 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
             }
             f->TxHoltPredIntervalUs = holt_p;
             f->TxFastPredIntervalUs = fast_p;
-            if (WdnpGameBubbleShouldUseAdaptiveModelSelection(
+            if (model_logic != 3u && WdnpGameBubbleShouldUseAdaptiveModelSelection(
                     model_logic, gc->EnableAdaptiveModelSelection))
                 npgb_adaptive_model_select(f, gc, TRUE, &p,
                     dc->PredictionMinIntervalUs, dc->PredictionMaxIntervalUs,
@@ -3424,7 +3424,7 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
             }
             f->RxHoltPredIntervalUs = holt_p;
             f->RxFastPredIntervalUs = fast_p;
-            if (WdnpGameBubbleShouldUseAdaptiveModelSelection(
+            if (model_logic != 3u && WdnpGameBubbleShouldUseAdaptiveModelSelection(
                     model_logic, gc->EnableAdaptiveModelSelection))
                 npgb_adaptive_model_select(f, gc, FALSE, &p,
                     dc->PredictionMinIntervalUs, dc->PredictionMaxIntervalUs,
