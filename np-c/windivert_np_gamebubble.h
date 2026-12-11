@@ -128,6 +128,15 @@ typedef struct {
     UINT32        TxPllSamples, RxPllSamples;
     UINT32        TxPllErrSamples, RxPllErrSamples;
 
+    /* Logic 3: bounded per-direction online expert learning state.
+     * Expert order: Holt, Fast, Long, PLL, AR2, LagPattern, incumbent ensemble. */
+    double        TxL3ForecastUs[7], RxL3ForecastUs[7];
+    double        TxL3ErrorEwmaUs[7], RxL3ErrorEwmaUs[7];
+    double        TxL3SignedErrorEwmaUs[7], RxL3SignedErrorEwmaUs[7];
+    UINT32        TxL3ExpertSamples[7], RxL3ExpertSamples[7];
+    UINT8         TxL3Regime, RxL3Regime;
+    UINT32        TxL3RegimeStreak, RxL3RegimeStreak;
+
     /* Optional Bayesian hit/trial counters, isolated by model and direction. */
     UINT32        TxBayesHoltHits, TxBayesHoltTrials;
     UINT32        TxBayesFastHits, TxBayesFastTrials;
