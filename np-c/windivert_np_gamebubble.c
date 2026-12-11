@@ -417,15 +417,13 @@ static VOID npgb_l3_reset(WDNP_GB_FLOW *f, BOOL outbound)
     if(outbound) {
         f->TxL3QuantileOffsetUs=0.0; f->TxL3QuantileSamples=0;
         f->TxL3LastFinalForecastUs=0.0;
-        f->TxL3FinalAbsErrorEwmaUs=f->TxL3FinalSignedErrorEwmaUs=0.0;
-        f->TxL3FinalEarlyErrorEwmaUs=f->TxL3FinalLateErrorEwmaUs=0.0;
+        f->TxL3FinalEarlyMissRateEwma=f->TxL3FinalLateMissRateEwma=0.0;
         f->TxL3FinalErrorSamples=0;
         f->TxL3Regime=0; f->TxL3RegimeStreak=0; f->TxL3PendingRegime=0;
     } else {
         f->RxL3QuantileOffsetUs=0.0; f->RxL3QuantileSamples=0;
         f->RxL3LastFinalForecastUs=0.0;
-        f->RxL3FinalAbsErrorEwmaUs=f->RxL3FinalSignedErrorEwmaUs=0.0;
-        f->RxL3FinalEarlyErrorEwmaUs=f->RxL3FinalLateErrorEwmaUs=0.0;
+        f->RxL3FinalEarlyMissRateEwma=f->RxL3FinalLateMissRateEwma=0.0;
         f->RxL3FinalErrorSamples=0;
         f->RxL3Regime=0; f->RxL3RegimeStreak=0; f->RxL3PendingRegime=0;
     }
@@ -510,18 +508,16 @@ static VOID npgb_l3_score(WDNP_GB_FLOW *f, BOOL outbound,
     }
     if(npgb_double_valid(final_forecast) && final_forecast>0.0) {
         if(outbound)
-            WdnpGameBubbleL3ScoreResidual(final_forecast,(double)actual_us,alpha,
-                &f->TxL3FinalAbsErrorEwmaUs,&f->TxL3FinalSignedErrorEwmaUs,
-                &f->TxL3FinalEarlyErrorEwmaUs,&f->TxL3FinalLateErrorEwmaUs,
+            WdnpGameBubbleL3ScoreMissDirection(final_forecast,(double)actual_us,alpha,
+                &f->TxL3FinalEarlyMissRateEwma,&f->TxL3FinalLateMissRateEwma,
                 &f->TxL3FinalErrorSamples);
         else
-            WdnpGameBubbleL3ScoreResidual(final_forecast,(double)actual_us,alpha,
-                &f->RxL3FinalAbsErrorEwmaUs,&f->RxL3FinalSignedErrorEwmaUs,
-                &f->RxL3FinalEarlyErrorEwmaUs,&f->RxL3FinalLateErrorEwmaUs,
+            WdnpGameBubbleL3ScoreMissDirection(final_forecast,(double)actual_us,alpha,
+                &f->RxL3FinalEarlyMissRateEwma,&f->RxL3FinalLateMissRateEwma,
                 &f->RxL3FinalErrorSamples);
         WdnpGameBubbleL3UpdateQuantileOffset(final_forecast,(double)actual_us,
-            outbound?f->TxL3FinalEarlyErrorEwmaUs:f->RxL3FinalEarlyErrorEwmaUs,
-            outbound?f->TxL3FinalLateErrorEwmaUs:f->RxL3FinalLateErrorEwmaUs,
+            outbound?f->TxL3FinalEarlyMissRateEwma:f->RxL3FinalEarlyMissRateEwma,
+            outbound?f->TxL3FinalLateMissRateEwma:f->RxL3FinalLateMissRateEwma,
             alpha,quantile_offset,quantile_samples);
     }
     if(outbound) f->TxL3LastFinalForecastUs=0.0;
