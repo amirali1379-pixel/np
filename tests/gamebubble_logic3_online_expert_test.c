@@ -136,21 +136,19 @@ static void test_regime_loss_ewma(void)
     assert(samples==2u && error==200.0);
 }
 
-static void test_prequential_residual_learning(void)
+static void test_prequential_early_late_miss_rates(void)
 {
-    double absolute_error=0.0, signed_error=0.0, early=0.0, late=0.0;
+    double early_rate=0.0, late_rate=0.0;
     uint32_t samples=0;
-    WdnpGameBubbleL3ScoreResidual(1000.0,1200.0,0.25,
-        &absolute_error,&signed_error,&early,&late,&samples);
-    assert(samples==1u && absolute_error==200.0);
-    assert(signed_error==200.0 && early==200.0 && late==0.0);
-    WdnpGameBubbleL3ScoreResidual(1000.0,800.0,0.25,
-        &absolute_error,&signed_error,&early,&late,&samples);
+    WdnpGameBubbleL3ScoreMissDirection(1000.0,1200.0,0.25,
+        &early_rate,&late_rate,&samples);
+    assert(samples==1u && early_rate==1.0 && late_rate==0.0);
+    WdnpGameBubbleL3ScoreMissDirection(1000.0,800.0,0.25,
+        &early_rate,&late_rate,&samples);
     assert(samples==2u);
-    assert(absolute_error==200.0);
-    assert(signed_error==100.0);
-    assert(early==150.0 && late==50.0);
+    assert(early_rate==0.75 && late_rate==0.25);
 }
+
 
 static void test_invalid_candidates_and_bounds(void)
 {
@@ -177,7 +175,7 @@ int main(void)
     test_regime_hysteresis();
     test_forecasts_are_scored_in_their_issue_regime();
     test_regime_loss_ewma();
-    test_prequential_residual_learning();
+    test_prequential_early_late_miss_rates();
     test_invalid_candidates_and_bounds();
     puts("GameBubble Logic 3 online-expert tests: PASS");
     return 0;
