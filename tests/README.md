@@ -10,8 +10,11 @@ The runner compiles and executes:
 - The existing idle/reseed and Logic 3 dispatch-policy tests.
 - The Logic 3 online-expert math tests, covering prequential expert scoring,
   regime classification, regime-specific online loss, contextual weighting, normalized share cap, adaptive asymmetric quantile calibration,
-  invalid-candidate fallback, and configured prediction bounds.
+  invalid-candidate fallback, configured prediction bounds, and clearing pending
+forecasts when switching away from Logic 3.
 
 The Logic 3 tests call the same platform-independent math helpers used by the
-production GameBubble path. The complete WinDivert project and live packet path
-still require a separate Windows build and replay validation.
+production GameBubble path. GitHub Actions runs these tests with strict GCC
+warnings and runs the same regression runner under MSVC on Windows. The complete
+WinDivert project and live packet path still require a separate Windows build
+and replay validation.
