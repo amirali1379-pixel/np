@@ -82,6 +82,30 @@ static void test_regime_detection(void)
     assert(WdnpGameBubbleL3ClassifyRegime(1000,1000,0,1.0,0.1)==0u);
 }
 
+static void test_regime_hysteresis(void)
+{
+    uint32_t streak=0u;
+    uint8_t regime=0u;
+    regime=WdnpGameBubbleL3AdvanceRegime(regime,1u,&streak);
+    assert(regime==0u && streak==1u);
+    regime=WdnpGameBubbleL3AdvanceRegime(regime,1u,&streak);
+    assert(regime==1u && streak==0u);
+    regime=WdnpGameBubbleL3AdvanceRegime(regime,2u,&streak);
+    assert(regime==1u && streak==1u);
+    regime=WdnpGameBubbleL3AdvanceRegime(regime,1u,&streak);
+    assert(regime==1u && streak==0u);
+}
+
+static void test_regime_loss_ewma(void)
+{
+    double error=0.0;
+    uint32_t samples=0u;
+    WdnpGameBubbleL3ScoreRegimeLoss(1000.0,1200.0,0.25,&error,&samples);
+    assert(samples==1u && error==200.0);
+    WdnpGameBubbleL3ScoreRegimeLoss(1000.0,800.0,0.25,&error,&samples);
+    assert(samples==2u && error==200.0);
+}
+
 static void test_prequential_residual_learning(void)
 {
     double absolute_error=0.0, signed_error=0.0, early=0.0, late=0.0;
@@ -118,6 +142,8 @@ int main(void)
     test_regime_specific_learning_overrides_context_prior();
     test_asymmetric_deadline_calibration();
     test_regime_detection();
+    test_regime_hysteresis();
+    test_regime_loss_ewma();
     test_prequential_residual_learning();
     test_invalid_candidates_and_bounds();
     puts("GameBubble Logic 3 online-expert tests: PASS");
