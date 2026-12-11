@@ -489,8 +489,8 @@ static VOID npgb_l3_score(WDNP_GB_FLOW *f, BOOL outbound,
     if(!f || actual_us==0) return;
     /* Score against the context in which the forecast was issued. The
      * current packet's regime is classified only after that score. */
-    regime=outbound?f->TxL3PendingRegime:f->RxL3PendingRegime;
-    if(regime>=4u) regime=0u;
+    regime=WdnpGameBubbleL3ScoringRegime(
+        outbound?f->TxL3PendingRegime:f->RxL3PendingRegime);
     alpha=(regime==1u || regime==2u)?0.35:(regime==3u?0.25:0.15);
     forecast=outbound?f->TxL3ForecastUs:f->RxL3ForecastUs;
     error=outbound?f->TxL3ErrorEwmaUs:f->RxL3ErrorEwmaUs;
