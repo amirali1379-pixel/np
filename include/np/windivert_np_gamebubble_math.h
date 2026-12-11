@@ -142,8 +142,9 @@ static __inline double WdnpGameBubbleL3Blend(
 {
     double weights[WDNP_GB_L3_EXPERT_COUNT];
     double total = 0.0, normalized_total = 0.0, weighted = 0.0, weighted_bias = 0.0;
-    double weighted_asymmetry = 0.0, correction, bound;
-    uint32_t i, valid = 0u;
+    double weighted_asymmetry = 0.0, correction, bound, largest_weight = 0.0;
+    double other_total = 0.0, excess;
+    uint32_t i, valid = 0u, largest_index = WDNP_GB_L3_EXPERT_COUNT;
     if (min_us == 0u) min_us = 1u;
     if (max_us < min_us) max_us = min_us;
     for (i = 0u; i < WDNP_GB_L3_EXPERT_COUNT; ++i) {
@@ -186,10 +187,27 @@ static __inline double WdnpGameBubbleL3Blend(
     for (i = 0u; i < WDNP_GB_L3_EXPERT_COUNT; ++i) {
         if (weights[i] > 0.0) {
             weights[i] /= total;
-            if (weights[i] > 0.70) weights[i] = 0.70;
-            normalized_total += weights[i];
+            if (weights[i] > largest_weight) {
+                largest_weight = weights[i];
+                largest_index = i;
+            }
         }
     }
+    /* Cap the final normalized share, then redistribute the excess in
+     * proportion to the other experts so the weights still sum to one. */
+    if (largest_index < WDNP_GB_L3_EXPERT_COUNT && largest_weight > 0.70) {
+        excess = largest_weight - 0.70;
+        weights[largest_index] = 0.70;
+        for (i = 0u; i < WDNP_GB_L3_EXPERT_COUNT; ++i)
+            if (i != largest_index) other_total += weights[i];
+        if (other_total > 1.0e-300) {
+            for (i = 0u; i < WDNP_GB_L3_EXPERT_COUNT; ++i)
+                if (i != largest_index && weights[i] > 0.0)
+                    weights[i] += excess * weights[i] / other_total;
+        }
+    }
+    for (i = 0u; i < WDNP_GB_L3_EXPERT_COUNT; ++i)
+        normalized_total += weights[i];
     if (normalized_total <= 1.0e-300) return incumbent;
     for (i = 0u; i < WDNP_GB_L3_EXPERT_COUNT; ++i) {
         if (weights[i] > 0.0) {
