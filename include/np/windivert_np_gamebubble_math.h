@@ -173,7 +173,7 @@ static __inline void WdnpGameBubbleL3ClearPending(
  * below the median when late forecasts dominate and above it when early
  * forecasts dominate. The offset is bounded to ten percent of the forecast. */
 static __inline void WdnpGameBubbleL3UpdateQuantileOffset(
-    double forecast, double actual, double early_error, double late_error,
+    double forecast, double actual, double early_miss_rate, double late_miss_rate,
     double alpha, double *offset, uint32_t *samples)
 {
     double total_rate, early_rate, late_rate, target, residual, step, bound, warmup;
@@ -183,12 +183,12 @@ static __inline void WdnpGameBubbleL3UpdateQuantileOffset(
         return;
     if (alpha != alpha || alpha < 0.0) alpha = 0.0;
     if (alpha > 1.0) alpha = 1.0;
-    if (early_error < 0.0 || early_error != early_error || early_error > 1.0) early_error = 0.0;
-    if (late_error < 0.0 || late_error != late_error || late_error > 1.0) late_error = 0.0;
+    if (early_miss_rate < 0.0 || early_miss_rate != early_miss_rate || early_miss_rate > 1.0) early_miss_rate = 0.0;
+    if (late_miss_rate < 0.0 || late_miss_rate != late_miss_rate || late_miss_rate > 1.0) late_miss_rate = 0.0;
     if (*offset != *offset || *offset > 1.0e300 || *offset < -1.0e300) *offset = 0.0;
-    total_rate = early_error + late_error;
-    early_rate = total_rate > 0.0 ? early_error / total_rate : 0.5;
-    late_rate = total_rate > 0.0 ? late_error / total_rate : 0.5;
+    total_rate = early_miss_rate + late_miss_rate;
+    early_rate = total_rate > 0.0 ? early_miss_rate / total_rate : 0.5;
+    late_rate = total_rate > 0.0 ? late_miss_rate / total_rate : 0.5;
     target = 0.5 + 0.15 * (early_rate - late_rate);
     if (target < 0.35) target = 0.35;
     if (target > 0.65) target = 0.65;
