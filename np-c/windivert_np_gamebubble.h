@@ -140,6 +140,11 @@ typedef struct {
     UINT32        TxL3RegimeExpertSamples[4][7], RxL3RegimeExpertSamples[4][7];
     double        TxL3QuantileOffsetUs, RxL3QuantileOffsetUs;
     double        TxL3LastFinalForecastUs, RxL3LastFinalForecastUs;
+    double        TxL3FinalAbsErrorEwmaUs, RxL3FinalAbsErrorEwmaUs;
+    double        TxL3FinalSignedErrorEwmaUs, RxL3FinalSignedErrorEwmaUs;
+    double        TxL3FinalEarlyErrorEwmaUs, RxL3FinalEarlyErrorEwmaUs;
+    double        TxL3FinalLateErrorEwmaUs, RxL3FinalLateErrorEwmaUs;
+    UINT32        TxL3FinalErrorSamples, RxL3FinalErrorSamples;
     UINT32        TxL3QuantileSamples, RxL3QuantileSamples;
     UINT8         TxL3Regime, RxL3Regime;
     UINT32        TxL3RegimeStreak, RxL3RegimeStreak;
