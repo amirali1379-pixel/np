@@ -93,6 +93,12 @@ static __inline uint8_t WdnpGameBubbleL3ClassifyRegime(
     return 0u;     /* stable cadence */
 }
 
+/* Score a pending forecast in the regime captured when it was issued. */
+static __inline uint8_t WdnpGameBubbleL3ScoringRegime(uint8_t pending_regime)
+{
+    return pending_regime < 4u ? pending_regime : 0u;
+}
+
 static __inline uint8_t WdnpGameBubbleL3AdvanceRegime(
     uint8_t current, uint8_t candidate, uint32_t *streak)
 {
