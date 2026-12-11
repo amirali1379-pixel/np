@@ -13,7 +13,7 @@ The IN/RX and OUT/TX selectors remain independent.
 | 2 | Existing OUT burst/change-point scheduling gate; IN retains the prior nonzero/reset-based alias behavior |
 | 3 | Reset-based packet-observation path plus the independent contextual online expert model described below |
 
-Values 0, 1 and 2 retain their previous dispatch behavior. Logic 3 is selected only by value 3; the new expert state is per-flow and direction-specific.
+Values 0, 1 and 2 retain their previous dispatch behavior. Logic 3 is selected only by value 3; it retains the Post-path's timestamp-rollback continuity policy from the earlier Hybrid implementation. The new expert state is per-flow and direction-specific.
 
 ## What Logic 3 does
 
@@ -58,7 +58,7 @@ A bounded correction combines signed bias with the one-sided residual difference
 - Logic 3's online expert state is stored separately for TX and RX inside each flow.
 - Legacy and Post predictor outputs remain the source of the candidate forecasts; Logic 3 only reads them.
 - Logic 3 does not call the existing adaptive selector, so it does not contaminate the selector's hysteresis/challenger state when the user later switches back to Logic 1.
-- Existing confidence/disagreement protection and deadline publication remain in the existing scheduler path.
+- Existing timestamp-rollback continuity, confidence/disagreement protection, idle/change-point handling and deadline publication remain in the existing Post scheduler path.
 - No TCP support, packet drop/skip, packet mutation, pacing, shaping, FEC, new queue, CPU-budget feature or global NP-module disable was added.
 - No new INI keys are required. Set the appropriate IN or OUT selector to 3.
 
