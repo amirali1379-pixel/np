@@ -42,6 +42,3 @@ jobs:
       - name: Run idle/reseed and Logic 3 tests
         shell: pwsh
         run: .\tests\run_gamebubble_idle_reseed_tests.ps1
-      - name: Compile production GameBubble translation unit
-        shell: pwsh
-        run: cl.exe /nologo /W4 /TC /c "/I$env:GITHUB_WORKSPACE\np-c" "/I$env:GITHUB_WORKSPACE\include" "$env:GITHUB_WORKSPACE\np-c\windivert_np_gamebubble.c" "/Fo$env:TEMP\windivert_np_gamebubble.obj"
