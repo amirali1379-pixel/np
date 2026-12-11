@@ -430,7 +430,7 @@ static VOID npgb_l3_reset(WDNP_GB_FLOW *f, BOOL outbound)
         f->RxL3FinalAbsErrorEwmaUs=f->RxL3FinalSignedErrorEwmaUs=0.0;
         f->RxL3FinalEarlyErrorEwmaUs=f->RxL3FinalLateErrorEwmaUs=0.0;
         f->RxL3FinalErrorSamples=0;
-        f->RxL3Regime=0; f->RxL3RegimeStreak=0;
+        f->RxL3Regime=0; f->RxL3RegimeStreak=0; f->RxL3PendingRegime=0;
     }
 }
 
