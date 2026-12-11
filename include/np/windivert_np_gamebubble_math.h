@@ -65,7 +65,8 @@ static __inline int WdnpGameBubbleHybridPreservesTimestampRollback(
 static __inline int WdnpGameBubbleShouldUseAdaptiveModelSelection(
     uint32_t model_logic, int configured)
 {
-    return configured || WdnpGameBubbleIsHybridModelLogic(model_logic);
+    (void)model_logic;
+    return configured != 0;
 }
 
 static __inline int WdnpGameBubbleShouldUseDisagreementGuard(
