@@ -15,8 +15,9 @@ forecasts when switching away from Logic 3.
 
 The Logic 3 tests call the same platform-independent math helpers used by the
 production GameBubble path. GitHub Actions runs these tests with strict GCC
-warnings and runs the same regression runner under MSVC on Windows. A direct compile of
-the production GameBubble translation unit is currently blocked by its existing
-include of `config/windivert_control_center.h`, which is not present in this
-repository. The complete WinDivert project and live packet path still require a
-separate Windows build and replay validation.
+warnings and runs the same regression runner under MSVC on Windows. The Windows job also syntax-compiles the production GameBubble translation unit
+using a CI-only no-op shim for `config/windivert_control_center.h`, which is
+referenced by the source but absent from this repository. This validates the
+translation unit's C syntax, not the missing logger integration. The complete
+WinDivert project and live packet path still require a separate Windows build
+and replay validation.
