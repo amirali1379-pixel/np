@@ -11,7 +11,7 @@ static void test_online_loss_changes_expert_weight(void)
     double next[7];
     uint32_t n[7]={20,20,0,0,0,0,20};
     double re[4][7]={{0}}; uint32_t rn[4][7]={{0}};
-    double p=WdnpGameBubbleL3Blend(c,e,n,re,rn,0,100,3000,next,1500);
+    double p=WdnpGameBubbleL3Blend(c,e,n,&re[0][0],&rn[0][0],0,100,3000,next,1500);
     assert(p>1000.0 && p<1500.0);
     assert(next[0]==1000.0 && next[1]==2000.0 && next[6]==1500.0);
 }
@@ -23,7 +23,7 @@ static void test_normalized_expert_weight_cap(void)
     double next[7];
     uint32_t n[7]={20,20,0,0,0,0,0};
     double re[4][7]={{0}}; uint32_t rn[4][7]={{0}};
-    double p=WdnpGameBubbleL3Blend(c,e,n,re,rn,0,100,3000,next,1500);
+    double p=WdnpGameBubbleL3Blend(c,e,n,&re[0][0],&rn[0][0],0,100,3000,next,1500);
     /* A near-perfect expert may lead, but cannot own more than 70%. */
     assert(p>1250.0 && p<1350.0);
 }
@@ -37,8 +37,8 @@ static void test_context_switches_expert_preference(void)
     double re[4][7]={{0}}; uint32_t rn[4][7]={{0}};
     re[0][1]=1000.0; re[0][2]=1.0; rn[0][1]=rn[0][2]=20;
     re[1][1]=1.0; re[1][2]=1000.0; rn[1][1]=rn[1][2]=20;
-    double stable=WdnpGameBubbleL3Blend(c,e,n,re,rn,0,100,3000,next,1500);
-    double burst=WdnpGameBubbleL3Blend(c,e,n,re,rn,1,100,3000,next,1500);
+    double stable=WdnpGameBubbleL3Blend(c,e,n,&re[0][0],&rn[0][0],0,100,3000,next,1500);
+    double burst=WdnpGameBubbleL3Blend(c,e,n,&re[0][0],&rn[0][0],1,100,3000,next,1500);
     assert(stable<1500.0); /* Stable-regime observations favor expert 2. */
     assert(burst>1500.0);  /* Burst-regime observations favor expert 1. */
 }
@@ -53,8 +53,8 @@ static void test_regime_specific_learning_overrides_global_warm_start(void)
     re[0][1]=1000.0; re[0][2]=1.0; rn[0][1]=rn[0][2]=20;
     /* Stable local loss reverses the global preference; burst has no local
      * evidence and therefore falls back to the global warm-start history. */
-    assert(WdnpGameBubbleL3Blend(c,e,n,re,rn,0,100,3000,next,1500)<1500.0);
-    assert(WdnpGameBubbleL3Blend(c,e,n,re,rn,1,100,3000,next,1500)>1500.0);
+    assert(WdnpGameBubbleL3Blend(c,e,n,&re[0][0],&rn[0][0],0,100,3000,next,1500)<1500.0);
+    assert(WdnpGameBubbleL3Blend(c,e,n,&re[0][0],&rn[0][0],1,100,3000,next,1500)>1500.0);
 }
 
 static void test_asymmetric_deadline_quantile_calibration(void)
@@ -148,7 +148,7 @@ static void test_invalid_candidates_and_bounds(void)
     double next[7];
     uint32_t n[7]={5,0,0,0,0,0,0};
     double re[4][7]={{0}}; uint32_t rn[4][7]={{0}};
-    double p=WdnpGameBubbleL3Blend(c,e,n,re,rn,0,100,2000,next,1800);
+    double p=WdnpGameBubbleL3Blend(c,e,n,&re[0][0],&rn[0][0],0,100,2000,next,1800);
     assert(p==1800.0);
     assert(next[0]==0.0);
 }
