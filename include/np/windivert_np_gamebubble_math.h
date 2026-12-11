@@ -250,7 +250,7 @@ static __inline double WdnpGameBubbleL3Blend(
          * three observations; global loss is only the warm-start prior. */
         if (regime < 4u && regime_samples[regime * WDNP_GB_L3_EXPERT_COUNT + i] >= 3u) {
             e = regime_error[regime * WDNP_GB_L3_EXPERT_COUNT + i];
-            evidence = regime_samples[regime][i];
+            evidence = regime_samples[regime * WDNP_GB_L3_EXPERT_COUNT + i];
         } else e = error[i];
         next[i] = 0.0;
         if (candidate[i] != candidate[i] ||
