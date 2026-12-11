@@ -75,6 +75,16 @@ static void test_asymmetric_deadline_quantile_calibration(void)
 }
 
 
+static void test_pending_forecasts_are_discarded_when_logic3_is_inactive(void)
+{
+    double pending[7]={100,200,300,400,500,600,700};
+    double final_forecast=800.0;
+    uint32_t i;
+    WdnpGameBubbleL3ClearPending(pending,&final_forecast);
+    assert(final_forecast==0.0);
+    for(i=0u;i<7u;i++) assert(pending[i]==0.0);
+}
+
 static void test_quantile_offset_application_is_bounded(void)
 {
     assert(WdnpGameBubbleL3ApplyQuantileOffset(1000.0,-500.0,100u,2000u)==900.0);
@@ -151,6 +161,7 @@ int main(void)
     test_regime_specific_learning_overrides_global_warm_start();
     test_asymmetric_deadline_quantile_calibration();
     test_quantile_offset_application_is_bounded();
+    test_pending_forecasts_are_discarded_when_logic3_is_inactive();
     test_regime_detection();
     test_regime_hysteresis();
     test_regime_loss_ewma();
