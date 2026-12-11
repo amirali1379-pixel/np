@@ -15,6 +15,6 @@ forecasts when switching away from Logic 3.
 
 The Logic 3 tests call the same platform-independent math helpers used by the
 production GameBubble path. GitHub Actions runs these tests with strict GCC
-warnings and runs the same regression runner under MSVC on Windows. The complete
-WinDivert project and live packet path still require a separate Windows build
-and replay validation.
+warnings and runs the same regression runner plus a direct MSVC compile of the production
+GameBubble translation unit on Windows. The complete WinDivert project and live
+packet path still require a separate Windows build and replay validation.
