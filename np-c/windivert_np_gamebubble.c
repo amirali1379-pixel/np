@@ -397,21 +397,18 @@ static BOOL npgb_double_valid(double value)
 
 static VOID npgb_l3_reset(WDNP_GB_FLOW *f, BOOL outbound)
 {
-    double *forecast, *error, *bias, *early, *late;
+    double *forecast, *error;
     double (*regime_error)[NPGB_L3_EXPERTS];
     UINT32 *samples, (*regime_samples)[NPGB_L3_EXPERTS];
     UINT32 i, r;
     if (!f) return;
     forecast=outbound?f->TxL3ForecastUs:f->RxL3ForecastUs;
     error=outbound?f->TxL3ErrorEwmaUs:f->RxL3ErrorEwmaUs;
-    bias=outbound?f->TxL3SignedErrorEwmaUs:f->RxL3SignedErrorEwmaUs;
-    early=outbound?f->TxL3EarlyErrorEwmaUs:f->RxL3EarlyErrorEwmaUs;
-    late=outbound?f->TxL3LateErrorEwmaUs:f->RxL3LateErrorEwmaUs;
     samples=outbound?f->TxL3ExpertSamples:f->RxL3ExpertSamples;
     regime_error=outbound?f->TxL3RegimeErrorEwmaUs:f->RxL3RegimeErrorEwmaUs;
     regime_samples=outbound?f->TxL3RegimeExpertSamples:f->RxL3RegimeExpertSamples;
     for(i=0;i<NPGB_L3_EXPERTS;i++) {
-        forecast[i]=error[i]=bias[i]=early[i]=late[i]=0.0;
+        forecast[i]=error[i]=0.0;
         samples[i]=0;
     }
     for(r=0;r<4u;r++) for(i=0;i<NPGB_L3_EXPERTS;i++) {
@@ -508,8 +505,8 @@ static VOID npgb_l3_score(WDNP_GB_FLOW *f, BOOL outbound,
     regime_samples=outbound?f->TxL3RegimeExpertSamples:f->RxL3RegimeExpertSamples;
     for(i=0;i<NPGB_L3_EXPERTS;i++) {
         if(!npgb_double_valid(forecast[i]) || forecast[i]<=0.0) continue;
-        WdnpGameBubbleL3ScoreResidual(forecast[i],(double)actual_us,alpha,
-            &error[i],&bias[i],&early[i],&late[i],&samples[i]);
+        WdnpGameBubbleL3ScoreRegimeLoss(forecast[i],(double)actual_us,alpha,
+            &error[i],&samples[i]);
         WdnpGameBubbleL3ScoreRegimeLoss(forecast[i],(double)actual_us,alpha,
             &regime_error[regime][i],&regime_samples[regime][i]);
         forecast[i]=0.0;
