@@ -553,8 +553,6 @@ static double npgb_l3_predict(WDNP_GB_FLOW *f, BOOL outbound,
         }
     }
     if(total<=DBL_MIN) return incumbent;
-    for(i=0;i<NPGB_L3_EXPERTS;i++)
-        if(weights[i]>0.0) sum+=0.0, (void)0;
     sum=0.0;
     for(i=0;i<NPGB_L3_EXPERTS;i++)
         if(weights[i]>0.0) sum+=weights[i]*candidates[i];
@@ -2488,6 +2486,7 @@ static VOID npgb_reset_direction_models(WDNP_GB_FLOW *f, BOOL outbound,
     BOOL do_bayes, BOOL do_pll, BOOL do_long, BOOL do_robust)
 {
     if (!f) return;
+    npgb_l3_reset(f, outbound);
     if (outbound) {
         if (do_bayes) npgb_bayes_reset(f, TRUE);
         if (do_pll) npgb_phase_pll_clear(f, TRUE);
@@ -2689,6 +2688,7 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
         model_delta = delta;
         idle_gap = WdnpGameBubbleIsIdleGap(
             delta, now_us, f->TxNextArrivalUs, idle_limit_us);
+        if (model_logic == 3u) npgb_l3_score(f, TRUE, delta, dc->BurstIntervalThresholdUs);
         npgb_ar2_observe(f, gc, TRUE, delta,
             (delta < dc->BurstIntervalThresholdUs ||
              f->TxBurstCount >= dc->BurstMinConsecutiveIntervals),
@@ -3081,6 +3081,16 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
             if (p > (double)dc->PredictionMaxIntervalUs) p = (double)dc->PredictionMaxIntervalUs;
             f->TxHoltPredIntervalUs = f->TxLevelUs + f->TxTrendUs;
             f->TxFastPredIntervalUs = f->TxFastLevelUs;
+            if (model_logic == 3u) {
+                UINT8 regime = f->TxL3Regime;
+                p = npgb_l3_predict(f, TRUE, p,
+                    f->TxHoltPredIntervalUs, f->TxFastPredIntervalUs,
+                    do_long ? f->TxLongPredIntervalUs : 0.0,
+                    do_pll ? f->TxPllPredIntervalUs : 0.0,
+                    gc->EnableAr2Prediction ? f->TxAr2PredIntervalUs : 0.0,
+                    0.0, regime, dc->PredictionMinIntervalUs,
+                    dc->PredictionMaxIntervalUs);
+            }
             f->TxEnsemblePredIntervalUs = p;
             f->TxNextArrivalUs = npgb_prediction_deadline(now_us, p);
         }
@@ -3151,6 +3161,7 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
         model_delta = delta;
         idle_gap = WdnpGameBubbleIsIdleGap(
             delta, now_us, f->RxNextArrivalUs, idle_limit_us);
+        if (model_logic == 3u) npgb_l3_score(f, FALSE, delta, dc->BurstIntervalThresholdUs);
         npgb_ar2_observe(f, gc, FALSE, delta,
             (delta < dc->BurstIntervalThresholdUs ||
              f->RxBurstCount >= dc->BurstMinConsecutiveIntervals),
@@ -3530,6 +3541,17 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
             if (p > (double)dc->PredictionMaxIntervalUs) p = (double)dc->PredictionMaxIntervalUs;
             f->RxHoltPredIntervalUs = f->RxLevelUs + f->RxTrendUs;
             f->RxFastPredIntervalUs = f->RxFastLevelUs;
+            if (model_logic == 3u) {
+                UINT8 regime = f->RxL3Regime;
+                p = npgb_l3_predict(f, FALSE, p,
+                    f->RxHoltPredIntervalUs, f->RxFastPredIntervalUs,
+                    do_long ? f->RxLongPredIntervalUs : 0.0,
+                    do_pll ? f->RxPllPredIntervalUs : 0.0,
+                    gc->EnableAr2Prediction ? f->RxAr2PredIntervalUs : 0.0,
+                    gc->EnableLagPatternCorrelation ? f->LagPatternPredIntervalUs : 0.0,
+                    regime, dc->PredictionMinIntervalUs,
+                    dc->PredictionMaxIntervalUs);
+            }
             f->RxEnsemblePredIntervalUs = p;
             f->RxNextArrivalUs = npgb_prediction_deadline(now_us, p);
         }
