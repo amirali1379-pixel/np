@@ -1,13 +1,17 @@
 # GameBubble unit tests
 
-Run the standalone idle/reseed regression tests from a Visual Studio Developer
+Run the standalone GameBubble regression tests from a Visual Studio Developer
 PowerShell by executing:
 
     .\tests\run_gamebubble_idle_reseed_tests.ps1
 
-The tests cover two production rules:
-- Once a flow has a forecast, an interval above IdleResetMs is not an idle reset
-  unless the packet is later than that forecast by more than the same grace.
-- During warm-up, without a prior forecast, observed intervals are retained as
-  cadence evidence. Idle reseeding preserves the observed interval within
-  configured bounds and clamps only values outside those bounds.
+The runner compiles and executes:
+
+- The existing idle/reseed and Logic 3 dispatch-policy tests.
+- The Logic 3 online-expert math tests, covering prequential expert scoring,
+  regime classification, contextual weighting, asymmetric residual calibration,
+  invalid-candidate fallback, and configured prediction bounds.
+
+The Logic 3 tests call the same platform-independent math helpers used by the
+production GameBubble path. The complete WinDivert project and live packet path
+still require a separate Windows build and replay validation.
