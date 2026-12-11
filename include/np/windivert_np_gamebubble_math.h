@@ -120,7 +120,7 @@ static __inline void WdnpGameBubbleL3ScoreResidual(
         forecast <= 0.0 || actual <= 0.0 ||
         forecast > 1.0e300 || actual > 1.0e300)
         return;
-    if (alpha < 0.0) alpha = 0.0;
+    if (alpha != alpha || alpha < 0.0) alpha = 0.0;
     if (alpha > 1.0) alpha = 1.0;
     residual = actual - forecast;
     if (residual > 10000000.0) residual = 10000000.0;
@@ -162,6 +162,16 @@ static __inline void WdnpGameBubbleL3ScoreRegimeLoss(
     if (*samples < 0xFFFFFFFFu) (*samples)++;
 }
 
+static __inline void WdnpGameBubbleL3ClearPending(
+    double forecast[WDNP_GB_L3_EXPERT_COUNT], double *final_forecast)
+{
+    uint32_t i;
+    if (forecast)
+        for (i = 0u; i < WDNP_GB_L3_EXPERT_COUNT; ++i)
+            forecast[i] = 0.0;
+    if (final_forecast) *final_forecast = 0.0;
+}
+
 /* Robbins-Monro online quantile calibration. The target quantile moves
  * below the median when late forecasts dominate and above it when early
  * forecasts dominate. The offset is bounded to ten percent of the forecast. */
@@ -174,10 +184,11 @@ static __inline void WdnpGameBubbleL3UpdateQuantileOffset(
         forecast != forecast || actual != actual ||
         forecast > 1.0e300 || actual > 1.0e300)
         return;
-    if (alpha < 0.0) alpha = 0.0;
+    if (alpha != alpha || alpha < 0.0) alpha = 0.0;
     if (alpha > 1.0) alpha = 1.0;
-    if (early_error < 0.0 || early_error != early_error) early_error = 0.0;
-    if (late_error < 0.0 || late_error != late_error) late_error = 0.0;
+    if (early_error < 0.0 || early_error != early_error || early_error > 1.0e300) early_error = 0.0;
+    if (late_error < 0.0 || late_error != late_error || late_error > 1.0e300) late_error = 0.0;
+    if (*offset != *offset || *offset > 1.0e300 || *offset < -1.0e300) *offset = 0.0;
     total_error = early_error + late_error;
     early_rate = total_error > 1.0 ? early_error / total_error : 0.5;
     late_rate = total_error > 1.0 ? late_error / total_error : 0.5;
