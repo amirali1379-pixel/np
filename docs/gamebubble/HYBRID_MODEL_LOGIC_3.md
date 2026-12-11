@@ -70,8 +70,9 @@ tests/gamebubble_logic3_online_expert_test.c covers the platform-independent pro
 - selector changes discarding pending forecasts so a stale Logic 3 prediction is never scored after switching away and back;
 - asymmetric late/early deadline calibration;
 - regime classification;
-- prequential global and regime-specific residual EWMA updates;
-- invalid-candidate fallback and prediction bounds.
+- prequential global and regime-specific loss EWMA updates, scored against the forecast-time regime;
+- invalid-candidate fallback and prediction bounds;
+- selector-switch pending-forecast invalidation.
 
 Run both the existing idle/reseed tests and the new Logic 3 tests from a Visual Studio Developer PowerShell:
 
