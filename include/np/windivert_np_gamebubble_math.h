@@ -91,6 +91,19 @@ static __inline uint8_t WdnpGameBubbleL3ClassifyRegime(
     return 0u;     /* stable cadence */
 }
 
+static __inline uint8_t WdnpGameBubbleL3AdvanceRegime(
+    uint8_t current, uint8_t candidate, uint32_t *streak)
+{
+    if (!streak) return current;
+    if (candidate == current) *streak = 0u;
+    else if (*streak < 2u) (*streak)++;
+    if (*streak >= 2u) {
+        current = candidate;
+        *streak = 0u;
+    }
+    return current;
+}
+
 /* Update a single expert only after its forecast has been observed. */
 static __inline void WdnpGameBubbleL3ScoreResidual(
     double forecast, double actual, double alpha,
