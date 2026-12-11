@@ -51,7 +51,7 @@ Logic 3 tracks residual direction separately:
 - early: actual arrival was later than predicted (deadline was early).
 - late: actual arrival was earlier than predicted (deadline was late).
 
-A bounded correction combines signed bias with the one-sided residual difference. When late forecasts dominate, it moves the prediction earlier; when early forecasts dominate, it can move it later. The correction is capped to 10% of the blended interval and then clamped to the configured prediction bounds. This affects only GameBubble's predicted arrival/deadline, not packet timing, forwarding, pacing or contents.
+A Robbins–Monro online quantile estimator tracks residuals of the final Logic 3 forecast itself (not the incumbent expert). Its target quantile adapts within 0.35–0.65 from the observed early/late residual balance: late forecasts move the target below the median and shift the prediction earlier; early forecasts move it above the median and shift it later. The learned offset is bounded to 10% of the blended interval and then clamped to the configured prediction bounds. This affects only GameBubble's predicted arrival/deadline, not packet timing, forwarding, pacing or contents.
 
 ## Isolation and compatibility
 
