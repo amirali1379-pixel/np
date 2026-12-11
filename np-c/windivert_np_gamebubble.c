@@ -390,6 +390,204 @@ static BOOL npgb_double_valid(double value)
 {
     return value == value && value <= DBL_MAX && value >= -DBL_MAX;
 }
+/* Logic 3 is an isolated contextual online mixture.  It scores only
+ * forecasts emitted on the previous observation (prequential learning), so
+ * the current interval can never leak into its own forecast. */
+#define NPGB_L3_EXPERTS 7u
+#define NPGB_L3_HOLT 0u
+#define NPGB_L3_FAST 1u
+#define NPGB_L3_LONG 2u
+#define NPGB_L3_PLL 3u
+#define NPGB_L3_AR2 4u
+#define NPGB_L3_LAG 5u
+#define NPGB_L3_ENSEMBLE 6u
+
+static VOID npgb_l3_reset(WDNP_GB_FLOW *f, BOOL outbound)
+{
+    UINT32 i;
+    double *forecast, *error, *bias, *early, *late;
+    UINT32 *samples;
+    if (!f) return;
+    forecast=outbound?f->TxL3ForecastUs:f->RxL3ForecastUs;
+    error=outbound?f->TxL3ErrorEwmaUs:f->RxL3ErrorEwmaUs;
+    bias=outbound?f->TxL3SignedErrorEwmaUs:f->RxL3SignedErrorEwmaUs;
+    early=outbound?f->TxL3EarlyErrorEwmaUs:f->RxL3EarlyErrorEwmaUs;
+    late=outbound?f->TxL3LateErrorEwmaUs:f->RxL3LateErrorEwmaUs;
+    samples=outbound?f->TxL3ExpertSamples:f->RxL3ExpertSamples;
+    for(i=0;i<NPGB_L3_EXPERTS;i++) {
+        forecast[i]=error[i]=bias[i]=early[i]=late[i]=0.0;
+        samples[i]=0;
+    }
+    if(outbound) { f->TxL3Regime=0; f->TxL3RegimeStreak=0; }
+    else { f->RxL3Regime=0; f->RxL3RegimeStreak=0; }
+}
+
+/* Regime labels: 0 cadence, 1 burst, 2 transition, 3 noisy.  Two
+ * consecutive observations are required to switch, preventing mode chatter. */
+static UINT8 npgb_l3_regime(WDNP_GB_FLOW *f, BOOL outbound,
+                             UINT64 actual_us, UINT32 burst_threshold_us)
+{
+    double level, variance, cv, ratio;
+    UINT32 burst_count, streak;
+    UINT8 old_regime, candidate;
+    if(!f) return 0;
+    level=outbound?f->TxLevelUs:f->RxLevelUs;
+    variance=outbound?f->TxVarUs:f->RxVarUs;
+    burst_count=outbound?f->TxBurstCount:f->RxBurstCount;
+    old_regime=outbound?f->TxL3Regime:f->RxL3Regime;
+    streak=outbound?f->TxL3RegimeStreak:f->RxL3RegimeStreak;
+    cv=(level>1.0 && variance>0.0)?sqrt(variance)/level:0.0;
+    ratio=(level>1.0)?(double)actual_us/level:1.0;
+    if(actual_us<(UINT64)burst_threshold_us || burst_count>0u)
+        candidate=1u;
+    else if(ratio>1.8 || ratio<0.55)
+        candidate=2u;
+    else if(cv>0.35)
+        candidate=3u;
+    else candidate=0u;
+    if(candidate==old_regime) streak=0u;
+    else if(streak<2u) streak++;
+    if(streak>=2u) { old_regime=candidate; streak=0u; }
+    if(outbound) { f->TxL3Regime=old_regime; f->TxL3RegimeStreak=streak; }
+    else { f->RxL3Regime=old_regime; f->RxL3RegimeStreak=streak; }
+    return old_regime;
+}
+
+static VOID npgb_l3_score(WDNP_GB_FLOW *f, BOOL outbound,
+                           UINT64 actual_us, UINT32 burst_threshold_us)
+{
+    double *forecast, *error, *bias, *early, *late;
+    UINT32 *samples, i;
+    UINT8 regime;
+    const double alpha=0.20, max_error=10000000.0;
+    if(!f || actual_us==0) return;
+    regime=npgb_l3_regime(f,outbound,actual_us,burst_threshold_us);
+    (void)regime;
+    forecast=outbound?f->TxL3ForecastUs:f->RxL3ForecastUs;
+    error=outbound?f->TxL3ErrorEwmaUs:f->RxL3ErrorEwmaUs;
+    bias=outbound?f->TxL3SignedErrorEwmaUs:f->RxL3SignedErrorEwmaUs;
+    early=outbound?f->TxL3EarlyErrorEwmaUs:f->RxL3EarlyErrorEwmaUs;
+    late=outbound?f->TxL3LateErrorEwmaUs:f->RxL3LateErrorEwmaUs;
+    samples=outbound?f->TxL3ExpertSamples:f->RxL3ExpertSamples;
+    for(i=0;i<NPGB_L3_EXPERTS;i++) {
+        double signed_error, absolute_error, one_sided;
+        if(!npgb_double_valid(forecast[i]) || forecast[i]<=0.0) continue;
+        signed_error=(double)actual_us-forecast[i];
+        if(signed_error>max_error) signed_error=max_error;
+        if(signed_error< -max_error) signed_error= -max_error;
+        absolute_error=fabs(signed_error);
+        if(samples[i]==0u) {
+            error[i]=absolute_error; bias[i]=signed_error;
+            early[i]=signed_error>0.0?signed_error:0.0;
+            late[i]=signed_error<0.0?-signed_error:0.0;
+        } else {
+            error[i]=(1.0-alpha)*error[i]+alpha*absolute_error;
+            bias[i]=(1.0-alpha)*bias[i]+alpha*signed_error;
+            one_sided=signed_error>0.0?signed_error:0.0;
+            early[i]=(1.0-alpha)*early[i]+alpha*one_sided;
+            one_sided=signed_error<0.0?-signed_error:0.0;
+            late[i]=(1.0-alpha)*late[i]+alpha*one_sided;
+        }
+        if(samples[i]<0xFFFFFFFFu) samples[i]++;
+        forecast[i]=0.0;
+    }
+}
+
+/* Contextual exponential weighting with a loss floor and a per-expert cap.
+ * It remains useful with only two available predictors and degrades safely
+ * to the incumbent ensemble when the online evidence is still sparse. */
+static double npgb_l3_predict(WDNP_GB_FLOW *f, BOOL outbound,
+                               double incumbent, double holt, double fast,
+                               double long_pred, double pll, double ar2,
+                               double lag, UINT8 regime,
+                               UINT32 min_us, UINT32 max_us)
+{
+    double candidates[NPGB_L3_EXPERTS], weights[NPGB_L3_EXPERTS];
+    double *forecast, *error, *bias, *early, *late;
+    UINT32 *samples, i, valid=0u;
+    double sum=0.0, total=0.0, calibrated, asymmetry;
+    candidates[0]=holt; candidates[1]=fast; candidates[2]=long_pred;
+    candidates[3]=pll; candidates[4]=ar2; candidates[5]=lag;
+    candidates[6]=incumbent;
+    forecast=outbound?f->TxL3ForecastUs:f->RxL3ForecastUs;
+    error=outbound?f->TxL3ErrorEwmaUs:f->RxL3ErrorEwmaUs;
+    bias=outbound?f->TxL3SignedErrorEwmaUs:f->RxL3SignedErrorEwmaUs;
+    early=outbound?f->TxL3EarlyErrorEwmaUs:f->RxL3EarlyErrorEwmaUs;
+    late=outbound?f->TxL3LateErrorEwmaUs:f->RxL3LateErrorEwmaUs;
+    samples=outbound?f->TxL3ExpertSamples:f->RxL3ExpertSamples;
+    for(i=0;i<NPGB_L3_EXPERTS;i++) {
+        double reliability, context=1.0, prediction=candidates[i];
+        if(!npgb_double_valid(prediction)||prediction<(double)min_us||
+           prediction>(double)max_us) { weights[i]=0.0; continue; }
+        if(i!=NPGB_L3_ENSEMBLE && samples[i]<3u) reliability=1.0;
+        else {
+            double e=error[i];
+            if(!npgb_double_valid(e)||e<1.0) e=1.0;
+            reliability=1.0/(e+((double)min_us*0.05)+1.0);
+        }
+        if(regime==1u) {
+            if(i==NPGB_L3_FAST || i==NPGB_L3_AR2) context=1.45;
+            if(i==NPGB_L3_LONG || i==NPGB_L3_PLL) context=0.55;
+        } else if(regime==2u) {
+            if(i==NPGB_L3_HOLT || i==NPGB_L3_AR2) context=1.35;
+            if(i==NPGB_L3_LONG || i==NPGB_L3_PLL) context=0.70;
+        } else if(regime==3u) {
+            if(i==NPGB_L3_HOLT || i==NPGB_L3_ENSEMBLE) context=1.30;
+            if(i==NPGB_L3_FAST || i==NPGB_L3_LAG) context=0.75;
+        } else {
+            if(i==NPGB_L3_LONG || i==NPGB_L3_PLL) context=1.25;
+            if(i==NPGB_L3_FAST) context=0.85;
+        }
+        weights[i]=reliability*context;
+        if(!npgb_double_valid(weights[i])||weights[i]<=0.0) weights[i]=0.0;
+        else { sum+=weights[i]; valid++; }
+    }
+    if(valid<2u || sum<=DBL_MIN || !npgb_double_valid(sum))
+        return incumbent;
+    /* No single expert can seize the forecast solely from a short lucky run. */
+    for(i=0;i<NPGB_L3_EXPERTS;i++) {
+        if(weights[i]>0.0) {
+            weights[i]/=sum;
+            if(weights[i]>0.55) weights[i]=0.55;
+            total+=weights[i];
+        }
+    }
+    if(total<=DBL_MIN) return incumbent;
+    for(i=0;i<NPGB_L3_EXPERTS;i++)
+        if(weights[i]>0.0) sum+=0.0, (void)0;
+    sum=0.0;
+    for(i=0;i<NPGB_L3_EXPERTS;i++)
+        if(weights[i]>0.0) sum+=weights[i]*candidates[i];
+    if(!npgb_double_valid(sum)||sum<=0.0) return incumbent;
+    calibrated=sum/total;
+    /* Bias correction is deliberately bounded.  The one-sided residual
+     * difference moves the deadline earlier when late forecasts dominate;
+     * it never delays packet forwarding or changes packet contents. */
+    {
+        double weighted_bias=0.0, weighted_asym=0.0, weight_sum=0.0;
+        for(i=0;i<NPGB_L3_EXPERTS;i++) if(weights[i]>0.0) {
+            double b=bias[i], a=early[i], l=late[i];
+            if(!npgb_double_valid(b)) b=0.0;
+            if(!npgb_double_valid(a)) a=0.0;
+            if(!npgb_double_valid(l)) l=0.0;
+            weighted_bias+=weights[i]*b;
+            weighted_asym+=weights[i]*(l-a);
+            weight_sum+=weights[i];
+            forecast[i]=candidates[i]; /* score this forecast on next arrival */
+        }
+        if(weight_sum>DBL_MIN) {
+            double correction=0.10*weighted_bias-0.10*weighted_asym;
+            double bound=calibrated*0.10;
+            if(correction>bound) correction=bound;
+            if(correction< -bound) correction= -bound;
+            calibrated+=correction;
+        }
+    }
+    if(calibrated<(double)min_us) calibrated=(double)min_us;
+    if(calibrated>(double)max_us) calibrated=(double)max_us;
+    return calibrated;
+}
+
 /* Caller holds gb->Lock. Keep the max eligible RX prediction error without
  * rebuilding it on every 1ms Tick. */
 static VOID npgb_recompute_rx_lead_error_locked(WDNP_GAMEBUBBLE *gb)
