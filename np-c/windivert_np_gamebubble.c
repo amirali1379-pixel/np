@@ -424,21 +424,31 @@ static VOID npgb_l3_reset(WDNP_GB_FLOW *f, BOOL outbound)
 /* Regime labels: 0 cadence, 1 burst, 2 transition, 3 noisy.  Two
  * consecutive observations are required to switch, preventing mode chatter. */
 static UINT8 npgb_l3_regime(WDNP_GB_FLOW *f, BOOL outbound,
-                             UINT64 actual_us, UINT32 burst_threshold_us)
+                             UINT64 actual_us, const NPGB_DIRECTION_CFG *dc)
 {
-    double level, variance, cv, ratio;
+    double level, variance, sigma, cv, deviation, threshold, relative_threshold;
+    double noisy_threshold, sigma_threshold;
     UINT32 burst_count, streak;
     UINT8 old_regime, candidate;
-    if(!f) return 0;
+    if(!f || !dc) return 0;
     level=outbound?f->TxLevelUs:f->RxLevelUs;
     variance=outbound?f->TxVarUs:f->RxVarUs;
     burst_count=outbound?f->TxBurstCount:f->RxBurstCount;
     old_regime=outbound?f->TxL3Regime:f->RxL3Regime;
     streak=outbound?f->TxL3RegimeStreak:f->RxL3RegimeStreak;
-    cv=(level>1.0 && variance>0.0)?sqrt(variance)/level:0.0;
-    ratio=(level>1.0)?(double)actual_us/level:1.0;
+    sigma=(variance>0.0)?sqrt(variance):0.0;
+    cv=(level>1.0)?sigma/level:0.0;
+    deviation=fabs((double)actual_us-level);
+    relative_threshold=level*(double)dc->ChangePointRelativeThresholdPermille/1000.0;
+    sigma_threshold=sigma*(double)dc->ChangePointSigmaMultiplierPermille/1000.0;
+    threshold=relative_threshold;
+    if(sigma_threshold>threshold) threshold=sigma_threshold;
+    if((double)dc->ChangePointAbsoluteThresholdUs>threshold)
+        threshold=(double)dc->ChangePointAbsoluteThresholdUs;
+    noisy_threshold=(double)dc->ChangePointRelativeThresholdPermille/1000.0;
     candidate=WdnpGameBubbleL3ClassifyRegime(
-        actual_us,burst_threshold_us,burst_count,ratio,cv);
+        actual_us,dc->BurstIntervalThresholdUs,burst_count,
+        deviation,threshold,cv,noisy_threshold);
     old_regime=WdnpGameBubbleL3AdvanceRegime(old_regime,candidate,&streak);
     if(outbound) { f->TxL3Regime=old_regime; f->TxL3RegimeStreak=streak; }
     else { f->RxL3Regime=old_regime; f->RxL3RegimeStreak=streak; }
@@ -446,7 +456,7 @@ static UINT8 npgb_l3_regime(WDNP_GB_FLOW *f, BOOL outbound,
 }
 
 static VOID npgb_l3_score(WDNP_GB_FLOW *f, BOOL outbound,
-                           UINT64 actual_us, UINT32 burst_threshold_us)
+                           UINT64 actual_us, const NPGB_DIRECTION_CFG *dc)
 {
     double *forecast, *error, *bias, *early, *late;
     double (*regime_error)[NPGB_L3_EXPERTS];
@@ -455,7 +465,7 @@ static VOID npgb_l3_score(WDNP_GB_FLOW *f, BOOL outbound,
     UINT8 regime;
     double alpha;
     if(!f || actual_us==0) return;
-    regime=npgb_l3_regime(f,outbound,actual_us,burst_threshold_us);
+    regime=npgb_l3_regime(f,outbound,actual_us,dc);
     alpha=(regime==1u || regime==2u)?0.35:(regime==3u?0.25:0.15);
     forecast=outbound?f->TxL3ForecastUs:f->RxL3ForecastUs;
     error=outbound?f->TxL3ErrorEwmaUs:f->RxL3ErrorEwmaUs;
@@ -2609,7 +2619,7 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
         model_delta = delta;
         idle_gap = WdnpGameBubbleIsIdleGap(
             delta, now_us, f->TxNextArrivalUs, idle_limit_us);
-        if (model_logic == 3u) npgb_l3_score(f, TRUE, delta, dc->BurstIntervalThresholdUs);
+        if (model_logic == 3u) npgb_l3_score(f, TRUE, delta, dc);
         npgb_ar2_observe(f, gc, TRUE, delta,
             (delta < dc->BurstIntervalThresholdUs ||
              f->TxBurstCount >= dc->BurstMinConsecutiveIntervals),
@@ -3083,7 +3093,7 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
         model_delta = delta;
         idle_gap = WdnpGameBubbleIsIdleGap(
             delta, now_us, f->RxNextArrivalUs, idle_limit_us);
-        if (model_logic == 3u) npgb_l3_score(f, FALSE, delta, dc->BurstIntervalThresholdUs);
+        if (model_logic == 3u) npgb_l3_score(f, FALSE, delta, dc);
         npgb_ar2_observe(f, gc, FALSE, delta,
             (delta < dc->BurstIntervalThresholdUs ||
              f->RxBurstCount >= dc->BurstMinConsecutiveIntervals),
