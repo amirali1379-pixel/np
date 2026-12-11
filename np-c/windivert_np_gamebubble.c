@@ -502,10 +502,9 @@ static double npgb_l3_predict(WDNP_GB_FLOW *f, BOOL outbound,
                                double lag, UINT8 regime,
                                UINT32 min_us, UINT32 max_us)
 {
-    double candidates[NPGB_L3_EXPERTS], weights[NPGB_L3_EXPERTS];
-    double *forecast, *error, *bias, *early, *late;
-    UINT32 *samples, i, valid=0u;
-    double sum=0.0, total=0.0, calibrated, asymmetry;
+    double candidates[NPGB_L3_EXPERTS], *forecast, *error, *bias, *early, *late;
+    UINT32 *samples;
+    if(!f) return incumbent;
     candidates[0]=holt; candidates[1]=fast; candidates[2]=long_pred;
     candidates[3]=pll; candidates[4]=ar2; candidates[5]=lag;
     candidates[6]=incumbent;
@@ -515,75 +514,8 @@ static double npgb_l3_predict(WDNP_GB_FLOW *f, BOOL outbound,
     early=outbound?f->TxL3EarlyErrorEwmaUs:f->RxL3EarlyErrorEwmaUs;
     late=outbound?f->TxL3LateErrorEwmaUs:f->RxL3LateErrorEwmaUs;
     samples=outbound?f->TxL3ExpertSamples:f->RxL3ExpertSamples;
-    for(i=0;i<NPGB_L3_EXPERTS;i++) {
-        double reliability, context=1.0, prediction=candidates[i];
-        if(!npgb_double_valid(prediction)||prediction<(double)min_us||
-           prediction>(double)max_us) { weights[i]=0.0; continue; }
-        if(i!=NPGB_L3_ENSEMBLE && samples[i]<3u) reliability=1.0;
-        else {
-            double e=error[i];
-            if(!npgb_double_valid(e)||e<1.0) e=1.0;
-            reliability=1.0/(e+((double)min_us*0.05)+1.0);
-        }
-        if(regime==1u) {
-            if(i==NPGB_L3_FAST || i==NPGB_L3_AR2) context=1.45;
-            if(i==NPGB_L3_LONG || i==NPGB_L3_PLL) context=0.55;
-        } else if(regime==2u) {
-            if(i==NPGB_L3_HOLT || i==NPGB_L3_AR2) context=1.35;
-            if(i==NPGB_L3_LONG || i==NPGB_L3_PLL) context=0.70;
-        } else if(regime==3u) {
-            if(i==NPGB_L3_HOLT || i==NPGB_L3_ENSEMBLE) context=1.30;
-            if(i==NPGB_L3_FAST || i==NPGB_L3_LAG) context=0.75;
-        } else {
-            if(i==NPGB_L3_LONG || i==NPGB_L3_PLL) context=1.25;
-            if(i==NPGB_L3_FAST) context=0.85;
-        }
-        weights[i]=reliability*context;
-        if(!npgb_double_valid(weights[i])||weights[i]<=0.0) weights[i]=0.0;
-        else { sum+=weights[i]; valid++; }
-    }
-    if(valid<2u || sum<=DBL_MIN || !npgb_double_valid(sum))
-        return incumbent;
-    /* No single expert can seize the forecast solely from a short lucky run. */
-    for(i=0;i<NPGB_L3_EXPERTS;i++) {
-        if(weights[i]>0.0) {
-            weights[i]/=sum;
-            if(weights[i]>0.55) weights[i]=0.55;
-            total+=weights[i];
-        }
-    }
-    if(total<=DBL_MIN) return incumbent;
-    sum=0.0;
-    for(i=0;i<NPGB_L3_EXPERTS;i++)
-        if(weights[i]>0.0) sum+=weights[i]*candidates[i];
-    if(!npgb_double_valid(sum)||sum<=0.0) return incumbent;
-    calibrated=sum/total;
-    /* Bias correction is deliberately bounded.  The one-sided residual
-     * difference moves the deadline earlier when late forecasts dominate;
-     * it never delays packet forwarding or changes packet contents. */
-    {
-        double weighted_bias=0.0, weighted_asym=0.0, weight_sum=0.0;
-        for(i=0;i<NPGB_L3_EXPERTS;i++) if(weights[i]>0.0) {
-            double b=bias[i], a=early[i], l=late[i];
-            if(!npgb_double_valid(b)) b=0.0;
-            if(!npgb_double_valid(a)) a=0.0;
-            if(!npgb_double_valid(l)) l=0.0;
-            weighted_bias+=weights[i]*b;
-            weighted_asym+=weights[i]*(l-a);
-            weight_sum+=weights[i];
-            forecast[i]=candidates[i]; /* score this forecast on next arrival */
-        }
-        if(weight_sum>DBL_MIN) {
-            double correction=0.10*weighted_bias-0.10*weighted_asym;
-            double bound=calibrated*0.10;
-            if(correction>bound) correction=bound;
-            if(correction< -bound) correction= -bound;
-            calibrated+=correction;
-        }
-    }
-    if(calibrated<(double)min_us) calibrated=(double)min_us;
-    if(calibrated>(double)max_us) calibrated=(double)max_us;
-    return calibrated;
+    return WdnpGameBubbleL3Blend(candidates,error,bias,early,late,samples,
+        regime,min_us,max_us,forecast,incumbent);
 }
 
 /* Caller holds gb->Lock. Keep the max eligible RX prediction error without
