@@ -37,7 +37,7 @@ The mixture weights are derived from observed regime-specific loss (falling back
 
 ### 2. Context-aware regime detection
 
-The classifier distinguishes stable cadence, burst, transition and noisy intervals using the observed interval relative to the current Holt level, the existing burst evidence, and normalized Holt residual variation. A two-observation hysteresis prevents rapid switching between regimes. The context changes expert weighting and learning speed; it does not change packet forwarding.
+The classifier distinguishes stable cadence, burst, transition and noisy intervals using the existing direction-specific burst threshold and the configured change-point relative, sigma and absolute thresholds against the Holt level/variance. Normalized Holt residual variation distinguishes noisy cadence from a single transition. A two-observation hysteresis prevents rapid switching between regimes; regime-specific loss histories let an expert earn different weights in different traffic states. The context changes expert weighting and learning speed; it does not change packet forwarding.
 
 ### 3. Contextual mixture of experts
 
