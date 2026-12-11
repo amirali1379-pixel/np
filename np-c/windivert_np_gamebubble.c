@@ -454,7 +454,7 @@ static VOID npgb_l3_score(WDNP_GB_FLOW *f, BOOL outbound,
     double *forecast, *error, *bias, *early, *late;
     UINT32 *samples, i;
     UINT8 regime;
-    double alpha, max_error=10000000.0;
+    double alpha;
     if(!f || actual_us==0) return;
     regime=npgb_l3_regime(f,outbound,actual_us,burst_threshold_us);
     alpha=(regime==1u || regime==2u)?0.35:(regime==3u?0.25:0.15);
