@@ -1835,12 +1835,13 @@ static VOID npgb_adaptive_model_select(WDNP_GB_FLOW *f,
                                         const WDNP_CFG_GAME_BUBBLE *gc,
                                         BOOL outbound, double *prediction,
                                         UINT32 min_interval_us,
-                                        UINT32 max_interval_us)
+                                        UINT32 max_interval_us,
+                                        BOOL enabled)
 {
     double pred[4], err[4], threshold;
     UINT32 samples[4], best = 0xFFFFFFFFu, i, *streak;
     UINT8 *selected, *challenger;
-    if (!f || !gc || !prediction || !gc->EnableAdaptiveModelSelection)
+    if (!f || !gc || !prediction || !enabled)
         return;
     if (outbound) {
         pred[0]=f->TxHoltPredIntervalUs; pred[1]=f->TxFastPredIntervalUs;
@@ -2106,11 +2107,12 @@ static VOID npgb_ar2_blend(const WDNP_GB_FLOW *f,
 static UINT32 npgb_apply_disagreement_guard(UINT32 confidence,
                                              const WDNP_GB_FLOW *f,
                                              const WDNP_CFG_GAME_BUBBLE *gc,
-                                             BOOL outbound)
+                                             BOOL outbound,
+                                             BOOL enabled)
 {
     double values[4], min_v = DBL_MAX, max_v = 0.0, mean = 0.0, spread;
     UINT32 n = 0, i, penalty;
-    if (!gc || !f || !gc->EnableEnsembleDisagreementGuard || confidence == 0)
+    if (!gc || !f || !enabled || confidence == 0)
         return confidence;
 #define NPGB_ADD_MODEL(v, ok) do { \
     if ((ok) && npgb_double_valid(v) && (v) > 0.0) values[n++] = (v); \
@@ -2150,7 +2152,8 @@ static UINT32 npgb_apply_disagreement_guard(UINT32 confidence,
 static VOID npgb_update_flow_schedule_locked(WDNP_GAMEBUBBLE *gb,
                                                WDNP_GB_FLOW *f,
                                                BOOL outbound,
-                                               BOOL prediction_allowed)
+                                               BOOL prediction_allowed,
+                                               UINT32 model_logic)
 {
     const WDNP_CFG_GAME_BUBBLE *gc;
     UINT32 confidence = 0, min_confidence, base_window, window, ceiling_us;
@@ -2179,7 +2182,9 @@ static VOID npgb_update_flow_schedule_locked(WDNP_GAMEBUBBLE *gb,
         }
         confidence = npgb_apply_calibration_conf(confidence,
             f->TxEnsembleCalHitRatePct, f->TxEnsembleCalSamples, gc, TRUE);
-        confidence = npgb_apply_disagreement_guard(confidence, f, gc, TRUE);
+        confidence = npgb_apply_disagreement_guard(confidence, f, gc, TRUE,
+            WdnpGameBubbleShouldUseDisagreementGuard(model_logic,
+                gc->EnableEnsembleDisagreementGuard));
         if (gc->EnablePredictionErrorRecovery && f->TxRecoveryActive) {
             UINT32 cap = gc->RecoveryMaxConfidencePermille / 10u;
             if (confidence > cap) confidence = cap;
@@ -2227,7 +2232,9 @@ static VOID npgb_update_flow_schedule_locked(WDNP_GAMEBUBBLE *gb,
         }
         confidence = npgb_apply_calibration_conf(confidence,
             f->RxEnsembleCalHitRatePct, f->RxEnsembleCalSamples, gc, FALSE);
-        confidence = npgb_apply_disagreement_guard(confidence, f, gc, FALSE);
+        confidence = npgb_apply_disagreement_guard(confidence, f, gc, FALSE,
+            WdnpGameBubbleShouldUseDisagreementGuard(model_logic,
+                gc->EnableEnsembleDisagreementGuard));
         if (gc->EnablePredictionErrorRecovery && f->RxRecoveryActive) {
             UINT32 cap = gc->RecoveryMaxConfidencePermille / 10u;
             if (confidence > cap) confidence = cap;
@@ -2346,6 +2353,7 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
     UINT64 idle_limit_us, prev, delta, model_delta, miss_limit_us;
     BOOL idle_gap;
     BOOL tx_prediction_event = FALSE;
+    UINT32 model_logic;
     double alpha, beta;
     UINT32 iv_pm, jit_pm;
     double variance_alpha, prediction_error_alpha, arm_jitter_alpha;
@@ -2356,6 +2364,8 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
 
     if (!gb || !key || !rtt_key || !gb->Cfg || !gb->Cfg->GameBubble.Enabled || now_us == 0) return;
     gc = &gb->Cfg->GameBubble;
+    model_logic = (dir == 0) ? gc->OutboundUseResetBasedModelLogic :
+                               gc->InboundUseResetBasedModelLogic;
     do_bayes = gc->EnableBayesianEnsemble;
     do_pll = gc->EnablePhaseLockedPrediction && key->Protocol == WDNP_IPPROTO_UDP;
     do_long = gc->EnableLongTimescalePrediction && key->Protocol == WDNP_IPPROTO_UDP;
@@ -2440,7 +2450,9 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
             return;
         }
         if (now_us <= prev) {
-            if (now_us < prev) {
+            if (now_us < prev &&
+                !WdnpGameBubbleHybridPreservesTimestampRollback(
+                    model_logic, dc->TimestampRollbackContinuity)) {
                 f->TxLastArrivalUs = now_us;
                 if (do_bayes) npgb_bayes_reset(f, TRUE);
                 if (do_pll)
@@ -2846,9 +2858,12 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
             }
             f->TxHoltPredIntervalUs = holt_p;
             f->TxFastPredIntervalUs = fast_p;
-            if (gc->EnableAdaptiveModelSelection)
+            if (WdnpGameBubbleShouldUseAdaptiveModelSelection(
+                    model_logic, gc->EnableAdaptiveModelSelection))
                 npgb_adaptive_model_select(f, gc, TRUE, &p,
-                    dc->PredictionMinIntervalUs, dc->PredictionMaxIntervalUs);
+                    dc->PredictionMinIntervalUs, dc->PredictionMaxIntervalUs,
+                    WdnpGameBubbleShouldUseAdaptiveModelSelection(
+                        model_logic, gc->EnableAdaptiveModelSelection));
             if (gc->EnableAr2Prediction)
                 npgb_ar2_blend(f, gc, TRUE, &p,
                     f->TxPredErrEwmaUs,
@@ -2896,7 +2911,9 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
             return;
         }
         if (now_us <= prev) {
-            if (now_us < prev) {
+            if (now_us < prev &&
+                !WdnpGameBubbleHybridPreservesTimestampRollback(
+                    model_logic, dc->TimestampRollbackContinuity)) {
                 f->RxLastArrivalUs = now_us;
                 if (do_bayes) npgb_bayes_reset(f, FALSE);
                 if (do_pll)
@@ -3287,9 +3304,12 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
             }
             f->RxHoltPredIntervalUs = holt_p;
             f->RxFastPredIntervalUs = fast_p;
-            if (gc->EnableAdaptiveModelSelection)
+            if (WdnpGameBubbleShouldUseAdaptiveModelSelection(
+                    model_logic, gc->EnableAdaptiveModelSelection))
                 npgb_adaptive_model_select(f, gc, FALSE, &p,
-                    dc->PredictionMinIntervalUs, dc->PredictionMaxIntervalUs);
+                    dc->PredictionMinIntervalUs, dc->PredictionMaxIntervalUs,
+                    WdnpGameBubbleShouldUseAdaptiveModelSelection(
+                        model_logic, gc->EnableAdaptiveModelSelection));
             if (gc->EnableLagPatternCorrelation)
                 npgb_lag_pattern_blend(f, gc, &p, f->RxPredErrEwmaUs,
                     dc->PredictionMinIntervalUs, dc->PredictionMaxIntervalUs);
@@ -3347,7 +3367,7 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
     /* Cache the current direction's scheduling decision and publish its deadline. */
     npgb_update_flow_schedule_locked(gb, f, dir == 0,
         (dir != 0 || gc->OutboundUseResetBasedModelLogic != 2u ||
-         tx_prediction_event));
+         tx_prediction_event), model_logic);
     npgb_update_error_contribution_locked(gb, f, dir == 0);
     npgb_update_compensation_from_cached_errors_locked(gb, f->LastSeenMs);
 
@@ -3833,7 +3853,8 @@ static VOID WdnpGameBubbleOnPacketPre64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *cor
             }
             if (gc->EnableAdaptiveModelSelection)
                 npgb_adaptive_model_select(f, gc, TRUE, &p,
-                    dc->PredictionMinIntervalUs, dc->PredictionMaxIntervalUs);
+                    dc->PredictionMinIntervalUs, dc->PredictionMaxIntervalUs,
+                    gc->EnableAdaptiveModelSelection);
             if (gc->EnableAr2Prediction)
                 npgb_ar2_blend(f, gc, TRUE, &p,
                     f->TxPredErrEwmaUs,
@@ -4248,7 +4269,8 @@ static VOID WdnpGameBubbleOnPacketPre64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *cor
             }
             if (gc->EnableAdaptiveModelSelection)
                 npgb_adaptive_model_select(f, gc, FALSE, &p,
-                    dc->PredictionMinIntervalUs, dc->PredictionMaxIntervalUs);
+                    dc->PredictionMinIntervalUs, dc->PredictionMaxIntervalUs,
+                    gc->EnableAdaptiveModelSelection);
             if (gc->EnableLagPatternCorrelation)
                 npgb_lag_pattern_blend(f, gc, &p, f->RxPredErrEwmaUs,
                     dc->PredictionMinIntervalUs, dc->PredictionMaxIntervalUs);
@@ -4304,7 +4326,7 @@ static VOID WdnpGameBubbleOnPacketPre64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *cor
     }
 
     /* Cache the current direction's scheduling decision and publish its deadline. */
-    npgb_update_flow_schedule_locked(gb, f, dir == 0, TRUE);
+    npgb_update_flow_schedule_locked(gb, f, dir == 0, TRUE, 0u);
     npgb_update_error_contribution_locked(gb, f, dir == 0);
     npgb_update_compensation_from_cached_errors_locked(gb, f->LastSeenMs);
 
@@ -4325,12 +4347,14 @@ VOID WdnpGameBubbleOnPacket(WDNP_GAMEBUBBLE *gb, WDNP_CORE *core,
                              UINT32 pkt_len, UINT64 now_us)
 {
     const WDNP_CFG_GAME_BUBBLE *gc;
+    UINT32 model_logic;
     BOOL use_post_64641ad;
     if (!gb || !gb->Cfg) return;
     gc = &gb->Cfg->GameBubble;
-    use_post_64641ad = (dir == 0) ?
+    model_logic = (dir == 0) ?
         gc->OutboundUseResetBasedModelLogic :
         gc->InboundUseResetBasedModelLogic;
+    use_post_64641ad = (model_logic != 0u);
     if (use_post_64641ad)
         WdnpGameBubbleOnPacketPost64641ad(gb, core, key, rtt_key, dir, pkt_len, now_us);
     else
