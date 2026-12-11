@@ -397,7 +397,6 @@ static BOOL npgb_double_valid(double value)
 
 static VOID npgb_l3_reset(WDNP_GB_FLOW *f, BOOL outbound)
 {
-    UINT32 i;
     double *forecast, *error, *bias, *early, *late;
     double (*regime_error)[NPGB_L3_EXPERTS];
     UINT32 *samples, (*regime_samples)[NPGB_L3_EXPERTS];
