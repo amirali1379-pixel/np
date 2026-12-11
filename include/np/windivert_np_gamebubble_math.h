@@ -162,6 +162,38 @@ static __inline void WdnpGameBubbleL3ScoreRegimeLoss(
     if (*samples < 0xFFFFFFFFu) (*samples)++;
 }
 
+/* Robbins-Monro online quantile calibration. The target quantile moves
+ * below the median when late forecasts dominate and above it when early
+ * forecasts dominate. The offset is bounded to ten percent of the forecast. */
+static __inline void WdnpGameBubbleL3UpdateQuantileOffset(
+    double forecast, double actual, double early_error, double late_error,
+    double alpha, double *offset, uint32_t *samples)
+{
+    double total_error, early_rate, late_rate, target, residual, step, bound;
+    if (!offset || !samples || forecast <= 0.0 || actual <= 0.0 ||
+        forecast != forecast || actual != actual ||
+        forecast > 1.0e300 || actual > 1.0e300)
+        return;
+    if (alpha < 0.0) alpha = 0.0;
+    if (alpha > 1.0) alpha = 1.0;
+    if (early_error < 0.0 || early_error != early_error) early_error = 0.0;
+    if (late_error < 0.0 || late_error != late_error) late_error = 0.0;
+    total_error = early_error + late_error;
+    early_rate = total_error > 1.0 ? early_error / total_error : 0.5;
+    late_rate = total_error > 1.0 ? late_error / total_error : 0.5;
+    target = 0.5 + 0.15 * (early_rate - late_rate);
+    if (target < 0.35) target = 0.35;
+    if (target > 0.65) target = 0.65;
+    residual = actual - forecast;
+    step = forecast * alpha * 0.10;
+    if (step < 1.0) step = 1.0;
+    bound = forecast * 0.10;
+    *offset += step * (target - (residual <= *offset ? 1.0 : 0.0));
+    if (*offset > bound) *offset = bound;
+    if (*offset < -bound) *offset = -bound;
+    if (*samples < 0xFFFFFFFFu) (*samples)++;
+}
+
 /* Platform-independent core of Logic 3's contextual online mixture.  Errors
  * are prequential EWMA absolute errors; signed and one-sided residual EWMAs
  * calibrate the asymmetric cost of a late versus early deadline.  next[] is
@@ -169,9 +201,6 @@ static __inline void WdnpGameBubbleL3ScoreRegimeLoss(
 static __inline double WdnpGameBubbleL3Blend(
     const double candidate[WDNP_GB_L3_EXPERT_COUNT],
     const double error[WDNP_GB_L3_EXPERT_COUNT],
-    const double bias[WDNP_GB_L3_EXPERT_COUNT],
-    const double early[WDNP_GB_L3_EXPERT_COUNT],
-    const double late[WDNP_GB_L3_EXPERT_COUNT],
     const uint32_t samples[WDNP_GB_L3_EXPERT_COUNT],
     const double regime_error[4][WDNP_GB_L3_EXPERT_COUNT],
     const uint32_t regime_samples[4][WDNP_GB_L3_EXPERT_COUNT],
@@ -179,8 +208,8 @@ static __inline double WdnpGameBubbleL3Blend(
     double next[WDNP_GB_L3_EXPERT_COUNT], double incumbent)
 {
     double weights[WDNP_GB_L3_EXPERT_COUNT];
-    double total = 0.0, normalized_total = 0.0, weighted = 0.0, weighted_bias = 0.0;
-    double weighted_asymmetry = 0.0, correction, bound, largest_weight = 0.0;
+    double total = 0.0, normalized_total = 0.0, weighted = 0.0;
+    double largest_weight = 0.0;
     double other_total = 0.0, excess;
     uint32_t i, valid = 0u, largest_index = WDNP_GB_L3_EXPERT_COUNT;
     if (min_us == 0u) min_us = 1u;
@@ -251,26 +280,10 @@ static __inline double WdnpGameBubbleL3Blend(
     for (i = 0u; i < WDNP_GB_L3_EXPERT_COUNT; ++i)
         normalized_total += weights[i];
     if (normalized_total <= 1.0e-300) return incumbent;
-    for (i = 0u; i < WDNP_GB_L3_EXPERT_COUNT; ++i) {
-        if (weights[i] > 0.0) {
-            double b = bias[i], a = early[i], l = late[i];
-            weighted += weights[i] * candidate[i];
-            if (b != b || b > 1.0e300 || b < -1.0e300) b = 0.0;
-            if (a != a || a < 0.0 || a > 1.0e300) a = 0.0;
-            if (l != l || l < 0.0 || l > 1.0e300) l = 0.0;
-            weighted_bias += weights[i] * b;
-            weighted_asymmetry += weights[i] * (l - a);
-        }
-    }
+    for (i = 0u; i < WDNP_GB_L3_EXPERT_COUNT; ++i)
+        if (weights[i] > 0.0) weighted += weights[i] * candidate[i];
     if (weighted != weighted || weighted <= 0.0) return incumbent;
     weighted /= normalized_total;
-    weighted_bias /= normalized_total;
-    weighted_asymmetry /= normalized_total;
-    correction = 0.05 * weighted_bias - 0.05 * weighted_asymmetry;
-    bound = weighted * 0.10;
-    if (correction > bound) correction = bound;
-    if (correction < -bound) correction = -bound;
-    weighted += correction;
     if (weighted < (double)min_us) weighted = (double)min_us;
     if (weighted > (double)max_us) weighted = (double)max_us;
     return weighted;
