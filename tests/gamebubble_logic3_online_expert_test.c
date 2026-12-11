@@ -8,10 +8,10 @@ static void test_online_loss_changes_expert_weight(void)
 {
     double c[7]={1000,2000,0,0,0,0,1500};
     double e[7]={10,1000,0,0,0,0,1000};
-    double b[7]={0}, early[7]={0}, late[7]={0}, next[7];
+    double next[7];
     uint32_t n[7]={20,20,0,0,0,0,20};
     double re[4][7]={{0}}; uint32_t rn[4][7]={{0}};
-    double p=WdnpGameBubbleL3Blend(c,e,b,early,late,n,re,rn,0,100,3000,next,1500);
+    double p=WdnpGameBubbleL3Blend(c,e,n,re,rn,0,100,3000,next,1500);
     assert(p>1000.0 && p<1500.0);
     assert(next[0]==1000.0 && next[1]==2000.0 && next[6]==1500.0);
 }
@@ -20,10 +20,10 @@ static void test_normalized_expert_weight_cap(void)
 {
     double c[7]={1000,2000,0,0,0,0,0};
     double e[7]={1,100000,0,0,0,0,0};
-    double b[7]={0}, early[7]={0}, late[7]={0}, next[7];
+    double next[7];
     uint32_t n[7]={20,20,0,0,0,0,0};
     double re[4][7]={{0}}; uint32_t rn[4][7]={{0}};
-    double p=WdnpGameBubbleL3Blend(c,e,b,early,late,n,re,rn,0,100,3000,next,1500);
+    double p=WdnpGameBubbleL3Blend(c,e,n,re,rn,0,100,3000,next,1500);
     /* A near-perfect expert may lead, but cannot own more than 70%. */
     assert(p>1250.0 && p<1350.0);
 }
@@ -32,11 +32,11 @@ static void test_context_switches_expert_preference(void)
 {
     double c[7]={0,2000,1000,0,0,0,0};
     double e[7]={0,100,100,0,0,0,0};
-    double b[7]={0}, early[7]={0}, late[7]={0}, next[7];
+    double next[7];
     uint32_t n[7]={0,20,20,0,0,0,0};
     double re[4][7]={{0}}; uint32_t rn[4][7]={{0}};
-    double stable=WdnpGameBubbleL3Blend(c,e,b,early,late,n,re,rn,0,100,3000,next,1500);
-    double burst=WdnpGameBubbleL3Blend(c,e,b,early,late,n,re,rn,1,100,3000,next,1500);
+    double stable=WdnpGameBubbleL3Blend(c,e,n,re,rn,0,100,3000,next,1500);
+    double burst=WdnpGameBubbleL3Blend(c,e,n,re,rn,1,100,3000,next,1500);
     assert(stable<1500.0); /* Long-timescale expert is favored in cadence. */
     assert(burst>1500.0);  /* Fast expert is favored in burst regime. */
 }
@@ -45,34 +45,34 @@ static void test_regime_specific_learning_overrides_context_prior(void)
 {
     double c[7]={0,2000,1000,0,0,0,0};
     double e[7]={0,100,100,0,0,0,0};
-    double b[7]={0}, early[7]={0}, late[7]={0}, next[7];
+    double next[7];
     uint32_t n[7]={0,20,20,0,0,0,0};
     double re[4][7]={{0}}; uint32_t rn[4][7]={{0}};
     re[0][1]=1.0; re[0][2]=1000.0; rn[0][1]=rn[0][2]=20;
     re[1][1]=1000.0; re[1][2]=1.0; rn[1][1]=rn[1][2]=20;
     /* In stable cadence, measured stable-regime loss outweighs the generic
      * Long-model context prior. In bursts, the learned burst losses win. */
-    assert(WdnpGameBubbleL3Blend(c,e,b,early,late,n,re,rn,0,100,3000,next,1500)>1500.0);
-    assert(WdnpGameBubbleL3Blend(c,e,b,early,late,n,re,rn,1,100,3000,next,1500)<1500.0);
+    assert(WdnpGameBubbleL3Blend(c,e,n,re,rn,0,100,3000,next,1500)>1500.0);
+    assert(WdnpGameBubbleL3Blend(c,e,n,re,rn,1,100,3000,next,1500)<1500.0);
 }
 
-static void test_asymmetric_deadline_calibration(void)
+static void test_asymmetric_deadline_quantile_calibration(void)
 {
-    double c[7]={1000,1000,0,0,0,0,0};
-    double e[7]={100,100,0,0,0,0,0};
-    double b[7]={0}, early[7]={0}, late[7]={0}, next[7];
-    uint32_t n[7]={10,10,0,0,0,0,0};
-    double re[4][7]={{0}}; uint32_t rn[4][7]={{0}};
-    double neutral, late_heavy, early_heavy;
-    neutral=WdnpGameBubbleL3Blend(c,e,b,early,late,n,re,rn,0,100,3000,next,1000);
-    late[0]=late[1]=200.0;
-    late_heavy=WdnpGameBubbleL3Blend(c,e,b,early,late,n,re,rn,0,100,3000,next,1000);
-    late[0]=late[1]=0.0;
-    early[0]=early[1]=200.0;
-    early_heavy=WdnpGameBubbleL3Blend(c,e,b,early,late,n,re,rn,0,100,3000,next,1000);
-    assert(late_heavy<neutral);
-    assert(early_heavy>neutral);
+    double late_offset=0.0, early_offset=0.0;
+    uint32_t late_samples=0u, early_samples=0u;
+    uint32_t i;
+    for(i=0u;i<10u;i++) {
+        WdnpGameBubbleL3UpdateQuantileOffset(1000.0,800.0,0.0,200.0,0.25,
+            &late_offset,&late_samples);
+        WdnpGameBubbleL3UpdateQuantileOffset(1000.0,1200.0,200.0,0.0,0.25,
+            &early_offset,&early_samples);
+    }
+    assert(late_samples==10u && early_samples==10u);
+    assert(late_offset<0.0);  /* Late forecasts move the target quantile earlier. */
+    assert(early_offset>0.0); /* Early forecasts move the target quantile later. */
+    assert(late_offset>=-100.0 && early_offset<=100.0);
 }
+
 
 static void test_regime_detection(void)
 {
@@ -126,10 +126,10 @@ static void test_invalid_candidates_and_bounds(void)
 {
     double c[7]={5000,0,0,0,0,0,0};
     double e[7]={1,0,0,0,0,0,0};
-    double b[7]={0}, early[7]={0}, late[7]={0}, next[7];
+    double next[7];
     uint32_t n[7]={5,0,0,0,0,0,0};
     double re[4][7]={{0}}; uint32_t rn[4][7]={{0}};
-    double p=WdnpGameBubbleL3Blend(c,e,b,early,late,n,re,rn,0,100,2000,next,1800);
+    double p=WdnpGameBubbleL3Blend(c,e,n,re,rn,0,100,2000,next,1800);
     assert(p==1800.0);
     assert(next[0]==0.0);
 }
@@ -140,7 +140,7 @@ int main(void)
     test_normalized_expert_weight_cap();
     test_context_switches_expert_preference();
     test_regime_specific_learning_overrides_context_prior();
-    test_asymmetric_deadline_calibration();
+    test_asymmetric_deadline_quantile_calibration();
     test_regime_detection();
     test_regime_hysteresis();
     test_regime_loss_ewma();
