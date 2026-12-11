@@ -2515,6 +2515,20 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
                     delta, dc->PredictionMinIntervalUs, dc->PredictionMaxIntervalUs);
         }
 
+        /* Mode 2 observes every TX interval, but only grants a scheduling
+         * deadline to a qualified burst or a sustained change-point event.
+         * Isolated jitter/outliers do not qualify as irregular traffic. */
+        if (gc->OutboundUseResetBasedModelLogic == 2u) {
+            if (f->TxBurstCount >= dc->BurstMinConsecutiveIntervals) {
+                f->TxShiftUpCount = f->TxShiftDownCount = 0;
+                tx_prediction_event = TRUE;
+            } else {
+                tx_prediction_event = npgb_change_point((double)delta,
+                    f->TxLevelUs, f->TxVarUs,
+                    &f->TxShiftUpCount, &f->TxShiftDownCount, dc);
+            }
+        }
+
         /* Prediction error + exactly-once armed hit/miss accounting. */
         if (f->TxNextArrivalUs != 0) {
             UINT64 ae = npgb_absdiff_u64(now_us, f->TxNextArrivalUs);
