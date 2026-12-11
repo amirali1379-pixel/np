@@ -194,6 +194,24 @@ static __inline void WdnpGameBubbleL3UpdateQuantileOffset(
     if (*samples < 0xFFFFFFFFu) (*samples)++;
 }
 
+static __inline double WdnpGameBubbleL3ApplyQuantileOffset(
+    double forecast, double offset, uint32_t min_us, uint32_t max_us)
+{
+    double limit;
+    if (min_us == 0u) min_us = 1u;
+    if (max_us < min_us) max_us = min_us;
+    if (forecast != forecast || forecast <= 0.0 || forecast > 1.0e300)
+        forecast = (double)min_us;
+    limit = forecast * 0.10;
+    if (offset != offset) offset = 0.0;
+    if (offset > limit) offset = limit;
+    if (offset < -limit) offset = -limit;
+    forecast += offset;
+    if (forecast < (double)min_us) forecast = (double)min_us;
+    if (forecast > (double)max_us) forecast = (double)max_us;
+    return forecast;
+}
+
 /* Platform-independent core of Logic 3's contextual online mixture.  Errors
  * are prequential EWMA absolute errors; signed and one-sided residual EWMAs
  * calibrate the asymmetric cost of a late versus early deadline.  next[] is
