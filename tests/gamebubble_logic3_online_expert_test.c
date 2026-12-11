@@ -35,25 +35,26 @@ static void test_context_switches_expert_preference(void)
     double next[7];
     uint32_t n[7]={0,20,20,0,0,0,0};
     double re[4][7]={{0}}; uint32_t rn[4][7]={{0}};
+    re[0][1]=1000.0; re[0][2]=1.0; rn[0][1]=rn[0][2]=20;
+    re[1][1]=1.0; re[1][2]=1000.0; rn[1][1]=rn[1][2]=20;
     double stable=WdnpGameBubbleL3Blend(c,e,n,re,rn,0,100,3000,next,1500);
     double burst=WdnpGameBubbleL3Blend(c,e,n,re,rn,1,100,3000,next,1500);
-    assert(stable<1500.0); /* Long-timescale expert is favored in cadence. */
-    assert(burst>1500.0);  /* Fast expert is favored in burst regime. */
+    assert(stable<1500.0); /* Stable-regime observations favor expert 2. */
+    assert(burst>1500.0);  /* Burst-regime observations favor expert 1. */
 }
 
-static void test_regime_specific_learning_overrides_context_prior(void)
+static void test_regime_specific_learning_overrides_global_warm_start(void)
 {
     double c[7]={0,2000,1000,0,0,0,0};
-    double e[7]={0,100,100,0,0,0,0};
+    double e[7]={0,1,1000,0,0,0,0};
     double next[7];
     uint32_t n[7]={0,20,20,0,0,0,0};
     double re[4][7]={{0}}; uint32_t rn[4][7]={{0}};
-    re[0][1]=1.0; re[0][2]=1000.0; rn[0][1]=rn[0][2]=20;
-    re[1][1]=1000.0; re[1][2]=1.0; rn[1][1]=rn[1][2]=20;
-    /* In stable cadence, measured stable-regime loss outweighs the generic
-     * Long-model context prior. In bursts, the learned burst losses win. */
-    assert(WdnpGameBubbleL3Blend(c,e,n,re,rn,0,100,3000,next,1500)>1500.0);
-    assert(WdnpGameBubbleL3Blend(c,e,n,re,rn,1,100,3000,next,1500)<1500.0);
+    re[0][1]=1000.0; re[0][2]=1.0; rn[0][1]=rn[0][2]=20;
+    /* Stable local loss reverses the global preference; burst has no local
+     * evidence and therefore falls back to the global warm-start history. */
+    assert(WdnpGameBubbleL3Blend(c,e,n,re,rn,0,100,3000,next,1500)<1500.0);
+    assert(WdnpGameBubbleL3Blend(c,e,n,re,rn,1,100,3000,next,1500)>1500.0);
 }
 
 static void test_asymmetric_deadline_quantile_calibration(void)
@@ -147,7 +148,7 @@ int main(void)
     test_online_loss_changes_expert_weight();
     test_normalized_expert_weight_cap();
     test_context_switches_expert_preference();
-    test_regime_specific_learning_overrides_context_prior();
+    test_regime_specific_learning_overrides_global_warm_start();
     test_asymmetric_deadline_quantile_calibration();
     test_quantile_offset_application_is_bounded();
     test_regime_detection();
