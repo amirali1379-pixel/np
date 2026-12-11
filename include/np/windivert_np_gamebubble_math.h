@@ -77,6 +77,55 @@ static __inline int WdnpGameBubbleShouldUseDisagreementGuard(
 
 #define WDNP_GB_L3_EXPERT_COUNT 7u
 
+static __inline uint8_t WdnpGameBubbleL3ClassifyRegime(
+    uint64_t actual_us, uint32_t burst_threshold_us,
+    uint32_t burst_count, double interval_ratio, double coefficient_variation)
+{
+    if (actual_us < (uint64_t)burst_threshold_us || burst_count > 0u)
+        return 1u; /* burst */
+    if (interval_ratio > 1.8 || interval_ratio < 0.55)
+        return 2u; /* transition */
+    if (coefficient_variation > 0.35)
+        return 3u; /* noisy */
+    return 0u;     /* stable cadence */
+}
+
+/* Update a single expert only after its forecast has been observed. */
+static __inline void WdnpGameBubbleL3ScoreResidual(
+    double forecast, double actual, double alpha,
+    double *absolute_error_ewma, double *signed_error_ewma,
+    double *early_error_ewma, double *late_error_ewma,
+    uint32_t *samples)
+{
+    double residual, absolute_error, early_error, late_error;
+    if (!absolute_error_ewma || !signed_error_ewma ||
+        !early_error_ewma || !late_error_ewma || !samples ||
+        forecast != forecast || actual != actual ||
+        forecast <= 0.0 || actual <= 0.0 ||
+        forecast > 1.0e300 || actual > 1.0e300)
+        return;
+    if (alpha < 0.0) alpha = 0.0;
+    if (alpha > 1.0) alpha = 1.0;
+    residual = actual - forecast;
+    if (residual > 10000000.0) residual = 10000000.0;
+    if (residual < -10000000.0) residual = -10000000.0;
+    absolute_error = residual < 0.0 ? -residual : residual;
+    early_error = residual > 0.0 ? residual : 0.0;
+    late_error = residual < 0.0 ? -residual : 0.0;
+    if (*samples == 0u) {
+        *absolute_error_ewma = absolute_error;
+        *signed_error_ewma = residual;
+        *early_error_ewma = early_error;
+        *late_error_ewma = late_error;
+    } else {
+        *absolute_error_ewma = (1.0-alpha)*(*absolute_error_ewma)+alpha*absolute_error;
+        *signed_error_ewma = (1.0-alpha)*(*signed_error_ewma)+alpha*residual;
+        *early_error_ewma = (1.0-alpha)*(*early_error_ewma)+alpha*early_error;
+        *late_error_ewma = (1.0-alpha)*(*late_error_ewma)+alpha*late_error;
+    }
+    if (*samples < 0xFFFFFFFFu) (*samples)++;
+}
+
 /* Platform-independent core of Logic 3's contextual online mixture.  Errors
  * are prequential EWMA absolute errors; signed and one-sided residual EWMAs
  * calibrate the asymmetric cost of a late versus early deadline.  next[] is
