@@ -420,10 +420,16 @@ static VOID npgb_l3_reset(WDNP_GB_FLOW *f, BOOL outbound)
     if(outbound) {
         f->TxL3QuantileOffsetUs=0.0; f->TxL3QuantileSamples=0;
         f->TxL3LastFinalForecastUs=0.0;
+        f->TxL3FinalAbsErrorEwmaUs=f->TxL3FinalSignedErrorEwmaUs=0.0;
+        f->TxL3FinalEarlyErrorEwmaUs=f->TxL3FinalLateErrorEwmaUs=0.0;
+        f->TxL3FinalErrorSamples=0;
         f->TxL3Regime=0; f->TxL3RegimeStreak=0;
     } else {
         f->RxL3QuantileOffsetUs=0.0; f->RxL3QuantileSamples=0;
         f->RxL3LastFinalForecastUs=0.0;
+        f->RxL3FinalAbsErrorEwmaUs=f->RxL3FinalSignedErrorEwmaUs=0.0;
+        f->RxL3FinalEarlyErrorEwmaUs=f->RxL3FinalLateErrorEwmaUs=0.0;
+        f->RxL3FinalErrorSamples=0;
         f->RxL3Regime=0; f->RxL3RegimeStreak=0;
     }
 }
@@ -495,9 +501,22 @@ static VOID npgb_l3_score(WDNP_GB_FLOW *f, BOOL outbound,
             &regime_error[regime][i],&regime_samples[regime][i]);
         forecast[i]=0.0;
     }
-    if(npgb_double_valid(final_forecast) && final_forecast>0.0)
+    if(npgb_double_valid(final_forecast) && final_forecast>0.0) {
+        if(outbound)
+            WdnpGameBubbleL3ScoreResidual(final_forecast,(double)actual_us,alpha,
+                &f->TxL3FinalAbsErrorEwmaUs,&f->TxL3FinalSignedErrorEwmaUs,
+                &f->TxL3FinalEarlyErrorEwmaUs,&f->TxL3FinalLateErrorEwmaUs,
+                &f->TxL3FinalErrorSamples);
+        else
+            WdnpGameBubbleL3ScoreResidual(final_forecast,(double)actual_us,alpha,
+                &f->RxL3FinalAbsErrorEwmaUs,&f->RxL3FinalSignedErrorEwmaUs,
+                &f->RxL3FinalEarlyErrorEwmaUs,&f->RxL3FinalLateErrorEwmaUs,
+                &f->RxL3FinalErrorSamples);
         WdnpGameBubbleL3UpdateQuantileOffset(final_forecast,(double)actual_us,
-            early[6],late[6],alpha,quantile_offset,quantile_samples);
+            outbound?f->TxL3FinalEarlyErrorEwmaUs:f->RxL3FinalEarlyErrorEwmaUs,
+            outbound?f->TxL3FinalLateErrorEwmaUs:f->RxL3FinalLateErrorEwmaUs,
+            alpha,quantile_offset,quantile_samples);
+    }
     if(outbound) f->TxL3LastFinalForecastUs=0.0;
     else f->RxL3LastFinalForecastUs=0.0;
 }
