@@ -438,13 +438,8 @@ static UINT8 npgb_l3_regime(WDNP_GB_FLOW *f, BOOL outbound,
     streak=outbound?f->TxL3RegimeStreak:f->RxL3RegimeStreak;
     cv=(level>1.0 && variance>0.0)?sqrt(variance)/level:0.0;
     ratio=(level>1.0)?(double)actual_us/level:1.0;
-    if(actual_us<(UINT64)burst_threshold_us || burst_count>0u)
-        candidate=1u;
-    else if(ratio>1.8 || ratio<0.55)
-        candidate=2u;
-    else if(cv>0.35)
-        candidate=3u;
-    else candidate=0u;
+    candidate=WdnpGameBubbleL3ClassifyRegime(
+        actual_us,burst_threshold_us,burst_count,ratio,cv);
     if(candidate==old_regime) streak=0u;
     else if(streak<2u) streak++;
     if(streak>=2u) { old_regime=candidate; streak=0u; }
@@ -459,10 +454,10 @@ static VOID npgb_l3_score(WDNP_GB_FLOW *f, BOOL outbound,
     double *forecast, *error, *bias, *early, *late;
     UINT32 *samples, i;
     UINT8 regime;
-    const double alpha=0.20, max_error=10000000.0;
+    double alpha, max_error=10000000.0;
     if(!f || actual_us==0) return;
     regime=npgb_l3_regime(f,outbound,actual_us,burst_threshold_us);
-    (void)regime;
+    alpha=(regime==1u || regime==2u)?0.35:(regime==3u?0.25:0.15);
     forecast=outbound?f->TxL3ForecastUs:f->RxL3ForecastUs;
     error=outbound?f->TxL3ErrorEwmaUs:f->RxL3ErrorEwmaUs;
     bias=outbound?f->TxL3SignedErrorEwmaUs:f->RxL3SignedErrorEwmaUs;
@@ -470,25 +465,9 @@ static VOID npgb_l3_score(WDNP_GB_FLOW *f, BOOL outbound,
     late=outbound?f->TxL3LateErrorEwmaUs:f->RxL3LateErrorEwmaUs;
     samples=outbound?f->TxL3ExpertSamples:f->RxL3ExpertSamples;
     for(i=0;i<NPGB_L3_EXPERTS;i++) {
-        double signed_error, absolute_error, one_sided;
         if(!npgb_double_valid(forecast[i]) || forecast[i]<=0.0) continue;
-        signed_error=(double)actual_us-forecast[i];
-        if(signed_error>max_error) signed_error=max_error;
-        if(signed_error< -max_error) signed_error= -max_error;
-        absolute_error=fabs(signed_error);
-        if(samples[i]==0u) {
-            error[i]=absolute_error; bias[i]=signed_error;
-            early[i]=signed_error>0.0?signed_error:0.0;
-            late[i]=signed_error<0.0?-signed_error:0.0;
-        } else {
-            error[i]=(1.0-alpha)*error[i]+alpha*absolute_error;
-            bias[i]=(1.0-alpha)*bias[i]+alpha*signed_error;
-            one_sided=signed_error>0.0?signed_error:0.0;
-            early[i]=(1.0-alpha)*early[i]+alpha*one_sided;
-            one_sided=signed_error<0.0?-signed_error:0.0;
-            late[i]=(1.0-alpha)*late[i]+alpha*one_sided;
-        }
-        if(samples[i]<0xFFFFFFFFu) samples[i]++;
+        WdnpGameBubbleL3ScoreResidual(forecast[i],(double)actual_us,alpha,
+            &error[i],&bias[i],&early[i],&late[i],&samples[i]);
         forecast[i]=0.0;
     }
 }
