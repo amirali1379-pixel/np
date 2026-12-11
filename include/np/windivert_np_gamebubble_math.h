@@ -127,6 +127,26 @@ static __inline void WdnpGameBubbleL3ScoreResidual(
     if (*samples < 0xFFFFFFFFu) (*samples)++;
 }
 
+static __inline void WdnpGameBubbleL3ScoreRegimeLoss(
+    double forecast, double actual, double alpha,
+    double *error_ewma, uint32_t *samples)
+{
+    double residual, absolute_error;
+    if (!error_ewma || !samples || forecast != forecast || actual != actual ||
+        forecast <= 0.0 || actual <= 0.0 ||
+        forecast > 1.0e300 || actual > 1.0e300)
+        return;
+    if (alpha < 0.0) alpha = 0.0;
+    if (alpha > 1.0) alpha = 1.0;
+    residual = actual - forecast;
+    if (residual > 10000000.0) residual = 10000000.0;
+    if (residual < -10000000.0) residual = -10000000.0;
+    absolute_error = residual < 0.0 ? -residual : residual;
+    if (*samples == 0u) *error_ewma = absolute_error;
+    else *error_ewma = (1.0-alpha)*(*error_ewma)+alpha*absolute_error;
+    if (*samples < 0xFFFFFFFFu) (*samples)++;
+}
+
 /* Platform-independent core of Logic 3's contextual online mixture.  Errors
  * are prequential EWMA absolute errors; signed and one-sided residual EWMAs
  * calibrate the asymmetric cost of a late versus early deadline.  next[] is
@@ -138,6 +158,8 @@ static __inline double WdnpGameBubbleL3Blend(
     const double early[WDNP_GB_L3_EXPERT_COUNT],
     const double late[WDNP_GB_L3_EXPERT_COUNT],
     const uint32_t samples[WDNP_GB_L3_EXPERT_COUNT],
+    const double regime_error[4][WDNP_GB_L3_EXPERT_COUNT],
+    const uint32_t regime_samples[4][WDNP_GB_L3_EXPERT_COUNT],
     uint8_t regime, uint32_t min_us, uint32_t max_us,
     double next[WDNP_GB_L3_EXPERT_COUNT], double incumbent)
 {
@@ -150,6 +172,11 @@ static __inline double WdnpGameBubbleL3Blend(
     if (max_us < min_us) max_us = min_us;
     for (i = 0u; i < WDNP_GB_L3_EXPERT_COUNT; ++i) {
         double e, reliability, context = 1.0;
+        uint32_t evidence = samples[i];
+        if (regime < 4u && regime_samples[regime][i] >= 3u) {
+            e = regime_error[regime][i];
+            evidence = regime_samples[regime][i];
+        } else e = error[i];
         next[i] = 0.0;
         if (candidate[i] != candidate[i] ||
             candidate[i] < (double)min_us ||
@@ -159,8 +186,7 @@ static __inline double WdnpGameBubbleL3Blend(
             continue;
         }
         next[i] = candidate[i];
-        e = error[i];
-        if (samples[i] < 3u || e != e || e < 1.0 || e > 1.0e300)
+        if (evidence < 3u || e != e || e < 1.0 || e > 1.0e300)
             reliability = 1.0;
         else
             reliability = 1.0 / (e + (double)min_us * 0.05 + 1.0);
