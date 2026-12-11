@@ -23,7 +23,7 @@ static void test_normalized_expert_weight_cap(void)
     double b[7]={0}, early[7]={0}, late[7]={0}, next[7];
     uint32_t n[7]={20,20,0,0,0,0,0};
     double re[4][7]={{0}}; uint32_t rn[4][7]={{0}};
-    double p=WdnpGameBubbleL3Blend(c,e,b,early,late,n,0,100,3000,next,1500);
+    double p=WdnpGameBubbleL3Blend(c,e,b,early,late,n,re,rn,0,100,3000,next,1500);
     /* A near-perfect expert may lead, but cannot own more than 70%. */
     assert(p>1250.0 && p<1350.0);
 }
@@ -35,8 +35,8 @@ static void test_context_switches_expert_preference(void)
     double b[7]={0}, early[7]={0}, late[7]={0}, next[7];
     uint32_t n[7]={0,20,20,0,0,0,0};
     double re[4][7]={{0}}; uint32_t rn[4][7]={{0}};
-    double stable=WdnpGameBubbleL3Blend(c,e,b,early,late,n,0,100,3000,next,1500);
-    double burst=WdnpGameBubbleL3Blend(c,e,b,early,late,n,1,100,3000,next,1500);
+    double stable=WdnpGameBubbleL3Blend(c,e,b,early,late,n,re,rn,0,100,3000,next,1500);
+    double burst=WdnpGameBubbleL3Blend(c,e,b,early,late,n,re,rn,1,100,3000,next,1500);
     assert(stable<1500.0); /* Long-timescale expert is favored in cadence. */
     assert(burst>1500.0);  /* Fast expert is favored in burst regime. */
 }
@@ -64,12 +64,12 @@ static void test_asymmetric_deadline_calibration(void)
     uint32_t n[7]={10,10,0,0,0,0,0};
     double re[4][7]={{0}}; uint32_t rn[4][7]={{0}};
     double neutral, late_heavy, early_heavy;
-    neutral=WdnpGameBubbleL3Blend(c,e,b,early,late,n,0,100,3000,next,1000);
+    neutral=WdnpGameBubbleL3Blend(c,e,b,early,late,n,re,rn,0,100,3000,next,1000);
     late[0]=late[1]=200.0;
-    late_heavy=WdnpGameBubbleL3Blend(c,e,b,early,late,n,0,100,3000,next,1000);
+    late_heavy=WdnpGameBubbleL3Blend(c,e,b,early,late,n,re,rn,0,100,3000,next,1000);
     late[0]=late[1]=0.0;
     early[0]=early[1]=200.0;
-    early_heavy=WdnpGameBubbleL3Blend(c,e,b,early,late,n,0,100,3000,next,1000);
+    early_heavy=WdnpGameBubbleL3Blend(c,e,b,early,late,n,re,rn,0,100,3000,next,1000);
     assert(late_heavy<neutral);
     assert(early_heavy>neutral);
 }
@@ -105,7 +105,7 @@ static void test_invalid_candidates_and_bounds(void)
     double b[7]={0}, early[7]={0}, late[7]={0}, next[7];
     uint32_t n[7]={5,0,0,0,0,0,0};
     double re[4][7]={{0}}; uint32_t rn[4][7]={{0}};
-    double p=WdnpGameBubbleL3Blend(c,e,b,early,late,n,0,100,2000,next,1800);
+    double p=WdnpGameBubbleL3Blend(c,e,b,early,late,n,re,rn,0,100,2000,next,1800);
     assert(p==1800.0);
     assert(next[0]==0.0);
 }
