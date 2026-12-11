@@ -31,9 +31,9 @@ The expert vector is fixed-size and contains:
 
 ### 1. Prequential online learning
 
-Each expert has independent per-direction state for absolute error, signed error, early residual, late residual and sample count. The error state is updated only when the next real arrival supplies the outcome for the previous forecast. Loss is an EWMA; its adaptation rate increases during burst/transition regimes and decreases during stable cadence.
+Each expert has independent per-direction global state for absolute error, signed error, early residual, late residual and sample count, plus a separate absolute-loss EWMA and sample count for each of the four regimes. The error state is updated only when the next real arrival supplies the outcome for the previous forecast. The active regime's own loss takes precedence once it has enough evidence; otherwise the global loss provides a warm-start prior. Loss is an EWMA; its adaptation rate increases during burst/transition regimes and decreases during stable cadence.
 
-The mixture weights are derived from observed loss, with a context multiplier and a per-expert normalized weight cap. Invalid or unavailable experts are excluded. When fewer than two experts have usable forecasts, Logic 3 falls back to the incumbent forecast rather than inventing a blend.
+The mixture weights are derived from observed regime-specific loss (falling back to global loss during warm-up), with a context multiplier and a true 70% final normalized share cap; excess weight is redistributed across the other available experts. Invalid or unavailable experts are excluded. When fewer than two experts have usable forecasts, Logic 3 falls back to the incumbent forecast rather than inventing a blend.
 
 ### 2. Context-aware regime detection
 
@@ -69,7 +69,7 @@ tests/gamebubble_logic3_online_expert_test.c covers the platform-independent pro
 - stable versus burst context changing expert preference;
 - asymmetric late/early deadline calibration;
 - regime classification;
-- prequential residual EWMA updates;
+- prequential global and regime-specific residual EWMA updates;
 - invalid-candidate fallback and prediction bounds.
 
 Run both the existing idle/reseed tests and the new Logic 3 tests from a Visual Studio Developer PowerShell:
