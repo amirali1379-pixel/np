@@ -15,6 +15,17 @@ static void test_online_loss_changes_expert_weight(void)
     assert(next[0]==1000.0 && next[1]==2000.0 && next[6]==1500.0);
 }
 
+static void test_normalized_expert_weight_cap(void)
+{
+    double c[7]={1000,2000,0,0,0,0,0};
+    double e[7]={1,100000,0,0,0,0,0};
+    double b[7]={0}, early[7]={0}, late[7]={0}, next[7];
+    uint32_t n[7]={20,20,0,0,0,0,0};
+    double p=WdnpGameBubbleL3Blend(c,e,b,early,late,n,0,100,3000,next,1500);
+    /* A near-perfect expert may lead, but cannot own more than 70%. */
+    assert(p>1250.0 && p<1350.0);
+}
+
 static void test_context_switches_expert_preference(void)
 {
     double c[7]={0,2000,1000,0,0,0,0};
@@ -82,6 +93,7 @@ static void test_invalid_candidates_and_bounds(void)
 int main(void)
 {
     test_online_loss_changes_expert_weight();
+    test_normalized_expert_weight_cap();
     test_context_switches_expert_preference();
     test_asymmetric_deadline_calibration();
     test_regime_detection();
