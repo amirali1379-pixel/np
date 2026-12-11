@@ -552,8 +552,7 @@ static double npgb_l3_predict(WDNP_GB_FLOW *f, BOOL outbound,
     regime_error=outbound?f->TxL3RegimeErrorEwmaUs:f->RxL3RegimeErrorEwmaUs;
     regime_samples=outbound?f->TxL3RegimeExpertSamples:f->RxL3RegimeExpertSamples;
     result=WdnpGameBubbleL3Blend(candidates,error,samples,
-        (const double (*)[NPGB_L3_EXPERTS])regime_error,
-        (const UINT32 (*)[NPGB_L3_EXPERTS])regime_samples,
+        &regime_error[0][0], &regime_samples[0][0],
         regime,min_us,max_us,forecast,incumbent);
     offset=outbound?f->TxL3QuantileOffsetUs:f->RxL3QuantileOffsetUs;
     result=WdnpGameBubbleL3ApplyQuantileOffset(result,offset,min_us,max_us);
