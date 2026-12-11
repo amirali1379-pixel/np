@@ -231,8 +231,8 @@ static __inline double WdnpGameBubbleL3Blend(
     const double candidate[WDNP_GB_L3_EXPERT_COUNT],
     const double error[WDNP_GB_L3_EXPERT_COUNT],
     const uint32_t samples[WDNP_GB_L3_EXPERT_COUNT],
-    const double regime_error[4][WDNP_GB_L3_EXPERT_COUNT],
-    const uint32_t regime_samples[4][WDNP_GB_L3_EXPERT_COUNT],
+    const double *regime_error,
+    const uint32_t *regime_samples,
     uint8_t regime, uint32_t min_us, uint32_t max_us,
     double next[WDNP_GB_L3_EXPERT_COUNT], double incumbent)
 {
@@ -248,8 +248,8 @@ static __inline double WdnpGameBubbleL3Blend(
         uint32_t evidence = samples[i];
         /* The active regime's own prequential loss is authoritative after
          * three observations; global loss is only the warm-start prior. */
-        if (regime < 4u && regime_samples[regime][i] >= 3u) {
-            e = regime_error[regime][i];
+        if (regime < 4u && regime_samples[regime * WDNP_GB_L3_EXPERT_COUNT + i] >= 3u) {
+            e = regime_error[regime * WDNP_GB_L3_EXPERT_COUNT + i];
             evidence = regime_samples[regime][i];
         } else e = error[i];
         next[i] = 0.0;
