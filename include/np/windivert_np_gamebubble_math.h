@@ -113,15 +113,13 @@ static __inline uint8_t WdnpGameBubbleL3AdvanceRegime(
 }
 
 /* Update a single expert only after its forecast has been observed. */
-static __inline void WdnpGameBubbleL3ScoreResidual(
+static __inline void WdnpGameBubbleL3ScoreMissDirection(
     double forecast, double actual, double alpha,
-    double *absolute_error_ewma, double *signed_error_ewma,
-    double *early_error_ewma, double *late_error_ewma,
+    double *early_miss_rate, double *late_miss_rate,
     uint32_t *samples)
 {
-    double residual, absolute_error, early_error, late_error;
-    if (!absolute_error_ewma || !signed_error_ewma ||
-        !early_error_ewma || !late_error_ewma || !samples ||
+    double residual, early_miss, late_miss;
+    if (!early_miss_rate || !late_miss_rate || !samples ||
         forecast != forecast || actual != actual ||
         forecast <= 0.0 || actual <= 0.0 ||
         forecast > 1.0e300 || actual > 1.0e300)
@@ -129,21 +127,14 @@ static __inline void WdnpGameBubbleL3ScoreResidual(
     if (alpha != alpha || alpha < 0.0) alpha = 0.0;
     if (alpha > 1.0) alpha = 1.0;
     residual = actual - forecast;
-    if (residual > 10000000.0) residual = 10000000.0;
-    if (residual < -10000000.0) residual = -10000000.0;
-    absolute_error = residual < 0.0 ? -residual : residual;
-    early_error = residual > 0.0 ? residual : 0.0;
-    late_error = residual < 0.0 ? -residual : 0.0;
+    early_miss = residual > 0.0 ? 1.0 : 0.0;
+    late_miss = residual < 0.0 ? 1.0 : 0.0;
     if (*samples == 0u) {
-        *absolute_error_ewma = absolute_error;
-        *signed_error_ewma = residual;
-        *early_error_ewma = early_error;
-        *late_error_ewma = late_error;
+        *early_miss_rate = early_miss;
+        *late_miss_rate = late_miss;
     } else {
-        *absolute_error_ewma = (1.0-alpha)*(*absolute_error_ewma)+alpha*absolute_error;
-        *signed_error_ewma = (1.0-alpha)*(*signed_error_ewma)+alpha*residual;
-        *early_error_ewma = (1.0-alpha)*(*early_error_ewma)+alpha*early_error;
-        *late_error_ewma = (1.0-alpha)*(*late_error_ewma)+alpha*late_error;
+        *early_miss_rate = (1.0-alpha)*(*early_miss_rate)+alpha*early_miss;
+        *late_miss_rate = (1.0-alpha)*(*late_miss_rate)+alpha*late_miss;
     }
     if (*samples < 0xFFFFFFFFu) (*samples)++;
 }
@@ -185,24 +176,25 @@ static __inline void WdnpGameBubbleL3UpdateQuantileOffset(
     double forecast, double actual, double early_error, double late_error,
     double alpha, double *offset, uint32_t *samples)
 {
-    double total_error, early_rate, late_rate, target, residual, step, bound;
+    double total_rate, early_rate, late_rate, target, residual, step, bound, warmup;
     if (!offset || !samples || forecast <= 0.0 || actual <= 0.0 ||
         forecast != forecast || actual != actual ||
         forecast > 1.0e300 || actual > 1.0e300)
         return;
     if (alpha != alpha || alpha < 0.0) alpha = 0.0;
     if (alpha > 1.0) alpha = 1.0;
-    if (early_error < 0.0 || early_error != early_error || early_error > 1.0e300) early_error = 0.0;
-    if (late_error < 0.0 || late_error != late_error || late_error > 1.0e300) late_error = 0.0;
+    if (early_error < 0.0 || early_error != early_error || early_error > 1.0) early_error = 0.0;
+    if (late_error < 0.0 || late_error != late_error || late_error > 1.0) late_error = 0.0;
     if (*offset != *offset || *offset > 1.0e300 || *offset < -1.0e300) *offset = 0.0;
-    total_error = early_error + late_error;
-    early_rate = total_error > 1.0 ? early_error / total_error : 0.5;
-    late_rate = total_error > 1.0 ? late_error / total_error : 0.5;
+    total_rate = early_error + late_error;
+    early_rate = total_rate > 0.0 ? early_error / total_rate : 0.5;
+    late_rate = total_rate > 0.0 ? late_error / total_rate : 0.5;
     target = 0.5 + 0.15 * (early_rate - late_rate);
     if (target < 0.35) target = 0.35;
     if (target > 0.65) target = 0.65;
     residual = actual - forecast;
-    step = forecast * alpha * 0.10;
+    warmup = *samples < 4u ? ((double)(*samples + 1u) / 4.0) : 1.0;
+    step = forecast * alpha * 0.10 * warmup;
     if (step < 1.0) step = 1.0;
     bound = forecast * 0.10;
     *offset += step * (target - (residual <= *offset ? 1.0 : 0.0));
