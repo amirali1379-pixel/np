@@ -101,6 +101,17 @@ static void test_regime_detection(void)
     assert(WdnpGameBubbleL3ClassifyRegime(1000,1000,0,0.0,500.0,0.1,0.25)==0u);
 }
 
+static void test_forecasts_are_scored_in_their_issue_regime(void)
+{
+    /* The next packet may be in a different regime; it must not relabel the
+     * prediction that was issued under the previous regime. */
+    assert(WdnpGameBubbleL3ScoringRegime(0u)==0u);
+    assert(WdnpGameBubbleL3ScoringRegime(1u)==1u);
+    assert(WdnpGameBubbleL3ScoringRegime(2u)==2u);
+    assert(WdnpGameBubbleL3ScoringRegime(3u)==3u);
+    assert(WdnpGameBubbleL3ScoringRegime(4u)==0u);
+}
+
 static void test_regime_hysteresis(void)
 {
     uint32_t streak=0u;
@@ -164,6 +175,7 @@ int main(void)
     test_pending_forecasts_are_discarded_when_logic3_is_inactive();
     test_regime_detection();
     test_regime_hysteresis();
+    test_forecasts_are_scored_in_their_issue_regime();
     test_regime_loss_ewma();
     test_prequential_residual_learning();
     test_invalid_candidates_and_bounds();
