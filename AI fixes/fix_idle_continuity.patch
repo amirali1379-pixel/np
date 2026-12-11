@@ -1,0 +1,69 @@
+diff --git a/np-c/windivert_np_gamebubble.c b/np-c/windivert_np_gamebubble.c
+index c1cb5d9..239fcbc 100644
+--- a/np-c/windivert_np_gamebubble.c
++++ b/np-c/windivert_np_gamebubble.c
+@@ -2500,6 +2500,15 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
+         else f->TxBurstCount = 0;
+ 
+         if (idle_gap) {
++            /* Reset-based semantics: the idle observation is not cadence and
++             * must not be learned as one, so the predictor state is fully
++             * rebased here. But an idle gap must not orphan the published
++             * scheduling deadline: the reader spin-poll would fall back to
++             * long event waits exactly when the next burst (peek) starts.
++             * Mirror the legacy Pre64641ad path: reseed from the bounded
++             * observed gap and let this packet produce a fresh forecast and
++             * a republished deadline below, instead of returning with the
++             * caches zeroed. */
+             f->TxLevelUs = f->TxTrendUs = f->TxVarUs = 0.0;
+             f->TxSamples = 0;
+             f->TxPredErrors = 0;
+@@ -2527,10 +2536,12 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
+             if (do_robust) npgb_robust_reset(TRUE, f, TRUE);
+             f->TxPredErrEwmaUs = 0.0;
+             f->TxArmed = FALSE;
++            if (dc->IdleReseedBound && dc->PredictionMaxIntervalUs != 0 &&
++                dc->PredictionMaxIntervalUs >= dc->PredictionMinIntervalUs)
++                model_delta = WdnpGameBubbleBoundIdleReseedInterval(
++                    delta, dc->PredictionMinIntervalUs, dc->PredictionMaxIntervalUs);
+             npgb_recompute_deadline_caches_locked(gb);
+             npgb_update_error_contribution_locked(gb, f, TRUE);
+-            LeaveCriticalSection(&gb->Lock);
+-            return;
+         }
+ 
+         /* Mode 2 observes every TX interval, but only grants a scheduling
+@@ -2581,7 +2592,14 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
+ 
+         {
+             BOOL tx_change_point = FALSE;
+-            if (f->TxBurstCount < dc->BurstMinConsecutiveIntervals) {
++            /* An idle gap is a regime change by definition; the Pre64641ad
++             * path treats it as one. Rebasing through this branch also makes
++             * the reseed below use the bounded model_delta instead of the
++             * raw idle gap. Burst suppression applies only to live traffic. */
++            if (idle_gap) {
++                tx_change_point = TRUE;
++                f->TxShiftUpCount = f->TxShiftDownCount = 0;
++            } else if (f->TxBurstCount < dc->BurstMinConsecutiveIntervals) {
+                 tx_change_point = npgb_change_point((double)delta,
+                     f->TxLevelUs, f->TxVarUs,
+                     &f->TxShiftUpCount, &f->TxShiftDownCount, dc);
+@@ -2595,13 +2613,13 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
+                     f->TxRecoverySamples = 0;
+                 }
+                 /* Rebase predictor state only; diagnostics and burst history remain. */
+-                f->TxLevelUs = (double)delta;
++                f->TxLevelUs = (double)model_delta;
+                 f->TxTrendUs = f->TxVarUs = 0.0;
+                 f->TxSamples = 0;
+-                f->TxFastLevelUs = (double)delta;
++                f->TxFastLevelUs = (double)model_delta;
+                 f->TxFastSamples = 0;
+-                f->TxHoltPredIntervalUs = f->TxFastPredIntervalUs = (double)delta;
+-                f->TxEnsemblePredIntervalUs = (double)delta;
++                f->TxHoltPredIntervalUs = f->TxFastPredIntervalUs = (double)model_delta;
++                f->TxEnsemblePredIntervalUs = (double)model_delta;
+                 f->TxHoltPredErrEwmaUs = f->TxFastPredErrEwmaUs = 0.0;
+                 f->TxHoltErrSamples = f->TxFastErrSamples = 0;
+                 /* Old-regime calibration must not bias the new ensemble. */
