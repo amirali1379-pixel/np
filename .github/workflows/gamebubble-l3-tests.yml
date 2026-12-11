@@ -1,0 +1,42 @@
+name: GameBubble Logic 3 tests
+
+on:
+  pull_request:
+    paths:
+      - "include/np/windivert_np_gamebubble_math.h"
+      - "np-c/windivert_np_gamebubble.c"
+      - "np-c/windivert_np_gamebubble.h"
+      - "tests/**"
+      - ".github/workflows/gamebubble-l3-tests.yml"
+  push:
+    branches:
+      - "feat/gamebubble-hybrid-logic3"
+    paths:
+      - "include/np/windivert_np_gamebubble_math.h"
+      - "np-c/windivert_np_gamebubble.c"
+      - "np-c/windivert_np_gamebubble.h"
+      - "tests/**"
+      - ".github/workflows/gamebubble-l3-tests.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  portable-math:
+    name: Portable Logic 3 math tests (GCC)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile Logic 3 tests with strict warnings
+        run: gcc -std=c11 -O2 -Wall -Wextra -Werror -pedantic tests/gamebubble_logic3_online_expert_test.c -o gamebubble_logic3_online_expert_test
+      - name: Run Logic 3 tests
+        run: ./gamebubble_logic3_online_expert_test
+
+  msvc-regressions:
+    name: GameBubble regressions (MSVC)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run idle/reseed and Logic 3 tests
+        shell: pwsh
+        run: .\tests\run_gamebubble_idle_reseed_tests.ps1
