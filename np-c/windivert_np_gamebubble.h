@@ -147,6 +147,7 @@ typedef struct {
     UINT32        TxL3FinalErrorSamples, RxL3FinalErrorSamples;
     UINT32        TxL3QuantileSamples, RxL3QuantileSamples;
     UINT8         TxL3Regime, RxL3Regime;
+    UINT8         TxL3PendingRegime, RxL3PendingRegime;
     UINT32        TxL3RegimeStreak, RxL3RegimeStreak;
 
     /* Optional Bayesian hit/trial counters, isolated by model and direction. */
