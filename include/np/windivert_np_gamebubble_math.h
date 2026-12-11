@@ -266,7 +266,7 @@ static __inline double WdnpGameBubbleL3Blend(
     weighted /= normalized_total;
     weighted_bias /= normalized_total;
     weighted_asymmetry /= normalized_total;
-    correction = 0.10 * weighted_bias - 0.10 * weighted_asymmetry;
+    correction = 0.05 * weighted_bias - 0.05 * weighted_asymmetry;
     bound = weighted * 0.10;
     if (correction > bound) correction = bound;
     if (correction < -bound) correction = -bound;
