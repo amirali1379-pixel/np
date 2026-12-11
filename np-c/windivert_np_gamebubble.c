@@ -423,7 +423,7 @@ static VOID npgb_l3_reset(WDNP_GB_FLOW *f, BOOL outbound)
         f->TxL3FinalAbsErrorEwmaUs=f->TxL3FinalSignedErrorEwmaUs=0.0;
         f->TxL3FinalEarlyErrorEwmaUs=f->TxL3FinalLateErrorEwmaUs=0.0;
         f->TxL3FinalErrorSamples=0;
-        f->TxL3Regime=0; f->TxL3RegimeStreak=0;
+        f->TxL3Regime=0; f->TxL3RegimeStreak=0; f->TxL3PendingRegime=0;
     } else {
         f->RxL3QuantileOffsetUs=0.0; f->RxL3QuantileSamples=0;
         f->RxL3LastFinalForecastUs=0.0;
@@ -474,6 +474,8 @@ static VOID npgb_l3_discard_pending(WDNP_GB_FLOW *f, BOOL outbound)
     WdnpGameBubbleL3ClearPending(
         outbound ? f->TxL3ForecastUs : f->RxL3ForecastUs,
         outbound ? &f->TxL3LastFinalForecastUs : &f->RxL3LastFinalForecastUs);
+    if (outbound) f->TxL3PendingRegime=0;
+    else f->RxL3PendingRegime=0;
 }
 
 static VOID npgb_l3_score(WDNP_GB_FLOW *f, BOOL outbound,
@@ -488,7 +490,10 @@ static VOID npgb_l3_score(WDNP_GB_FLOW *f, BOOL outbound,
     UINT8 regime;
     double alpha;
     if(!f || actual_us==0) return;
-    regime=npgb_l3_regime(f,outbound,actual_us,dc);
+    /* Score against the context in which the forecast was issued. The
+     * current packet's regime is classified only after that score. */
+    regime=outbound?f->TxL3PendingRegime:f->RxL3PendingRegime;
+    if(regime>=4u) regime=0u;
     alpha=(regime==1u || regime==2u)?0.35:(regime==3u?0.25:0.15);
     forecast=outbound?f->TxL3ForecastUs:f->RxL3ForecastUs;
     error=outbound?f->TxL3ErrorEwmaUs:f->RxL3ErrorEwmaUs;
@@ -527,6 +532,8 @@ static VOID npgb_l3_score(WDNP_GB_FLOW *f, BOOL outbound,
     }
     if(outbound) f->TxL3LastFinalForecastUs=0.0;
     else f->RxL3LastFinalForecastUs=0.0;
+    /* Prepare the context for the next forecast, after scoring the old one. */
+    (void)npgb_l3_regime(f,outbound,actual_us,dc);
 }
 
 /* Contextual inverse-loss weighting with a loss floor and a per-expert cap.
@@ -556,8 +563,13 @@ static double npgb_l3_predict(WDNP_GB_FLOW *f, BOOL outbound,
         regime,min_us,max_us,forecast,incumbent);
     offset=outbound?f->TxL3QuantileOffsetUs:f->RxL3QuantileOffsetUs;
     result=WdnpGameBubbleL3ApplyQuantileOffset(result,offset,min_us,max_us);
-    if(outbound) f->TxL3LastFinalForecastUs=result;
-    else f->RxL3LastFinalForecastUs=result;
+    if(outbound) {
+        f->TxL3LastFinalForecastUs=result;
+        f->TxL3PendingRegime=regime;
+    } else {
+        f->RxL3LastFinalForecastUs=result;
+        f->RxL3PendingRegime=regime;
+    }
     return result;
 }
 
