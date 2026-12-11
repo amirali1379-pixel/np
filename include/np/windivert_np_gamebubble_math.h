@@ -80,13 +80,15 @@ static __inline int WdnpGameBubbleShouldUseDisagreementGuard(
 
 static __inline uint8_t WdnpGameBubbleL3ClassifyRegime(
     uint64_t actual_us, uint32_t burst_threshold_us,
-    uint32_t burst_count, double interval_ratio, double coefficient_variation)
+    uint32_t burst_count, double deviation_us,
+    double transition_threshold_us, double coefficient_variation,
+    double noisy_threshold)
 {
     if (actual_us < (uint64_t)burst_threshold_us || burst_count > 0u)
         return 1u; /* burst */
-    if (interval_ratio > 1.8 || interval_ratio < 0.55)
+    if (deviation_us > transition_threshold_us)
         return 2u; /* transition */
-    if (coefficient_variation > 0.35)
+    if (coefficient_variation > noisy_threshold)
         return 3u; /* noisy */
     return 0u;     /* stable cadence */
 }
