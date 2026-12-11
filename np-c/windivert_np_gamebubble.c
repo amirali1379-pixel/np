@@ -417,8 +417,13 @@ static VOID npgb_l3_reset(WDNP_GB_FLOW *f, BOOL outbound)
     for(r=0;r<4u;r++) for(i=0;i<NPGB_L3_EXPERTS;i++) {
         regime_error[r][i]=0.0; regime_samples[r][i]=0;
     }
-    if(outbound) { f->TxL3Regime=0; f->TxL3RegimeStreak=0; }
-    else { f->RxL3Regime=0; f->RxL3RegimeStreak=0; }
+    if(outbound) {
+        f->TxL3QuantileOffsetUs=0.0; f->TxL3QuantileSamples=0;
+        f->TxL3Regime=0; f->TxL3RegimeStreak=0;
+    } else {
+        f->RxL3QuantileOffsetUs=0.0; f->RxL3QuantileSamples=0;
+        f->RxL3Regime=0; f->RxL3RegimeStreak=0;
+    }
 }
 
 /* Regime labels: 0 cadence, 1 burst, 2 transition, 3 noisy.  Two
@@ -459,6 +464,8 @@ static VOID npgb_l3_score(WDNP_GB_FLOW *f, BOOL outbound,
                            UINT64 actual_us, const NPGB_DIRECTION_CFG *dc)
 {
     double *forecast, *error, *bias, *early, *late;
+    double final_forecast, *quantile_offset;
+    UINT32 *quantile_samples;
     double (*regime_error)[NPGB_L3_EXPERTS];
     UINT32 *samples, (*regime_samples)[NPGB_L3_EXPERTS];
     UINT32 i;
@@ -473,6 +480,9 @@ static VOID npgb_l3_score(WDNP_GB_FLOW *f, BOOL outbound,
     early=outbound?f->TxL3EarlyErrorEwmaUs:f->RxL3EarlyErrorEwmaUs;
     late=outbound?f->TxL3LateErrorEwmaUs:f->RxL3LateErrorEwmaUs;
     samples=outbound?f->TxL3ExpertSamples:f->RxL3ExpertSamples;
+    final_forecast=forecast[6];
+    quantile_offset=outbound?&f->TxL3QuantileOffsetUs:&f->RxL3QuantileOffsetUs;
+    quantile_samples=outbound?&f->TxL3QuantileSamples:&f->RxL3QuantileSamples;
     regime_error=outbound?f->TxL3RegimeErrorEwmaUs:f->RxL3RegimeErrorEwmaUs;
     regime_samples=outbound?f->TxL3RegimeExpertSamples:f->RxL3RegimeExpertSamples;
     for(i=0;i<NPGB_L3_EXPERTS;i++) {
@@ -483,6 +493,9 @@ static VOID npgb_l3_score(WDNP_GB_FLOW *f, BOOL outbound,
             &regime_error[regime][i],&regime_samples[regime][i]);
         forecast[i]=0.0;
     }
+    if(npgb_double_valid(final_forecast) && final_forecast>0.0)
+        WdnpGameBubbleL3UpdateQuantileOffset(final_forecast,(double)actual_us,
+            early[6],late[6],alpha,quantile_offset,quantile_samples);
 }
 
 /* Contextual inverse-loss weighting with a loss floor and a per-expert cap.
@@ -494,25 +507,31 @@ static double npgb_l3_predict(WDNP_GB_FLOW *f, BOOL outbound,
                                double lag, UINT8 regime,
                                UINT32 min_us, UINT32 max_us)
 {
-    double candidates[NPGB_L3_EXPERTS], *forecast, *error, *bias, *early, *late;
+    double candidates[NPGB_L3_EXPERTS], *forecast, *error;
     double (*regime_error)[NPGB_L3_EXPERTS];
     UINT32 *samples, (*regime_samples)[NPGB_L3_EXPERTS];
+    double result, offset, limit;
     if(!f) return incumbent;
     candidates[0]=holt; candidates[1]=fast; candidates[2]=long_pred;
     candidates[3]=pll; candidates[4]=ar2; candidates[5]=lag;
     candidates[6]=incumbent;
     forecast=outbound?f->TxL3ForecastUs:f->RxL3ForecastUs;
     error=outbound?f->TxL3ErrorEwmaUs:f->RxL3ErrorEwmaUs;
-    bias=outbound?f->TxL3SignedErrorEwmaUs:f->RxL3SignedErrorEwmaUs;
-    early=outbound?f->TxL3EarlyErrorEwmaUs:f->RxL3EarlyErrorEwmaUs;
-    late=outbound?f->TxL3LateErrorEwmaUs:f->RxL3LateErrorEwmaUs;
     samples=outbound?f->TxL3ExpertSamples:f->RxL3ExpertSamples;
     regime_error=outbound?f->TxL3RegimeErrorEwmaUs:f->RxL3RegimeErrorEwmaUs;
     regime_samples=outbound?f->TxL3RegimeExpertSamples:f->RxL3RegimeExpertSamples;
-    return WdnpGameBubbleL3Blend(candidates,error,bias,early,late,samples,
+    result=WdnpGameBubbleL3Blend(candidates,error,samples,
         (const double (*)[NPGB_L3_EXPERTS])regime_error,
         (const UINT32 (*)[NPGB_L3_EXPERTS])regime_samples,
         regime,min_us,max_us,forecast,incumbent);
+    offset=outbound?f->TxL3QuantileOffsetUs:f->RxL3QuantileOffsetUs;
+    limit=result*0.10;
+    if(offset>limit) offset=limit;
+    if(offset< -limit) offset= -limit;
+    result+=offset;
+    if(result<(double)min_us) result=(double)min_us;
+    if(result>(double)max_us) result=(double)max_us;
+    return result;
 }
 
 /* Caller holds gb->Lock. Keep the max eligible RX prediction error without
