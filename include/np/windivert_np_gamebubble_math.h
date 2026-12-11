@@ -144,6 +144,8 @@ static __inline double WdnpGameBubbleL3Blend(
     double total = 0.0, normalized_total = 0.0, weighted = 0.0, weighted_bias = 0.0;
     double weighted_asymmetry = 0.0, correction, bound;
     uint32_t i, valid = 0u;
+    if (min_us == 0u) min_us = 1u;
+    if (max_us < min_us) max_us = min_us;
     for (i = 0u; i < WDNP_GB_L3_EXPERT_COUNT; ++i) {
         double e, reliability, context = 1.0;
         next[i] = 0.0;
@@ -184,7 +186,7 @@ static __inline double WdnpGameBubbleL3Blend(
     for (i = 0u; i < WDNP_GB_L3_EXPERT_COUNT; ++i) {
         if (weights[i] > 0.0) {
             weights[i] /= total;
-            if (weights[i] > 0.55) weights[i] = 0.55;
+            if (weights[i] > 0.70) weights[i] = 0.70;
             normalized_total += weights[i];
         }
     }
