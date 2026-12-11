@@ -233,8 +233,10 @@ static __inline double WdnpGameBubbleL3Blend(
     if (min_us == 0u) min_us = 1u;
     if (max_us < min_us) max_us = min_us;
     for (i = 0u; i < WDNP_GB_L3_EXPERT_COUNT; ++i) {
-        double e, reliability, context = 1.0;
+        double e, reliability;
         uint32_t evidence = samples[i];
+        /* The active regime's own prequential loss is authoritative after
+         * three observations; global loss is only the warm-start prior. */
         if (regime < 4u && regime_samples[regime][i] >= 3u) {
             e = regime_error[regime][i];
             evidence = regime_samples[regime][i];
@@ -252,20 +254,9 @@ static __inline double WdnpGameBubbleL3Blend(
             reliability = 1.0;
         else
             reliability = 1.0 / (e + (double)min_us * 0.05 + 1.0);
-        if (regime == 1u) {
-            if (i == 1u || i == 4u) context = 1.45;
-            if (i == 2u || i == 3u) context = 0.55;
-        } else if (regime == 2u) {
-            if (i == 0u || i == 4u) context = 1.35;
-            if (i == 2u || i == 3u) context = 0.70;
-        } else if (regime == 3u) {
-            if (i == 0u || i == 6u) context = 1.30;
-            if (i == 1u || i == 5u) context = 0.75;
-        } else {
-            if (i == 2u || i == 3u) context = 1.25;
-            if (i == 1u) context = 0.85;
-        }
-        weights[i] = reliability * context;
+        /* No hand-authored expert preference multipliers: regime adaptation
+         * comes from measured loss in this regime, not assumed model roles. */
+        weights[i] = reliability;
         if (weights[i] > 0.0 && weights[i] < 1.0e300) {
             total += weights[i];
             valid++;
