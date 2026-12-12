@@ -445,16 +445,38 @@ static int load_csv(const char *path,uint64_t *tx,uint32_t *ntx,
     char line[512],*p;
     if(!fp)return 0;
     while(fgets(line,sizeof(line),fp)) {
-        char *comma,*endptr,*dir_text;
+        char *comma,*endptr,*dir_text,*trace;
         unsigned long long parsed;
         p=trim(line);
         if(!*p || *p=='#' || strstr(p,"timestamp_us")==p)continue;
-        comma=strchr(p,',');
-        if(!comma){fclose(fp);return 0;}
-        *comma=0;
-        parsed=strtoull(trim(p),&endptr,10);
-        if(endptr==trim(p) || *trim(endptr)!=0){fclose(fp);return 0;}
-        dir_text=trim(comma+1);
+        trace=strstr(p,"GB_TRACE,");
+        if(trace) {
+            char *arrival,*direction;
+            p=trace+9;
+            arrival=strstr(p,"arrival_us=");
+            if(!arrival){fclose(fp);return 0;}
+            arrival+=11;
+            comma=strchr(arrival,',');
+            if(!comma){fclose(fp);return 0;}
+            *comma=0;
+            parsed=strtoull(arrival,&endptr,10);
+            if(endptr==arrival || *trim(endptr)!=0){fclose(fp);return 0;}
+            direction=strstr(comma+1,"direction=");
+            if(!direction){fclose(fp);return 0;}
+            dir_text=direction+10;
+            comma=strchr(dir_text,',');
+            if(comma)*comma=0;
+            dir_text=trim(dir_text);
+        } else {
+            comma=strchr(p,',');
+            if(!comma)continue; /* Ignore unrelated logger lines in a capture. */
+            *comma=0;
+            parsed=strtoull(trim(p),&endptr,10);
+            if(endptr==trim(p) || *trim(endptr)!=0){fclose(fp);return 0;}
+            dir_text=trim(comma+1);
+            comma=strchr(dir_text,',');
+            if(comma)*comma=0;
+        }
         if(iequals(dir_text,"outbound") || iequals(dir_text,"tx")) {
             if(*ntx>=MAX_TRACE){fclose(fp);return 0;}
             tx[(*ntx)++]=(uint64_t)parsed;
