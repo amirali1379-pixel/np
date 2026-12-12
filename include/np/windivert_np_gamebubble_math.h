@@ -645,11 +645,14 @@ static __inline double WdnpGameBubbleL3Blend(
             candidate[i] > (double)max_us ||
             candidate[i] > 1.0e300 || candidate[i] < -1.0e300)
             continue;
-        /* Keep every valid forecast queued for prequential scoring, but do
-         * not let an untrained expert affect the published mixture.  Treating
-         * missing history as a 1-us loss made a brand-new expert look perfect
-         * and could give it a dominant weight before its first observation. */
+        /* The incumbent is a composite of the same component forecasts,
+         * not an independent expert. Keep it queued for paired latch scoring,
+         * but never count it again as another voter in its own mixture. */
         next[i] = candidate[i];
+        if (i == WDNP_GB_L3_EXPERT_COUNT - 1u)
+            continue;
+        /* Keep valid component forecasts queued for prequential scoring, but
+         * do not let an untrained component affect the published mixture. */
         if (evidence < 3u || !WdnpGameBubbleMathValid(e) ||
             e < 1.0 || e > 1.0e300)
             continue;
