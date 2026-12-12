@@ -3827,7 +3827,7 @@ static VOID WdnpGameBubbleOnPacketPre64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *cor
         npgb_ar2_observe(f, gc, TRUE, delta,
             (delta < dc->BurstIntervalThresholdUs ||
              f->TxBurstCount >= dc->BurstMinConsecutiveIntervals),
-            FALSE, FALSE, dc->PredictionMinIntervalUs, dc->PredictionMaxIntervalUs);
+            FALSE, dc->PredictionMinIntervalUs, dc->PredictionMaxIntervalUs);
         f->TxLastIntervalUs = delta;
         f->TxIntervalObservedAtUs = now_us;
         if (gc->EnableOutboundTailErrorLead) {
@@ -4245,7 +4245,7 @@ static VOID WdnpGameBubbleOnPacketPre64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *cor
         npgb_ar2_observe(f, gc, FALSE, delta,
             (delta < dc->BurstIntervalThresholdUs ||
              f->RxBurstCount >= dc->BurstMinConsecutiveIntervals),
-            FALSE, FALSE, dc->PredictionMinIntervalUs, dc->PredictionMaxIntervalUs);
+            FALSE, dc->PredictionMinIntervalUs, dc->PredictionMaxIntervalUs);
         npgb_lag_pattern_observe(f, gc, now_us, delta,
             dc->PredictionMinIntervalUs, dc->PredictionMaxIntervalUs);
         if (gc->EnableInboundTailErrorLead) {
