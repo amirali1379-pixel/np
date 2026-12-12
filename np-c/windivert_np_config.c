@@ -24,6 +24,7 @@
 #include <string.h>
 
 #include "windivert_np_config.h"
+#include "windivert_np_config_validation.h"
 #include "windivert_np_cake.h"       /* ★ برای WDNP_CAKE_DEFAULT_* constants */
 #include "../windivert_config.h"
 
@@ -2812,6 +2813,7 @@ BOOL WinDivertNpConfigValidate(WDNP_CONFIG *io)
 BOOL WinDivertNpConfigLoad(WDNP_CONFIG *out, const char *path)
 {
     char full[MAX_PATH * 2];
+    char validation_error[512];
     BOOL ok;
 
     if (!out) return FALSE;
@@ -2829,9 +2831,19 @@ BOOL WinDivertNpConfigLoad(WDNP_CONFIG *out, const char *path)
                     "%s\\PacketConfig\\np_config.ini", dir);
     }
 
+    if (!NpConfigValidateGameBubbleIni(full, validation_error,
+                                       sizeof(validation_error))) {
+        OutputDebugStringA("[NP CONFIG] ");
+        OutputDebugStringA(validation_error);
+        OutputDebugStringA("\\n");
+        SetLastError(ERROR_INVALID_DATA);
+        return FALSE;
+    }
+
     ok = npcfg_load_file(full, out);
+    if (!ok) return FALSE;
     WinDivertNpConfigValidate(out);
-    return ok;
+    return TRUE;
 }
 
 /* ============================================================ */
