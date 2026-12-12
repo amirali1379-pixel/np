@@ -298,6 +298,9 @@ BOOL WinDivertNpInit(const char *config_path)
          */
         if (!WinDivertNpConfigLoad(&cfg, config_path)) {
             load_error = GetLastError();
+            WdxControlLogAt(CC_LOG_ERROR,
+                "[NP INIT] WinDivertNpConfigLoad failed; refusing NP startup. "
+                "See [NP CONFIG] diagnostics for the validation error.\n");
             OutputDebugStringA(
                 "[NP INIT] WinDivertNpConfigLoad failed; refusing NP startup. "
                 "See [NP CONFIG] diagnostics for the validation error.\n");
