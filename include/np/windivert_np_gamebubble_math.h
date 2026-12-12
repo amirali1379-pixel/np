@@ -852,7 +852,7 @@ static __inline double WdnpGameBubbleL3Blend(
         if (losses[i] >= 1.0e300) continue;
         {
             double reliability = 1.0 / (losses[i] + scale);
-            weights[i] = reliability * reliability * reliability * reliability;
+            weights[i] = reliability * reliability;
         }
         total += weights[i];
     }
@@ -869,7 +869,7 @@ static __inline double WdnpGameBubbleL3Blend(
     {
         /* A trained expert may dominate the blend, but never completely
          * suppress the remaining independent evidence. */
-        const double max_expert_share = 0.95;
+        const double max_expert_share = 0.70;
         if (largest_index < WDNP_GB_L3_EXPERT_COUNT &&
             largest_weight > max_expert_share) {
             excess = largest_weight - max_expert_share;
@@ -934,17 +934,6 @@ static __inline int WdnpGameBubbleL3BestExpertOverride(
         }
         if (evidence < 16u || !WdnpGameBubbleMathValid(e) || e < 0.0)
             continue;
-        /* The cyclic expert is useful for repeated cadence, but must not
-         * override the incumbent when its regime-local loss is worse. */
-        if(i==5u && regime_error && regime_samples) {
-            uint32_t local_inc_n=regime_samples[regime*WDNP_GB_L3_EXPERT_COUNT+
-                (WDNP_GB_L3_EXPERT_COUNT-1u)];
-            double local_inc_e=regime_error[regime*WDNP_GB_L3_EXPERT_COUNT+
-                (WDNP_GB_L3_EXPERT_COUNT-1u)];
-            if(local_inc_n>=16u && WdnpGameBubbleMathValid(local_inc_e) &&
-               local_inc_e>0.0 && e>local_inc_e*1.05)
-                continue;
-        }
         trained++;
         if (e < best_loss) {
             second_loss = best_loss;
