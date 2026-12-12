@@ -6,6 +6,23 @@ $exe = Join-Path $buildDir "gamebubble_idle_reseed_test.exe"
 $obj = Join-Path $buildDir "gamebubble_idle_reseed_test.obj"
 
 New-Item -ItemType Directory -Force -Path $buildDir | Out-Null
+
+function Resolve-GameBubbleProfile([string]$Name) {
+    # Current branch stores the runnable profiles at repository root.
+    # Also accept the historical PacketConfig layout so older working copies
+    # can run the same test without copying or renaming INI files.
+    $candidates = @(
+        (Join-Path $repoRoot $Name),
+        (Join-Path (Join-Path $repoRoot "PacketConfig") $Name)
+    )
+    foreach ($candidate in $candidates) {
+        if (Test-Path -LiteralPath $candidate -PathType Leaf) {
+            return (Resolve-Path -LiteralPath $candidate).Path
+        }
+    }
+    throw "Required GameBubble profile '$Name' was not found. Checked: $($candidates -join '; '). Update/sync the repository branch or restore the profile file."
+}
+
 Push-Location $repoRoot
 try {
     & cl.exe /nologo /W4 /WX /TC "/I$repoRoot\np-c" "$PSScriptRoot\gamebubble_idle_reseed_test.c" "/Fo$obj" "/Fe$exe"
@@ -38,8 +55,8 @@ try {
     if ($LASTEXITCODE -ne 0) {
         throw "GameBubble Logic 3 replay test compilation failed with exit code $LASTEXITCODE"
     }
-    $defaultConfig = Join-Path $repoRoot "np_config.ini"
-    $cs2Config = Join-Path $repoRoot "np_config_cs2_low_latency.ini"
+    $defaultConfig = Resolve-GameBubbleProfile "np_config.ini"
+    $cs2Config = Resolve-GameBubbleProfile "np_config_cs2_low_latency.ini"
     & $replayExe --config $defaultConfig --assert-outbound 1500 800
     if ($LASTEXITCODE -ne 0) {
         throw "np_config.ini profile assertion failed with exit code $LASTEXITCODE"
