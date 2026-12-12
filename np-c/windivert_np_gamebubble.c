@@ -694,7 +694,7 @@ static double npgb_l3_predict(WDNP_GAMEBUBBLE *gb, WDNP_GB_FLOW *f,
                                 BOOL outbound, BOOL udp,
                                 double incumbent, double holt, double fast,
                                 double long_pred, double pll, double ar2,
-                                double lag, UINT8 regime,
+                                double markov, UINT8 regime,
                                 UINT32 min_us, UINT32 max_us)
 {
     double candidates[NPGB_L3_EXPERTS], *forecast, *error;
@@ -2733,7 +2733,7 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
             npgb_ar2_observe(f, gc, TRUE, delta,
                 (delta < dc->BurstIntervalThresholdUs ||
                  f->TxBurstCount >= dc->BurstMinConsecutiveIntervals),
-                FALSE, FALSE, dc->PredictionMinIntervalUs,
+                FALSE, dc->PredictionMinIntervalUs,
                 dc->PredictionMaxIntervalUs);
         f->TxLastIntervalUs = delta;
         f->TxIntervalObservedAtUs = now_us;
