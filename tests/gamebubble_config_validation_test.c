@@ -85,6 +85,11 @@ static void test_empty_and_missing_paths(void)
 
 static void test_numeric_ranges(void)
 {
+    expect_rejected("L3 robust statistics flag above boolean range",
+        "[GameBubble]\nL3EnableRobustStatistics=2\n",
+        "L3EnableRobustStatistics", "0..1");
+    expect_accepted("L3 robust statistics flag enabled",
+        "[GameBubble]\nL3EnableRobustStatistics=1\n");
     expect_rejected("L3 long-timescale flag above boolean range",
         "[GameBubble]\nL3EnableLongTimescaleExpert=2\n",
         "L3EnableLongTimescaleExpert", "0..1");
