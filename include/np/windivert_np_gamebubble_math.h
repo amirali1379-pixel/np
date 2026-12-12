@@ -231,7 +231,7 @@ static __inline double WdnpGameBubbleWeightedBlend(
     if (!WdnpGameBubbleMathValid(second_weight) || second_weight < 0.0)
         second_weight = 0.0;
     total = first_weight + second_weight;
-    if (total <= 1.0e-300) return first;
+    if (total <= 2.2250738585072014e-308) return first;
     return (first_weight * first + second_weight * second) / total;
 }
 
