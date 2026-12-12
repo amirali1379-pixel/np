@@ -934,6 +934,17 @@ static __inline int WdnpGameBubbleL3BestExpertOverride(
         }
         if (evidence < 16u || !WdnpGameBubbleMathValid(e) || e < 0.0)
             continue;
+        /* The cyclic expert is useful for repeated cadence, but must not
+         * override the incumbent when its regime-local loss is worse. */
+        if(i==5u && regime_error && regime_samples) {
+            uint32_t local_inc_n=regime_samples[regime*WDNP_GB_L3_EXPERT_COUNT+
+                (WDNP_GB_L3_EXPERT_COUNT-1u)];
+            double local_inc_e=regime_error[regime*WDNP_GB_L3_EXPERT_COUNT+
+                (WDNP_GB_L3_EXPERT_COUNT-1u)];
+            if(local_inc_n>=16u && WdnpGameBubbleMathValid(local_inc_e) &&
+               local_inc_e>0.0 && e>local_inc_e*1.05)
+                continue;
+        }
         trained++;
         if (e < best_loss) {
             second_loss = best_loss;
