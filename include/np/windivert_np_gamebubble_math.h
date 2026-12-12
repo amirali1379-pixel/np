@@ -677,18 +677,18 @@ static __inline double WdnpGameBubbleL3Blend(
     if (largest_index < WDNP_GB_L3_EXPERT_COUNT && largest_weight > 0.70) {
         excess = largest_weight - 0.70;
         weights[largest_index] = 0.70;
-        for (i = 0u; i + 1u < WDNP_GB_L3_EXPERT_COUNT; ++i)
+        for (i = 0u; i < WDNP_GB_L3_EXPERT_COUNT; ++i)
             if (i != largest_index) other_total += weights[i];
         if (other_total > 1.0e-300) {
-            for (i = 0u; i + 1u < WDNP_GB_L3_EXPERT_COUNT; ++i)
+            for (i = 0u; i < WDNP_GB_L3_EXPERT_COUNT; ++i)
                 if (i != largest_index && weights[i] > 0.0)
                     weights[i] += excess * weights[i] / other_total;
         }
     }
-    for (i = 0u; i + 1u < WDNP_GB_L3_EXPERT_COUNT; ++i)
+    for (i = 0u; i < WDNP_GB_L3_EXPERT_COUNT; ++i)
         normalized_total += weights[i];
     if (normalized_total <= 1.0e-300) return incumbent;
-    for (i = 0u; i + 1u < WDNP_GB_L3_EXPERT_COUNT; ++i)
+    for (i = 0u; i < WDNP_GB_L3_EXPERT_COUNT; ++i)
         if (weights[i] > 0.0) weighted += weights[i] * candidate[i];
     if (!WdnpGameBubbleMathValid(weighted) || weighted <= 0.0)
         return incumbent;
