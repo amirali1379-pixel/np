@@ -350,6 +350,7 @@ VOID WinDivertNpConfigDefaults(WDNP_CONFIG *out)
     out->GameBubble.EnableConfidenceLead = FALSE;
     out->GameBubble.ConfidenceLeadHysteresisTicks = 3;
     out->GameBubble.EnableLongTimescalePrediction = FALSE;
+    out->GameBubble.L3EnableLongTimescaleExpert = FALSE;
     out->GameBubble.LongTimescaleAlphaPermille = 25;
     out->GameBubble.LongTimescaleMinSamples = 24;
     out->GameBubble.LongTimescaleMaxWeightPermille = 250;
@@ -1668,6 +1669,7 @@ static BOOL npcfg_load_file(const char *path, WDNP_CONFIG *out)
     CFG_BOOL(out->GameBubble.EnableConfidenceLead, "GameBubble", "EnableConfidenceLead", 0);
     CFG_U32(out->GameBubble.ConfidenceLeadHysteresisTicks, "GameBubble", "ConfidenceLeadHysteresisTicks", 3);
     CFG_BOOL(out->GameBubble.EnableLongTimescalePrediction, "GameBubble", "EnableLongTimescalePrediction", 0);
+    CFG_BOOL(out->GameBubble.L3EnableLongTimescaleExpert, "GameBubble", "L3EnableLongTimescaleExpert", 0);
     CFG_U32(out->GameBubble.LongTimescaleAlphaPermille, "GameBubble", "LongTimescaleAlphaPermille", 25);
     CFG_U32(out->GameBubble.LongTimescaleMinSamples, "GameBubble", "LongTimescaleMinSamples", 24);
     CFG_U32(out->GameBubble.LongTimescaleMaxWeightPermille, "GameBubble", "LongTimescaleMaxWeightPermille", 250);
