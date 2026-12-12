@@ -1009,6 +1009,8 @@ typedef struct {
     BOOL   EnableRobustStatistics;
     /* L3-only opt-in to reuse the existing MAD clipper without changing L0/L1/L2. */
     BOOL   L3EnableRobustStatistics;
+    /* L3-only regime-3 winner selection when one trained expert clearly dominates. */
+    BOOL   L3EnableBestExpertOverride;
     UINT32 RobustStatisticsWindowSamples;
     UINT32 RobustOutlierMadMultiplierPermille;
 
