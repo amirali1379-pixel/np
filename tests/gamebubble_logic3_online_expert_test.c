@@ -178,20 +178,23 @@ static void test_noisy_best_expert_override_requires_clear_gap(void)
     double selected=0.0;
     rn[3][5]=4u; /* sparse local evidence must not erase a trained global expert */
     assert(WdnpGameBubbleL3BestExpertOverride(c,e,n,&re[0][0],&rn[0][0],
-        3u,100u,3000u,150.0,32u,&selected)==1);
+        3u,100u,3000u,400.0,32u,&selected)==1);
     assert(selected==1000.0); /* zero-MAE expert is a valid winner */
     rn[3][5]=0u;
     e[0]=0.0; /* two exact experts have no evidence-based separation */
     assert(WdnpGameBubbleL3BestExpertOverride(c,e,n,&re[0][0],&rn[0][0],
-        3u,100u,3000u,150.0,32u,&selected)==0);
+        3u,100u,3000u,400.0,32u,&selected)==0);
     e[0]=100.0;e[5]=100.0;e[1]=120.0; /* less than a 25% loss gap */
     assert(WdnpGameBubbleL3BestExpertOverride(c,e,n,&re[0][0],&rn[0][0],
-        3u,100u,3000u,150.0,32u,&selected)==0);
+        3u,100u,3000u,400.0,32u,&selected)==0);
     e[1]=300.0;e[5]=300.0;
     assert(WdnpGameBubbleL3BestExpertOverride(c,e,n,&re[0][0],&rn[0][0],
-        0u,100u,3000u,150.0,32u,&selected)==1);
+        0u,100u,3000u,400.0,32u,&selected)==1);
     assert(WdnpGameBubbleL3BestExpertOverride(c,e,n,&re[0][0],&rn[0][0],
-        4u,100u,3000u,150.0,32u,&selected)==0);
+        4u,100u,3000u,400.0,32u,&selected)==0);
+    e[0]=500.0;e[1]=600.0;e[5]=1000.0;
+    assert(WdnpGameBubbleL3BestExpertOverride(c,e,n,&re[0][0],&rn[0][0],
+        0u,100u,3000u,400.0,32u,&selected)==0);
 }
 
 static void test_zero_mae_expert_participates_in_blend(void)
