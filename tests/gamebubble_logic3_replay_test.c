@@ -31,8 +31,7 @@ typedef struct {
     uint32_t disagreement_min_spread, disagreement_penalty_scale;
     uint32_t disagreement_max_penalty, l3_long_enabled;
     uint32_t l3_robust_enabled, robust_window, robust_mad_pm, l3_best_override;
-    uint32_t ar2_enabled, l3_idle_warm_start, l3_idle_warm_start_min_samples;
-    uint32_t l3_idle_fast_adapt;
+    uint32_t ar2_enabled;
 } CONFIG;
 
 typedef struct {
@@ -88,10 +87,6 @@ typedef struct {
     double ar2_prev1, ar2_prev2, ar2_xx11, ar2_xx22, ar2_xx12;
     double ar2_xy1, ar2_xy2, ar2_prediction, ar2_error;
     uint32_t ar2_samples, ar2_error_samples;
-    uint64_t idle_warm_start_used;
-    uint32_t idle_warm_start_last_seed_samples;
-    uint32_t idle_fast_adapt_remaining;
-    uint64_t idle_fast_adapt_used;
 } STATE;
 
 typedef struct {
@@ -112,9 +107,6 @@ typedef struct {
     uint64_t best_override_count,cycle_best_override_count;
     uint64_t gate_checks[4], gate_pass[4], gate_was_incumbent[4], gate_was_blend[4];
     uint64_t gate_reject[4][9];
-    uint64_t idle_warm_start_used;
-    uint32_t idle_warm_start_last_seed_samples;
-    uint64_t idle_fast_adapt_used;
     double cycle_regime_mae[4]; uint32_t cycle_regime_samples[4];
 } METRICS;
 
@@ -192,7 +184,7 @@ static uint32_t ini_value(const char *path, const char *key, uint32_t fallback)
         }
         if(!in_gamebubble || !(eq=strchr(p,'='))) continue;
         *eq=0;
-        if(!iequals(trim(p),key)) continue;
+        if(strcmp(trim(p),key)!=0) continue;
         value_text=trim(eq+1);
         value=strtoul(value_text,&end,10);
         if(end==value_text || *trim(end)!=0 || value>0xFFFFFFFFul) {
@@ -262,9 +254,6 @@ static void load_config(const char *path, int outbound, CONFIG *c)
     c->ar2_enabled=GET_GLOBAL("EnableAr2Prediction",0u); printf("%u [FILE]\n",c->ar2_enabled);
     c->l3_robust_enabled=GET_GLOBAL("EnableRobustStatistics",0u); printf("%u [FILE]\n",c->l3_robust_enabled);
     c->l3_best_override=GET_GLOBAL("L3EnableBestExpertOverride",0u); printf("%u [FILE]\n",c->l3_best_override);
-    c->l3_idle_warm_start=GET_GLOBAL("L3EnableIdleWarmStart",0u); printf("%u [FILE]\n",c->l3_idle_warm_start);
-    c->l3_idle_warm_start_min_samples=GET_GLOBAL("L3IdleWarmStartMinSamples",16u); printf("%u [FILE]\n",c->l3_idle_warm_start_min_samples);
-    c->l3_idle_fast_adapt=GET_GLOBAL("L3EnableIdleFastAdapt",0u); printf("%u [FILE]\n",c->l3_idle_fast_adapt);
     c->robust_window=GET_GLOBAL("RobustStatisticsWindowSamples",9u); printf("%u [FILE]\n",c->robust_window);
     c->robust_mad_pm=GET_GLOBAL("RobustOutlierMadMultiplierPermille",3500u); printf("%u [FILE]\n",c->robust_mad_pm);
 #undef GET_GLOBAL
@@ -615,11 +604,8 @@ static double replay_cycle_predict(const STATE *s,const CONFIG *c)
 static void replay_count_promotion_gate(STATE *s, const CONFIG *c,
                                         uint32_t r, int was_incumbent)
 {
-    int invalid, sample_fail=0;
+    int invalid, fail[9], any=0;
     if(!s || !c || r>=4u || !c->l3_best_override)return;
-    s->gate_checks[r]++;
-    if(was_incumbent)s->gate_was_incumbent[r]++;
-    else s->gate_was_blend[r]++;
     invalid=!WdnpGameBubbleMathValid(s->regime_final_loss[r]) ||
         !WdnpGameBubbleMathValid(s->regime_incumbent_loss[r]) ||
         !WdnpGameBubbleMathValid(s->shadow_early[r]) ||
@@ -627,37 +613,22 @@ static void replay_count_promotion_gate(STATE *s, const CONFIG *c,
         !WdnpGameBubbleMathValid(s->shadow_late[r]) ||
         !WdnpGameBubbleMathValid(s->incumbent_late[r]) ||
         s->regime_final_loss[r]<0.0 || s->regime_incumbent_loss[r]<=0.0;
-    if(invalid) { s->gate_reject[r][0]++; return; }
-
-    if(s->regime_final_n[r]<32u) {
-        s->gate_reject[r][1]++; sample_fail=1;
+    fail[0]=invalid;
+    fail[1]=s->regime_final_n[r]<32u;
+    fail[2]=s->regime_incumbent_n[r]<32u;
+    fail[3]=s->safety_n[r]<32u;
+    fail[4]=s->regime_shadow_better[r]<16u;
+    fail[5]=s->regime_shadow_better[r]<=s->regime_shadow_worse[r];
+    fail[6]=!invalid && s->shadow_early[r]>s->incumbent_early[r]+0.002;
+    fail[7]=!invalid && s->shadow_late[r]>s->incumbent_late[r]+0.002;
+    fail[8]=!invalid && s->regime_final_loss[r]>s->regime_incumbent_loss[r]*0.95;
+    s->gate_checks[r]++;
+    if(was_incumbent)s->gate_was_incumbent[r]++;
+    else s->gate_was_blend[r]++;
+    for(int i=0;i<9;i++) {
+        if(fail[i]) { s->gate_reject[r][i]++; any=1; }
     }
-    if(s->regime_incumbent_n[r]<32u) {
-        s->gate_reject[r][2]++; sample_fail=1;
-    }
-    if(s->safety_n[r]<32u) {
-        s->gate_reject[r][3]++; sample_fail=1;
-    }
-    if(s->regime_shadow_better[r]<16u) {
-        s->gate_reject[r][4]++; sample_fail=1;
-    }
-    if(s->regime_shadow_better[r]<=s->regime_shadow_worse[r]) {
-        s->gate_reject[r][5]++; sample_fail=1;
-    }
-    if(sample_fail)return;
-
-    if(s->shadow_early[r]>s->incumbent_early[r]+0.002)
-        s->gate_reject[r][6]++;
-    if(s->shadow_late[r]>s->incumbent_late[r]+0.002)
-        s->gate_reject[r][7]++;
-    if(s->shadow_early[r]>s->incumbent_early[r]+0.002 ||
-       s->shadow_late[r]>s->incumbent_late[r]+0.002)return;
-
-    if(s->regime_final_loss[r]>s->regime_incumbent_loss[r]*0.95) {
-        s->gate_reject[r][8]++;
-        return;
-    }
-    s->gate_pass[r]++;
+    if(!any)s->gate_pass[r]++;
 }
 
 static double replay_one(STATE *s, uint64_t arrival, int selector,
@@ -669,8 +640,6 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
     double candidates[EXPERTS],next[EXPERTS];
     uint32_t i,confidence,confidence_before_guard;
     uint64_t old_deadline=s->TxEligibleDeadlineUs;
-    double idle_warm_seed=0.0;
-    uint32_t idle_warm_samples=0u;
     if(s->last_arrival==0u) {
         s->last_arrival=arrival;
         return 0.0;
@@ -679,10 +648,6 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
     delta=arrival-s->last_arrival;
     idle=WdnpGameBubbleIsIdleGap(delta,arrival,s->TxEligibleDeadlineUs,
                                   (uint64_t)c->idle_reset_ms*1000ULL);
-    if(selector==3 && c->l3_idle_warm_start) {
-        idle_warm_seed=s->regime_mean[0];
-        idle_warm_samples=s->regime_mean_n[0];
-    }
     if(m) {
         m->packets++;
         if(old_deadline==0u) {
@@ -723,8 +688,6 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
         if(s->burst_count<c->burst_min)s->burst_count++;
     } else s->burst_count=0u;
     if(idle)s->burst_count=0u;
-    if(idle && selector==3 && c->l3_idle_fast_adapt)
-        s->idle_fast_adapt_remaining=c->confidence_samples;
     change_point=idle;
     if(!change_point && c->change_point_enabled &&
        s->burst_count<c->burst_min) {
@@ -737,15 +700,6 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
     }
     model_delta=idle?WdnpGameBubbleBoundIdleReseedInterval(delta,
         c->min_interval,c->max_interval):delta;
-    if(idle && selector==3 && c->l3_idle_warm_start &&
-       idle_warm_samples>=c->l3_idle_warm_start_min_samples &&
-       WdnpGameBubbleMathValid(idle_warm_seed) &&
-       idle_warm_seed>=(double)c->min_interval &&
-       idle_warm_seed<=(double)c->max_interval) {
-        model_delta=(uint64_t)idle_warm_seed;
-        s->idle_warm_start_used++;
-        s->idle_warm_start_last_seed_samples=idle_warm_samples;
-    }
     if(change_point) {
         s->residual_previous=s->residual_covariance=s->residual_variance=0.0;
         s->residual_samples=0u;
@@ -772,21 +726,13 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
     }
     score_holt_fast_and_calibration(s,(double)delta,c);
     {
-        double step_alpha=c->alpha;
-        double fast_alpha;
-        if(!idle && selector==3 && c->l3_idle_fast_adapt &&
-           s->idle_fast_adapt_remaining!=0u) {
-            step_alpha=1.0;
-            s->idle_fast_adapt_remaining--;
-            s->idle_fast_adapt_used++;
-        }
-        fast_alpha=c->fast_floor;
-        if(fast_alpha<step_alpha)fast_alpha=step_alpha;
+        double fast_alpha=c->fast_floor;
+        if(fast_alpha<c->alpha)fast_alpha=c->alpha;
         WdnpGameBubbleFastStep(&s->fast_level,&s->fast_samples,
                                fast_alpha,model_delta);
-        WdnpGameBubbleHoltStep(&s->level,&s->trend,&s->variance,&s->samples,
-            step_alpha,c->beta,c->variance_alpha,model_delta);
     }
+    WdnpGameBubbleHoltStep(&s->level,&s->trend,&s->variance,&s->samples,
+        c->alpha,c->beta,c->variance_alpha,model_delta);
     if(selector==3 && c->l3_long_enabled) {
         if(s->burst_count>=c->burst_min) {
             s->long_level=0.0;s->long_samples=0u;
@@ -963,9 +909,6 @@ static METRICS run_intervals(const char *name, const uint64_t *intervals,
     memcpy(m.gate_was_incumbent,s.gate_was_incumbent,sizeof(m.gate_was_incumbent));
     memcpy(m.gate_was_blend,s.gate_was_blend,sizeof(m.gate_was_blend));
     memcpy(m.gate_reject,s.gate_reject,sizeof(m.gate_reject));
-    m.idle_warm_start_used=s.idle_warm_start_used;
-    m.idle_warm_start_last_seed_samples=s.idle_warm_start_last_seed_samples;
-    m.idle_fast_adapt_used=s.idle_fast_adapt_used;
     for(i=0u;i<4u;i++){m.cycle_obs[i]=s.cycle[i].observations;m.cycle_pos[i]=s.cycle[i].positive_samples;m.cycle_neg[i]=s.cycle[i].negative_samples;m.cycle_regime_mae[i]=s.regime_n[i][5]?s.regime_error[i][5]:0.0;m.cycle_regime_samples[i]=s.regime_n[i][5];}
     for(i=0u;i<EXPERTS;i++) {
         m.expert_mae[i]=s.expert_n[i]?s.expert_error[i]:0.0;
@@ -1128,10 +1071,6 @@ static void print_promotion_gate(const char *trace, const char *direction,
             printf(" %s=%llu",names[i],(unsigned long long)m->gate_reject[r][i]);
         printf("\\n");
     }
-    printf("RESET_ADAPT %-18s %-5s warmstart_used=%llu seed_samples=%u fast_adapt_samples=%llu\\n",
-        trace,direction,(unsigned long long)m->idle_warm_start_used,
-        m->idle_warm_start_last_seed_samples,
-        (unsigned long long)m->idle_fast_adapt_used);
 }
 
 static void print_pair(const char *trace,METRICS a,METRICS b)
@@ -1222,11 +1161,6 @@ static int run_quality_assertions(const char *config_path)
     printf("QUALITY random-jitter L1_MAE=%.2f L3_MAE=%.2f L1_cov=%.2f%% L3_cov=%.2f%% L1_early=%.2f%% L3_early=%.2f%% cycle_MAE=%.2f(%u)\\n",
         random_l1.mae,random_l3.mae,random_l1.coverage,random_l3.coverage,
         random_l1.early_miss,random_l3.early_miss,random_l3.expert_mae[5],random_l3.expert_samples[5]);
-    printf("QUALITY idle-warm-start used=%llu last_seed_samples=%u\\n",
-        (unsigned long long)idle_l3.idle_warm_start_used,
-        idle_l3.idle_warm_start_last_seed_samples);
-    printf("QUALITY idle-fast-adapt samples=%llu\\n",
-        (unsigned long long)idle_l3.idle_fast_adapt_used);
     printf("QUALITY idle-best-override total=%llu cycle=%llu\\n",
         (unsigned long long)idle_l3.best_override_count,(unsigned long long)idle_l3.cycle_best_override_count);
     printf("QUALITY idle-experts Holt=%.2f(%u) Fast=%.2f(%u) Long=%.2f(%u) PLL=%.2f(%u) AR2=%.2f(%u) Cycle=%.2f(%u) Inc=%.2f(%u) best_override=%u\\n",
