@@ -69,7 +69,6 @@ typedef struct {
     double ar2_prev1, ar2_prev2, ar2_xx11, ar2_xx22, ar2_xx12;
     double ar2_xy1, ar2_xy2, ar2_prediction;
     uint32_t ar2_samples;
-    double bias_mean[4]; uint32_t bias_samples[4];
 } STATE;
 
 typedef struct {
@@ -380,15 +379,6 @@ static void score_previous(STATE *s, double interval,
         s->residual_previous=residual;
         if(s->residual_samples<0xFFFFFFFFu)s->residual_samples++;
     }
-    if(s->pending_shadow>0.0 && selector==3 && !idle && s->pending_regime<4u) {
-        uint8_t br=s->pending_regime;
-        double residual=interval-s->pending_shadow;
-        const double bias_alpha=0.15;
-        s->bias_mean[br]=(s->bias_samples[br]==0u)?residual:
-            (1.0-bias_alpha)*s->bias_mean[br]+bias_alpha*residual;
-        if(!isfinite(s->bias_mean[br]))s->bias_mean[br]=0.0;
-        if(s->bias_samples[br]<0xFFFFFFFFu)s->bias_samples[br]++;
-    }
     if(s->pending_shadow>0.0 && selector==3 && !idle) {
         /* Match production npgb_l3_score(): expert weights use prequential
          * regime-specific EWMA absolute error, while the incumbent latch
@@ -628,9 +618,6 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
             s->regime_shadow_worse[s->regime<4u?s->regime:0u],
             c->l3_best_override ? 1 : 0);
         if(shadow>0.0) {
-            if(s->regime<4u)shadow=WdnpGameBubbleL3BiasCorrection(
-                shadow,s->bias_mean[s->regime],s->bias_samples[s->regime],
-                c->min_interval,c->max_interval);
             double corrected=WdnpGameBubbleL3ResidualCorrection(
                 shadow,s->residual_previous,s->residual_covariance,
                 s->residual_variance,s->residual_samples,
