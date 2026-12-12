@@ -10,6 +10,12 @@
 #define MAX_TRACE 100000u
 #define EXPERTS WDNP_GB_L3_EXPERT_COUNT
 
+enum {
+    NO_DL_CONFIDENCE_SAMPLES=0, NO_DL_PREDICTION_ERROR_SAMPLES,
+    NO_DL_LOW_CONFIDENCE, NO_DL_DISAGREEMENT_GUARD,
+    NO_DL_INTERVAL_RANGE, NO_DL_IDLE_RESET, NO_DL_OTHER, NO_DL_REASON_COUNT
+};
+
 typedef struct {
     double alpha, beta, variance_alpha, error_alpha, fast_floor;
     uint32_t min_interval, max_interval, min_confidence, confidence_samples;
@@ -43,6 +49,7 @@ typedef struct {
     uint32_t better_streak, worse_streak;
     uint64_t last_arrival, TxNextArrivalUs, TxEligibleDeadlineUs;
     uint32_t TxConfidencePct;
+    uint32_t last_no_deadline_reason;
     double last_forecast_interval, incumbent_mae_sum;
     uint32_t incumbent_mae_samples;
     uint64_t fallback_packets, blend_published_packets;
@@ -55,6 +62,7 @@ typedef struct {
     const char *name;
     double mae, coverage, no_deadline, early_miss, late_miss;
     uint64_t packets, fallback_count, blend_published_count;
+    uint64_t no_deadline_reason[NO_DL_REASON_COUNT];
     double final_loss, incumbent_loss, incumbent_mae;
     uint32_t final_samples, incumbent_samples;
 } METRICS;
@@ -333,7 +341,7 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
     int idle=0, change_point=0;
     double holt,fast,incumbent,published,shadow=0.0;
     double candidates[EXPERTS],next[EXPERTS];
-    uint32_t i,confidence;
+    uint32_t i,confidence,confidence_before_guard;
     uint64_t old_deadline=s->TxEligibleDeadlineUs;
     if(s->last_arrival==0u) {
         s->last_arrival=arrival;
@@ -345,7 +353,11 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
                                   (uint64_t)c->idle_reset_ms*1000ULL);
     if(m) {
         m->packets++;
-        if(old_deadline==0u) m->no_deadline++;
+        if(old_deadline==0u) {
+            m->no_deadline++;
+            if(s->last_no_deadline_reason<NO_DL_REASON_COUNT)
+                m->no_deadline_reason[s->last_no_deadline_reason]++;
+        }
         else {
             uint64_t lower=old_deadline>(uint64_t)c->spin_lead?
                            old_deadline-(uint64_t)c->spin_lead:0u;
@@ -429,6 +441,7 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
             s->ensemble_hit_rate,s->ensemble_hit_n,c->calibration_min,
             (int)c->wilson_enabled,c->wilson_min_samples,
             c->wilson_z_permille,c->calibration_alpha_pm);
+    confidence_before_guard=confidence;
     if(c->disagreement_enabled) {
         double values[4]={holt,fast,0.0,0.0};
         uint32_t samples[4]={s->holt_error_n,s->fast_error_n,0u,0u};
@@ -449,6 +462,23 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
                      s->TxConfidencePct!=0u &&
                      s->TxConfidencePct>=min_confidence)?
             s->TxNextArrivalUs:0u;
+        s->last_no_deadline_reason=NO_DL_OTHER;
+        if(s->TxEligibleDeadlineUs==0u) {
+            if(idle || change_point) s->last_no_deadline_reason=NO_DL_IDLE_RESET;
+            else if(s->samples<c->confidence_samples)
+                s->last_no_deadline_reason=NO_DL_CONFIDENCE_SAMPLES;
+            else if(s->samples<c->prediction_error_min ||
+                    s->prediction_errors<c->confidence_error_min)
+                s->last_no_deadline_reason=NO_DL_PREDICTION_ERROR_SAMPLES;
+            else if(confidence_before_guard>=min_confidence &&
+                    confidence<min_confidence)
+                s->last_no_deadline_reason=NO_DL_DISAGREEMENT_GUARD;
+            else if(published<(double)c->min_interval ||
+                    published>(double)c->max_interval)
+                s->last_no_deadline_reason=NO_DL_INTERVAL_RANGE;
+            else if(confidence<min_confidence)
+                s->last_no_deadline_reason=NO_DL_LOW_CONFIDENCE;
+        }
     }
     s->last_forecast_interval=published;
     s->last_arrival=arrival;
@@ -610,6 +640,14 @@ static void print_pair(const char *trace,METRICS a,METRICS b)
         a.early_miss,a.late_miss,b.early_miss,b.late_miss,
         (unsigned long long)b.fallback_count,(unsigned long long)b.blend_published_count,b.final_loss,b.incumbent_loss,
         b.final_samples,b.incumbent_samples,b.incumbent_mae);
+    printf("  no-deadline reasons L3: confidence_samples=%llu prediction_error_samples=%llu low_confidence=%llu disagreement_guard=%llu interval_range=%llu idle_or_change_reset=%llu other=%llu\\n",
+        (unsigned long long)b.no_deadline_reason[NO_DL_CONFIDENCE_SAMPLES],
+        (unsigned long long)b.no_deadline_reason[NO_DL_PREDICTION_ERROR_SAMPLES],
+        (unsigned long long)b.no_deadline_reason[NO_DL_LOW_CONFIDENCE],
+        (unsigned long long)b.no_deadline_reason[NO_DL_DISAGREEMENT_GUARD],
+        (unsigned long long)b.no_deadline_reason[NO_DL_INTERVAL_RANGE],
+        (unsigned long long)b.no_deadline_reason[NO_DL_IDLE_RESET],
+        (unsigned long long)b.no_deadline_reason[NO_DL_OTHER]);
     fflush(stdout);
     assert(b.coverage+0.5>=a.coverage);
     assert(b.mae<=1.02*a.mae || (a.mae==0.0 && b.mae==0.0));
