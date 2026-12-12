@@ -866,9 +866,9 @@ static __inline double WdnpGameBubbleL3Blend(
             largest_index = i;
         }
     }
-    if (largest_index < WDNP_GB_L3_EXPERT_COUNT && largest_weight > 0.70) {
-        excess = largest_weight - 0.70;
-        weights[largest_index] = 0.70;
+    if (largest_index < WDNP_GB_L3_EXPERT_COUNT && largest_weight > 0.95) {
+        excess = largest_weight - 0.95;
+        weights[largest_index] = 0.95;
         for (i = 0u; i < WDNP_GB_L3_EXPERT_COUNT; ++i)
             if (i != largest_index) other_total += weights[i];
         if (other_total > 1.0e-300) {
