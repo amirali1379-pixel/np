@@ -294,18 +294,23 @@ static void score_previous(STATE *s, double interval,
         } else s->better_streak=s->worse_streak=0u;
     }
     if(s->pending_shadow>0.0 && selector==3 && !idle) {
+        /* Match production npgb_l3_score(): expert weights use prequential
+         * regime-specific EWMA absolute error, while the incumbent latch
+         * alone uses cumulative mean absolute error. */
+        double score_alpha=(s->pending_regime==1u || s->pending_regime==2u)?
+                           0.35:(s->pending_regime==3u?0.25:0.15);
         for(i=0;i<EXPERTS;i++)
             if(s->pending[i]>0.0)
-                WdnpGameBubbleL3ScoreMeanLoss(s->pending[i],interval,
-                    &s->expert_error[i],&s->expert_n[i]);
+                WdnpGameBubbleL3ScoreRegimeLoss(s->pending[i],interval,
+                    score_alpha,&s->expert_error[i],&s->expert_n[i]);
         WdnpGameBubbleL3ScoreMeanLoss(s->pending_shadow,interval,
             &s->final_loss,&s->final_n);
         WdnpGameBubbleL3ScoreMeanLoss(s->pending_incumbent,interval,
             &s->incumbent_loss,&s->incumbent_n);
         for(i=0u;i<EXPERTS;i++)
             if(s->pending[i]>0.0)
-                WdnpGameBubbleL3ScoreMeanLoss(s->pending[i],interval,
-                    &s->regime_error[s->pending_regime][i],
+                WdnpGameBubbleL3ScoreRegimeLoss(s->pending[i],interval,
+                    score_alpha,&s->regime_error[s->pending_regime][i],
                     &s->regime_n[s->pending_regime][i]);
     }
     if(selector==3 && !idle) {
