@@ -446,6 +446,30 @@ static void test_invalid_candidates_and_bounds(void)
     assert(next[0]==0.0);
 }
 
+static void test_l3_recurrent_idle_gap_forecast(void)
+{
+    WDNP_GB_L3_CYCLE_STATE s={0};
+    uint32_t gap,packet;
+    for(gap=0u;gap<2u;gap++) {
+        WdnpGameBubbleL3CycleObserveGap(&s,500001.0);
+        for(packet=0u;packet<127u;packet++)
+            WdnpGameBubbleL3CycleObserve(&s,15625.0,100u,2000000u);
+    }
+    assert(WdnpGameBubbleL3CycleGapPredict(&s,100u,2000000u)==0.0);
+    WdnpGameBubbleL3CycleObserveGap(&s,500001.0);
+    for(packet=0u;packet<127u;packet++)
+        WdnpGameBubbleL3CycleObserve(&s,15625.0,100u,2000000u);
+    assert(fabs(WdnpGameBubbleL3CycleGapPredict(&s,100u,2000000u)-500001.0)<0.01);
+
+    WdnpGameBubbleL3CycleReset(&s);
+    WdnpGameBubbleL3CycleObserveGap(&s,500001.0);
+    for(packet=0u;packet<127u;packet++)WdnpGameBubbleL3CycleObserve(&s,15625.0,100u,2000000u);
+    WdnpGameBubbleL3CycleObserveGap(&s,500001.0);
+    for(packet=0u;packet<70u;packet++)WdnpGameBubbleL3CycleObserve(&s,15625.0,100u,2000000u);
+    WdnpGameBubbleL3CycleObserveGap(&s,500001.0);
+    assert(WdnpGameBubbleL3CycleGapPredict(&s,100u,2000000u)==0.0);
+}
+
 static void test_l3_modular_cadence_predictor(void)
 {
     WDNP_GB_L3_CYCLE_STATE s={0};
@@ -538,6 +562,7 @@ int main(void)
     test_regime_loss_ewma();
     test_prequential_early_late_miss_rates();
     test_invalid_candidates_and_bounds();
+    test_l3_recurrent_idle_gap_forecast();
     test_l3_modular_cadence_predictor();
     test_l3_residual_autocorrelation_correction();
     puts("GameBubble Logic 3 online-expert tests: PASS");
