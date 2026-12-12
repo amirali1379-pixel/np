@@ -71,7 +71,7 @@ BOOL WinDivertConfigLoad(WINDIVERT_CONFIG *config);
 BOOL WinDivertPortInRanges(unsigned short port, const void *ranges, unsigned int count);
 "@ | Set-Content -Encoding ascii $windivertConfigStub
     try {
-        & cl.exe /nologo /TC /Gy "/I$repoRoot\np-c" "/I$repoRoot\include" "$repoRoot\np-c\windivert_np_config.c" "$loaderSource" "/Fe$loaderExe" /link /OPT:REF
+        & cl.exe /nologo /TC /Gy "/I$repoRoot\np-c" "/I$repoRoot\include" "$repoRoot\np-c\windivert_np_config.c" "$loaderSource" "/Fe$loaderExe" /link advapi32.lib /OPT:REF
         if ($LASTEXITCODE -ne 0) {
             throw "Production config loader integration test compilation failed with exit code $LASTEXITCODE"
         }

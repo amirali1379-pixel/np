@@ -5,8 +5,24 @@
 #include <winsock2.h>
 #include <windows.h>
 #include "../np-c/windivert_np_config.h"
+#include "../windivert_config.h"
 #include <stdio.h>
 #include <string.h>
+
+BOOL WinDivertConfigLoad(WINDIVERT_CONFIG *config)
+{
+    if (config) memset(config, 0, sizeof(*config));
+    return config ? TRUE : FALSE;
+}
+
+BOOL WinDivertPortInRanges(unsigned short port, const void *ranges,
+                           unsigned int count)
+{
+    (void)port;
+    (void)ranges;
+    (void)count;
+    return FALSE;
+}
 
 static int write_ini(const char *path, const char *contents)
 {
