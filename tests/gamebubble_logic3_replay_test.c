@@ -1,106 +1,433 @@
 #include <assert.h>
+#include <ctype.h>
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include "../include/np/windivert_np_gamebubble_math.h"
 
-#define N 512u
-#define WARMUP 32u
+#define MAX_TRACE 100000u
+#define EXPERTS WDNP_GB_L3_EXPERT_COUNT
+
+typedef struct {
+    double alpha, beta, variance_alpha, error_alpha, fast_floor;
+    uint32_t min_interval, max_interval, min_confidence, confidence_samples;
+    uint32_t spin_lead, miss_timeout, idle_reset_ms, prediction_error_min;
+    uint32_t calibration_enabled, calibration_min, calibration_floor;
+    uint32_t calibration_tolerance_pm, calibration_alpha_pm;
+    uint32_t burst_threshold, burst_min;
+} CONFIG;
+
+typedef struct {
+    double level, trend, variance, fast_level;
+    uint32_t samples, fast_samples;
+    double holt_error, fast_error, holt_hit_rate, fast_hit_rate;
+    uint32_t holt_error_n, fast_error_n, holt_hit_n, fast_hit_n;
+    double prediction_error;
+    uint32_t prediction_errors;
+    double expert_error[EXPERTS], regime_error[4][EXPERTS];
+    uint32_t expert_n[EXPERTS], regime_n[4][EXPERTS];
+    double pending[EXPERTS], pending_shadow, pending_incumbent;
+    uint32_t pending_regime;
+    double final_loss, incumbent_loss;
+    uint32_t final_n, incumbent_n;
+    int using_incumbent;
+    uint64_t last_arrival, deadline;
+    double last_forecast;
+    uint32_t last_confidence;
+    uint8_t regime;
+    uint32_t regime_streak;
+} STATE;
 
 typedef struct {
     const char *name;
-    double mae1, mae3;
-    double early1, early3, late1, late3;
-    double eligible1, eligible3;
+    double mae, coverage, no_deadline, early_miss, late_miss;
+    uint64_t packets;
 } METRICS;
 
-static double absd(double x) { return x < 0.0 ? -x : x; }
-
-static double interval_at(const char *trace, uint32_t i)
+static char *trim(char *s)
 {
-    const double base=15625.0;
-    uint32_t p=i%128u;
-    if(strcmp(trace,"stable-jitter")==0)
-        return base + (double)((int)((i*37u)%301u)-150);
-    if(strcmp(trace,"burst-entry-exit")==0) {
-        if(p>=32u && p<64u) return 8500.0+(double)((i*53u)%700u);
-        if(p>=64u && p<96u) return 19000.0+(double)((i*29u)%900u);
-        return base+(double)((int)((i*31u)%401u)-200);
-    }
-    if(strcmp(trace,"idle-to-burst")==0) {
-        if(p<24u) return 15625.0;
-        if(p<40u) return 120000.0;
-        return 9000.0+(double)((i*17u)%500u);
-    }
-    /* Deterministic noisy trace with bounded, alternating perturbations. */
-    return base+(double)((int)((i*7919u)%5001u)-2500);
+    char *e;
+    while (*s && isspace((unsigned char)*s)) ++s;
+    e=s+strlen(s);
+    while (e>s && isspace((unsigned char)e[-1])) --e;
+    *e=0;
+    return s;
 }
 
-static METRICS replay(const char *name)
+static uint32_t ini_value(const char *path, const char *key, uint32_t fallback)
 {
-    double fast=15625.0, holt=15625.0;
-    double errors[7]={500,500,0,0,0,0,500};
-    uint32_t samples[7]={8,8,0,0,0,0,8};
-    double regime_errors[4][7]={{0}};
-    uint32_t regime_samples[4][7]={{0}};
-    double final_loss=0.0, incumbent_loss=0.0;
-    uint32_t final_n=0u, incumbent_n=0u;
-    double sum1=0.0,sum3=0.0,early1=0.0,early3=0.0,late1=0.0,late3=0.0;
-    uint32_t eligible1=0u,eligible3=0u,count=0u,i;
-    METRICS out;
-    memset(&out,0,sizeof(out));
-    out.name=name;
-    for(i=0u;i<N;i++) {
-        double actual=interval_at(name,i);
-        double candidates[7],next[7],incumbent,l3,err1,err3;
-        double alpha=0.20;
-        uint32_t j;
-        holt=0.75*holt+0.25*fast;
-        fast=0.70*fast+0.30*(i?interval_at(name,i-1u):actual);
-        candidates[0]=holt; candidates[1]=fast;
-        for(j=2u;j<6u;j++) candidates[j]=0.0;
-        incumbent=0.5*(holt+fast);
-        candidates[6]=incumbent;
-        l3=WdnpGameBubbleL3Blend(candidates,errors,samples,
-            &regime_errors[0][0],&regime_samples[0][0],0u,
-            100u,200000u,next,incumbent);
-        if(WdnpGameBubbleL3ShouldUseIncumbent(final_loss,incumbent_loss,
-            final_n,incumbent_n)) l3=incumbent;
-        err1=absd(actual-incumbent); err3=absd(actual-l3);
-        if(i>=WARMUP) {
-            sum1+=err1; sum3+=err3; count++;
-            if(actual>incumbent) early1++; else if(actual<incumbent) late1++;
-            if(actual>l3) early3++; else if(actual<l3) late3++;
-            if(err1<=2000.0) eligible1++;
-            if(err3<=2000.0) eligible3++;
+    FILE *fp=fopen(path,"r");
+    char line[1024];
+    int in_gamebubble=0;
+    if(!fp) return fallback;
+    while(fgets(line,sizeof(line),fp)) {
+        char *p=trim(line), *eq, *end;
+        unsigned long value;
+        if(*p==';' || *p=='#' || !*p) continue;
+        if(*p=='[') {
+            in_gamebubble=(strncmp(p,"[GameBubble]",12)==0);
+            continue;
         }
-        WdnpGameBubbleL3ScoreRegimeLoss(holt,actual,alpha,&errors[0],&samples[0]);
-        WdnpGameBubbleL3ScoreRegimeLoss(fast,actual,alpha,&errors[1],&samples[1]);
-        WdnpGameBubbleL3ScoreRegimeLoss(incumbent,actual,alpha,&errors[6],&samples[6]);
-        WdnpGameBubbleL3ScoreRegimeLoss(l3,actual,alpha,&final_loss,&final_n);
-        WdnpGameBubbleL3ScoreRegimeLoss(incumbent,actual,alpha,&incumbent_loss,&incumbent_n);
+        if(!in_gamebubble || !(eq=strchr(p,'='))) continue;
+        *eq=0;
+        if(strcmp(trim(p),key)!=0) continue;
+        value=strtoul(trim(eq+1),&end,10);
+        if(end==trim(eq+1)) break;
+        fclose(fp);
+        return value>0xFFFFFFFFul?fallback:(uint32_t)value;
     }
-    out.mae1=sum1/(double)count; out.mae3=sum3/(double)count;
-    out.early1=100.0*early1/(double)count; out.early3=100.0*early3/(double)count;
-    out.late1=100.0*late1/(double)count; out.late3=100.0*late3/(double)count;
-    out.eligible1=100.0*(double)eligible1/(double)count;
-    out.eligible3=100.0*(double)eligible3/(double)count;
-    return out;
+    fclose(fp);
+    return fallback;
 }
 
-int main(void)
+static void load_config(const char *path, int outbound, CONFIG *c)
+{
+    char key[96];
+    const char *prefix=outbound?"Outbound":"Inbound";
+#define GET(suffix,def) (snprintf(key,sizeof(key),"%s%s",prefix,suffix),ini_value(path,key,(def)))
+    memset(c,0,sizeof(*c));
+    c->alpha=(double)GET("PredictionAlphaPermille",200u)/1000.0;
+    c->beta=(double)GET("TrendBetaPermille",200u)/1000.0;
+    c->variance_alpha=(double)GET("VarianceEwmaAlphaPermille",200u)/1000.0;
+    c->error_alpha=(double)GET("PredictionErrorEwmaAlphaPermille",200u)/1000.0;
+    c->fast_floor=(double)GET("FastEwmaAlphaFloorPermille",200u)/1000.0;
+    c->min_interval=GET("PredictionMinIntervalUs",500u);
+    c->max_interval=GET("PredictionMaxIntervalUs",2000000u);
+    c->min_confidence=GET("MinConfidencePct",50u);
+    c->confidence_samples=GET("ConfidenceMinSamples",3u);
+    c->spin_lead=GET("SpinLeadUs",1000u);
+    c->miss_timeout=GET("PreemptMissTimeoutUs",15000u);
+    c->idle_reset_ms=GET("IdleResetMs",500u);
+    c->prediction_error_min=GET("PredictionErrorMinSamples",3u);
+    c->calibration_enabled=GET("EnablePredictionCalibration",1u);
+    c->calibration_min=GET("CalibrationMinSamples",3u);
+    c->calibration_floor=GET("CalibrationToleranceFloorUs",500u);
+    c->calibration_tolerance_pm=GET("CalibrationTolerancePermille",50u);
+    c->calibration_alpha_pm=GET("CalibrationEwmaAlphaPermille",200u);
+    c->burst_threshold=GET("BurstIntervalThresholdUs",12000u);
+    c->burst_min=GET("BurstMinConsecutiveIntervals",3u);
+#undef GET
+    if(c->max_interval<c->min_interval)c->max_interval=c->min_interval;
+    if(c->fast_floor<c->alpha)c->fast_floor=c->alpha;
+}
+
+static double clamp_interval(double x, const CONFIG *c)
+{
+    if(!WdnpGameBubbleMathValid(x) || x<=0.0)x=(double)c->min_interval;
+    if(x<(double)c->min_interval)x=(double)c->min_interval;
+    if(x>(double)c->max_interval)x=(double)c->max_interval;
+    return x;
+}
+
+static double incumbent_forecast(STATE *s, const CONFIG *c,
+                                 double holt, double fast)
+{
+    double he=s->holt_error, fe=s->fast_error, wh, wf, denom;
+    if(s->holt_error_n<2u || s->fast_error_n<2u ||
+       !WdnpGameBubbleMathValid(holt) || holt<=0.0 ||
+       !WdnpGameBubbleMathValid(fast) || fast<=0.0)
+        return clamp_interval(holt,c);
+    if(!WdnpGameBubbleMathValid(he)||he<1.0)he=1.0;
+    if(!WdnpGameBubbleMathValid(fe)||fe<1.0)fe=1.0;
+    wh=1.0/he; wf=1.0/fe;
+    if(c->calibration_enabled &&
+       s->holt_hit_n>=c->calibration_min && s->fast_hit_n>=c->calibration_min) {
+        wh*=s->holt_hit_rate/100.0;
+        wf*=s->fast_hit_rate/100.0;
+    }
+    denom=wh+wf;
+    if(!WdnpGameBubbleMathValid(denom)||denom<=1.0e-300)
+        return WdnpGameBubbleWeightedBlend(holt,fast,1.0/he,1.0/fe);
+    return clamp_interval(WdnpGameBubbleWeightedBlend(holt,fast,wh,wf),c);
+}
+
+static void score_previous(STATE *s, uint64_t actual, double interval,
+                           int selector, const CONFIG *c)
+{
+    uint32_t i;
+    double ae;
+    if(s->last_forecast>0.0) {
+        ae=fabs(interval-s->last_forecast);
+        if(s->prediction_errors==0u)s->prediction_error=ae;
+        else s->prediction_error=(1.0-c->error_alpha)*s->prediction_error+
+                                  c->error_alpha*ae;
+        if(s->prediction_errors<0xFFFFFFFFu)s->prediction_errors++;
+    }
+    if(s->pending_shadow>0.0 && selector==3) {
+        for(i=0;i<EXPERTS;i++)
+            if(s->pending[i]>0.0)
+                WdnpGameBubbleL3ScoreRegimeLoss(s->pending[i],interval,0.15,
+                    &s->expert_error[i],&s->expert_n[i]);
+        WdnpGameBubbleL3ScoreRegimeLoss(s->pending_shadow,interval,0.15,
+            &s->final_loss,&s->final_n);
+        WdnpGameBubbleL3ScoreRegimeLoss(s->pending_incumbent,interval,0.15,
+            &s->incumbent_loss,&s->incumbent_n);
+        WdnpGameBubbleL3ScoreRegimeLoss(s->pending[0],interval,0.15,
+            &s->regime_error[s->pending_regime][0],
+            &s->regime_n[s->pending_regime][0]);
+        WdnpGameBubbleL3ScoreRegimeLoss(s->pending[1],interval,0.15,
+            &s->regime_error[s->pending_regime][1],
+            &s->regime_n[s->pending_regime][1]);
+        WdnpGameBubbleL3ScoreRegimeLoss(s->pending[6],interval,0.15,
+            &s->regime_error[s->pending_regime][6],
+            &s->regime_n[s->pending_regime][6]);
+    }
+    if(s->pending[0]>0.0)
+        WdnpGameBubbleCalibrationUpdate(s->pending[0],interval,
+            c->calibration_floor,c->calibration_tolerance_pm,
+            c->calibration_alpha_pm,&s->holt_hit_rate,&s->holt_hit_n);
+    if(s->pending[1]>0.0)
+        WdnpGameBubbleCalibrationUpdate(s->pending[1],interval,
+            c->calibration_floor,c->calibration_tolerance_pm,
+            c->calibration_alpha_pm,&s->fast_hit_rate,&s->fast_hit_n);
+    for(i=0;i<EXPERTS;i++)s->pending[i]=0.0;
+    s->pending_shadow=0.0;
+    (void)actual;
+}
+
+static double replay_one(STATE *s, uint64_t arrival, int selector,
+                         const CONFIG *c, METRICS *m)
+{
+    uint64_t delta, model_delta;
+    int idle=0;
+    double holt,fast,incumbent,published,shadow=0.0;
+    double candidates[EXPERTS],next[EXPERTS];
+    uint32_t i,confidence;
+    uint64_t old_deadline=s->deadline;
+    if(s->last_arrival==0u) {
+        s->last_arrival=arrival;
+        return 0.0;
+    }
+    if(arrival<=s->last_arrival)return 0.0;
+    delta=arrival-s->last_arrival;
+    idle=WdnpGameBubbleIsIdleGap(delta,arrival,s->deadline,
+                                  (uint64_t)c->idle_reset_ms*1000ULL);
+    if(m) {
+        m->packets++;
+        if(old_deadline==0u) m->no_deadline++;
+        else {
+            uint64_t lower=old_deadline>(uint64_t)c->spin_lead?
+                           old_deadline-(uint64_t)c->spin_lead:0u;
+            uint64_t upper=old_deadline+(uint64_t)c->miss_timeout;
+            if(arrival>=lower && arrival<=upper)m->coverage++;
+            else if(arrival<lower)m->early_miss++;
+            else m->late_miss++;
+        }
+    }
+    if(!idle)score_previous(s,delta, (double)delta,selector,c);
+    model_delta=idle?WdnpGameBubbleBoundIdleReseedInterval(delta,
+        c->min_interval,c->max_interval):delta;
+    if(idle)s->regime_streak=0u;
+    {
+        double fast_alpha=c->fast_floor;
+        if(fast_alpha<c->alpha)fast_alpha=c->alpha;
+        WdnpGameBubbleFastStep(&s->fast_level,&s->fast_samples,
+                               fast_alpha,model_delta);
+    }
+    WdnpGameBubbleHoltStep(&s->level,&s->trend,&s->variance,&s->samples,
+        c->alpha,c->beta,c->variance_alpha,model_delta);
+    holt=clamp_interval(s->level+s->trend,c);
+    fast=clamp_interval(s->fast_level,c);
+    incumbent=incumbent_forecast(s,c,holt,fast);
+    published=incumbent;
+    if(selector==3) {
+        candidates[0]=holt;candidates[1]=fast;
+        for(i=2;i<6;i++)candidates[i]=0.0;
+        candidates[6]=incumbent;
+        published=WdnpGameBubbleL3SelectPrediction(candidates,
+            s->expert_error,s->expert_n,&s->regime_error[0][0],
+            &s->regime_n[0][0],s->regime,c->min_interval,c->max_interval,
+            next,incumbent,s->final_loss,s->incumbent_loss,s->final_n,
+            s->incumbent_n,&s->using_incumbent,&shadow);
+        for(i=0;i<EXPERTS;i++)s->pending[i]=next[i];
+        s->pending_shadow=shadow;
+        s->pending_incumbent=incumbent;
+        s->pending_regime=s->regime;
+    } else {
+        s->pending[0]=holt;s->pending[1]=fast;s->pending[6]=incumbent;
+    }
+    confidence=WdnpGameBubbleConfidence(s->level,s->variance,
+        s->prediction_error,s->prediction_errors,c->prediction_error_min);
+    s->last_confidence=confidence;
+    s->deadline=(s->samples>=c->confidence_samples &&
+                 confidence>=c->min_confidence)?
+        WdnpGameBubblePredictionDeadline(arrival,published):0u;
+    s->last_forecast=published;
+    s->last_arrival=arrival;
+    if(m && s->last_forecast>0.0) {
+        /* MAE is scored at the next arrival from the prior published forecast. */
+    }
+    return published;
+}
+
+static METRICS run_intervals(const char *name, const uint64_t *intervals,
+                             uint32_t n, int selector, const CONFIG *c)
+{
+    STATE s;
+    METRICS m;
+    uint64_t now=1000000u;
+    double mae_sum=0.0;
+    uint32_t mae_n=0u,i;
+    memset(&s,0,sizeof(s));memset(&m,0,sizeof(m));m.name=name;
+    for(i=0;i<n;i++) {
+        double prior=s.last_forecast;
+        now+=intervals[i];
+        replay_one(&s,now,selector,c,&m);
+        if(prior>0.0 && i>0u) {
+            mae_sum+=fabs((double)intervals[i]-prior);
+            mae_n++;
+        }
+    }
+    m.mae=mae_n?mae_sum/(double)mae_n:0.0;
+    if(m.packets) {
+        m.coverage=100.0*m.coverage/(double)m.packets;
+        m.no_deadline=100.0*m.no_deadline/(double)m.packets;
+        m.early_miss=100.0*m.early_miss/(double)m.packets;
+        m.late_miss=100.0*m.late_miss/(double)m.packets;
+    }
+    return m;
+}
+
+static uint64_t synthetic_interval(const char *name,uint32_t i)
+{
+    uint32_t p=i%128u;
+    if(strcmp(name,"stable-jitter")==0)
+        return (uint64_t)(15625+(int)((i*37u)%301u)-150);
+    if(strcmp(name,"burst-entry-exit")==0) {
+        if(p>=32u&&p<64u)return 8500u+(uint64_t)((i*53u)%700u);
+        if(p>=64u&&p<96u)return 19000u+(uint64_t)((i*29u)%900u);
+        return (uint64_t)(15625+(int)((i*31u)%401u)-200);
+    }
+    if(strcmp(name,"idle-to-burst")==0) {
+        if(p<24u)return 15625u;
+        if(p==24u)return 500001u;
+        return 9000u+(uint64_t)((i*17u)%500u);
+    }
+    return (uint64_t)(15625+(int)((i*7919u)%5001u)-2500);
+}
+
+static int load_csv(const char *path,uint64_t *tx,uint32_t *ntx,
+                    uint64_t *rx,uint32_t *nrx)
+{
+    FILE *fp=fopen(path,"r");
+    char line[512],direction[32],*p;
+    unsigned long long ts;
+    if(!fp)return 0;
+    while(fgets(line,sizeof(line),fp)) {
+        p=trim(line);
+        if(!*p || *p=='#' || strstr(p,"timestamp_us")==p)continue;
+        if(sscanf(p,"%llu,%31[^,]",&ts,direction)!=2) {
+            fclose(fp);return 0;
+        }
+        trim(direction);
+        if(_stricmp(direction,"outbound")==0 || _stricmp(direction,"tx")==0) {
+            if(*ntx>=MAX_TRACE){fclose(fp);return 0;}
+            tx[(*ntx)++]=(uint64_t)ts;
+        } else if(_stricmp(direction,"inbound")==0 || _stricmp(direction,"rx")==0) {
+            if(*nrx>=MAX_TRACE){fclose(fp);return 0;}
+            rx[(*nrx)++]=(uint64_t)ts;
+        } else { fclose(fp);return 0; }
+    }
+    fclose(fp);
+    return 1;
+}
+
+static METRICS run_timestamps(const char *name,const uint64_t *timestamps,
+                              uint32_t n,int selector,const CONFIG *c)
+{
+    STATE s;
+    METRICS m;
+    double mae_sum=0.0;
+    uint32_t mae_n=0u,i;
+    memset(&s,0,sizeof(s));memset(&m,0,sizeof(m));m.name=name;
+    for(i=0;i<n;i++) {
+        double prior=s.last_forecast;
+        if(s.last_arrival && timestamps[i]>s.last_arrival && prior>0.0) {
+            mae_sum+=fabs((double)(timestamps[i]-s.last_arrival)-prior);
+            mae_n++;
+        }
+        replay_one(&s,timestamps[i],selector,c,&m);
+    }
+    m.mae=mae_n?mae_sum/(double)mae_n:0.0;
+    if(m.packets) {
+        m.coverage=100.0*m.coverage/(double)m.packets;
+        m.no_deadline=100.0*m.no_deadline/(double)m.packets;
+        m.early_miss=100.0*m.early_miss/(double)m.packets;
+        m.late_miss=100.0*m.late_miss/(double)m.packets;
+    }
+    return m;
+}
+
+static void print_pair(const char *trace,METRICS a,METRICS b)
+{
+    printf("%-20s L1_MAE=%9.2f L3_MAE=%9.2f L1_cov=%6.2f%% L3_cov=%6.2f%% "
+           "L1_no_deadline=%6.2f%% L3_no_deadline=%6.2f%% "
+           "L3_early=%6.2f%% L3_late=%6.2f%%\n",
+        trace,a.mae,b.mae,a.coverage,b.coverage,a.no_deadline,b.no_deadline,
+        b.early_miss,b.late_miss);
+    assert(b.coverage+0.5>=a.coverage);
+    assert(b.mae<=1.02*a.mae || a.mae==0.0);
+}
+
+static int run_config(const char *config_path,const char *csv_path)
 {
     const char *names[]={"stable-jitter","burst-entry-exit","idle-to-burst","noisy"};
-    uint32_t i;
-    puts("trace             L1_MAE    L3_MAE    L1_early% L3_early% L1_late% L3_late% L1_eligible% L3_eligible%");
-    for(i=0u;i<4u;i++) {
-        METRICS m=replay(names[i]);
-        printf("%-17s %8.2f %8.2f %9.2f %9.2f %8.2f %8.2f %12.2f %12.2f\n",
-            m.name,m.mae1,m.mae3,m.early1,m.early3,m.late1,m.late3,m.eligible1,m.eligible3);
-        assert(m.mae3<=1.02*m.mae1);
-        assert(m.eligible3>=m.eligible1);
+    uint32_t i,j;
+    uint64_t *tx=(uint64_t*)calloc(MAX_TRACE,sizeof(uint64_t));
+    uint64_t *rx=(uint64_t*)calloc(MAX_TRACE,sizeof(uint64_t));
+    uint32_t ntx=0u,nrx=0u;
+    if(!tx||!rx){free(tx);free(rx);return 2;}
+    if(csv_path && !load_csv(csv_path,tx,&ntx,rx,&nrx)) {
+        fprintf(stderr,"Invalid CSV. Expected timestamp_us,direction with direction tx/rx or outbound/inbound.\n");
+        free(tx);free(rx);return 2;
     }
-    puts("Logic 1 vs Logic 3 deterministic synthetic replay: PASS");
+    printf("\nCONFIG: %s\n",config_path);
+    for(j=0;j<2;j++) {
+        CONFIG cfg;
+        const char *dir=j?"IN/RX":"OUT/TX";
+        load_config(config_path,j,&cfg);
+        printf("Direction %s: alpha=%.3f beta=%.3f variance_alpha=%.3f min=%u max=%u lead=%u miss=%u min_conf=%u\n",
+            dir,cfg.alpha,cfg.beta,cfg.variance_alpha,cfg.min_interval,cfg.max_interval,
+            cfg.spin_lead,cfg.miss_timeout,cfg.min_confidence);
+        if(csv_path) {
+            uint64_t *ts=j?rx:tx;uint32_t n=j?nrx:ntx;
+            if(n) {
+                METRICS a=run_timestamps("recorded-csv",ts,n,1,&cfg);
+                METRICS b=run_timestamps("recorded-csv",ts,n,3,&cfg);
+                print_pair(j?"recorded-csv-IN":"recorded-csv-OUT",a,b);
+            }
+        } else {
+            for(i=0;i<4;i++) {
+                uint64_t intervals[1024];
+                for(uint32_t k=0;k<1024;k++)intervals[k]=synthetic_interval(names[i],k);
+                {
+                    METRICS a=run_intervals(names[i],intervals,1024,1,&cfg);
+                    METRICS b=run_intervals(names[i],intervals,1024,3,&cfg);
+                    print_pair(names[i],a,b);
+                }
+            }
+        }
+    }
+    free(tx);free(rx);
+    return 0;
+}
+
+int main(int argc,char **argv)
+{
+    const char *config="np_config.ini",*csv=NULL;
+    int i;
+    for(i=1;i<argc;i++) {
+        if(strcmp(argv[i],"--csv")==0 && i+1<argc)csv=argv[++i];
+        else if(strcmp(argv[i],"--config")==0 && i+1<argc)config=argv[++i];
+        else {
+            fprintf(stderr,"Usage: %s [--config np_config.ini] [--csv trace.csv]\n",argv[0]);
+            return 2;
+        }
+    }
+    if(run_config(config,csv)!=0)return 1;
+    if(!csv && strcmp(config,"np_config.ini")==0)
+        return run_config("np_config_cs2_low_latency.ini",NULL);
     return 0;
 }
