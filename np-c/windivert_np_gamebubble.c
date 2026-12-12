@@ -2679,11 +2679,14 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
             delta, now_us, f->TxNextArrivalUs, idle_limit_us);
         if (model_logic == 3u && !idle_gap) npgb_l3_score(f, TRUE, delta, dc);
         else npgb_l3_discard_pending(f, TRUE);
-        npgb_ar2_observe(f, gc, TRUE, delta,
-            (delta < dc->BurstIntervalThresholdUs ||
-             f->TxBurstCount >= dc->BurstMinConsecutiveIntervals),
-            FALSE, model_logic == 3u, dc->PredictionMinIntervalUs,
-            dc->PredictionMaxIntervalUs);
+        if (model_logic == 3u && idle_gap)
+            npgb_ar2_reset(f, TRUE);
+        else
+            npgb_ar2_observe(f, gc, TRUE, delta,
+                (delta < dc->BurstIntervalThresholdUs ||
+                 f->TxBurstCount >= dc->BurstMinConsecutiveIntervals),
+                FALSE, model_logic == 3u, dc->PredictionMinIntervalUs,
+                dc->PredictionMaxIntervalUs);
         f->TxLastIntervalUs = delta;
         f->TxIntervalObservedAtUs = now_us;
         if (gc->EnableOutboundTailErrorLead) {
@@ -3172,11 +3175,14 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
             delta, now_us, f->RxNextArrivalUs, idle_limit_us);
         if (model_logic == 3u && !idle_gap) npgb_l3_score(f, FALSE, delta, dc);
         else npgb_l3_discard_pending(f, FALSE);
-        npgb_ar2_observe(f, gc, FALSE, delta,
-            (delta < dc->BurstIntervalThresholdUs ||
-             f->RxBurstCount >= dc->BurstMinConsecutiveIntervals),
-            FALSE, model_logic == 3u, dc->PredictionMinIntervalUs,
-            dc->PredictionMaxIntervalUs);
+        if (model_logic == 3u && idle_gap)
+            npgb_ar2_reset(f, FALSE);
+        else
+            npgb_ar2_observe(f, gc, FALSE, delta,
+                (delta < dc->BurstIntervalThresholdUs ||
+                 f->RxBurstCount >= dc->BurstMinConsecutiveIntervals),
+                FALSE, model_logic == 3u, dc->PredictionMinIntervalUs,
+                dc->PredictionMaxIntervalUs);
         npgb_lag_pattern_observe(f, gc, now_us, delta,
             dc->PredictionMinIntervalUs, dc->PredictionMaxIntervalUs);
         if (gc->EnableInboundTailErrorLead) {
