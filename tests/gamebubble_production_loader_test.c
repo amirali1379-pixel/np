@@ -1,8 +1,7 @@
 #define _CRT_SECURE_NO_WARNINGS
-#include <windows.h>
+#include "../np-c/windivert_np_config.h"
 #include <stdio.h>
 #include <string.h>
-#include "../np-c/windivert_np_config.h"
 
 static int write_ini(const char *path, const char *contents)
 {
