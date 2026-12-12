@@ -173,13 +173,13 @@ static __inline void WdnpGameBubbleL3ClearPending(
  * below the median when late forecasts dominate and above it when early
  * forecasts dominate. The offset is bounded to ten percent of the forecast. */
 static __inline void WdnpGameBubbleL3UpdateQuantileOffset(
-    double forecast, double actual, double early_miss_rate, double late_miss_rate,
+    double base_forecast, double actual, double early_miss_rate, double late_miss_rate,
     double alpha, double *offset, uint32_t *samples)
 {
     double total_rate, early_rate, late_rate, target, residual, step, bound, warmup;
-    if (!offset || !samples || forecast <= 0.0 || actual <= 0.0 ||
-        forecast != forecast || actual != actual ||
-        forecast > 1.0e300 || actual > 1.0e300)
+    if (!offset || !samples || base_forecast <= 0.0 || actual <= 0.0 ||
+        base_forecast != base_forecast || actual != actual ||
+        base_forecast > 1.0e300 || actual > 1.0e300)
         return;
     if (alpha != alpha || alpha < 0.0) alpha = 0.0;
     if (alpha > 1.0) alpha = 1.0;
@@ -189,15 +189,20 @@ static __inline void WdnpGameBubbleL3UpdateQuantileOffset(
     total_rate = early_miss_rate + late_miss_rate;
     early_rate = total_rate > 0.0 ? early_miss_rate / total_rate : 0.5;
     late_rate = total_rate > 0.0 ? late_miss_rate / total_rate : 0.5;
+    /* A stationary, balanced residual distribution must not random-walk the
+     * offset. Count the observation, but wait for a meaningful imbalance. */
+    if (fabs(early_rate - late_rate) < 0.08) {
+        if (*samples < 0xFFFFFFFFu) (*samples)++;
+        return;
+    }
     target = 0.5 + 0.15 * (early_rate - late_rate);
     if (target < 0.35) target = 0.35;
     if (target > 0.65) target = 0.65;
-    residual = actual - forecast;
+    residual = actual - base_forecast;
     warmup = *samples < 4u ? ((double)(*samples + 1u) / 4.0) : 1.0;
-    step = forecast * alpha * 0.10 * warmup;
-    if (step < 1.0) step = 1.0;
-    bound = forecast * 0.10;
-    *offset += step * (target - (residual <= *offset ? 1.0 : 0.0));
+    step = base_forecast * alpha * 0.02 * warmup;
+    bound = base_forecast * 0.03;
+    *offset += step * (target - (residual <= 0.0 ? 1.0 : 0.0));
     if (*offset > bound) *offset = bound;
     if (*offset < -bound) *offset = -bound;
     if (*samples < 0xFFFFFFFFu) (*samples)++;
