@@ -2779,6 +2779,10 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
                 f->TxShiftUpCount = f->TxShiftDownCount = 0;
             }
             if (tx_change_point) {
+                f->TxL3ResidualPreviousUs=0.0;
+                f->TxL3ResidualCovariance=0.0;
+                f->TxL3ResidualVariance=0.0;
+                f->TxL3ResidualSamples=0u;
                 npgb_ar2_reset(f, TRUE);
                 if (gc->EnablePredictionErrorRecovery) {
                     f->TxRecoveryActive = TRUE;
@@ -3253,6 +3257,10 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
                 f->RxShiftUpCount = f->RxShiftDownCount = 0;
             }
             if (rx_change_point) {
+                f->RxL3ResidualPreviousUs=0.0;
+                f->RxL3ResidualCovariance=0.0;
+                f->RxL3ResidualVariance=0.0;
+                f->RxL3ResidualSamples=0u;
                 npgb_ar2_reset(f, FALSE);
                 if (gc->EnablePredictionErrorRecovery) {
                     f->RxRecoveryActive = TRUE;
