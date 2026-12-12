@@ -55,10 +55,14 @@ jobs:
         run: |
           ./gamebubble_logic3_replay_test --config "$GITHUB_WORKSPACE/np_config.ini"
           ./gamebubble_logic3_replay_test --config "$GITHUB_WORKSPACE/np_config_cs2_low_latency.ini"
-      - name: Replay CSV fixture with CS2 low-latency config
-        run: ./gamebubble_logic3_replay_test --csv tests/gamebubble_trace_sample.csv --config "$GITHUB_WORKSPACE/np_config_cs2_low_latency.ini"
-      - name: Replay mixed GB_TRACE logger fixture
-        run: ./gamebubble_logic3_replay_test --csv tests/gamebubble_trace_sample.log --config "$GITHUB_WORKSPACE/np_config_cs2_low_latency.ini"
+      - name: Replay synthetic periodic CSV fixture (not real captures)
+        run: |
+          echo "::warning::gamebubble_trace_sample.csv is a bundled synthetic periodic trace, not real IN/OUT recordings."
+          ./gamebubble_logic3_replay_test --csv tests/gamebubble_trace_sample.csv --config "$GITHUB_WORKSPACE/np_config_cs2_low_latency.ini" --synthetic-input
+      - name: Replay synthetic mixed GB_TRACE fixture (not real captures)
+        run: |
+          echo "::warning::gamebubble_trace_sample.log is a bundled synthetic GB_TRACE fixture, not a real IN/OUT recording."
+          ./gamebubble_logic3_replay_test --csv tests/gamebubble_trace_sample.log --config "$GITHUB_WORKSPACE/np_config_cs2_low_latency.ini" --synthetic-input
 
   msvc-regressions:
     name: GameBubble regressions (MSVC)
@@ -70,6 +74,10 @@ jobs:
       - name: Run idle/reseed and Logic 3 tests
         shell: pwsh
         run: .\tests\run_gamebubble_idle_reseed_tests.ps1
+      - name: Compile production NP config loader with strict validator
+        shell: pwsh
+        run: |
+          cl.exe /nologo /W4 /TC /c "/I$env:GITHUB_WORKSPACE\np-c" "/I$env:GITHUB_WORKSPACE\include" "$env:GITHUB_WORKSPACE\np-c\windivert_np_config.c" "/Fo$env:TEMP\windivert_np_config.obj"
       - name: Compile production GameBubble translation unit (logger-only shim)
         shell: pwsh
         run: |
