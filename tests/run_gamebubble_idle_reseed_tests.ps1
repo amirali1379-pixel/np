@@ -43,8 +43,13 @@ try {
         throw "GameBubble Logic 3 replay tests failed with exit code $LASTEXITCODE"
     }
 
-    # The replay executable consumes the same production math primitives and
-    # supports optional recorded captures: --csv trace.csv --config profile.ini.
+    $csvFixture = Join-Path $PSScriptRoot "gamebubble_trace_sample.csv"
+    & $replayExe --csv $csvFixture --config "np_config_cs2_low_latency.ini"
+    if ($LASTEXITCODE -ne 0) {
+        throw "GameBubble Logic 3 CSV replay tests failed with exit code $LASTEXITCODE"
+    }
+
+    # The replay executable also accepts user captures: --csv trace.csv --config profile.ini.
 
 }
 finally {
