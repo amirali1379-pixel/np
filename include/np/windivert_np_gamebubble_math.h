@@ -160,6 +160,47 @@ static __inline void WdnpGameBubbleFastStep(
     if (*samples < 0xFFFFFFFFu) (*samples)++;
 }
 
+static __inline double WdnpGameBubbleWeightedBlend(
+    double first, double second, double first_weight, double second_weight)
+{
+    double total = first_weight + second_weight;
+    if (!WdnpGameBubbleMathValid(first) || first <= 0.0) return second;
+    if (!WdnpGameBubbleMathValid(second) || second <= 0.0) return first;
+    if (!WdnpGameBubbleMathValid(first_weight) || first_weight < 0.0)
+        first_weight = 0.0;
+    if (!WdnpGameBubbleMathValid(second_weight) || second_weight < 0.0)
+        second_weight = 0.0;
+    total = first_weight + second_weight;
+    if (total <= 1.0e-300) return first;
+    return (first_weight * first + second_weight * second) / total;
+}
+
+static __inline void WdnpGameBubbleCalibrationUpdate(
+    double predicted_us, double actual_us, uint32_t tolerance_floor_us,
+    uint32_t tolerance_permille, uint32_t alpha_permille,
+    double *hit_rate_pct, uint32_t *samples)
+{
+    double tolerance, relative, hit, alpha;
+    if (!hit_rate_pct || !samples || !WdnpGameBubbleMathValid(predicted_us) ||
+        !WdnpGameBubbleMathValid(actual_us) || predicted_us <= 0.0 ||
+        actual_us <= 0.0) return;
+    tolerance = (double)tolerance_floor_us;
+    relative = predicted_us * (double)tolerance_permille / 1000.0;
+    if (WdnpGameBubbleMathValid(relative) && relative > tolerance)
+        tolerance = relative;
+    hit = fabs(actual_us - predicted_us) <= tolerance ? 100.0 : 0.0;
+    alpha = (double)alpha_permille / 1000.0;
+    if (!WdnpGameBubbleMathValid(alpha) || alpha < 0.0) alpha = 0.0;
+    if (alpha > 1.5) alpha = 1.5;
+    if (*samples == 0u || !WdnpGameBubbleMathValid(*hit_rate_pct))
+        *hit_rate_pct = hit;
+    else
+        *hit_rate_pct = (1.0-alpha)*(*hit_rate_pct)+alpha*hit;
+    if (*hit_rate_pct < 0.0) *hit_rate_pct = 0.0;
+    if (*hit_rate_pct > 100.0) *hit_rate_pct = 100.0;
+    if (*samples < 0xFFFFFFFFu) (*samples)++;
+}
+
 static __inline uint32_t WdnpGameBubbleConfidence(
     double level_us, double variance_us2, double prediction_error_ewma_us,
     uint32_t prediction_errors, uint32_t minimum_prediction_errors)
