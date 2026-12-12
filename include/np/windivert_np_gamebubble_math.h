@@ -866,15 +866,21 @@ static __inline double WdnpGameBubbleL3Blend(
             largest_index = i;
         }
     }
-    if (largest_index < WDNP_GB_L3_EXPERT_COUNT && largest_weight > 0.95) {
-        excess = largest_weight - 0.95;
-        weights[largest_index] = 0.95;
-        for (i = 0u; i < WDNP_GB_L3_EXPERT_COUNT; ++i)
-            if (i != largest_index) other_total += weights[i];
-        if (other_total > 1.0e-300) {
+    {
+        /* Keep the proven 70% cap in established regimes. A transition
+         * regime may give its well-trained fast expert up to 95% share. */
+        const double max_expert_share = regime==2u ? 0.95 : 0.70;
+        if (largest_index < WDNP_GB_L3_EXPERT_COUNT &&
+            largest_weight > max_expert_share) {
+            excess = largest_weight - max_expert_share;
+            weights[largest_index] = max_expert_share;
             for (i = 0u; i < WDNP_GB_L3_EXPERT_COUNT; ++i)
-                if (i != largest_index && weights[i] > 0.0)
-                    weights[i] += excess * weights[i] / other_total;
+                if (i != largest_index) other_total += weights[i];
+            if (other_total > 1.0e-300) {
+                for (i = 0u; i < WDNP_GB_L3_EXPERT_COUNT; ++i)
+                    if (i != largest_index && weights[i] > 0.0)
+                        weights[i] += excess * weights[i] / other_total;
+            }
         }
     }
     for (i = 0u; i < WDNP_GB_L3_EXPERT_COUNT; ++i)
