@@ -968,7 +968,10 @@ static int run_quality_assertions(const char *config_path)
            (unsigned long long)noisy_l3.shadow_worse_packets,
            (unsigned long long)noisy_l3.shadow_tie_packets,
            noisy_l3.max_better_streak, noisy_l3.max_worse_streak);
-    printf("QUALITY cycle-state stable=[%u,%u,%u;%u,%u,%u;%u,%u,%u;%u,%u,%u] noisy=[%u,%u,%u;%u,%u,%u;%u,%u,%u;%u,%u,%u]\\n",\n           stable_l3.cycle_obs[0],stable_l3.cycle_pos[0],stable_l3.cycle_neg[0],stable_l3.cycle_obs[1],stable_l3.cycle_pos[1],stable_l3.cycle_neg[1],stable_l3.cycle_obs[2],stable_l3.cycle_pos[2],stable_l3.cycle_neg[2],stable_l3.cycle_obs[3],stable_l3.cycle_pos[3],stable_l3.cycle_neg[3],\n           noisy_l3.cycle_obs[0],noisy_l3.cycle_pos[0],noisy_l3.cycle_neg[0],noisy_l3.cycle_obs[1],noisy_l3.cycle_pos[1],noisy_l3.cycle_neg[1],noisy_l3.cycle_obs[2],noisy_l3.cycle_pos[2],noisy_l3.cycle_neg[2],noisy_l3.cycle_obs[3],noisy_l3.cycle_pos[3],noisy_l3.cycle_neg[3]);\n    printf("QUALITY noisy expert_EWMA_MAE(samples) Holt=%.2f(%u) Fast=%.2f(%u) "
+    printf("QUALITY cycle-state stable=[%u,%u,%u;%u,%u,%u;%u,%u,%u;%u,%u,%u] noisy=[%u,%u,%u;%u,%u,%u;%u,%u,%u;%u,%u,%u]\\n",
+           stable_l3.cycle_obs[0],stable_l3.cycle_pos[0],stable_l3.cycle_neg[0],stable_l3.cycle_obs[1],stable_l3.cycle_pos[1],stable_l3.cycle_neg[1],stable_l3.cycle_obs[2],stable_l3.cycle_pos[2],stable_l3.cycle_neg[2],stable_l3.cycle_obs[3],stable_l3.cycle_pos[3],stable_l3.cycle_neg[3],
+           noisy_l3.cycle_obs[0],noisy_l3.cycle_pos[0],noisy_l3.cycle_neg[0],noisy_l3.cycle_obs[1],noisy_l3.cycle_pos[1],noisy_l3.cycle_neg[1],noisy_l3.cycle_obs[2],noisy_l3.cycle_pos[2],noisy_l3.cycle_neg[2],noisy_l3.cycle_obs[3],noisy_l3.cycle_pos[3],noisy_l3.cycle_neg[3]);
+    printf("QUALITY noisy expert_EWMA_MAE(samples) Holt=%.2f(%u) Fast=%.2f(%u) "
            "Long=%.2f(%u) PLL=%.2f(%u) AR2=%.2f(%u) Cycle=%.2f(%u) Incumbent=%.2f(%u)\\n",
            noisy_l3.expert_mae[0],noisy_l3.expert_samples[0],
            noisy_l3.expert_mae[1],noisy_l3.expert_samples[1],
