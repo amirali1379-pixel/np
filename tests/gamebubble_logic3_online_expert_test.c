@@ -34,34 +34,37 @@ static void test_incumbent_safety_gate(void)
 
 static void test_incumbent_fallback_latch_recovers_from_shadow_scoring(void)
 {
-    int using_incumbent = 0;
+    int using_incumbent=0;
     uint32_t better=0u,worse=0u,blend_n=0u,incumbent_n=0u,i;
     double blend_loss=0.0,incumbent_loss=0.0;
-    /* First phase: blend forecast is 200us wrong, incumbent only 50us wrong.
-     * Both forecasts are scored on every packet, including after fallback. */
+    /* Shadow is worse for the first 24 packets; both forecasts are scored. */
     for(i=0u;i<24u;i++) {
         WdnpGameBubbleL3ScoreRegimeLoss(1200.0,1000.0,0.35,
             &blend_loss,&blend_n);
         WdnpGameBubbleL3ScoreRegimeLoss(1050.0,1000.0,0.35,
             &incumbent_loss,&incumbent_n);
+        WdnpGameBubbleL3UpdateEvidenceStreaks(1200.0,1050.0,1000.0,
+            &better,&worse);
         using_incumbent=WdnpGameBubbleL3UpdateIncumbentLatch(
             blend_loss,incumbent_loss,blend_n,incumbent_n,
             using_incumbent,&better,&worse);
     }
     assert(using_incumbent==1);
-    /* Second phase: shadow blend becomes exact while incumbent is 200us wrong.
-     * Shadow scoring continues and must release the incumbent after 16 wins. */
+    /* The shadow improves while fallback is active; keep scoring it. */
     for(i=0u;i<48u;i++) {
         WdnpGameBubbleL3ScoreRegimeLoss(1000.0,1000.0,0.35,
             &blend_loss,&blend_n);
         WdnpGameBubbleL3ScoreRegimeLoss(1200.0,1000.0,0.35,
             &incumbent_loss,&incumbent_n);
+        WdnpGameBubbleL3UpdateEvidenceStreaks(1000.0,1200.0,1000.0,
+            &better,&worse);
         using_incumbent=WdnpGameBubbleL3UpdateIncumbentLatch(
             blend_loss,incumbent_loss,blend_n,incumbent_n,
             using_incumbent,&better,&worse);
     }
     assert(using_incumbent==0);
 }
+
 static void test_incumbent_fallback_stays_when_blend_remains_worse(void)
 {
     int using_incumbent=0;
@@ -72,6 +75,8 @@ static void test_incumbent_fallback_stays_when_blend_remains_worse(void)
             &blend_loss,&blend_n);
         WdnpGameBubbleL3ScoreRegimeLoss(1050.0,1000.0,0.35,
             &incumbent_loss,&incumbent_n);
+        WdnpGameBubbleL3UpdateEvidenceStreaks(1200.0,1050.0,1000.0,
+            &better,&worse);
         using_incumbent=WdnpGameBubbleL3UpdateIncumbentLatch(
             blend_loss,incumbent_loss,blend_n,incumbent_n,
             using_incumbent,&better,&worse);
@@ -82,23 +87,35 @@ static void test_incumbent_fallback_stays_when_blend_remains_worse(void)
 
 static void test_logic3_starts_on_incumbent_until_blend_proves_better(void)
 {
-    int using_incumbent = 1;
-    uint32_t better=0u,worse=0u,i;
-    for(i=1u;i<16u;i++) {
-        better=i;worse=0u;
-        using_incumbent = WdnpGameBubbleL3UpdateIncumbentLatch(
-            80.0,100.0,i,i,using_incumbent,&better,&worse);
-        assert(using_incumbent == 1);
+    int using_incumbent=1;
+    uint32_t better=0u,worse=0u,blend_n=0u,incumbent_n=0u,i;
+    double blend_loss=0.0,incumbent_loss=0.0;
+    for(i=0u;i<16u;i++) {
+        WdnpGameBubbleL3ScoreRegimeLoss(1000.0,1000.0,0.35,
+            &blend_loss,&blend_n);
+        WdnpGameBubbleL3ScoreRegimeLoss(1200.0,1000.0,0.35,
+            &incumbent_loss,&incumbent_n);
+        WdnpGameBubbleL3UpdateEvidenceStreaks(1000.0,1200.0,1000.0,
+            &better,&worse);
+        using_incumbent=WdnpGameBubbleL3UpdateIncumbentLatch(
+            blend_loss,incumbent_loss,blend_n,incumbent_n,
+            using_incumbent,&better,&worse);
+        if(i<15u)assert(using_incumbent==1);
+        else assert(using_incumbent==0);
     }
-    better=16u;worse=0u;
-    using_incumbent = WdnpGameBubbleL3UpdateIncumbentLatch(
-        80.0,100.0,16u,16u,using_incumbent,&better,&worse);
-    assert(using_incumbent == 0);
-    better=0u;worse=1u;
-    using_incumbent = WdnpGameBubbleL3UpdateIncumbentLatch(
-        110.0,100.0,17u,17u,using_incumbent,&better,&worse);
-    assert(using_incumbent == 0);
+    /* A single worse observation is not enough to flip the latch back. */
+    WdnpGameBubbleL3ScoreRegimeLoss(1200.0,1000.0,0.35,
+        &blend_loss,&blend_n);
+    WdnpGameBubbleL3ScoreRegimeLoss(1000.0,1000.0,0.35,
+        &incumbent_loss,&incumbent_n);
+    WdnpGameBubbleL3UpdateEvidenceStreaks(1200.0,1000.0,1000.0,
+        &better,&worse);
+    using_incumbent=WdnpGameBubbleL3UpdateIncumbentLatch(
+        blend_loss,incumbent_loss,blend_n,incumbent_n,
+        using_incumbent,&better,&worse);
+    assert(using_incumbent==0);
 }
+
 
 static void test_online_loss_changes_expert_weight(void)
 {
