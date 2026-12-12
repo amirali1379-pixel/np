@@ -645,11 +645,16 @@ static __inline double WdnpGameBubbleL3Blend(
             candidate[i] > (double)max_us ||
             candidate[i] > 1.0e300 || candidate[i] < -1.0e300)
             continue;
+        /* Keep every valid forecast queued for prequential scoring, but do
+         * not let an untrained expert affect the published mixture.  Treating
+         * missing history as a 1-us loss made a brand-new expert look perfect
+         * and could give it a dominant weight before its first observation. */
         next[i] = candidate[i];
-        /* Incumbent remains an anchor expert, but the shared 70% cap applies. */
         if (evidence < 3u || !WdnpGameBubbleMathValid(e) ||
             e < 1.0 || e > 1.0e300)
-            e = 1.0; /* neutral prior until enough prequential evidence */
+            continue;
+        /* The incumbent remains an anchor expert once it has scored enough
+         * observations; the shared 70% cap still limits its influence. */
         losses[i] = e;
         if (e < minimum_loss) minimum_loss = e;
         valid++;
