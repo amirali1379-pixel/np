@@ -1014,6 +1014,8 @@ typedef struct {
     /* L3-only idle-gap warm start from the last qualified steady-regime mean. */
     BOOL   L3EnableIdleWarmStart;
     UINT32 L3IdleWarmStartMinSamples;
+    /* L3-only stronger Holt/Fast gain for the first post-idle burst samples. */
+    BOOL   L3EnableIdleFastAdapt;
     UINT32 RobustStatisticsWindowSamples;
     UINT32 RobustOutlierMadMultiplierPermille;
 
