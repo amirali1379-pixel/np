@@ -33,12 +33,18 @@ jobs:
         run: ./gamebubble_logic3_online_expert_test
       - name: Compile production-helper replay harness
         run: gcc -std=c11 -O2 -Wall -Wextra -Werror -pedantic tests/gamebubble_logic3_replay_test.c -lm -o gamebubble_logic3_replay_test
+      - name: Assert checked-in profile values
+        run: |
+          ./gamebubble_logic3_replay_test --config "$GITHUB_WORKSPACE/np_config.ini" --assert-outbound 1500 800
+          ./gamebubble_logic3_replay_test --config "$GITHUB_WORKSPACE/np_config_cs2_low_latency.ini" --assert-outbound 800 800
       - name: Replay synthetic traces with both checked-in configs
-        run: ./gamebubble_logic3_replay_test
+        run: |
+          ./gamebubble_logic3_replay_test --config "$GITHUB_WORKSPACE/np_config.ini"
+          ./gamebubble_logic3_replay_test --config "$GITHUB_WORKSPACE/np_config_cs2_low_latency.ini"
       - name: Replay CSV fixture with CS2 low-latency config
-        run: ./gamebubble_logic3_replay_test --csv tests/gamebubble_trace_sample.csv --config np_config_cs2_low_latency.ini
+        run: ./gamebubble_logic3_replay_test --csv tests/gamebubble_trace_sample.csv --config "$GITHUB_WORKSPACE/np_config_cs2_low_latency.ini"
       - name: Replay mixed GB_TRACE logger fixture
-        run: ./gamebubble_logic3_replay_test --csv tests/gamebubble_trace_sample.log --config np_config_cs2_low_latency.ini
+        run: ./gamebubble_logic3_replay_test --csv tests/gamebubble_trace_sample.log --config "$GITHUB_WORKSPACE/np_config_cs2_low_latency.ini"
 
   msvc-regressions:
     name: GameBubble regressions (MSVC)
