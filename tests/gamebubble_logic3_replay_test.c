@@ -650,7 +650,7 @@ static void print_pair(const char *trace,METRICS a,METRICS b)
         (unsigned long long)a.no_deadline_reason[NO_DL_INTERVAL_RANGE],
         (unsigned long long)a.no_deadline_reason[NO_DL_IDLE_RESET],
         (unsigned long long)a.no_deadline_reason[NO_DL_OTHER]);
-    printf("  no-deadline reasons L3: confidence_samples=%llu prediction_error_samples=%llu low_confidence=%llu disagreement_guard=%llu interval_range=%llu idle_or_change_reset=%llu other=%llu\n",
+    printf("  no-deadline reasons L3: confidence_samples=%llu prediction_error_min_samples=%llu confidence_error_samples=%llu low_confidence=%llu disagreement_guard=%llu interval_range=%llu idle_or_change_reset=%llu other=%llu\n",
         (unsigned long long)b.no_deadline_reason[NO_DL_CONFIDENCE_SAMPLES],
         (unsigned long long)b.no_deadline_reason[NO_DL_PREDICTION_ERROR_MIN],
         (unsigned long long)b.no_deadline_reason[NO_DL_CONFIDENCE_ERROR_SAMPLES],
