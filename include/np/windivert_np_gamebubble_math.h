@@ -96,7 +96,10 @@ static __inline double WdnpGameBubbleL3CycleGapPredict(
        period_sd2>period_tol*period_tol || gap_sd2>gap_tol*gap_tol)
         return 0.0;
     next_period=(double)s->intervals_since_gap+1.0;
-    if(next_period< s->gap_period_mean-period_tol)
+    /* The recurrence is useful only inside its learned due window. Once
+     * the expected packet count has passed, stop forecasting a stale gap. */
+    if(next_period<s->gap_period_mean-period_tol ||
+       next_period>s->gap_period_mean+period_tol)
         return 0.0;
     return s->gap_interval_mean;
 }
