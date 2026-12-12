@@ -170,6 +170,22 @@ static __inline int WdnpGameBubbleL3ShouldUseIncumbent(
            final_loss > incumbent_loss;
 }
 
+/* Hysteretic incumbent latch. Both candidate losses must keep being scored
+ * while fallback is active, so the blend can recover without a blind period. */
+static __inline int WdnpGameBubbleL3UpdateIncumbentLatch(
+    double blend_loss, double incumbent_loss,
+    uint32_t blend_samples, uint32_t incumbent_samples,
+    int using_incumbent)
+{
+    if (blend_samples < 16u || incumbent_samples < 16u ||
+        blend_loss != blend_loss || incumbent_loss != incumbent_loss ||
+        blend_loss < 0.0 || incumbent_loss <= 0.0)
+        return using_incumbent;
+    if (!using_incumbent)
+        return blend_loss >= incumbent_loss * 1.03;
+    return blend_loss > incumbent_loss * 0.97;
+}
+
 static __inline void WdnpGameBubbleL3ClearPending(
     double forecast[WDNP_GB_L3_EXPERT_COUNT], double *final_forecast)
 {
