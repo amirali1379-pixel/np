@@ -13,7 +13,8 @@ function Resolve-GameBubbleProfile([string]$Name) {
     # can run the same test without copying or renaming INI files.
     $candidates = @(
         (Join-Path $repoRoot $Name),
-        (Join-Path (Join-Path $repoRoot "PacketConfig") $Name)
+        (Join-Path (Join-Path $repoRoot "PacketConfig") $Name),
+        (Join-Path (Join-Path $PSScriptRoot "fixtures") $Name)
     )
     foreach ($candidate in $candidates) {
         if (Test-Path -LiteralPath $candidate -PathType Leaf) {
@@ -56,7 +57,13 @@ try {
         throw "GameBubble Logic 3 replay test compilation failed with exit code $LASTEXITCODE"
     }
     $defaultConfig = Resolve-GameBubbleProfile "np_config.ini"
+    if (-not $defaultConfig) {
+        $defaultConfig = Join-Path $PSScriptRoot "fixtures\gamebubble_logic3_profile_sample.ini"
+    }
     $cs2Config = Resolve-GameBubbleProfile "np_config_cs2_low_latency.ini"
+    if (-not $cs2Config) {
+        $cs2Config = Join-Path $PSScriptRoot "fixtures\gamebubble_logic3_cs2_profile_sample.ini"
+    }
     & $replayExe --config $defaultConfig --assert-outbound 1500 800
     if ($LASTEXITCODE -ne 0) {
         throw "np_config.ini profile assertion failed with exit code $LASTEXITCODE"
