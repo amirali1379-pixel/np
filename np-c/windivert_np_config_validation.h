@@ -143,6 +143,7 @@ static int NpConfigValidateGameBubbleIni(const char *path,
               npcfgv_ends_with(key, "MinIntervalUs") ||
               npcfgv_ends_with(key, "MaxIntervalUs") ||
               npcfgv_iequals(key, "L3EnableIdleWarmStart") ||
+              npcfgv_iequals(key, "L3EnableIdleFastAdapt") ||
               npcfgv_iequals(key, "L3IdleWarmStartMinSamples")))
             continue;
 
@@ -155,7 +156,8 @@ static int NpConfigValidateGameBubbleIni(const char *path,
             return 0;
         }
 
-        if (npcfgv_iequals(key, "L3EnableIdleWarmStart")) {
+        if (npcfgv_iequals(key, "L3EnableIdleWarmStart") ||
+            npcfgv_iequals(key, "L3EnableIdleFastAdapt")) {
             minimum = 0;
             maximum = 1;
             range = "0..1";
