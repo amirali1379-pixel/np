@@ -35,35 +35,48 @@ static void test_incumbent_safety_gate(void)
 static void test_incumbent_fallback_latch_recovers_from_shadow_scoring(void)
 {
     int using_incumbent = 0;
-    uint32_t better = 0u, worse = 0u, i;
-    /* Sixteen consecutive worse shadow comparisons engage incumbent. */
-    for(i=0u;i<16u;i++) {
-        using_incumbent = WdnpGameBubbleL3UpdateIncumbentLatch(
-            110.0,100.0,16u+i,16u+i,using_incumbent,&better,&worse);
+    uint32_t better=0u,worse=0u,blend_n=0u,incumbent_n=0u,i;
+    double blend_loss=0.0,incumbent_loss=0.0;
+    /* First phase: blend forecast is 200us wrong, incumbent only 50us wrong.
+     * Both forecasts are scored on every packet, including after fallback. */
+    for(i=0u;i<24u;i++) {
+        WdnpGameBubbleL3ScoreRegimeLoss(1200.0,1000.0,0.35,
+            &blend_loss,&blend_n);
+        WdnpGameBubbleL3ScoreRegimeLoss(1050.0,1000.0,0.35,
+            &incumbent_loss,&incumbent_n);
+        using_incumbent=WdnpGameBubbleL3UpdateIncumbentLatch(
+            blend_loss,incumbent_loss,blend_n,incumbent_n,
+            using_incumbent,&better,&worse);
     }
-    assert(using_incumbent == 1);
-    /* A neutral interval resets the better streak; fallback remains latched. */
-    for(i=0u;i<15u;i++) {
-        using_incumbent = WdnpGameBubbleL3UpdateIncumbentLatch(
-            99.0,100.0,32u+i,32u+i,using_incumbent,&better,&worse);
-        assert(using_incumbent == 1);
+    assert(using_incumbent==1);
+    /* Second phase: shadow blend becomes exact while incumbent is 200us wrong.
+     * Shadow scoring continues and must release the incumbent after 16 wins. */
+    for(i=0u;i<48u;i++) {
+        WdnpGameBubbleL3ScoreRegimeLoss(1000.0,1000.0,0.35,
+            &blend_loss,&blend_n);
+        WdnpGameBubbleL3ScoreRegimeLoss(1200.0,1000.0,0.35,
+            &incumbent_loss,&incumbent_n);
+        using_incumbent=WdnpGameBubbleL3UpdateIncumbentLatch(
+            blend_loss,incumbent_loss,blend_n,incumbent_n,
+            using_incumbent,&better,&worse);
     }
-    /* Sixteen consecutive shadow wins recover the blend. */
-    for(i=0u;i<16u;i++) {
-        using_incumbent = WdnpGameBubbleL3UpdateIncumbentLatch(
-            90.0,100.0,48u+i,48u+i,using_incumbent,&better,&worse);
-    }
-    assert(using_incumbent == 0);
+    assert(using_incumbent==0);
 }
 static void test_incumbent_fallback_stays_when_blend_remains_worse(void)
 {
-    int using_incumbent = 0;
-    uint32_t better=0u,worse=0u,i;
-    for (i=0u;i<128u;i++) {
-        using_incumbent = WdnpGameBubbleL3UpdateIncumbentLatch(
-            110.0,100.0,16u+i,16u+i,using_incumbent,&better,&worse);
-        if(i<15u)assert(using_incumbent == 0);
-        else assert(using_incumbent == 1);
+    int using_incumbent=0;
+    uint32_t better=0u,worse=0u,blend_n=0u,incumbent_n=0u,i;
+    double blend_loss=0.0,incumbent_loss=0.0;
+    for(i=0u;i<128u;i++) {
+        WdnpGameBubbleL3ScoreRegimeLoss(1200.0,1000.0,0.35,
+            &blend_loss,&blend_n);
+        WdnpGameBubbleL3ScoreRegimeLoss(1050.0,1000.0,0.35,
+            &incumbent_loss,&incumbent_n);
+        using_incumbent=WdnpGameBubbleL3UpdateIncumbentLatch(
+            blend_loss,incumbent_loss,blend_n,incumbent_n,
+            using_incumbent,&better,&worse);
+        if(i<15u)assert(using_incumbent==0);
+        else assert(using_incumbent==1);
     }
 }
 
