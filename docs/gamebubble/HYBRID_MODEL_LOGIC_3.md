@@ -33,7 +33,8 @@ identical for L1 and L3:
 | Reason | np_config.ini | cs2_low_latency |
 |---|---:|---:|
 | ConfidenceMinSamples not met | 59 | 3 |
-| PredictionErrorMinSamples / confidence error warm-up not met | 3 | 3 |
+| PredictionErrorMinSamples not met | 0 | 0 |
+| ConfidenceMinPredictionErrors not met | 3 | 3 |
 | Confidence below MinConfidencePct | 628 | 7 |
 | Disagreement-guard penalty moved confidence below threshold | 228 | 0 |
 | Forecast interval outside min/max | 0 | 0 |
@@ -43,7 +44,7 @@ identical for L1 and L3:
 Thus the 95.21% no-deadline rate is not caused by the INI being unreadable or
 by Logic 3. It is caused by the confidence/deadline gates: most no-deadline
 arrivals are classified as low confidence (628), with another 228 attributable
-to the disagreement guard; the remaining 118 are warm-up/reset cases.
+to the disagreement guard; the remaining 118 are warm-up/reset cases (59 ConfidenceMinSamples, 3 confidence-error warm-up, and 56 idle/change-point resets).
 
 ### Permille values above 1000
 
