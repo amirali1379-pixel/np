@@ -87,6 +87,9 @@ typedef struct {
     double ar2_prev1, ar2_prev2, ar2_xx11, ar2_xx22, ar2_xx12;
     double ar2_xy1, ar2_xy2, ar2_prediction, ar2_error;
     uint32_t ar2_samples, ar2_error_samples;
+    /* Measurement-only paired forecast deltas, grouped by the forecast regime. */
+    double paired_d_mean[4], paired_d_m2[4];
+    uint32_t paired_d_n[4];
 } STATE;
 
 typedef struct {
@@ -108,6 +111,10 @@ typedef struct {
     uint64_t gate_checks[4], gate_pass[4], gate_was_incumbent[4], gate_was_blend[4];
     uint64_t gate_reject[4][9];
     double cycle_regime_mae[4]; uint32_t cycle_regime_samples[4];
+    double idle_gap_mae, non_idle_mae;
+    uint32_t idle_gap_samples, non_idle_samples;
+    double paired_d_mean[4], paired_d_stderr[4];
+    uint32_t paired_d_n[4];
 } METRICS;
 
 static int iequals(const char *a,const char *b)
@@ -679,6 +686,19 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
         else if(arrival<lower)s->shadow_early_miss++;
         else s->shadow_late_miss++;
     }
+    /* Paired d = incumbent absolute error - shadow absolute error.
+     * Positive values mean the shadow forecast was better on this exact packet.
+     * This is diagnostic only; it does not affect selection or promotion. */
+    if(selector==3 && !idle && s->pending_shadow>0.0 &&
+       s->pending_incumbent>0.0 && s->pending_regime<4u) {
+        uint32_t r=s->pending_regime;
+        double d=fabs((double)delta-s->pending_incumbent)-
+                 fabs((double)delta-s->pending_shadow);
+        uint32_t n=++s->paired_d_n[r];
+        double change=d-s->paired_d_mean[r];
+        s->paired_d_mean[r]+=change/(double)n;
+        s->paired_d_m2[r]+=change*(d-s->paired_d_mean[r]);
+    }
     score_previous(s,(double)delta,selector,idle,c);
     if(idle) {
         for(i=2u;i<EXPERTS;i++)s->pending[i]=0.0;
@@ -876,22 +896,38 @@ static METRICS run_intervals(const char *name, const uint64_t *intervals,
     STATE s;
     METRICS m;
     uint64_t now=1000000u;
-    double mae_sum=0.0;
-    uint32_t mae_n=0u,i;
+    double mae_sum=0.0, idle_mae_sum=0.0, non_idle_mae_sum=0.0;
+    uint32_t mae_n=0u, idle_mae_n=0u, non_idle_mae_n=0u,i;
     memset(&s,0,sizeof(s));memset(&m,0,sizeof(m));s.previous_regime=0xFFu;m.name=name;
     s.using_incumbent=(selector==3)?1:0;for(i=0u;i<4u;i++)s.regime_using_incumbent[i]=(selector==3)?1:0;
     for(i=0;i<n;i++) {
         uint64_t prior_arrival=s.last_arrival;
         uint64_t prior_next=s.TxNextArrivalUs;
+        int idle_gap=0;
         now+=intervals[i];
+        if(prior_arrival>0u && prior_next>prior_arrival)
+            idle_gap=WdnpGameBubbleIsIdleGap(intervals[i],now,
+                s.TxEligibleDeadlineUs,(uint64_t)c->idle_reset_ms*1000ULL);
         replay_one(&s,now,selector,c,&m);
         if(prior_arrival>0u && prior_next>prior_arrival) {
             double predicted_interval=(double)(prior_next-prior_arrival);
-            mae_sum+=fabs((double)intervals[i]-predicted_interval);
-            mae_n++;
+            double ae=fabs((double)intervals[i]-predicted_interval);
+            mae_sum+=ae; mae_n++;
+            if(idle_gap) { idle_mae_sum+=ae; idle_mae_n++; }
+            else { non_idle_mae_sum+=ae; non_idle_mae_n++; }
         }
     }
     m.mae=mae_n?mae_sum/(double)mae_n:0.0;
+    m.idle_gap_mae=idle_mae_n?idle_mae_sum/(double)idle_mae_n:0.0;
+    m.non_idle_mae=non_idle_mae_n?non_idle_mae_sum/(double)non_idle_mae_n:0.0;
+    m.idle_gap_samples=idle_mae_n; m.non_idle_samples=non_idle_mae_n;
+    for(i=0u;i<4u;i++) {
+        m.paired_d_n[i]=s.paired_d_n[i];
+        m.paired_d_mean[i]=s.paired_d_mean[i];
+        m.paired_d_stderr[i]=s.paired_d_n[i]>1u?
+            sqrt((s.paired_d_m2[i]/(double)(s.paired_d_n[i]-1u))/
+                 (double)s.paired_d_n[i]):0.0;
+    }
     m.fallback_count=s.fallback_packets;
     m.blend_published_count=s.blend_published_packets;
     m.final_loss=s.final_loss;m.incumbent_loss=s.incumbent_loss;
@@ -1011,8 +1047,8 @@ static METRICS run_timestamps(const char *name,const uint64_t *timestamps,
 {
     STATE s;
     METRICS m;
-    double mae_sum=0.0;
-    uint32_t mae_n=0u,i;
+    double mae_sum=0.0, idle_mae_sum=0.0, non_idle_mae_sum=0.0;
+    uint32_t mae_n=0u, idle_mae_n=0u, non_idle_mae_n=0u,i;
     memset(&s,0,sizeof(s));memset(&m,0,sizeof(m));m.name=name;
     s.using_incumbent=(selector==3)?1:0;for(i=0u;i<4u;i++)s.regime_using_incumbent[i]=(selector==3)?1:0;
     for(i=0;i<n;i++) {
@@ -1020,13 +1056,28 @@ static METRICS run_timestamps(const char *name,const uint64_t *timestamps,
         uint64_t prior_next=s.TxNextArrivalUs;
         if(prior_arrival && timestamps[i]>prior_arrival &&
            prior_next>prior_arrival) {
+            double delta=(double)(timestamps[i]-prior_arrival);
             double predicted_interval=(double)(prior_next-prior_arrival);
-            mae_sum+=fabs((double)(timestamps[i]-prior_arrival)-predicted_interval);
-            mae_n++;
+            double ae=fabs(delta-predicted_interval);
+            int idle_gap=WdnpGameBubbleIsIdleGap((uint64_t)delta,timestamps[i],
+                s.TxEligibleDeadlineUs,(uint64_t)c->idle_reset_ms*1000ULL);
+            mae_sum+=ae; mae_n++;
+            if(idle_gap) { idle_mae_sum+=ae; idle_mae_n++; }
+            else { non_idle_mae_sum+=ae; non_idle_mae_n++; }
         }
         replay_one(&s,timestamps[i],selector,c,&m);
     }
     m.mae=mae_n?mae_sum/(double)mae_n:0.0;
+    m.idle_gap_mae=idle_mae_n?idle_mae_sum/(double)idle_mae_n:0.0;
+    m.non_idle_mae=non_idle_mae_n?non_idle_mae_sum/(double)non_idle_mae_n:0.0;
+    m.idle_gap_samples=idle_mae_n; m.non_idle_samples=non_idle_mae_n;
+    for(i=0u;i<4u;i++) {
+        m.paired_d_n[i]=s.paired_d_n[i];
+        m.paired_d_mean[i]=s.paired_d_mean[i];
+        m.paired_d_stderr[i]=s.paired_d_n[i]>1u?
+            sqrt((s.paired_d_m2[i]/(double)(s.paired_d_n[i]-1u))/
+                 (double)s.paired_d_n[i]):0.0;
+    }
     m.fallback_count=s.fallback_packets;
     m.blend_published_count=s.blend_published_packets;
     m.better_streak=s.better_streak;m.worse_streak=s.worse_streak;
@@ -1088,6 +1139,15 @@ static void print_pair(const char *trace,METRICS a,METRICS b)
         (unsigned long long)b.shadow_worse_packets,(unsigned long long)b.shadow_tie_packets,
         (unsigned long long)b.override_correct,(unsigned long long)b.override_wrong,
         (unsigned long long)b.latch_promotions,(unsigned long long)b.latch_demotions,b.using_incumbent?"INCUMBENT":"BLEND");
+    printf("  MAE split idle-gap L1=%.2f(n=%u) L3=%.2f(n=%u); non-idle L1=%.2f(n=%u) L3=%.2f(n=%u)\n",
+        a.idle_gap_mae,a.idle_gap_samples,b.idle_gap_mae,b.idle_gap_samples,
+        a.non_idle_mae,a.non_idle_samples,b.non_idle_mae,b.non_idle_samples);
+    {
+        uint32_t r;
+        for(r=0u;r<4u;r++) if(b.paired_d_n[r])
+            printf("  PAIRED_D regime=%u n=%u mean(inc_abs-shadow_abs)=%.3f stderr=%.3f\n",
+                r,b.paired_d_n[r],b.paired_d_mean[r],b.paired_d_stderr[r]);
+    }
     printf("  no-deadline reasons L1: confidence_samples=%llu prediction_error_min_samples=%llu confidence_error_samples=%llu low_confidence=%llu disagreement_guard=%llu interval_range=%llu idle_or_change_reset=%llu other=%llu\n",
         (unsigned long long)a.no_deadline_reason[NO_DL_CONFIDENCE_SAMPLES],
         (unsigned long long)a.no_deadline_reason[NO_DL_PREDICTION_ERROR_MIN],
