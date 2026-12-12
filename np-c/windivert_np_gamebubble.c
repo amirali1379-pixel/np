@@ -974,7 +974,7 @@ static double npgb_l3_predict(WDNP_GAMEBUBBLE *gb, WDNP_GB_FLOW *f,
     raw_shadow_mae=outbound?f->TxL3RegimeRawShadowMaeUs[regime]:f->RxL3RegimeRawShadowMaeUs[regime];
     corrected_shadow_mae=outbound?f->TxL3RegimeCorrectedShadowMaeUs[regime]:f->RxL3RegimeCorrectedShadowMaeUs[regime];
     shadow_compare_samples=outbound?f->TxL3RegimeShadowCompareSamples[regime]:f->RxL3RegimeShadowCompareSamples[regime];
-    shadow=(shadow_compare_samples>=32u && corrected_shadow_mae<=raw_shadow_mae*0.99)?
+    shadow=(shadow_compare_samples<32u || corrected_shadow_mae<=raw_shadow_mae*0.99)?
         corrected_shadow:raw_shadow;
     if(!using_incumbent)result=shadow;
     /* Quantile offset is intentionally disabled: the published interval is
