@@ -849,16 +849,8 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
         s->using_incumbent=s->regime_using_incumbent[active_regime];
         s->better_streak=s->regime_better_streak[active_regime];
         s->worse_streak=s->regime_worse_streak[active_regime];
-        if(shadow>0.0) {
-            double corrected=WdnpGameBubbleL3ResidualCorrection(
-                shadow,s->regime_residual_previous[active_regime],
-                s->regime_residual_covariance[active_regime],
-                s->regime_residual_variance[active_regime],
-                s->regime_residual_samples[active_regime],
-                c->min_interval,c->max_interval);
-            shadow=corrected;
-            if(!s->using_incumbent)published=corrected;
-        }
+        /* Residual correction is disabled in production and replay until
+         * its prequential corrected-vs-raw loss demonstrates improvement. */
         if(was_using_incumbent && !s->using_incumbent)s->latch_promotions++;
         if(!was_using_incumbent && s->using_incumbent)s->latch_demotions++;
         for(i=0;i<EXPERTS;i++)s->pending[i]=next[i];
