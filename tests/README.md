@@ -52,7 +52,9 @@ Run from the repository root:
 
 The replay executable runs synthetic stable-jitter, burst-entry/exit,
 idle-to-burst (including a 500 ms idle gap), and noisy traces against both
-`np_config.ini` and `np_config_cs2_low_latency.ini`. Each selector gets a fresh
+`np_config.ini` and `np_config_cs2_low_latency.ini`. The checked-in
+`tests/gamebubble_trace_sample.csv` fixture also exercises CSV parsing under
+both GCC and MSVC CI. Each selector gets a fresh
 state and identical timestamps. It reports final-forecast MAE, deadline
 coverage, no-deadline, early-miss and late-miss percentages. The asserted
 non-regressions are Logic 3 coverage >= Logic 1 coverage - 0.5 percentage
