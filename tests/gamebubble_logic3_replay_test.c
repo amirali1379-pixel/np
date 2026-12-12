@@ -396,7 +396,7 @@ static int load_csv(const char *path,uint64_t *tx,uint32_t *ntx,
                     uint64_t *rx,uint32_t *nrx)
 {
     FILE *fp=fopen(path,"r");
-    char line[512],direction[32],*p;
+    char line[512],*p;
     if(!fp)return 0;
     while(fgets(line,sizeof(line),fp)) {
         char *comma,*endptr,*dir_text;
