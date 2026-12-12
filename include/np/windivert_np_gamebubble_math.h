@@ -160,6 +160,33 @@ static __inline void WdnpGameBubbleFastStep(
     if (*samples < 0xFFFFFFFFu) (*samples)++;
 }
 
+static __inline uint32_t WdnpGameBubbleApplyCalibrationConfidence(
+    uint32_t confidence, double hit_rate_pct, uint32_t samples,
+    uint32_t minimum_samples, int wilson_enabled,
+    uint32_t wilson_min_samples, uint32_t wilson_z_permille,
+    uint32_t ewma_alpha_permille)
+{
+    if (samples < minimum_samples || !WdnpGameBubbleMathValid(hit_rate_pct) ||
+        hit_rate_pct <= 0.0) return 0u;
+    if (wilson_enabled && samples >= wilson_min_samples) {
+        double p=hit_rate_pct/100.0, alpha=(double)ewma_alpha_permille/1000.0;
+        double n=(double)samples,z=(double)wilson_z_permille/1000.0;
+        double z2,denom,center,margin,lower;
+        if(alpha>0.0 && alpha<=1.0) {
+            double neff=(2.0-alpha)/alpha;
+            if(neff<n)n=neff;
+        }
+        if(p<0.0)p=0.0;if(p>1.0)p=1.0;if(n<1.0)n=1.0;
+        z2=z*z;denom=1.0+z2/n;center=p+z2/(2.0*n);
+        margin=z*sqrt((p*(1.0-p)/n)+(z2/(4.0*n*n)));
+        lower=(center-margin)/denom;
+        if(!WdnpGameBubbleMathValid(lower)||lower<0.0)lower=0.0;
+        if(lower>1.0)lower=1.0;
+        hit_rate_pct=lower*100.0;
+    }
+    return hit_rate_pct<(double)confidence?(uint32_t)hit_rate_pct:confidence;
+}
+
 static __inline double WdnpGameBubbleWeightedBlend(
     double first, double second, double first_weight, double second_weight)
 {
