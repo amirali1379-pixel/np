@@ -767,19 +767,19 @@ static __inline int WdnpGameBubbleL3BestExpertOverride(
 static __inline int WdnpGameBubbleL3ShouldPromoteBestExpert(
     double blend_loss, double incumbent_loss,
     uint32_t blend_samples, uint32_t incumbent_samples,
-    uint64_t shadow_better_packets, uint64_t shadow_worse_packets)
+    uint64_t shadow_better_packets, uint64_t shadow_worse_packets,
+    double shadow_early, double incumbent_early,
+    double shadow_late, double incumbent_late, uint32_t safety_samples)
 {
-    if (!WdnpGameBubbleMathValid(blend_loss) ||
-        !WdnpGameBubbleMathValid(incumbent_loss) ||
-        blend_loss <= 0.0 || incumbent_loss <= 0.0 ||
-        blend_samples < 32u || incumbent_samples < 32u ||
-        shadow_better_packets < 16u)
+    const double miss_tolerance=0.002;
+    if (!WdnpGameBubbleMathValid(blend_loss) || !WdnpGameBubbleMathValid(incumbent_loss) ||
+        !WdnpGameBubbleMathValid(shadow_early) || !WdnpGameBubbleMathValid(incumbent_early) ||
+        !WdnpGameBubbleMathValid(shadow_late) || !WdnpGameBubbleMathValid(incumbent_late) ||
+        blend_loss<=0.0 || incumbent_loss<=0.0 || blend_samples<32u || incumbent_samples<32u ||
+        safety_samples<32u || shadow_better_packets<16u || shadow_better_packets<=shadow_worse_packets)
         return 0;
-    /* Independent, stricter aggregate gate: at least 80% paired wins and
-     * at least 5% lower cumulative MAE. This does not relax the normal latch. */
-    if (shadow_better_packets / 4u < shadow_worse_packets)
-        return 0;
-    return blend_loss <= incumbent_loss * 0.95;
+    if(shadow_early>incumbent_early+miss_tolerance || shadow_late>incumbent_late+miss_tolerance)return 0;
+    return blend_loss<=incumbent_loss*0.95;
 }
 
 static __inline double WdnpGameBubbleL3SelectPrediction(
@@ -794,6 +794,8 @@ static __inline double WdnpGameBubbleL3SelectPrediction(
     int *using_incumbent, const uint32_t *better_streak,
     const uint32_t *worse_streak, double *shadow_blend,
     uint64_t shadow_better_packets, uint64_t shadow_worse_packets,
+    double shadow_early, double incumbent_early,
+    double shadow_late, double incumbent_late, uint32_t safety_samples,
     int allow_best_expert_override)
 {
     double blend, best_expert;
@@ -809,17 +811,13 @@ static __inline double WdnpGameBubbleL3SelectPrediction(
     latch = WdnpGameBubbleL3UpdateIncumbentLatch(blend_loss,incumbent_loss,
         blend_samples,incumbent_samples,*using_incumbent,
         better_streak,worse_streak,shadow_better_packets,shadow_worse_packets);
-    /* With the opt-in enabled, use only the stricter aggregate promotion
-     * gate; do not allow the legacy streak gate to activate an unproven blend.
-     * Burst/transition regimes remain on the incumbent. */
-    if (allow_best_expert_override) {
-        if (regime == 1u || regime == 2u)
-            latch = 1;
-        else
-            latch = WdnpGameBubbleL3ShouldPromoteBestExpert(
-                blend_loss,incumbent_loss,blend_samples,incumbent_samples,
-                shadow_better_packets,shadow_worse_packets) ? 0 : 1;
-    }
+    /* Promotion is regime-local: MAE must improve and paired deadline risk
+     * must remain within 0.2 percentage points. No regime is categorically blocked. */
+    if (allow_best_expert_override)
+        latch = WdnpGameBubbleL3ShouldPromoteBestExpert(
+            blend_loss,incumbent_loss,blend_samples,incumbent_samples,
+            shadow_better_packets,shadow_worse_packets,
+            shadow_early,incumbent_early,shadow_late,incumbent_late,safety_samples) ? 0 : 1;
     *using_incumbent = latch;
     return latch ? incumbent : blend;
 }
