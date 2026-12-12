@@ -91,7 +91,8 @@ static __inline double WdnpGameBubbleL3CyclePredict(
     double range, boundary, prediction;
     double positive_tol, negative_tol;
     if (!s || s->zero_streak>0u || s->observations<12u || s->positive_samples<8u ||
-        s->negative_samples<2u || s->positive_mean<=0.0 ||
+        s->negative_samples<2u || s->last_value<=0.0 ||
+        s->positive_mean<=0.0 ||
         s->negative_mean>=0.0 || s->minimum_value<=0.0)
         return 0.0;
     positive_tol=s->positive_mean*0.02;
