@@ -161,6 +161,9 @@ typedef struct {
     double        TxL3ResidualCovariance, RxL3ResidualCovariance;
     double        TxL3ResidualVariance, RxL3ResidualVariance;
     UINT32        TxL3ResidualSamples, RxL3ResidualSamples;
+    double        TxL3RegimeMeanUs[4], RxL3RegimeMeanUs[4];
+    UINT32        TxL3RegimeMeanSamples[4], RxL3RegimeMeanSamples[4];
+    UINT32        TxL3RegimeTransitions[4][4], RxL3RegimeTransitions[4][4];
 
     /* Optional Bayesian hit/trial counters, isolated by model and direction. */
     UINT32        TxBayesHoltHits, TxBayesHoltTrials;
