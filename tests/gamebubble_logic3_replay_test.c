@@ -46,6 +46,15 @@ typedef struct {
     uint64_t packets;
 } METRICS;
 
+static int iequals(const char *a,const char *b)
+{
+    while(*a && *b) {
+        if(tolower((unsigned char)*a)!=tolower((unsigned char)*b))return 0;
+        ++a;++b;
+    }
+    return *a==0 && *b==0;
+}
+
 static char *trim(char *s)
 {
     char *e;
@@ -155,6 +164,12 @@ static void score_previous(STATE *s, uint64_t actual, double interval,
                                   c->error_alpha*ae;
         if(s->prediction_errors<0xFFFFFFFFu)s->prediction_errors++;
     }
+    if(s->pending[0]>0.0)
+        WdnpGameBubbleL3ScoreRegimeLoss(s->pending[0],interval,0.15,
+            &s->holt_error,&s->holt_error_n);
+    if(s->pending[1]>0.0)
+        WdnpGameBubbleL3ScoreRegimeLoss(s->pending[1],interval,0.15,
+            &s->fast_error,&s->fast_error_n);
     if(s->pending_shadow>0.0 && selector==3) {
         for(i=0;i<EXPERTS;i++)
             if(s->pending[i]>0.0)
@@ -321,11 +336,11 @@ static int load_csv(const char *path,uint64_t *tx,uint32_t *ntx,
         if(sscanf(p,"%llu,%31[^,]",&ts,direction)!=2) {
             fclose(fp);return 0;
         }
-        trim(direction);
-        if(_stricmp(direction,"outbound")==0 || _stricmp(direction,"tx")==0) {
+        p=trim(direction);
+        if(iequals(p,"outbound") || iequals(p,"tx")) {
             if(*ntx>=MAX_TRACE){fclose(fp);return 0;}
             tx[(*ntx)++]=(uint64_t)ts;
-        } else if(_stricmp(direction,"inbound")==0 || _stricmp(direction,"rx")==0) {
+        } else if(iequals(p,"inbound") || iequals(p,"rx")) {
             if(*nrx>=MAX_TRACE){fclose(fp);return 0;}
             rx[(*nrx)++]=(uint64_t)ts;
         } else { fclose(fp);return 0; }
