@@ -759,7 +759,7 @@ static int run_quality_assertions(const char *config_path)
 
 static int run_config(const char *config_path,const char *csv_path, int csv_is_synthetic)
 {
-    const char *names[]={"stable-jitter","burst-entry-exit","idle-to-burst","noisy"};
+    const char *names[]={"noisy","idle-to-burst","burst-entry-exit","stable-jitter"};
     uint32_t i,j;
     uint64_t *tx=(uint64_t*)calloc(MAX_TRACE,sizeof(uint64_t));
     uint64_t *rx=(uint64_t*)calloc(MAX_TRACE,sizeof(uint64_t));
