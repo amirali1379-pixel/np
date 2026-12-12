@@ -548,7 +548,7 @@ static int run_config(const char *config_path,const char *csv_path)
     for(j=0;j<2;j++) {
         CONFIG cfg;
         const char *dir=j?"IN/RX":"OUT/TX";
-        load_config(config_path,j,&cfg);
+        load_config(config_path,j==0u,&cfg); /* TX uses Outbound; RX uses Inbound. */
         printf("Direction %s: alpha=%.3f beta=%.3f variance_alpha=%.3f min=%u max=%u lead=%u miss=%u min_conf=%u\n",
             dir,cfg.alpha,cfg.beta,cfg.variance_alpha,cfg.min_interval,cfg.max_interval,
             cfg.spin_lead,cfg.miss_timeout,cfg.min_confidence);
