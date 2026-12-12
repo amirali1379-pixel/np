@@ -454,6 +454,7 @@ static void print_pair(const char *trace,METRICS a,METRICS b)
            "L3_early=%6.2f%% L3_late=%6.2f%%\n",
         trace,a.mae,b.mae,a.coverage,b.coverage,a.no_deadline,b.no_deadline,
         b.early_miss,b.late_miss);
+    fflush(stdout);
     assert(b.coverage+0.5>=a.coverage);
     assert(b.mae<=1.02*a.mae || a.mae==0.0);
 }
