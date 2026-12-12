@@ -587,11 +587,19 @@ static double npgb_l3_predict(WDNP_GB_FLOW *f, BOOL outbound,
     if(outbound) {
         if(WdnpGameBubbleL3ShouldUseIncumbent(f->TxL3FinalLossEwmaUs,
             f->TxL3IncumbentLossEwmaUs,f->TxL3FinalLossSamples,
-            f->TxL3IncumbentLossSamples)) return incumbent;
+            f->TxL3IncumbentLossSamples)) {
+            f->TxL3LastBaseForecastUs=incumbent;
+            f->TxL3LastFinalForecastUs=incumbent;
+            return incumbent;
+        }
     } else {
         if(WdnpGameBubbleL3ShouldUseIncumbent(f->RxL3FinalLossEwmaUs,
             f->RxL3IncumbentLossEwmaUs,f->RxL3FinalLossSamples,
-            f->RxL3IncumbentLossSamples)) return incumbent;
+            f->RxL3IncumbentLossSamples)) {
+            f->RxL3LastBaseForecastUs=incumbent;
+            f->RxL3LastFinalForecastUs=incumbent;
+            return incumbent;
+        }
     }
     return result;
 }
