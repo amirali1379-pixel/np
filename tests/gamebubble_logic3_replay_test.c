@@ -418,7 +418,7 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
     s->pending_incumbent=incumbent;
     if(selector==3) {
         if(s->using_incumbent)s->fallback_packets++;
-        else if(fabs(published-incumbent)>0.000001)s->blend_published_packets++;
+        else s->blend_published_packets++;
     }
     confidence=WdnpGameBubbleConfidence(s->level,s->variance,
         s->prediction_error,s->prediction_errors,c->confidence_error_min);
@@ -658,20 +658,36 @@ static int run_config(const char *config_path,const char *csv_path)
 
 int main(int argc,char **argv)
 {
-    const char *config="np_config.ini",*csv=NULL;
-    int i,config_explicit=0;
+    const char *config=NULL,*csv=NULL;
+    uint32_t expected_alpha=0u, expected_lead=0u;
+    int i, verify=0;
     for(i=1;i<argc;i++) {
         if(strcmp(argv[i],"--csv")==0 && i+1<argc)csv=argv[++i];
-        else if(strcmp(argv[i],"--config")==0 && i+1<argc) {
-            config=argv[++i];config_explicit=1;
+        else if(strcmp(argv[i],"--config")==0 && i+1<argc)config=argv[++i];
+        else if(strcmp(argv[i],"--assert-outbound")==0 && i+2<argc) {
+            expected_alpha=(uint32_t)strtoul(argv[++i],NULL,10);
+            expected_lead=(uint32_t)strtoul(argv[++i],NULL,10);
+            verify=1;
         }
         else {
-            fprintf(stderr,"Usage: %s [--config np_config.ini] [--csv trace.csv]\n",argv[0]);
+            fprintf(stderr,"Usage: %s --config <absolute-ini-path> [--csv trace.csv] [--assert-outbound alpha_permille spin_lead_us]\n",argv[0]);
             return 2;
         }
     }
-    if(run_config(config,csv)!=0)return 1;
-    if(!config_explicit && strcmp(config,"np_config.ini")==0)
-        return run_config("np_config_cs2_low_latency.ini",csv);
-    return 0;
+    if(!config) {
+        fprintf(stderr,"FATAL: --config with an absolute INI path is required\\n");
+        return 2;
+    }
+    if(verify) {
+        CONFIG cfg;
+        load_config(config,1,&cfg);
+        if((uint32_t)(cfg.alpha*1000.0)!=expected_alpha || cfg.spin_lead!=expected_lead) {
+            fprintf(stderr,"PROFILE ASSERTION FAILED: %s expected alpha=%u lead=%u, got alpha=%u lead=%u\\n",
+                config,expected_alpha,expected_lead,(uint32_t)(cfg.alpha*1000.0),cfg.spin_lead);
+            return 3;
+        }
+        printf("PROFILE ASSERTION PASS: %s alpha=%u lead=%u\\n",config,expected_alpha,expected_lead);
+        return 0;
+    }
+    return run_config(config,csv)!=0 ? 1 : 0;
 }
