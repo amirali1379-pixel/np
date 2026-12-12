@@ -2732,7 +2732,7 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
                 f->TxEnsembleCalHitRatePct = 0.0;
                 f->TxHoltCalSamples = f->TxFastCalSamples = 0;
                 f->TxEnsembleCalSamples = 0;
-                if (do_long) {
+                if (do_long_state) {
                     f->TxLongLevelUs = f->TxLongPredIntervalUs = f->TxLongPredErrEwmaUs = 0.0;
                     f->TxLongSamples = f->TxLongErrSamples = 0;
                 }
@@ -3079,7 +3079,7 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
                 f->RxHoltCalSamples = f->RxFastCalSamples = 0;
                 f->RxEnsembleCalSamples = 0;
                 f->RxEnsemblePredIntervalUs = 0.0;
-                if (do_long) {
+                if (do_long_state) {
                     f->RxLongLevelUs = f->RxLongPredIntervalUs = f->RxLongPredErrEwmaUs = 0.0;
                     f->RxLongSamples = f->RxLongErrSamples = 0;
                 }
@@ -3205,7 +3205,7 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
                 f->RxEnsembleCalHitRatePct = 0.0;
                 f->RxHoltCalSamples = f->RxFastCalSamples = 0;
                 f->RxEnsembleCalSamples = 0;
-                if (do_long) {
+                if (do_long_state) {
                     f->RxLongLevelUs = f->RxLongPredIntervalUs = f->RxLongPredErrEwmaUs = 0.0;
                     f->RxLongSamples = f->RxLongErrSamples = 0;
                 }
