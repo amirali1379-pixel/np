@@ -493,7 +493,7 @@ static void score_previous(STATE *s, double interval,
                 if(s->safety_n[sr]<0xFFFFFFFFu)s->safety_n[sr]++;
             }
             {
-                double residual=interval-s->pending_shadow;
+                double residual=interval-s->pending_shadow_corrected;
                 const double residual_alpha=0.20;
                 if(s->regime_residual_samples[sr]==0u) {
                     s->regime_residual_covariance[sr]=0.0;
