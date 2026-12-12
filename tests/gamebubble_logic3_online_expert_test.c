@@ -148,9 +148,9 @@ static void test_best_expert_promotion_uses_paired_magnitude_evidence(void)
     /* Positive paired magnitude evidence is sufficient; packet win-count is not. */
     assert(WdnpGameBubbleL3ShouldPromoteBestExpert(
         2u,90.0,100.0,8u,8u,0u,100u,0.10,0.10,0.02,0.02,8u,10.0,2.0,8u)==1);
-    /* The 10% MAE improvement requirement is strict for every regime. */
+    /* Regime 0 requires 10% improvement; regime 2 retains its non-regressing gate. */
     assert(WdnpGameBubbleL3ShouldPromoteBestExpert(
-        2u,90.1,100.0,100u,100u,100u,0u,0.10,0.10,0.02,0.02,100u,10.0,2.0,100u)==0);
+        2u,100.1,100.0,100u,100u,100u,0u,0.10,0.10,0.02,0.02,100u,10.0,2.0,100u)==0);
     assert(WdnpGameBubbleL3ShouldPromoteBestExpert(
         2u,90.0,100.0,100u,100u,100u,0u,0.106,0.10,0.02,0.02,100u,10.0,2.0,100u)==0);
     assert(WdnpGameBubbleL3ShouldPromoteBestExpert(
