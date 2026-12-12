@@ -419,6 +419,7 @@ static VOID npgb_l3_reset(WDNP_GB_FLOW *f, BOOL outbound)
         f->TxL3LastFinalForecastUs=0.0; f->TxL3LastBaseForecastUs=0.0;
         f->TxL3FinalLossEwmaUs=0.0; f->TxL3IncumbentLossEwmaUs=0.0;
         f->TxL3FinalLossSamples=0; f->TxL3IncumbentLossSamples=0;
+        f->TxL3UsingIncumbent=FALSE;
         f->TxL3FinalEarlyMissRateEwma=f->TxL3FinalLateMissRateEwma=0.0;
         f->TxL3FinalMissSamples=0;
         f->TxL3Regime=0; f->TxL3RegimeStreak=0; f->TxL3PendingRegime=0;
@@ -427,6 +428,7 @@ static VOID npgb_l3_reset(WDNP_GB_FLOW *f, BOOL outbound)
         f->RxL3LastFinalForecastUs=0.0; f->RxL3LastBaseForecastUs=0.0;
         f->RxL3FinalLossEwmaUs=0.0; f->RxL3IncumbentLossEwmaUs=0.0;
         f->RxL3FinalLossSamples=0; f->RxL3IncumbentLossSamples=0;
+        f->RxL3UsingIncumbent=FALSE;
         f->RxL3FinalEarlyMissRateEwma=f->RxL3FinalLateMissRateEwma=0.0;
         f->RxL3FinalMissSamples=0;
         f->RxL3Regime=0; f->RxL3RegimeStreak=0; f->RxL3PendingRegime=0;
@@ -588,21 +590,17 @@ static double npgb_l3_predict(WDNP_GB_FLOW *f, BOOL outbound,
         f->RxL3PendingRegime=regime;
     }
     if(outbound) {
-        if(WdnpGameBubbleL3ShouldUseIncumbent(f->TxL3FinalLossEwmaUs,
-            f->TxL3IncumbentLossEwmaUs,f->TxL3FinalLossSamples,
-            f->TxL3IncumbentLossSamples)) {
-            f->TxL3LastBaseForecastUs=incumbent;
-            f->TxL3LastFinalForecastUs=incumbent;
-            return incumbent;
-        }
+        f->TxL3UsingIncumbent=(BOOL)WdnpGameBubbleL3UpdateIncumbentLatch(
+            f->TxL3FinalLossEwmaUs,f->TxL3IncumbentLossEwmaUs,
+            f->TxL3FinalLossSamples,f->TxL3IncumbentLossSamples,
+            f->TxL3UsingIncumbent);
+        if(f->TxL3UsingIncumbent) return incumbent;
     } else {
-        if(WdnpGameBubbleL3ShouldUseIncumbent(f->RxL3FinalLossEwmaUs,
-            f->RxL3IncumbentLossEwmaUs,f->RxL3FinalLossSamples,
-            f->RxL3IncumbentLossSamples)) {
-            f->RxL3LastBaseForecastUs=incumbent;
-            f->RxL3LastFinalForecastUs=incumbent;
-            return incumbent;
-        }
+        f->RxL3UsingIncumbent=(BOOL)WdnpGameBubbleL3UpdateIncumbentLatch(
+            f->RxL3FinalLossEwmaUs,f->RxL3IncumbentLossEwmaUs,
+            f->RxL3FinalLossSamples,f->RxL3IncumbentLossSamples,
+            f->RxL3UsingIncumbent);
+        if(f->RxL3UsingIncumbent) return incumbent;
     }
     return result;
 }
