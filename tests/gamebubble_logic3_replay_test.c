@@ -68,6 +68,8 @@ typedef struct {
     uint32_t regime_transitions[4][4];
     uint32_t regime_transitions2[4][4][4]; uint32_t duration_transitions[4][5][4];
     uint32_t regime_age; uint8_t previous_regime;
+    double shadow_early[4],shadow_late[4],incumbent_early[4],incumbent_late[4];
+    uint32_t safety_n[4];
     double residual_previous, residual_covariance, residual_variance;
     uint32_t residual_samples;
 } STATE;
@@ -380,6 +382,18 @@ static void score_previous(STATE *s, double interval,
         s->residual_previous=residual;
         if(s->residual_samples<0xFFFFFFFFu)s->residual_samples++;
     }
+    if(s->pending_shadow>0.0 && s->pending_incumbent>0.0 && selector==3 && !idle && s->pending_regime<4u) {
+        uint8_t sr=s->pending_regime;
+        double se=((double)interval+(double)c->spin_lead<s->pending_shadow)?1.0:0.0;
+        double sl=((double)interval>s->pending_shadow+(double)c->miss_timeout)?1.0:0.0;
+        double ie=((double)interval+(double)c->spin_lead<s->pending_incumbent)?1.0:0.0;
+        double il=((double)interval>s->pending_incumbent+(double)c->miss_timeout)?1.0:0.0;
+        double a=(sr==1u||sr==2u)?0.35:(sr==3u?0.25:0.15);
+        if(s->safety_n[sr]==0u){s->shadow_early[sr]=se;s->shadow_late[sr]=sl;s->incumbent_early[sr]=ie;s->incumbent_late[sr]=il;}
+        else {s->shadow_early[sr]=(1.0-a)*s->shadow_early[sr]+a*se;s->shadow_late[sr]=(1.0-a)*s->shadow_late[sr]+a*sl;
+              s->incumbent_early[sr]=(1.0-a)*s->incumbent_early[sr]+a*ie;s->incumbent_late[sr]=(1.0-a)*s->incumbent_late[sr]+a*il;}
+        if(s->safety_n[sr]<0xFFFFFFFFu)s->safety_n[sr]++;
+    }
     if(s->pending_shadow>0.0 && selector==3 && !idle) {
         /* Match production npgb_l3_score(): expert weights use prequential
          * regime-specific EWMA absolute error, while the incumbent latch
@@ -619,6 +633,11 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
             &s->worse_streak,&shadow,
             s->regime_shadow_better[s->regime<4u?s->regime:0u],
             s->regime_shadow_worse[s->regime<4u?s->regime:0u],
+            s->shadow_early[s->regime<4u?s->regime:0u],
+            s->incumbent_early[s->regime<4u?s->regime:0u],
+            s->shadow_late[s->regime<4u?s->regime:0u],
+            s->incumbent_late[s->regime<4u?s->regime:0u],
+            s->safety_n[s->regime<4u?s->regime:0u],
             c->l3_best_override ? 1 : 0);
         if(shadow>0.0) {
             double corrected=WdnpGameBubbleL3ResidualCorrection(
