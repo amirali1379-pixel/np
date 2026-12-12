@@ -229,9 +229,6 @@ static VOID npgb_get_direction_cfg(const WDNP_CFG_GAME_BUBBLE *gc,
 }
 
 /* Fixed estimator safeguards; deliberately not new config keys. */
-static const double NPGB_OUTLIER_SIGMA = 3.0;
-static const double NPGB_OUTLIER_FLOOR_RATIO = 0.01;
-static const double NPGB_OUTLIER_FLOOR_US = 100.0;
 static const UINT32 NPGB_TICK_PERIODS_US[] = { 33333u, 16667u, 15625u, 7813u };
 static const UINT32 NPGB_TICK_MIN_SAMPLES = 8u;
 static const double NPGB_TICK_MAX_CV = 0.05;
