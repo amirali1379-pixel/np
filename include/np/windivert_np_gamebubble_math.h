@@ -66,7 +66,6 @@ static __inline void WdnpGameBubbleL3CycleObserve(
         } else {
             /* Preserve the learned step law but invalidate phase continuity. */
             WdnpGameBubbleL3CycleBreak(s);
-            s->last_value=actual;
             if(s->minimum_value<=0.0 || actual<s->minimum_value)s->minimum_value=actual;
             if(s->observations<0xFFFFFFFFu)s->observations++;
             return;
