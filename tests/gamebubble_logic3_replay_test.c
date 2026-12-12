@@ -838,7 +838,9 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
             double best=0.0;
             if(WdnpGameBubbleL3BestExpertOverride(candidates,s->expert_error,
                 s->expert_n,&s->regime_error[0][0],&s->regime_n[0][0],
-                s->regime,c->min_interval,c->max_interval,&best)) {
+                s->regime,c->min_interval,c->max_interval,
+                s->regime_incumbent_loss[active_regime],
+                s->regime_incumbent_n[active_regime],&best)) {
                 s->best_override_count++;
                 if(candidates[5]>0.0 && fabs(best-candidates[5])<0.01)
                     s->cycle_best_override_count++;
