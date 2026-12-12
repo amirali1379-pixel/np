@@ -968,7 +968,7 @@ static __inline int WdnpGameBubbleL3ShouldPromoteBestExpert(
         incumbent_samples<min_samples || safety_samples<min_samples ||
         paired_samples<min_samples || !WdnpGameBubbleMathValid(paired_mean) ||
         !WdnpGameBubbleMathValid(paired_stderr) || paired_stderr<0.0 ||
-        paired_mean<=1.25*paired_stderr)
+        paired_mean<=1.0*paired_stderr)
         return 0;
     if(shadow_early>incumbent_early+miss_tolerance || shadow_late>incumbent_late+miss_tolerance)return 0;
     return blend_loss<=incumbent_loss*loss_limit;
