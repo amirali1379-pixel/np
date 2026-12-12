@@ -425,6 +425,7 @@ static VOID npgb_l3_reset(WDNP_GB_FLOW *f, BOOL outbound)
         regime_error[r][i]=0.0; regime_samples[r][i]=0;
     }
     if(outbound) {
+        f->TxL3IdleFastAdaptRemaining=0u;
         f->TxL3QuantileOffsetUs=0.0; f->TxL3QuantileSamples=0;
         f->TxL3LastFinalForecastUs=0.0; f->TxL3LastBaseForecastUs=0.0;
         f->TxL3ShadowLossEwmaUs=0.0; f->TxL3IncumbentLossEwmaUs=0.0;
@@ -471,6 +472,7 @@ static VOID npgb_l3_reset(WDNP_GB_FLOW *f, BOOL outbound)
         WdnpZero(f->TxL3DurationTransitions,sizeof(f->TxL3DurationTransitions));
         f->TxL3RegimeAge=0u; f->TxL3PreviousRegime=0xFFu;
     } else {
+        f->RxL3IdleFastAdaptRemaining=0u;
         f->RxL3QuantileOffsetUs=0.0; f->RxL3QuantileSamples=0;
         f->RxL3LastFinalForecastUs=0.0; f->RxL3LastBaseForecastUs=0.0;
         f->RxL3ShadowLossEwmaUs=0.0; f->RxL3IncumbentLossEwmaUs=0.0;
