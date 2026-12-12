@@ -443,6 +443,23 @@ static __inline void WdnpGameBubbleL3ScoreRegimeLoss(
     if (*samples < 0xFFFFFFFFu) (*samples)++;
 }
 
+/* Running mean loss for the promotion latch. EWMA is useful for expert
+ * adaptation, but it can disagree with replay MAE after regime changes. The
+ * latch must compare the same cumulative absolute-error metric as validation. */
+static __inline void WdnpGameBubbleL3ScoreMeanLoss(
+    double forecast, double actual, double *mean_loss, uint32_t *samples)
+{
+    double error;
+    if (!mean_loss || !samples || !WdnpGameBubbleMathValid(forecast) ||
+        !WdnpGameBubbleMathValid(actual) || forecast <= 0.0 || actual <= 0.0)
+        return;
+    error = fabs(actual - forecast);
+    if (!WdnpGameBubbleMathValid(error)) return;
+    if (*samples == 0u) *mean_loss = error;
+    else *mean_loss += (error - *mean_loss) / (double)(*samples + 1u);
+    if (*samples < 0xFFFFFFFFu) (*samples)++;
+}
+
 static __inline int WdnpGameBubbleL3ShouldUseIncumbent(
     double final_loss, double incumbent_loss,
     uint32_t final_samples, uint32_t incumbent_samples)
@@ -637,6 +654,11 @@ static __inline double WdnpGameBubbleL3Blend(
         /* No hand-authored expert preference multipliers: regime adaptation
          * comes from measured loss in this regime, not assumed model roles. */
         weights[i] = reliability;
+        /* The incumbent is a fallback/comparison target, not an expert.
+         * Feeding it back into its own mixture makes L3 self-referential and
+         * suppresses any genuine benefit from its independently scored models. */
+        if (i == WDNP_GB_L3_EXPERT_COUNT - 1u)
+            weights[i] = 0.0;
         if (weights[i] > 0.0 && weights[i] < 1.0e300) {
             total += weights[i];
             valid++;
