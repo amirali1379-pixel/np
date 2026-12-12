@@ -87,6 +87,8 @@ typedef struct {
     double ar2_prev1, ar2_prev2, ar2_xx11, ar2_xx22, ar2_xx12;
     double ar2_xy1, ar2_xy2, ar2_prediction, ar2_error;
     uint32_t ar2_samples, ar2_error_samples;
+    uint64_t idle_warm_start_used;
+    uint32_t idle_warm_start_last_seed_samples;
 } STATE;
 
 typedef struct {
@@ -107,6 +109,8 @@ typedef struct {
     uint64_t best_override_count,cycle_best_override_count;
     uint64_t gate_checks[4], gate_pass[4], gate_was_incumbent[4], gate_was_blend[4];
     uint64_t gate_reject[4][9];
+    uint64_t idle_warm_start_used;
+    uint32_t idle_warm_start_last_seed_samples;
     double cycle_regime_mae[4]; uint32_t cycle_regime_samples[4];
 } METRICS;
 
@@ -730,8 +734,11 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
        idle_warm_samples>=c->l3_idle_warm_start_min_samples &&
        WdnpGameBubbleMathValid(idle_warm_seed) &&
        idle_warm_seed>=(double)c->min_interval &&
-       idle_warm_seed<=(double)c->max_interval)
+       idle_warm_seed<=(double)c->max_interval) {
         model_delta=(uint64_t)idle_warm_seed;
+        s->idle_warm_start_used++;
+        s->idle_warm_start_last_seed_samples=idle_warm_samples;
+    }
     if(change_point) {
         s->residual_previous=s->residual_covariance=s->residual_variance=0.0;
         s->residual_samples=0u;
@@ -941,6 +948,8 @@ static METRICS run_intervals(const char *name, const uint64_t *intervals,
     memcpy(m.gate_was_incumbent,s.gate_was_incumbent,sizeof(m.gate_was_incumbent));
     memcpy(m.gate_was_blend,s.gate_was_blend,sizeof(m.gate_was_blend));
     memcpy(m.gate_reject,s.gate_reject,sizeof(m.gate_reject));
+    m.idle_warm_start_used=s.idle_warm_start_used;
+    m.idle_warm_start_last_seed_samples=s.idle_warm_start_last_seed_samples;
     for(i=0u;i<4u;i++){m.cycle_obs[i]=s.cycle[i].observations;m.cycle_pos[i]=s.cycle[i].positive_samples;m.cycle_neg[i]=s.cycle[i].negative_samples;m.cycle_regime_mae[i]=s.regime_n[i][5]?s.regime_error[i][5]:0.0;m.cycle_regime_samples[i]=s.regime_n[i][5];}
     for(i=0u;i<EXPERTS;i++) {
         m.expert_mae[i]=s.expert_n[i]?s.expert_error[i]:0.0;
@@ -1193,6 +1202,9 @@ static int run_quality_assertions(const char *config_path)
     printf("QUALITY random-jitter L1_MAE=%.2f L3_MAE=%.2f L1_cov=%.2f%% L3_cov=%.2f%% L1_early=%.2f%% L3_early=%.2f%% cycle_MAE=%.2f(%u)\\n",
         random_l1.mae,random_l3.mae,random_l1.coverage,random_l3.coverage,
         random_l1.early_miss,random_l3.early_miss,random_l3.expert_mae[5],random_l3.expert_samples[5]);
+    printf("QUALITY idle-warm-start used=%llu last_seed_samples=%u\\n",
+        (unsigned long long)idle_l3.idle_warm_start_used,
+        idle_l3.idle_warm_start_last_seed_samples);
     printf("QUALITY idle-best-override total=%llu cycle=%llu\\n",
         (unsigned long long)idle_l3.best_override_count,(unsigned long long)idle_l3.cycle_best_override_count);
     printf("QUALITY idle-experts Holt=%.2f(%u) Fast=%.2f(%u) Long=%.2f(%u) PLL=%.2f(%u) AR2=%.2f(%u) Cycle=%.2f(%u) Inc=%.2f(%u) best_override=%u\\n",
