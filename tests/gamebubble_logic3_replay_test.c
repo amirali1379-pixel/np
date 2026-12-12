@@ -190,6 +190,20 @@ static void score_previous(STATE *s, double interval,
                                   c->error_alpha*ae;
         if(s->prediction_errors<0xFFFFFFFFu)s->prediction_errors++;
     }
+    if(selector==3 && !idle) {
+        if(s->pending_shadow>0.0 && s->pending_incumbent>0.0) {
+            double shadow_error=fabs(interval-s->pending_shadow);
+            double incumbent_error=fabs(interval-s->pending_incumbent);
+            if(incumbent_error>0.0) {
+                if(shadow_error<=incumbent_error*0.97) {
+                    if(s->better_streak<16u)s->better_streak++;
+                } else s->better_streak=0u;
+                if(shadow_error>=incumbent_error*1.03) {
+                    if(s->worse_streak<16u)s->worse_streak++;
+                } else s->worse_streak=0u;
+            } else s->better_streak=s->worse_streak=0u;
+        } else s->better_streak=s->worse_streak=0u;
+    }
     if(s->pending_shadow>0.0 && selector==3 && !idle) {
         double score_alpha=(s->pending_regime==1u || s->pending_regime==2u)?
                            0.35:(s->pending_regime==3u?0.25:0.15);
