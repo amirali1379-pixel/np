@@ -547,12 +547,12 @@ static UINT8 npgb_l3_regime(WDNP_GB_FLOW *f, BOOL outbound,
         WDNP_GB_L3_CYCLE_STATE *cycle=outbound?f->TxL3Cycle:f->RxL3Cycle;
         UINT32 r;
         WDNP_GB_L3_CYCLE_STATE *global=outbound?&f->TxL3CycleGlobal:&f->RxL3CycleGlobal;
-        if(actual_us>(UINT64)dc->IdleResetMs*1000ULL) {
-            for(r=0u;r<4u;r++)WdnpGameBubbleL3CycleBreak(&cycle[r]);
-            WdnpGameBubbleL3CycleBreak(global);
-        } else if(actual_us>dc->PredictionMaxIntervalUs) {
+        if(actual_us>dc->PredictionMaxIntervalUs) {
             for(r=0u;r<4u;r++)WdnpGameBubbleL3CycleReset(&cycle[r]);
             WdnpGameBubbleL3CycleReset(global);
+        } else if(actual_us>(UINT64)dc->IdleResetMs*1000ULL) {
+            for(r=0u;r<4u;r++)WdnpGameBubbleL3CycleBreak(&cycle[r]);
+            WdnpGameBubbleL3CycleObserveGap(global,(double)actual_us);
         } else if(old_regime<4u) {
             WdnpGameBubbleL3CycleObserve(&cycle[old_regime],(double)actual_us,
                 dc->PredictionMinIntervalUs,dc->PredictionMaxIntervalUs);
@@ -580,12 +580,12 @@ static VOID npgb_l3_discard_pending(WDNP_GB_FLOW *f, BOOL outbound,
         WDNP_GB_L3_CYCLE_STATE *global=outbound?&f->TxL3CycleGlobal:&f->RxL3CycleGlobal;
         UINT8 regime=outbound?f->TxL3Regime:f->RxL3Regime;
         UINT32 r;
-        if (actual_us>(UINT64)dc->IdleResetMs*1000ULL) {
-            for(r=0u;r<4u;r++)WdnpGameBubbleL3CycleBreak(&cycle[r]);
-            WdnpGameBubbleL3CycleBreak(global);
-        } else if(actual_us>dc->PredictionMaxIntervalUs) {
+        if(actual_us>dc->PredictionMaxIntervalUs) {
             for(r=0u;r<4u;r++)WdnpGameBubbleL3CycleReset(&cycle[r]);
             WdnpGameBubbleL3CycleReset(global);
+        } else if (actual_us>(UINT64)dc->IdleResetMs*1000ULL) {
+            for(r=0u;r<4u;r++)WdnpGameBubbleL3CycleBreak(&cycle[r]);
+            WdnpGameBubbleL3CycleObserveGap(global,(double)actual_us);
         } else if(regime<4u) {
             WdnpGameBubbleL3CycleObserve(&cycle[regime],(double)actual_us,
                 dc->PredictionMinIntervalUs,dc->PredictionMaxIntervalUs);
@@ -767,8 +767,11 @@ static double npgb_l3_cycle_predict(const WDNP_GB_FLOW *f, BOOL outbound,
     {
         const WDNP_GB_L3_CYCLE_STATE *global=
             outbound?&f->TxL3CycleGlobal:&f->RxL3CycleGlobal;
-        double local=WdnpGameBubbleL3CyclePredict(&cycle[regime],min_us,max_us);
-        double pooled=WdnpGameBubbleL3CyclePredict(global,min_us,max_us);
+        double gap=WdnpGameBubbleL3CycleGapPredict(global,min_us,max_us);
+        double local,pooled;
+        if(gap>0.0)return gap;
+        local=WdnpGameBubbleL3CyclePredict(&cycle[regime],min_us,max_us);
+        pooled=WdnpGameBubbleL3CyclePredict(global,min_us,max_us);
         if(local<=0.0)return pooled;
         if(pooled>0.0 && global->observations>cycle[regime].observations)
             return pooled;
