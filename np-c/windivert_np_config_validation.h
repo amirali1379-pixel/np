@@ -89,10 +89,15 @@ static int NpConfigValidateGameBubbleIni(const char *path,
             snprintf(error, error_size, "invalid empty GameBubble INI path");
         return 0;
     }
+    #if defined(_MSC_VER)
+    fp = NULL;
+    if (fopen_s(&fp, path, "r") != 0) fp = NULL;
+#else
     fp = fopen(path, "r");
+#endif
     if (!fp) {
         if (error && error_size)
-            snprintf(error, error_size, "cannot open GameBubble INI '%s'", path);
+            snprintf(error, error_size, "cannot open GameBubble INI '%.400s'", path);
         return 0;
     }
 
@@ -106,7 +111,7 @@ static int NpConfigValidateGameBubbleIni(const char *path,
         if (!strchr(line, '\n') && !feof(fp)) {
             if (error && error_size)
                 snprintf(error, error_size,
-                         "%s:%lu: INI line exceeds %u characters",
+                         "%.200s:%lu: INI line exceeds %u characters",
                          path, line_number, (unsigned)(sizeof(line) - 1));
             fclose(fp);
             return 0;
@@ -142,7 +147,7 @@ static int NpConfigValidateGameBubbleIni(const char *path,
         if (!npcfgv_parse_u64(value_text, &value) || value > UINT32_MAX) {
             if (error && error_size)
                 snprintf(error, error_size,
-                         "%s: key '%s' has invalid unsigned integer value '%s'",
+                         "%.200s: key '%.120s' has invalid unsigned integer value '%.120s'",
                          path, key, value_text);
             fclose(fp);
             return 0;
@@ -166,7 +171,7 @@ static int NpConfigValidateGameBubbleIni(const char *path,
         if (value < minimum || value > maximum) {
             if (error && error_size)
                 snprintf(error, error_size,
-                         "%s: key '%s' value '%s' outside allowed range %s",
+                         "%.200s: key '%.120s' value '%.120s' outside allowed range %s",
                          path, key, value_text, range);
             fclose(fp);
             return 0;
@@ -177,11 +182,11 @@ static int NpConfigValidateGameBubbleIni(const char *path,
             if (count >= sizeof(entries) / sizeof(entries[0])) {
                 if (error && error_size)
                     snprintf(error, error_size,
-                             "%s: too many GameBubble interval keys", path);
+                             "%.200s: too many GameBubble interval keys", path);
                 fclose(fp);
                 return 0;
             }
-            snprintf(entries[count].key, sizeof(entries[count].key), "%s", key);
+            snprintf(entries[count].key, sizeof(entries[count].key), "%.127s", key);
             entries[count].value = value;
             ++count;
         }
@@ -200,17 +205,17 @@ static int NpConfigValidateGameBubbleIni(const char *path,
                 >= sizeof(max_key)) {
                 if (error && error_size)
                     snprintf(error, error_size,
-                             "%s: interval key '%s' is too long",
+                             "%.200s: interval key '%.120s' is too long",
                              path, entries[i].key);
                 return 0;
             }
             memcpy(max_key, entries[i].key,
                    key_len - strlen("MinIntervalUs"));
-            strcpy(max_key + key_len - strlen("MinIntervalUs"), "MaxIntervalUs");
+            memcpy(max_key + key_len - strlen("MinIntervalUs"), "MaxIntervalUs", sizeof("MaxIntervalUs"));
             if (!npcfgv_find(entries, count, max_key, &max_value)) {
                 if (error && error_size)
                     snprintf(error, error_size,
-                             "%s: key '%s' value '%llu' has no paired '%s'",
+                             "%.200s: key '%.120s' value '%llu' has no paired '%.120s'",
                              path, entries[i].key,
                              (unsigned long long)entries[i].value, max_key);
                 return 0;
@@ -218,7 +223,7 @@ static int NpConfigValidateGameBubbleIni(const char *path,
             if (entries[i].value >= max_value) {
                 if (error && error_size)
                     snprintf(error, error_size,
-                             "%s: key '%s' value '%llu' must be less than '%s' value '%llu'",
+                             "%.200s: key '%.120s' value '%llu' must be less than '%s' value '%llu'",
                              path, entries[i].key,
                              (unsigned long long)entries[i].value, max_key,
                              (unsigned long long)max_value);
