@@ -54,8 +54,9 @@ typedef struct {
     uint64_t last_arrival, TxNextArrivalUs, TxEligibleDeadlineUs;
     uint32_t TxConfidencePct;
     uint32_t last_no_deadline_reason;
-    double last_forecast_interval, incumbent_mae_sum;
-    uint32_t incumbent_mae_samples;
+    double last_forecast_interval, incumbent_mae_sum, shadow_mae_sum;
+    uint32_t incumbent_mae_samples, shadow_mae_samples;
+    uint64_t shadow_packets, shadow_coverage, shadow_early_miss, shadow_late_miss;
     uint64_t fallback_packets, blend_published_packets;
     uint32_t last_confidence;
     uint8_t regime;
@@ -65,6 +66,7 @@ typedef struct {
 typedef struct {
     const char *name;
     double mae, coverage, no_deadline, early_miss, late_miss;
+    double shadow_mae, shadow_coverage, shadow_early_miss, shadow_late_miss;
     uint64_t packets, fallback_count, blend_published_count;
     uint64_t no_deadline_reason[NO_DL_REASON_COUNT];
     double final_loss, incumbent_loss, incumbent_mae;
@@ -384,6 +386,21 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
             else m->late_miss++;
         }
     }
+    if(selector==3 && !idle && s->pending_shadow>0.0 &&
+       s->last_arrival>0u && m) {
+        uint64_t shadow_deadline=WdnpGameBubblePredictionDeadline(
+            s->last_arrival,s->pending_shadow);
+        uint64_t lower=shadow_deadline>(uint64_t)c->spin_lead?
+            shadow_deadline-(uint64_t)c->spin_lead:0u;
+        uint64_t upper=shadow_deadline+(uint64_t)c->miss_timeout;
+        double ae=fabs((double)delta-s->pending_shadow);
+        s->shadow_mae_sum+=ae;
+        if(s->shadow_mae_samples<0xFFFFFFFFu)s->shadow_mae_samples++;
+        s->shadow_packets++;
+        if(arrival>=lower && arrival<=upper)s->shadow_coverage++;
+        else if(arrival<lower)s->shadow_early_miss++;
+        else s->shadow_late_miss++;
+    }
     score_previous(s,(double)delta,selector,idle,c);
     if(idle) {
         for(i=2u;i<EXPERTS;i++)s->pending[i]=0.0;
@@ -544,6 +561,13 @@ static METRICS run_intervals(const char *name, const uint64_t *intervals,
     m.using_incumbent=s.using_incumbent;
     m.incumbent_mae=s.incumbent_mae_samples?
         s.incumbent_mae_sum/(double)s.incumbent_mae_samples:0.0;
+    m.shadow_mae=s.shadow_mae_samples?
+        s.shadow_mae_sum/(double)s.shadow_mae_samples:0.0;
+    if(s.shadow_packets) {
+        m.shadow_coverage=100.0*(double)s.shadow_coverage/(double)s.shadow_packets;
+        m.shadow_early_miss=100.0*(double)s.shadow_early_miss/(double)s.shadow_packets;
+        m.shadow_late_miss=100.0*(double)s.shadow_late_miss/(double)s.shadow_packets;
+    }
     if(m.packets) {
         m.coverage=100.0*m.coverage/(double)m.packets;
         m.no_deadline=100.0*m.no_deadline/(double)m.packets;
@@ -672,11 +696,12 @@ static void print_pair(const char *trace,METRICS a,METRICS b)
     printf("%-20s L1_MAE=%9.2f L3_MAE=%9.2f L1_cov=%6.2f%% L3_cov=%6.2f%% "
            "L1_no_deadline=%6.2f%% L3_no_deadline=%6.2f%% "
            "L1_early=%6.2f%% L1_late=%6.2f%% L3_early=%6.2f%% L3_late=%6.2f%% "
-           "fallback_packets=%llu L3_own_blend_packets=%llu loss=%.2f/%.2f samples=%u/%u incumbent_MAE=%.2f streak=%u/%u max_streak=%u/%u shadow_cmp=%llu/%llu/%llu override_correct/wrong=%llu/%llu latch_up/down=%llu/%llu latch=%s\n",
+           "fallback_packets=%llu L3_own_blend_packets=%llu loss=%.2f/%.2f samples=%u/%u incumbent_MAE=%.2f shadow_MAE=%.2f shadow_cov=%.2f%% shadow_early=%.2f%% shadow_late=%.2f%% streak=%u/%u max_streak=%u/%u shadow_cmp=%llu/%llu/%llu override_correct/wrong=%llu/%llu latch_up/down=%llu/%llu latch=%s\n",
         trace,a.mae,b.mae,a.coverage,b.coverage,a.no_deadline,b.no_deadline,
         a.early_miss,a.late_miss,b.early_miss,b.late_miss,
         (unsigned long long)b.fallback_count,(unsigned long long)b.blend_published_count,b.final_loss,b.incumbent_loss,
-        b.final_samples,b.incumbent_samples,b.incumbent_mae,b.better_streak,b.worse_streak,
+        b.final_samples,b.incumbent_samples,b.incumbent_mae,b.shadow_mae,b.shadow_coverage,
+        b.shadow_early_miss,b.shadow_late_miss,b.better_streak,b.worse_streak,
         b.max_better_streak,b.max_worse_streak,(unsigned long long)b.shadow_better_packets,
         (unsigned long long)b.shadow_worse_packets,(unsigned long long)b.shadow_tie_packets,
         (unsigned long long)b.override_correct,(unsigned long long)b.override_wrong,
@@ -700,7 +725,8 @@ static void print_pair(const char *trace,METRICS a,METRICS b)
         (unsigned long long)b.no_deadline_reason[NO_DL_IDLE_RESET],
         (unsigned long long)b.no_deadline_reason[NO_DL_OTHER]);
     fflush(stdout);
-    if (b.coverage + 0.5 < a.coverage ||
+    if (b.coverage + 0.2 < a.coverage ||
+        b.no_deadline > a.no_deadline + 0.2 ||
         b.early_miss > a.early_miss + 0.2 ||
         b.late_miss > a.late_miss + 0.2 ||
         !(b.mae <= 1.02 * a.mae || (a.mae == 0.0 && b.mae == 0.0))) {
