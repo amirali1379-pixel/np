@@ -14,7 +14,8 @@ typedef struct {
     double alpha, beta, variance_alpha, error_alpha, fast_floor;
     uint32_t min_interval, max_interval, min_confidence, confidence_samples;
     uint32_t spin_lead, miss_timeout, idle_reset_ms, prediction_error_min;
-    uint32_t calibration_enabled, calibration_min, calibration_floor;
+    uint32_t confidence_error_min, calibration_enabled, calibration_min, calibration_floor;
+    uint32_t wilson_enabled, wilson_min_samples, wilson_z_permille;
     uint32_t calibration_tolerance_pm, calibration_alpha_pm;
     uint32_t burst_threshold, burst_min;
 } CONFIG;
@@ -109,8 +110,12 @@ static void load_config(const char *path, int outbound, CONFIG *c)
     c->spin_lead=GET("SpinLeadUs",1000u);
     c->miss_timeout=GET("PreemptMissTimeoutUs",15000u);
     c->idle_reset_ms=GET("IdleResetMs",500u);
-    c->prediction_error_min=GET("PredictionErrorMinSamples",3u);
+    c->prediction_error_min=GET("PredictionErrorMinSamples",2u);
+    c->confidence_error_min=GET("ConfidenceMinPredictionErrors",4u);
     c->calibration_enabled=GET("EnablePredictionCalibration",1u);
+    c->wilson_enabled=ini_value(path,"EnableWilsonConfidenceCalibration",0u);
+    c->wilson_min_samples=ini_value(path,"CalibrationWilsonMinEffectiveSamples",8u);
+    c->wilson_z_permille=ini_value(path,"CalibrationWilsonZPermille",1960u);
     c->calibration_min=GET("CalibrationMinSamples",3u);
     c->calibration_floor=GET("CalibrationToleranceFloorUs",500u);
     c->calibration_tolerance_pm=GET("CalibrationTolerancePermille",50u);
@@ -157,7 +162,7 @@ static void score_previous(STATE *s, uint64_t actual, double interval,
 {
     uint32_t i;
     double ae;
-    if(s->last_forecast>0.0) {
+    if(s->last_forecast>0.0 && s->samples>=c->prediction_error_min) {
         ae=fabs(interval-s->last_forecast);
         if(s->prediction_errors==0u)s->prediction_error=ae;
         else s->prediction_error=(1.0-c->error_alpha)*s->prediction_error+
@@ -264,7 +269,12 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
         s->pending[0]=holt;s->pending[1]=fast;s->pending[6]=incumbent;
     }
     confidence=WdnpGameBubbleConfidence(s->level,s->variance,
-        s->prediction_error,s->prediction_errors,c->prediction_error_min);
+        s->prediction_error,s->prediction_errors,c->confidence_error_min);
+    if(c->calibration_enabled)
+        confidence=WdnpGameBubbleApplyCalibrationConfidence(confidence,
+            s->holt_hit_rate,s->holt_hit_n,c->calibration_min,
+            (int)c->wilson_enabled,c->wilson_min_samples,
+            c->wilson_z_permille,c->calibration_alpha_pm);
     s->last_confidence=confidence;
     s->deadline=(s->samples>=c->confidence_samples &&
                  confidence>=c->min_confidence)?
