@@ -138,6 +138,36 @@ static void test_stationary_gaussian_quantile_offset_stays_near_zero(void)
     }
 }
 
+static void test_stationary_gaussian_quantile_offset_stays_near_zero(void)
+{
+    const double sds[3]={150.0,400.0,1000.0};
+    const double mean=15625.0;
+    uint32_t k;
+    for(k=0u;k<3u;k++) {
+        double offset=0.0, early=0.0, late=0.0;
+        uint32_t samples=0u, i;
+        double base_abs=0.0, final_abs=0.0;
+        for(i=0u;i<60000u;i++) {
+            uint32_t j; double z=0.0, actual, residual;
+            for(j=0u;j<12u;j++) {
+                uint32_t x=(i*1664525u + j*1013904223u + 12345u);
+                z += ((double)(x & 0xFFFFu)/65535.0)-0.5;
+            }
+            actual=mean + z*sds[k];
+            residual=actual-mean;
+            if(i>0u) {
+                early=0.995*early + 0.005*(residual>0.0?1.0:0.0);
+                late=0.995*late + 0.005*(residual<0.0?1.0:0.0);
+                WdnpGameBubbleL3UpdateQuantileOffset(mean,actual,early,late,0.15,&offset,&samples);
+            }
+            base_abs += fabs(residual);
+            final_abs += fabs(residual-offset);
+        }
+        assert(fabs(offset)<mean*0.01);
+        assert(final_abs <= base_abs*1.01);
+    }
+}
+
 static void test_quantile_offset_application_is_bounded(void)
 {
     assert(WdnpGameBubbleL3ApplyQuantileOffset(1000.0,-500.0,100u,2000u)==900.0);
@@ -224,6 +254,7 @@ int main(void)
     test_context_switches_expert_preference();
     test_regime_specific_learning_overrides_global_warm_start();
     test_asymmetric_deadline_quantile_calibration();
+    test_stationary_gaussian_quantile_offset_stays_near_zero();
     test_stationary_gaussian_quantile_offset_stays_near_zero();
     test_quantile_offset_application_is_bounded();
     test_pending_forecasts_are_discarded_when_logic3_is_inactive();
