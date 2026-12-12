@@ -154,6 +154,20 @@ static void test_l3_latch_uses_cumulative_absolute_error(void)
     assert(n==3u && fabs(mean-(400.0/3.0))<0.001);
 }
 
+static void test_latch_requires_net_positive_regime_evidence(void)
+{
+    uint32_t better=16u,worse=0u,samples=32u;
+    int using_incumbent=1;
+    /* A transient 16-packet streak must not promote when this regime's
+     * accumulated evidence still contains more losses than wins. */
+    using_incumbent=WdnpGameBubbleL3UpdateIncumbentLatch(
+        100.0,150.0,samples,samples,using_incumbent,&better,&worse,15u,20u);
+    assert(using_incumbent==1);
+    using_incumbent=WdnpGameBubbleL3UpdateIncumbentLatch(
+        100.0,150.0,samples,samples,using_incumbent,&better,&worse,30u,20u);
+    assert(using_incumbent==0);
+}
+
 static void test_online_loss_changes_expert_weight(void)
 {
     double c[7]={1000,2000,0,0,0,0,1500};
@@ -375,6 +389,7 @@ int main(void)
     test_latch_requires_net_shadow_wins();
     test_l3_mixture_does_not_feed_back_incumbent();
     test_l3_latch_uses_cumulative_absolute_error();
+    test_latch_requires_net_positive_regime_evidence();
     test_online_loss_changes_expert_weight();
     test_normalized_expert_weight_cap();
     test_context_switches_expert_preference();
