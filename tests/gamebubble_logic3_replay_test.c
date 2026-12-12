@@ -31,6 +31,8 @@ typedef struct {
     uint32_t disagreement_min_spread, disagreement_penalty_scale;
     uint32_t disagreement_max_penalty, l3_long_enabled;
     uint32_t l3_robust_enabled, robust_window, robust_mad_pm, l3_best_override;
+    uint32_t ar2_enabled, ar2_min_samples, ar2_min_error_samples;
+    uint32_t ar2_min_error_improvement_pm, ar2_max_weight_pm;
 } CONFIG;
 
 typedef struct {
@@ -74,6 +76,9 @@ typedef struct {
     uint64_t best_override_count,cycle_best_override_count;
     double residual_previous, residual_covariance, residual_variance;
     uint32_t residual_samples;
+    double ar2_prev1, ar2_prev2, ar2_xx11, ar2_xx22, ar2_xx12;
+    double ar2_xy1, ar2_xy2, ar2_prediction, ar2_error;
+    uint32_t ar2_samples, ar2_error_samples;
 } STATE;
 
 typedef struct {
@@ -236,6 +241,11 @@ static void load_config(const char *path, int outbound, CONFIG *c)
     c->l3_long_enabled=GET_GLOBAL("L3EnableLongTimescaleExpert",0u); printf("%u [FILE]\n",c->l3_long_enabled);
     c->long_alpha=(double)GET_GLOBAL("LongTimescaleAlphaPermille",25u)/1000.0; printf("%.3f [FILE]\n",c->long_alpha);
      c->ar2_alpha=(double)GET_GLOBAL("Ar2AlphaPermille",100u)/1000.0; printf("%.3f [FILE]\n",c->ar2_alpha);
+    c->ar2_enabled=GET_GLOBAL("EnableAr2Prediction",0u); printf("%u [FILE]\n",c->ar2_enabled);
+    c->ar2_min_samples=GET_GLOBAL("Ar2MinSamples",3u); printf("%u [FILE]\n",c->ar2_min_samples);
+    c->ar2_min_error_samples=GET_GLOBAL("Ar2MinErrorSamples",1u); printf("%u [FILE]\n",c->ar2_min_error_samples);
+    c->ar2_min_error_improvement_pm=GET_GLOBAL("Ar2MinErrorImprovementPermille",50u); printf("%u [FILE]\n",c->ar2_min_error_improvement_pm);
+    c->ar2_max_weight_pm=GET_GLOBAL("Ar2MaxWeightPermille",250u); printf("%u [FILE]\n",c->ar2_max_weight_pm);
     c->l3_robust_enabled=GET_GLOBAL("EnableRobustStatistics",0u); printf("%u [FILE]\n",c->l3_robust_enabled);
     c->l3_best_override=GET_GLOBAL("L3EnableBestExpertOverride",0u); printf("%u [FILE]\n",c->l3_best_override);
     c->robust_window=GET_GLOBAL("RobustStatisticsWindowSamples",9u); printf("%u [FILE]\n",c->robust_window);
@@ -304,6 +314,56 @@ static double clamp_interval(double x, const CONFIG *c)
     if(x<(double)c->min_interval)x=(double)c->min_interval;
     if(x>(double)c->max_interval)x=(double)c->max_interval;
     return x;
+}
+
+static void replay_ar2_observe(STATE *s, const CONFIG *c, uint64_t interval, int reset)
+{
+    double alpha,x1,x2,y,det,a1,a2,next;
+    if(!c->ar2_enabled)return;
+    if(reset) {
+        s->ar2_prev1=s->ar2_prev2=0.0;
+        s->ar2_xx11=s->ar2_xx22=s->ar2_xx12=0.0;
+        s->ar2_xy1=s->ar2_xy2=0.0;
+        s->ar2_prediction=s->ar2_error=0.0;
+        s->ar2_samples=s->ar2_error_samples=0u;
+        return;
+    }
+    alpha=c->ar2_alpha;if(alpha<=0.0 || alpha>1.0)alpha=0.1;
+    if(s->ar2_prediction>0.0 && WdnpGameBubbleMathValid(s->ar2_prediction)) {
+        double e=fabs((double)interval-s->ar2_prediction);
+        s->ar2_error=s->ar2_error_samples==0u?e:(1.0-alpha)*s->ar2_error+alpha*e;
+        if(s->ar2_error_samples<0xFFFFFFFFu)s->ar2_error_samples++;
+    }
+    if(s->ar2_prev1>0.0 && s->ar2_prev2>0.0) {
+        x1=s->ar2_prev1;x2=s->ar2_prev2;y=(double)interval;
+        s->ar2_xx11=(1.0-alpha)*s->ar2_xx11+alpha*x1*x1;
+        s->ar2_xx22=(1.0-alpha)*s->ar2_xx22+alpha*x2*x2;
+        s->ar2_xx12=(1.0-alpha)*s->ar2_xx12+alpha*x1*x2;
+        s->ar2_xy1=(1.0-alpha)*s->ar2_xy1+alpha*x1*y;
+        s->ar2_xy2=(1.0-alpha)*s->ar2_xy2+alpha*x2*y;
+        if(s->ar2_samples<0xFFFFFFFFu)s->ar2_samples++;
+    }
+    s->ar2_prediction=0.0;
+    det=s->ar2_xx11*s->ar2_xx22-s->ar2_xx12*s->ar2_xx12;
+    if(s->ar2_samples>=2u && WdnpGameBubbleMathValid(det) && det>2.2204460492503131e-16) {
+        a1=(s->ar2_xy1*s->ar2_xx22-s->ar2_xy2*s->ar2_xx12)/det;
+        a2=(s->ar2_xy2*s->ar2_xx11-s->ar2_xy1*s->ar2_xx12)/det;
+        next=a1*(double)interval+a2*s->ar2_prev1;
+        if(WdnpGameBubbleMathValid(next) && next>0.0)s->ar2_prediction=clamp_interval(next,c);
+    }
+    s->ar2_prev2=s->ar2_prev1;s->ar2_prev1=(double)interval;
+}
+static double replay_ar2_expert(const STATE *s,const CONFIG *c)
+{
+    double required;
+    if(!c->ar2_enabled || s->ar2_samples<c->ar2_min_samples ||
+       s->ar2_error_samples<c->ar2_min_error_samples ||
+       !WdnpGameBubbleMathValid(s->ar2_prediction) || s->ar2_prediction<=0.0 ||
+       !WdnpGameBubbleMathValid(s->ar2_error) ||
+       !WdnpGameBubbleMathValid(s->prediction_error) || s->prediction_error<=0.0)return 0.0;
+    required=s->prediction_error*(1000.0-(double)c->ar2_min_error_improvement_pm)/1000.0;
+    if(s->ar2_error>=required)return 0.0;
+    return clamp_interval(s->ar2_prediction,c);
 }
 
 static double incumbent_forecast(STATE *s, const CONFIG *c,
@@ -594,6 +654,9 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
         s->fast_level=(double)model_delta;s->fast_samples=0u;
         s->robust_count=0u;s->robust_next=0u;
         s->long_level=0.0;s->long_samples=0u;
+        s->ar2_prev1=s->ar2_prev2=s->ar2_xx11=s->ar2_xx22=s->ar2_xx12=0.0;
+        s->ar2_xy1=s->ar2_xy2=s->ar2_prediction=s->ar2_error=0.0;
+        s->ar2_samples=s->ar2_error_samples=0u;
         s->holt_error=s->fast_error=0.0;
         s->holt_error_n=s->fast_error_n=0u;
         s->holt_hit_rate=s->fast_hit_rate=s->ensemble_hit_rate=0.0;
@@ -602,6 +665,8 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
         s->shift_up=s->shift_down=0u;
     }
     if(idle)s->regime_streak=0u;
+    if(selector==3 && c->ar2_enabled)
+        replay_ar2_observe(s,c,model_delta,idle || delta<c->burst_threshold || s->burst_count>=c->burst_min);
     if(selector==3 && c->l3_robust_enabled) {
         int reset_robust=change_point || s->burst_count>=c->burst_min;
         model_delta=replay_robust_clip(s,model_delta,c,reset_robust);
@@ -637,6 +702,7 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
         candidates[0]=holt;candidates[1]=fast;
         for(i=2;i<6;i++)candidates[i]=0.0;
         if(c->l3_long_enabled && s->regime==3u)candidates[2]=s->long_level;
+        candidates[4]=replay_ar2_expert(s,c);
         candidates[5]=replay_cycle_predict(s,c);
         candidates[6]=incumbent;
         published=WdnpGameBubbleL3SelectPrediction(candidates,
