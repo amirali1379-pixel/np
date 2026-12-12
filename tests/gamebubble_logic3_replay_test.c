@@ -935,7 +935,7 @@ static int run_quality_assertions(const char *config_path)
 {
     CONFIG cfg;
     uint64_t intervals[1024];
-    METRICS stable_l3, noisy_l3;
+    METRICS stable_l3, noisy_l3, idle_l3, burst_l3;
     uint32_t i;
     int failed = 0;
 
@@ -951,6 +951,18 @@ static int run_quality_assertions(const char *config_path)
     for (i = 0u; i < 1024u; ++i)
         intervals[i] = synthetic_interval("noisy", i);
     noisy_l3 = run_intervals("noisy", intervals, 1024u, 3, &cfg);
+    for (i = 0u; i < 1024u; ++i)
+        intervals[i] = synthetic_interval("idle-to-burst", i);
+    idle_l3 = run_intervals("idle-to-burst", intervals, 1024u, 3, &cfg);
+    for (i = 0u; i < 1024u; ++i)
+        intervals[i] = synthetic_interval("burst-entry-exit", i);
+    burst_l3 = run_intervals("burst-entry-exit", intervals, 1024u, 3, &cfg);
+    printf("QUALITY cycle-experts idle MAE=%.2f n=%u shadow=%.2f incumbent=%.2f published=%llu; burst MAE=%.2f n=%u shadow=%.2f incumbent=%.2f published=%llu\\n",
+        idle_l3.expert_mae[5],idle_l3.expert_samples[5],idle_l3.shadow_mae,idle_l3.incumbent_mae,(unsigned long long)idle_l3.blend_published_count,
+        burst_l3.expert_mae[5],burst_l3.expert_samples[5],burst_l3.shadow_mae,burst_l3.incumbent_mae,(unsigned long long)burst_l3.blend_published_count);
+    printf("QUALITY cycle-state idle=[%u,%u,%u;%u,%u,%u;%u,%u,%u;%u,%u,%u] burst=[%u,%u,%u;%u,%u,%u;%u,%u,%u;%u,%u,%u]\\n",
+        idle_l3.cycle_obs[0],idle_l3.cycle_pos[0],idle_l3.cycle_neg[0],idle_l3.cycle_obs[1],idle_l3.cycle_pos[1],idle_l3.cycle_neg[1],idle_l3.cycle_obs[2],idle_l3.cycle_pos[2],idle_l3.cycle_neg[2],idle_l3.cycle_obs[3],idle_l3.cycle_pos[3],idle_l3.cycle_neg[3],
+        burst_l3.cycle_obs[0],burst_l3.cycle_pos[0],burst_l3.cycle_neg[0],burst_l3.cycle_obs[1],burst_l3.cycle_pos[1],burst_l3.cycle_neg[1],burst_l3.cycle_obs[2],burst_l3.cycle_pos[2],burst_l3.cycle_neg[2],burst_l3.cycle_obs[3],burst_l3.cycle_pos[3],burst_l3.cycle_neg[3]);
 
     printf("QUALITY stable-jitter OUT L3_cov=%.2f%% L3_no_deadline=%.2f%% "
            "L3_early=%.2f%% L3_late=%.2f%% L3_MAE=%.2f\\n",
