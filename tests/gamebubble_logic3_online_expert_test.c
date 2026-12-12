@@ -32,6 +32,34 @@ static void test_incumbent_safety_gate(void)
     assert(WdnpGameBubbleL3ShouldUseIncumbent(101.0,100.0,8u,8u));
 }
 
+static void test_incumbent_fallback_latch_recovers_from_shadow_scoring(void)
+{
+    int using_incumbent = 0;
+    /* Blend starts >3% worse and is safely replaced. */
+    using_incumbent = WdnpGameBubbleL3UpdateIncumbentLatch(
+        110.0,100.0,16u,16u,using_incumbent);
+    assert(using_incumbent == 1);
+    /* Hysteresis keeps fallback while the blend is still within the band. */
+    using_incumbent = WdnpGameBubbleL3UpdateIncumbentLatch(
+        99.0,100.0,17u,17u,using_incumbent);
+    assert(using_incumbent == 1);
+    /* Shadow scoring lets the blend prove it is now >3% better. */
+    using_incumbent = WdnpGameBubbleL3UpdateIncumbentLatch(
+        90.0,100.0,32u,32u,using_incumbent);
+    assert(using_incumbent == 0);
+}
+
+static void test_incumbent_fallback_stays_when_blend_remains_worse(void)
+{
+    int using_incumbent = 0;
+    uint32_t i;
+    for (i=0u;i<128u;i++) {
+        using_incumbent = WdnpGameBubbleL3UpdateIncumbentLatch(
+            110.0,100.0,16u+i,16u+i,using_incumbent);
+        assert(using_incumbent == 1);
+    }
+}
+
 static void test_online_loss_changes_expert_weight(void)
 {
     double c[7]={1000,2000,0,0,0,0,1500};
@@ -231,6 +259,8 @@ int main(void)
     test_disagreement_guard_respects_configuration();
     test_idle_gap_discards_pending_without_scoring();
     test_incumbent_safety_gate();
+    test_incumbent_fallback_latch_recovers_from_shadow_scoring();
+    test_incumbent_fallback_stays_when_blend_remains_worse();
     test_online_loss_changes_expert_weight();
     test_normalized_expert_weight_cap();
     test_context_switches_expert_preference();
