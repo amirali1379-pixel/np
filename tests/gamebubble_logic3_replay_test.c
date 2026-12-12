@@ -532,7 +532,11 @@ static void score_previous(STATE *s, double interval,
             (double)c->change_point_relative/1000.0);
         {
             uint8_t previous=s->regime;
-            uint8_t next=WdnpGameBubbleL3AdvanceRegime(s->regime,candidate,&s->regime_streak);
+            uint8_t next;
+            if(previous==0u && candidate==2u && deviation>2.5*threshold) {
+                next=candidate;
+                s->regime_streak=0u;
+            } else next=WdnpGameBubbleL3AdvanceRegime(s->regime,candidate,&s->regime_streak);
             double alpha=(next==1u || next==2u)?0.25:0.12;
             if(previous<4u && next<4u) {
                 uint32_t bucket=(s->regime_age<=1u)?0u:(s->regime_age<=3u)?1u:(s->regime_age<=7u)?2u:(s->regime_age<=15u)?3u:4u;
@@ -795,17 +799,7 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
         int was_using_incumbent=s->regime_using_incumbent[active_regime];
         s->using_incumbent=was_using_incumbent;
         replay_count_promotion_gate(s,c,active_regime,was_using_incumbent);
-        {
-            double l3_holt=holt;
-            if(s->regime==2u && s->regime_age<=8u &&
-               s->regime_mean_n[0]>=8u && s->regime_mean[0]>0.0 && l3_holt>0.0) {
-                double gain=0.50*(double)(9u-s->regime_age)/8.0;
-                l3_holt+=gain*(l3_holt-s->regime_mean[0]);
-                l3_holt=clamp_interval(l3_holt,c);
-            }
-            candidates[0]=l3_holt;
-        }
-        candidates[1]=fast;
+        candidates[0]=holt;candidates[1]=fast;
         for(i=2;i<6;i++)candidates[i]=0.0;
         if(c->l3_long_enabled && s->regime==3u)candidates[2]=s->long_level;
         candidates[4]=replay_ar2_expert(s,c);
