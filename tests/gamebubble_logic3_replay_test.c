@@ -1319,6 +1319,9 @@ static int assert_frozen_l1_and_l3_safety(const char *config_path)
                     l1.early_miss, l3.early_miss, l1.late_miss, l3.late_miss);
                 failed = 1;
             }
+            printf("FROZEN-SHADOW %-5s %-18s raw=%9.2f corrected=%9.2f selected=%9.2f\\n",
+                   direction == 0u ? "OUT" : "IN", names[scenario],
+                   l3.raw_shadow_mae,l3.corrected_shadow_mae,l3.shadow_mae);
             printf("FROZEN-GUARD %-5s %-18s L1_MAE=%9.2f L3_MAE=%9.2f "
                    "L1_cov=%6.2f%% L3_cov=%6.2f%% L1_early=%6.2f%% "
                    "L3_early=%6.2f%% L1_late=%6.2f%% L3_late=%6.2f%%\n",
