@@ -31,7 +31,7 @@ typedef struct {
     uint32_t disagreement_min_spread, disagreement_penalty_scale;
     uint32_t disagreement_max_penalty, l3_long_enabled;
     uint32_t l3_robust_enabled, robust_window, robust_mad_pm, l3_best_override;
-    uint32_t ar2_enabled;
+    uint32_t ar2_enabled, l3_idle_warm_start, l3_idle_warm_start_min_samples;
 } CONFIG;
 
 typedef struct {
@@ -254,6 +254,8 @@ static void load_config(const char *path, int outbound, CONFIG *c)
     c->ar2_enabled=GET_GLOBAL("EnableAr2Prediction",0u); printf("%u [FILE]\n",c->ar2_enabled);
     c->l3_robust_enabled=GET_GLOBAL("EnableRobustStatistics",0u); printf("%u [FILE]\n",c->l3_robust_enabled);
     c->l3_best_override=GET_GLOBAL("L3EnableBestExpertOverride",0u); printf("%u [FILE]\n",c->l3_best_override);
+    c->l3_idle_warm_start=GET_GLOBAL("L3EnableIdleWarmStart",0u); printf("%u [FILE]\n",c->l3_idle_warm_start);
+    c->l3_idle_warm_start_min_samples=GET_GLOBAL("L3IdleWarmStartMinSamples",16u); printf("%u [FILE]\n",c->l3_idle_warm_start_min_samples);
     c->robust_window=GET_GLOBAL("RobustStatisticsWindowSamples",9u); printf("%u [FILE]\n",c->robust_window);
     c->robust_mad_pm=GET_GLOBAL("RobustOutlierMadMultiplierPermille",3500u); printf("%u [FILE]\n",c->robust_mad_pm);
 #undef GET_GLOBAL
@@ -658,6 +660,8 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
     double candidates[EXPERTS],next[EXPERTS];
     uint32_t i,confidence,confidence_before_guard;
     uint64_t old_deadline=s->TxEligibleDeadlineUs;
+    double idle_warm_seed=0.0;
+    uint32_t idle_warm_samples=0u;
     if(s->last_arrival==0u) {
         s->last_arrival=arrival;
         return 0.0;
@@ -666,6 +670,10 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
     delta=arrival-s->last_arrival;
     idle=WdnpGameBubbleIsIdleGap(delta,arrival,s->TxEligibleDeadlineUs,
                                   (uint64_t)c->idle_reset_ms*1000ULL);
+    if(selector==3 && c->l3_idle_warm_start) {
+        idle_warm_seed=s->regime_mean[0];
+        idle_warm_samples=s->regime_mean_n[0];
+    }
     if(m) {
         m->packets++;
         if(old_deadline==0u) {
@@ -718,6 +726,12 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
     }
     model_delta=idle?WdnpGameBubbleBoundIdleReseedInterval(delta,
         c->min_interval,c->max_interval):delta;
+    if(idle && selector==3 && c->l3_idle_warm_start &&
+       idle_warm_samples>=c->l3_idle_warm_start_min_samples &&
+       WdnpGameBubbleMathValid(idle_warm_seed) &&
+       idle_warm_seed>=(double)c->min_interval &&
+       idle_warm_seed<=(double)c->max_interval)
+        model_delta=(uint64_t)idle_warm_seed;
     if(change_point) {
         s->residual_previous=s->residual_covariance=s->residual_variance=0.0;
         s->residual_samples=0u;
