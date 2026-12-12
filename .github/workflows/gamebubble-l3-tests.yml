@@ -59,12 +59,12 @@ jobs:
           ./gamebubble_logic3_replay_test --config "$GITHUB_WORKSPACE/np_config_cs2_low_latency.ini"
       - name: Measure opt-in Logic 3 idle warm-start (synthetic trace)
         run: |
-          cp "$GITHUB_WORKSPACE/PacketConfig/np_config.ini" "$RUNNER_TEMP/np_config_idle_warm_start.ini"
+          cp "$GITHUB_WORKSPACE/np_config_cs2_low_latency.ini" "$RUNNER_TEMP/np_config_idle_warm_start.ini"
           sed -i 's/^L3EnableIdleWarmStart = 0$/L3EnableIdleWarmStart = 1/' "$RUNNER_TEMP/np_config_idle_warm_start.ini"
           ./gamebubble_logic3_replay_test --config "$RUNNER_TEMP/np_config_idle_warm_start.ini"
       - name: Measure opt-in Logic 3 idle fast-adapt (synthetic trace)
         run: |
-          cp "$GITHUB_WORKSPACE/PacketConfig/np_config.ini" "$RUNNER_TEMP/np_config_idle_fast_adapt.ini"
+          cp "$GITHUB_WORKSPACE/np_config_cs2_low_latency.ini" "$RUNNER_TEMP/np_config_idle_fast_adapt.ini"
           sed -i 's/^L3EnableIdleFastAdapt = 0$/L3EnableIdleFastAdapt = 1/' "$RUNNER_TEMP/np_config_idle_fast_adapt.ini"
           ./gamebubble_logic3_replay_test --config "$RUNNER_TEMP/np_config_idle_fast_adapt.ini"
       - name: Replay synthetic periodic CSV fixture (not real captures)
