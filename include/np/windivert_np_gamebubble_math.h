@@ -930,7 +930,7 @@ static __inline int WdnpGameBubbleL3BestExpertOverride(
             evidence = local_n >= 16u ? local_n : samples[i];
         }
         if (evidence < 16u || !WdnpGameBubbleMathValid(e) || e < 0.0 ||
-            e > incumbent_loss * 0.90)
+            e > incumbent_loss * 0.95)
             continue;
         trained++;
         if (e < best_loss) {
