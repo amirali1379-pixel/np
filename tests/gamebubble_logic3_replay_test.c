@@ -465,7 +465,7 @@ static void score_holt_fast_and_calibration(STATE *s,double interval,
 
 static double replay_markov_predict(const STATE *s,const CONFIG *c)
 {
-    uint32_t counts[4],total=0u,j,k,weights[4],tmpw,cumulative=0u;
+    uint32_t counts[4],total=0u,valid_total=0u,j,k,weights[4],tmpw,cumulative=0u;
     double values[4],tmp,result=0.0;
     if(s->regime>=4u)return 0.0;
     for(j=0u;j<4u;j++) {
@@ -478,9 +478,11 @@ static double replay_markov_predict(const STATE *s,const CONFIG *c)
     }
     if(total<4u)return 0.0;
     for(j=0u;j<4u;j++) {
+        weights[j]=0u;values[j]=0.0;
         if(counts[j]==0u || s->regime_mean_n[j]<3u || s->regime_mean[j]<=0.0)continue;
-        values[j]=s->regime_mean[j];weights[j]=counts[j];
+        values[j]=s->regime_mean[j];weights[j]=counts[j];valid_total+=counts[j];
     }
+    if(valid_total<4u)return 0.0;
     for(j=0u;j<4u;j++) {
         if(weights[j]==0u)continue;
         for(k=j+1u;k<4u;k++)if(weights[k]!=0u && values[k]<values[j]) {
@@ -491,7 +493,7 @@ static double replay_markov_predict(const STATE *s,const CONFIG *c)
     for(j=0u;j<4u;j++) {
         if(weights[j]==0u)continue;
         cumulative+=weights[j];result=values[j];
-        if((uint64_t)cumulative*2u >= (uint64_t)total)break;
+        if((uint64_t)cumulative*2u >= (uint64_t)valid_total)break;
     }
     return result>0.0?clamp_interval(result,c):0.0;
 }
