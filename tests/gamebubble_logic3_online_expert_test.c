@@ -161,15 +161,18 @@ static void test_best_expert_promotion_requires_deadline_safety(void)
 
 static void test_noisy_best_expert_override_requires_clear_gap(void)
 {
-    double c[7]={1200.0,2000.0,0.0,0.0,0.0,0.0,1500.0};
+    double c[7]={1200.0,2000.0,0.0,0.0,0.0,1000.0,1500.0};
     double e[7]={100.0,300.0,0.0,0.0,0.0,0.0,150.0};
-    uint32_t n[7]={32u,32u,0u,0u,0u,0u,32u};
+    uint32_t n[7]={32u,32u,0u,0u,0u,32u,32u};
     double re[4][7]={{0}}; uint32_t rn[4][7]={{0}};
     double selected=0.0;
     assert(WdnpGameBubbleL3BestExpertOverride(c,e,n,&re[0][0],&rn[0][0],
         3u,100u,3000u,&selected)==1);
-    assert(selected==1200.0);
-    e[1]=120.0; /* less than a 25% loss gap */
+    assert(selected==1000.0); /* zero-MAE expert is a valid winner */
+    e[0]=0.0; /* two exact experts have no evidence-based separation */
+    assert(WdnpGameBubbleL3BestExpertOverride(c,e,n,&re[0][0],&rn[0][0],
+        3u,100u,3000u,&selected)==0);
+    e[0]=100.0;e[1]=120.0; /* less than a 25% loss gap */
     assert(WdnpGameBubbleL3BestExpertOverride(c,e,n,&re[0][0],&rn[0][0],
         3u,100u,3000u,&selected)==0);
     e[1]=300.0;
@@ -177,6 +180,17 @@ static void test_noisy_best_expert_override_requires_clear_gap(void)
         0u,100u,3000u,&selected)==1);
     assert(WdnpGameBubbleL3BestExpertOverride(c,e,n,&re[0][0],&rn[0][0],
         4u,100u,3000u,&selected)==0);
+}
+
+static void test_zero_mae_expert_participates_in_blend(void)
+{
+    double c[7]={1500.0,0.0,0.0,0.0,0.0,1000.0,1500.0};
+    double e[7]={500.0,0.0,0.0,0.0,0.0,0.0,500.0};
+    uint32_t n[7]={32u,0u,0u,0u,0u,32u,32u};
+    uint32_t rn[28]={0};
+    double re[28]={0},next[7]={0};
+    double result=WdnpGameBubbleL3Blend(c,e,n,re,rn,0u,100u,3000u,next,1500.0);
+    assert(result>999.0 && result<1010.0);
 }
 
 static void test_l3_latch_uses_cumulative_absolute_error(void)
@@ -480,6 +494,7 @@ int main(void)
     test_incumbent_is_not_double_counted_as_an_expert();
     test_best_expert_promotion_requires_deadline_safety();
     test_noisy_best_expert_override_requires_clear_gap();
+    test_zero_mae_expert_participates_in_blend();
     test_l3_latch_uses_cumulative_absolute_error();
     test_latch_requires_net_positive_regime_evidence();
     test_online_loss_changes_expert_weight();
