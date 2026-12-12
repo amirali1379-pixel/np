@@ -24,7 +24,7 @@ typedef struct _WDNP_GB_L3_CYCLE_STATE {
 static __inline void WdnpGameBubbleL3CycleBreak(WDNP_GB_L3_CYCLE_STATE *s)
 {
     /* An idle gap destroys phase continuity, not the learned cadence law. */
-    if (s) { s->last_value=0.0; s->zero_streak=0u; }
+    if (s) { s->last_value=0.0; s->minimum_value=0.0; s->zero_streak=0u; }
 }
 
 static __inline void WdnpGameBubbleL3CycleReset(WDNP_GB_L3_CYCLE_STATE *s)
