@@ -241,12 +241,12 @@ static void test_regime_only_experts_can_learn_without_global_warmup(void)
     double selected;
     /* Before the fix, global samples==0 replaced local samples==3 as the
      * eligibility count, so Blend returned incumbent (1500). With the fix,
-     * both local experts qualify and the 70% cap yields exactly 1300. */
+     * both local experts qualify and the 95% cap yields exactly 1050. */
     re[0][0]=10.0; re[0][1]=100.0;
     rn[0][0]=rn[0][1]=3u;
     selected=WdnpGameBubbleL3Blend(c,e,n,&re[0][0],&rn[0][0],
         0u,100u,3000u,next,1500.0);
-    assert(fabs(selected-1300.0)<0.01);
+    assert(fabs(selected-1050.0)<0.01);
     /* Two local observations remain below the three-sample training gate. */
     rn[0][0]=rn[0][1]=2u;
     selected=WdnpGameBubbleL3Blend(c,e,n,&re[0][0],&rn[0][0],
