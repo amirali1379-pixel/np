@@ -433,6 +433,9 @@ static VOID npgb_l3_reset(WDNP_GB_FLOW *f, BOOL outbound)
         WdnpZero(f->TxL3RegimeIncumbentLossEwmaUs,sizeof(f->TxL3RegimeIncumbentLossEwmaUs));
         WdnpZero(f->TxL3RegimeShadowLossSamples,sizeof(f->TxL3RegimeShadowLossSamples));
         WdnpZero(f->TxL3RegimeIncumbentLossSamples,sizeof(f->TxL3RegimeIncumbentLossSamples));
+        WdnpZero(f->TxL3RegimePairedDiffMeanUs,sizeof(f->TxL3RegimePairedDiffMeanUs));
+        WdnpZero(f->TxL3RegimePairedDiffM2Us2,sizeof(f->TxL3RegimePairedDiffM2Us2));
+        WdnpZero(f->TxL3RegimePairedDiffSamples,sizeof(f->TxL3RegimePairedDiffSamples));
         f->TxL3ShadowLossSamples=0; f->TxL3IncumbentLossSamples=0;
         f->TxL3UsingIncumbent=TRUE;
         f->TxL3BetterStreak=f->TxL3WorseStreak=0u;
@@ -480,6 +483,9 @@ static VOID npgb_l3_reset(WDNP_GB_FLOW *f, BOOL outbound)
         WdnpZero(f->RxL3RegimeIncumbentLossEwmaUs,sizeof(f->RxL3RegimeIncumbentLossEwmaUs));
         WdnpZero(f->RxL3RegimeShadowLossSamples,sizeof(f->RxL3RegimeShadowLossSamples));
         WdnpZero(f->RxL3RegimeIncumbentLossSamples,sizeof(f->RxL3RegimeIncumbentLossSamples));
+        WdnpZero(f->RxL3RegimePairedDiffMeanUs,sizeof(f->RxL3RegimePairedDiffMeanUs));
+        WdnpZero(f->RxL3RegimePairedDiffM2Us2,sizeof(f->RxL3RegimePairedDiffM2Us2));
+        WdnpZero(f->RxL3RegimePairedDiffSamples,sizeof(f->RxL3RegimePairedDiffSamples));
         f->RxL3ShadowLossSamples=0; f->RxL3IncumbentLossSamples=0;
         f->RxL3UsingIncumbent=TRUE;
         f->RxL3BetterStreak=f->RxL3WorseStreak=0u;
@@ -712,6 +718,24 @@ static VOID npgb_l3_score(WDNP_GB_FLOW *f, BOOL outbound,
                 &f->RxL3IncumbentLossEwmaUs,&f->RxL3IncumbentLossSamples);
         }
         if(regime<4u) {
+            double paired_d=fabs((double)actual_us-incumbent_forecast)-
+                            fabs((double)actual_us-base_forecast);
+            double *paired_mean=outbound?&f->TxL3RegimePairedDiffMeanUs[regime]:
+                                         &f->RxL3RegimePairedDiffMeanUs[regime];
+            double *paired_m2=outbound?&f->TxL3RegimePairedDiffM2Us2[regime]:
+                                       &f->RxL3RegimePairedDiffM2Us2[regime];
+            UINT32 *paired_n=outbound?&f->TxL3RegimePairedDiffSamples[regime]:
+                                     &f->RxL3RegimePairedDiffSamples[regime];
+            if(npgb_double_valid(paired_d) && *paired_n<0xFFFFFFFFu) {
+                double change;
+                (*paired_n)++;
+                change=paired_d-*paired_mean;
+                *paired_mean+=change/(double)(*paired_n);
+                *paired_m2+=change*(paired_d-*paired_mean);
+                if(!npgb_double_valid(*paired_mean) || !npgb_double_valid(*paired_m2) || *paired_m2<0.0) {
+                    *paired_mean=paired_d; *paired_m2=0.0; *paired_n=1u;
+                }
+            }
             if(outbound) {
                 WdnpGameBubbleL3ScoreMeanLoss(base_forecast,(double)actual_us,
                     &f->TxL3RegimeShadowLossEwmaUs[regime],&f->TxL3RegimeShadowLossSamples[regime]);
@@ -860,6 +884,8 @@ static double npgb_l3_predict(WDNP_GAMEBUBBLE *gb, WDNP_GB_FLOW *f,
     double (*regime_error)[NPGB_L3_EXPERTS];
     UINT32 *samples, (*regime_samples)[NPGB_L3_EXPERTS];
     double result, shadow = incumbent;
+    double paired_mean, paired_stderr=0.0, paired_m2;
+    UINT32 paired_samples;
     int using_incumbent, was_using_incumbent;
     UINT32 *better_streak, *worse_streak;
     if (!f) return incumbent;
@@ -882,6 +908,14 @@ static double npgb_l3_predict(WDNP_GAMEBUBBLE *gb, WDNP_GB_FLOW *f,
                            &f->RxL3RegimeBetterStreak[regime];
     worse_streak=outbound?&f->TxL3RegimeWorseStreak[regime]:
                           &f->RxL3RegimeWorseStreak[regime];
+    paired_mean=outbound?f->TxL3RegimePairedDiffMeanUs[regime]:
+                         f->RxL3RegimePairedDiffMeanUs[regime];
+    paired_m2=outbound?f->TxL3RegimePairedDiffM2Us2[regime]:
+                       f->RxL3RegimePairedDiffM2Us2[regime];
+    paired_samples=outbound?f->TxL3RegimePairedDiffSamples[regime]:
+                            f->RxL3RegimePairedDiffSamples[regime];
+    if(paired_samples>1u && npgb_double_valid(paired_m2) && paired_m2>=0.0)
+        paired_stderr=sqrt((paired_m2/(double)(paired_samples-1u))/(double)paired_samples);
     result=WdnpGameBubbleL3SelectPrediction(candidates,error,samples,
         &regime_error[0][0],&regime_samples[0][0],regime,min_us,max_us,
         forecast,incumbent,
@@ -897,6 +931,7 @@ static double npgb_l3_predict(WDNP_GAMEBUBBLE *gb, WDNP_GB_FLOW *f,
         outbound?f->TxL3RegimeShadowLate[regime]:f->RxL3RegimeShadowLate[regime],
         outbound?f->TxL3RegimeIncumbentLate[regime]:f->RxL3RegimeIncumbentLate[regime],
         outbound?f->TxL3RegimeSafetySamples[regime]:f->RxL3RegimeSafetySamples[regime],
+        paired_mean,paired_stderr,paired_samples,
         (gb && gb->Cfg && gb->Cfg->GameBubble.L3EnableBestExpertOverride) ? 1 : 0);
     /* Apply the online residual-autocorrelation correction to the L3
      * shadow. It can be published only after the existing L3 promotion gate
