@@ -156,6 +156,22 @@ static void test_context_switches_expert_preference(void)
     assert(burst>1500.0);  /* Burst-regime observations favor expert 1. */
 }
 
+static void test_sparse_regime_loss_is_shrunk_toward_global_prior(void)
+{
+    double c[7]={0,2000,1000,0,0,0,0};
+    double e[7]={0,100,1000,0,0,0,0};
+    double next[7];
+    uint32_t n[7]={0,20,20,0,0,0,0};
+    double re[4][7]={{0}}; uint32_t rn[4][7]={{0}};
+    re[0][1]=1.0; re[0][2]=1000.0;
+    rn[0][1]=rn[0][2]=3u;
+    /* Three noisy local samples cannot completely reverse a strong
+     * cross-regime preference; the old hard switch did so immediately. */
+    assert(WdnpGameBubbleL3Blend(c,e,n,&re[0][0],&rn[0][0],0,100,3000,next,1500)>1500.0);
+    rn[0][1]=rn[0][2]=64u;
+    assert(WdnpGameBubbleL3Blend(c,e,n,&re[0][0],&rn[0][0],0,100,3000,next,1500)<1500.0);
+}
+
 static void test_regime_specific_learning_overrides_global_warm_start(void)
 {
     double c[7]={0,2000,1000,0,0,0,0};
@@ -323,6 +339,7 @@ int main(void)
     test_normalized_expert_weight_cap();
     test_context_switches_expert_preference();
     test_regime_specific_learning_overrides_global_warm_start();
+    test_sparse_regime_loss_is_shrunk_toward_global_prior();
     test_asymmetric_deadline_quantile_calibration();
     test_stationary_gaussian_quantile_offset_stays_near_zero();
     test_quantile_offset_application_is_bounded();
