@@ -35,27 +35,33 @@ static void test_incumbent_safety_gate(void)
 static void test_incumbent_fallback_latch_recovers_from_shadow_scoring(void)
 {
     int using_incumbent = 0;
-    /* Blend starts >3% worse and is safely replaced. */
-    using_incumbent = WdnpGameBubbleL3UpdateIncumbentLatch(
-        110.0,100.0,16u,16u,using_incumbent);
+    uint32_t better = 0u, worse = 0u, i;
+    /* Sixteen consecutive worse shadow comparisons engage incumbent. */
+    for(i=0u;i<16u;i++) {
+        using_incumbent = WdnpGameBubbleL3UpdateIncumbentLatch(
+            110.0,100.0,16u+i,16u+i,using_incumbent,&better,&worse);
+    }
     assert(using_incumbent == 1);
-    /* Hysteresis keeps fallback while the blend is still within the band. */
-    using_incumbent = WdnpGameBubbleL3UpdateIncumbentLatch(
-        99.0,100.0,17u,17u,using_incumbent);
-    assert(using_incumbent == 1);
-    /* Shadow scoring lets the blend prove it is now >3% better. */
-    using_incumbent = WdnpGameBubbleL3UpdateIncumbentLatch(
-        90.0,100.0,32u,32u,using_incumbent);
+    /* A neutral interval resets the better streak; fallback remains latched. */
+    for(i=0u;i<15u;i++) {
+        using_incumbent = WdnpGameBubbleL3UpdateIncumbentLatch(
+            99.0,100.0,32u+i,32u+i,using_incumbent,&better,&worse);
+        assert(using_incumbent == 1);
+    }
+    /* Sixteen consecutive shadow wins recover the blend. */
+    for(i=0u;i<16u;i++) {
+        using_incumbent = WdnpGameBubbleL3UpdateIncumbentLatch(
+            90.0,100.0,48u+i,48u+i,using_incumbent,&better,&worse);
+    }
     assert(using_incumbent == 0);
 }
-
 static void test_incumbent_fallback_stays_when_blend_remains_worse(void)
 {
     int using_incumbent = 0;
-    uint32_t i;
+    uint32_t better=0u,worse=0u,i;
     for (i=0u;i<128u;i++) {
         using_incumbent = WdnpGameBubbleL3UpdateIncumbentLatch(
-            110.0,100.0,16u+i,16u+i,using_incumbent);
+            110.0,100.0,16u+i,16u+i,using_incumbent,&better,&worse);
         assert(using_incumbent == 1);
     }
 }
@@ -63,18 +69,18 @@ static void test_incumbent_fallback_stays_when_blend_remains_worse(void)
 static void test_logic3_starts_on_incumbent_until_blend_proves_better(void)
 {
     int using_incumbent = 1;
-    uint32_t i;
+    uint32_t better=0u,worse=0u,i;
     for(i=1u;i<16u;i++) {
         using_incumbent = WdnpGameBubbleL3UpdateIncumbentLatch(
-            80.0,100.0,i,i,using_incumbent);
+            80.0,100.0,i,i,using_incumbent,&better,&worse);
         assert(using_incumbent == 1);
     }
     using_incumbent = WdnpGameBubbleL3UpdateIncumbentLatch(
-        80.0,100.0,16u,16u,using_incumbent);
+        80.0,100.0,16u,16u,using_incumbent,&better,&worse);
     assert(using_incumbent == 0);
     using_incumbent = WdnpGameBubbleL3UpdateIncumbentLatch(
-        110.0,100.0,17u,17u,using_incumbent);
-    assert(using_incumbent == 1);
+        110.0,100.0,17u,17u,using_incumbent,&better,&worse);
+    assert(using_incumbent == 0);
 }
 
 static void test_online_loss_changes_expert_weight(void)
