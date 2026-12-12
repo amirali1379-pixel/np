@@ -3134,7 +3134,10 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
                     &f->TxHoltCalHitRatePct, &f->TxHoltCalSamples);
                 npgb_calibration_update(tx_fast_pred_before, (double)delta, dc,
                     &f->TxFastCalHitRatePct, &f->TxFastCalSamples);
-                npgb_calibration_update(tx_ensemble_pred_before, (double)delta, dc,
+                npgb_calibration_update(
+                    (model_logic == 3u && f->TxL3LastIncumbentForecastUs > 0.0) ?
+                        f->TxL3LastIncumbentForecastUs : tx_ensemble_pred_before,
+                    (double)delta, dc,
                     &f->TxEnsembleCalHitRatePct, &f->TxEnsembleCalSamples);
             }
         if ((!tx_change_point || dc->ChangePointPriorForecastErrorTracking) &&
@@ -3627,7 +3630,10 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
                     &f->RxHoltCalHitRatePct, &f->RxHoltCalSamples);
                 npgb_calibration_update(rx_fast_pred_before, (double)delta, dc,
                     &f->RxFastCalHitRatePct, &f->RxFastCalSamples);
-                npgb_calibration_update(rx_ensemble_pred_before, (double)delta, dc,
+                npgb_calibration_update(
+                    (model_logic == 3u && f->RxL3LastIncumbentForecastUs > 0.0) ?
+                        f->RxL3LastIncumbentForecastUs : rx_ensemble_pred_before,
+                    (double)delta, dc,
                     &f->RxEnsembleCalHitRatePct, &f->RxEnsembleCalSamples);
             }
         if ((!rx_change_point || dc->ChangePointPriorForecastErrorTracking) &&
