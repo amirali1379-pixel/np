@@ -586,7 +586,7 @@ int main(void)
     test_logic3_starts_on_incumbent_until_blend_proves_better();
     test_latch_requires_net_shadow_wins();
     test_incumbent_is_not_double_counted_as_an_expert();
-    test_best_expert_promotion_requires_deadline_safety();
+    test_best_expert_promotion_uses_relaxed_nonregression_gate();
     test_noisy_best_expert_override_requires_clear_gap();
     test_zero_mae_expert_participates_in_blend();
     test_l3_latch_uses_cumulative_absolute_error();
