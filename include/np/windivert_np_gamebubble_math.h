@@ -452,6 +452,39 @@ static __inline int WdnpGameBubbleL3ShouldUseIncumbent(
            final_loss > incumbent_loss;
 }
 
+/* Track consecutive per-packet evidence for the shadow blend against the
+ * incumbent. The latch separately checks the accumulated shadow-loss EWMA. */
+static __inline void WdnpGameBubbleL3UpdateEvidenceStreaks(
+    double shadow_forecast, double incumbent_forecast, double actual,
+    uint32_t *better_streak, uint32_t *worse_streak)
+{
+    double shadow_error, incumbent_error;
+    if (!better_streak || !worse_streak ||
+        !WdnpGameBubbleMathValid(shadow_forecast) ||
+        !WdnpGameBubbleMathValid(incumbent_forecast) ||
+        !WdnpGameBubbleMathValid(actual) ||
+        shadow_forecast <= 0.0 || incumbent_forecast <= 0.0 || actual <= 0.0) {
+        if (better_streak) *better_streak = 0u;
+        if (worse_streak) *worse_streak = 0u;
+        return;
+    }
+    shadow_error = actual - shadow_forecast;
+    if (shadow_error < 0.0) shadow_error = -shadow_error;
+    incumbent_error = actual - incumbent_forecast;
+    if (incumbent_error < 0.0) incumbent_error = -incumbent_error;
+    if (incumbent_error <= 0.0) {
+        *better_streak = 0u;
+        *worse_streak = 0u;
+        return;
+    }
+    if (shadow_error <= incumbent_error * 0.97) {
+        if (*better_streak < 16u) (*better_streak)++;
+    } else *better_streak = 0u;
+    if (shadow_error >= incumbent_error * 1.03) {
+        if (*worse_streak < 16u) (*worse_streak)++;
+    } else *worse_streak = 0u;
+}
+
 /* Hysteretic incumbent latch. Both candidate losses must keep being scored
  * while fallback is active, so the blend can recover without a blind period. */
 static __inline int WdnpGameBubbleL3UpdateIncumbentLatch(
