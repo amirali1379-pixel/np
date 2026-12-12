@@ -557,7 +557,13 @@ static UINT8 npgb_l3_regime(WDNP_GB_FLOW *f, BOOL outbound,
         deviation,threshold,cv,noisy_threshold);
     {
         UINT8 previous=old_regime;
-        UINT8 next=WdnpGameBubbleL3AdvanceRegime(old_regime,candidate,&streak);
+        UINT8 next;
+        /* A very strong stable-to-transition shock is sufficient evidence
+         * to switch immediately; ordinary changes keep the 2-sample latch. */
+        if(previous==0u && candidate==2u && deviation>2.5*threshold) {
+            next=candidate;
+            streak=0u;
+        } else next=WdnpGameBubbleL3AdvanceRegime(old_regime,candidate,&streak);
         UINT32 *transitions=outbound?&f->TxL3RegimeTransitions[0][0]:&f->RxL3RegimeTransitions[0][0];
         UINT32 *transitions2=outbound?&f->TxL3RegimeTransitions2[0][0][0]:&f->RxL3RegimeTransitions2[0][0][0];
         UINT32 *duration=outbound?&f->TxL3DurationTransitions[0][0][0]:&f->RxL3DurationTransitions[0][0][0];
@@ -893,26 +899,7 @@ static double npgb_l3_predict(WDNP_GAMEBUBBLE *gb, WDNP_GB_FLOW *f,
      * be trained by the candidate whose publication it controls. */
     if(outbound) f->TxL3LastIncumbentForecastUs=incumbent;
     else f->RxL3LastIncumbentForecastUs=incumbent;
-    {
-        double l3_holt=holt, prior_mean;
-        UINT32 prior_samples, regime_age;
-        prior_mean=outbound?f->TxL3RegimeMeanUs[0]:f->RxL3RegimeMeanUs[0];
-        prior_samples=outbound?f->TxL3RegimeMeanSamples[0]:f->RxL3RegimeMeanSamples[0];
-        regime_age=outbound?f->TxL3RegimeAge:f->RxL3RegimeAge;
-        /* For the first eight transition samples, extrapolate the existing
-         * Holt expert away from the previous stable-cadence mean. This is an
-         * L3-only candidate adjustment; the incumbent forecast is untouched. */
-        if(regime==2u && regime_age<=8u && prior_samples>=8u &&
-           npgb_double_valid(prior_mean) && prior_mean>0.0 &&
-           npgb_double_valid(l3_holt) && l3_holt>0.0) {
-            double gain=0.50*(double)(9u-regime_age)/8.0;
-            l3_holt+=gain*(l3_holt-prior_mean);
-            if(l3_holt<(double)min_us)l3_holt=(double)min_us;
-            if(l3_holt>(double)max_us)l3_holt=(double)max_us;
-        }
-        candidates[0]=l3_holt;
-    }
-    candidates[1]=fast; candidates[2]=long_pred;
+    candidates[0]=holt; candidates[1]=fast; candidates[2]=long_pred;
     candidates[3]=pll; candidates[4]=ar2; candidates[5]=markov;
     candidates[6]=incumbent;
     forecast=outbound?f->TxL3ForecastUs:f->RxL3ForecastUs;
