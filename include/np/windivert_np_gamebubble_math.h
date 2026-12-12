@@ -187,7 +187,7 @@ static __inline void WdnpGameBubbleL3UpdateQuantileOffset(
     double base_forecast, double actual, double early_miss_rate, double late_miss_rate,
     double alpha, double *offset, uint32_t *samples)
 {
-    double total_rate, early_rate, late_rate, target, residual, step, bound, warmup;
+    double total_rate, early_rate, late_rate, target, residual, step, bound, warmup, rate_delta;
     if (!offset || !samples || base_forecast <= 0.0 || actual <= 0.0 ||
         base_forecast != base_forecast || actual != actual ||
         base_forecast > 1.0e300 || actual > 1.0e300)
@@ -200,13 +200,11 @@ static __inline void WdnpGameBubbleL3UpdateQuantileOffset(
     total_rate = early_miss_rate + late_miss_rate;
     early_rate = total_rate > 0.0 ? early_miss_rate / total_rate : 0.5;
     late_rate = total_rate > 0.0 ? late_miss_rate / total_rate : 0.5;
-    {
-        double rate_delta = early_rate - late_rate;
-        if (rate_delta < 0.0) rate_delta = -rate_delta;
-        if (rate_delta < 0.08) {
-            if (*samples < 0xFFFFFFFFu) (*samples)++;
-            return;
-        }
+    rate_delta = early_rate - late_rate;
+    if (rate_delta < 0.0) rate_delta = -rate_delta;
+    if (rate_delta < 0.08) {
+        if (*samples < 0xFFFFFFFFu) (*samples)++;
+        return;
     }
     target = 0.5 + 0.15 * (early_rate - late_rate);
     if (target < 0.35) target = 0.35;
