@@ -823,7 +823,11 @@ static void print_pair(const char *trace,METRICS a,METRICS b)
         b.no_deadline > a.no_deadline + 0.2 ||
         b.early_miss > a.early_miss + 0.2 ||
         b.late_miss > a.late_miss + 0.2 ||
-        !(b.mae <= 1.02 * a.mae || (a.mae == 0.0 && b.mae == 0.0))) {
+        !(b.mae <= 1.02 * a.mae || (a.mae == 0.0 && b.mae == 0.0)) ||
+        (b.blend_published_count == 0u &&
+         (fabs(b.mae-a.mae)>0.01 || fabs(b.coverage-a.coverage)>0.01 ||
+          fabs(b.early_miss-a.early_miss)>0.01 ||
+          fabs(b.late_miss-a.late_miss)>0.01))) {
         fprintf(stderr,
             "SAFETY REGRESSION: %s coverage %.2f/%.2f early %.2f/%.2f late %.2f/%.2f MAE %.2f/%.2f (L1/L3)\\n",
             trace, a.coverage, b.coverage, a.early_miss, b.early_miss,
@@ -841,6 +845,10 @@ static int run_quality_assertions(const char *config_path)
     int failed = 0;
 
     load_config(config_path, 1, &cfg);
+    if (cfg.l3_robust_enabled) {
+        fprintf(stderr, "QUALITY ASSERTION FAILED: L3 robust input filter must remain off until its fallback is isolated from L1\\n");
+        return 1;
+    }
     for (i = 0u; i < 1024u; ++i)
         intervals[i] = synthetic_interval("stable-jitter", i);
     stable_l3 = run_intervals("stable-jitter", intervals, 1024u, 3, &cfg);
