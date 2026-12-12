@@ -50,7 +50,8 @@ int main(void)
         "OutboundTrendBetaPermille=250\r\n"
         "InboundVarianceEwmaAlphaPermille=200\r\n"
         "OutboundVarianceEwmaAlphaPermille=200\r\n"
-        "L3EnableLongTimescaleExpert=1\r\n";
+        "L3EnableLongTimescaleExpert=0\r\n"
+        "L3EnableRobustStatistics=1\r\n";
     static const char invalid_ini[] =
         "[NP]\r\nEnabled=1\r\n"
         "[GameBubble]\r\n"
@@ -76,7 +77,7 @@ int main(void)
 
     memset(&cfg, 0xA5, sizeof(cfg));
     if (!WinDivertNpConfigLoad(&cfg, ini_path) || !cfg.Enabled ||
-        !cfg.GameBubble.L3EnableLongTimescaleExpert) {
+        !cfg.GameBubble.L3EnableRobustStatistics) {
         fprintf(stderr, "FAIL: production loader rejected valid INI (error=%lu)\n",
                 (unsigned long)GetLastError());
         DeleteFileA(ini_path);
