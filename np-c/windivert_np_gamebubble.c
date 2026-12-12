@@ -434,6 +434,7 @@ static VOID npgb_l3_reset(WDNP_GB_FLOW *f, BOOL outbound)
         f->TxL3ResidualCovariance=0.0;
         f->TxL3ResidualVariance=0.0;
         f->TxL3ResidualSamples=0u;
+        WdnpZero(f->TxL3Cycle,sizeof(f->TxL3Cycle));
         WdnpZero(f->TxL3RegimeMeanUs,sizeof(f->TxL3RegimeMeanUs));
         WdnpZero(f->TxL3RegimeMeanSamples,sizeof(f->TxL3RegimeMeanSamples));
         WdnpZero(f->TxL3RegimeShadowEarly,sizeof(f->TxL3RegimeShadowEarly));
@@ -462,6 +463,7 @@ static VOID npgb_l3_reset(WDNP_GB_FLOW *f, BOOL outbound)
         f->RxL3ResidualCovariance=0.0;
         f->RxL3ResidualVariance=0.0;
         f->RxL3ResidualSamples=0u;
+        WdnpZero(f->RxL3Cycle,sizeof(f->RxL3Cycle));
         WdnpZero(f->RxL3RegimeMeanUs,sizeof(f->RxL3RegimeMeanUs));
         WdnpZero(f->RxL3RegimeMeanSamples,sizeof(f->RxL3RegimeMeanSamples));
         WdnpZero(f->RxL3RegimeShadowEarly,sizeof(f->RxL3RegimeShadowEarly));
@@ -539,6 +541,16 @@ static UINT8 npgb_l3_regime(WDNP_GB_FLOW *f, BOOL outbound,
     }
     if(outbound) { f->TxL3Regime=old_regime; f->TxL3RegimeStreak=streak; }
     else { f->RxL3Regime=old_regime; f->RxL3RegimeStreak=streak; }
+    {
+        WDNP_GB_L3_CYCLE_STATE *cycle=outbound?f->TxL3Cycle:f->RxL3Cycle;
+        UINT32 r;
+        if(actual_us>dc->PredictionMaxIntervalUs) {
+            for(r=0u;r<4u;r++)WdnpGameBubbleL3CycleReset(&cycle[r]);
+        } else if(old_regime<4u) {
+            WdnpGameBubbleL3CycleObserve(&cycle[old_regime],(double)actual_us,
+                dc->PredictionMinIntervalUs,dc->PredictionMaxIntervalUs);
+        }
+    }
     return old_regime;
 }
 
@@ -717,53 +729,13 @@ static VOID npgb_l3_score(WDNP_GB_FLOW *f, BOOL outbound,
  * It remains useful with only two available predictors and degrades safely
  * to the incumbent ensemble when the online evidence is still sparse. */
 
-static double npgb_l3_markov_predict(const WDNP_GB_FLOW *f, BOOL outbound,
-                                      UINT8 regime, UINT32 min_us, UINT32 max_us)
+static double npgb_l3_cycle_predict(const WDNP_GB_FLOW *f, BOOL outbound,
+                                     UINT8 regime, UINT32 min_us, UINT32 max_us)
 {
-    const double *means; const UINT32 *mean_samples,*transitions,*transitions2,*duration;
-    UINT8 previous; UINT32 age,bucket,counts[4],total=0u,valid_total=0u,j,k;
-    double values[4],tmp,result=0.0; UINT32 weights[4],tmpw,cumulative=0u;
+    const WDNP_GB_L3_CYCLE_STATE *cycle;
     if(!f || regime>=4u)return 0.0;
-    means=outbound?f->TxL3RegimeMeanUs:f->RxL3RegimeMeanUs;
-    mean_samples=outbound?f->TxL3RegimeMeanSamples:f->RxL3RegimeMeanSamples;
-    transitions=outbound?&f->TxL3RegimeTransitions[0][0]:&f->RxL3RegimeTransitions[0][0];
-    transitions2=outbound?&f->TxL3RegimeTransitions2[0][0][0]:&f->RxL3RegimeTransitions2[0][0][0];
-    duration=outbound?&f->TxL3DurationTransitions[0][0][0]:&f->RxL3DurationTransitions[0][0][0];
-    previous=outbound?f->TxL3PreviousRegime:f->RxL3PreviousRegime;
-    age=outbound?f->TxL3RegimeAge:f->RxL3RegimeAge;
-    bucket=(age<=1u)?0u:(age<=3u)?1u:(age<=7u)?2u:(age<=15u)?3u:4u;
-    for(j=0u;j<4u;j++) { counts[j]=duration[((UINT32)regime*5u+bucket)*4u+j]; total+=counts[j]; }
-    if(total<4u) {
-        total=0u;
-        for(j=0u;j<4u;j++) { counts[j]=(previous<4u)?transitions2[((UINT32)previous*4u+(UINT32)regime)*4u+j]:0u; total+=counts[j]; }
-    }
-    if(total<4u) {
-        total=0u;
-        for(j=0u;j<4u;j++) { counts[j]=transitions[(UINT32)regime*4u+j]; total+=counts[j]; }
-    }
-    if(total<4u)return 0.0;
-    for(j=0u;j<4u;j++) {
-        weights[j]=0u;values[j]=0.0;
-        if(counts[j]==0u || mean_samples[j]<3u || !npgb_double_valid(means[j]) || means[j]<=0.0)continue;
-        values[j]=means[j];weights[j]=counts[j];valid_total+=counts[j];
-    }
-    if(valid_total<4u)return 0.0;
-    for(j=0u;j<4u;j++) {
-        if(weights[j]==0u)continue;
-        for(k=j+1u;k<4u;k++)if(weights[k]!=0u && values[k]<values[j]) {
-            tmp=values[j];values[j]=values[k];values[k]=tmp;
-            tmpw=weights[j];weights[j]=weights[k];weights[k]=tmpw;
-        }
-    }
-    for(j=0u;j<4u;j++) {
-        if(weights[j]==0u)continue;
-        cumulative+=weights[j];result=values[j];
-        if((UINT64)cumulative*2u >= (UINT64)valid_total)break;
-    }
-    if(!npgb_double_valid(result) || result<=0.0)return 0.0;
-    if(result<(double)min_us)result=(double)min_us;
-    if(result>(double)max_us)result=(double)max_us;
-    return result;
+    cycle=outbound?f->TxL3Cycle:f->RxL3Cycle;
+    return WdnpGameBubbleL3CyclePredict(&cycle[regime],min_us,max_us);
 }
 
 static double npgb_l3_predict(WDNP_GAMEBUBBLE *gb, WDNP_GB_FLOW *f,
@@ -3204,7 +3176,7 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
                     (do_long_state && regime == 3u) ? f->TxLongPredIntervalUs : 0.0,
                     do_pll ? f->TxPllPredIntervalUs : 0.0,
                     gc->EnableAr2Prediction ? f->TxAr2PredIntervalUs : 0.0,
-                    npgb_l3_markov_predict(f,TRUE,regime,dc->PredictionMinIntervalUs,dc->PredictionMaxIntervalUs), regime, dc->PredictionMinIntervalUs,
+                    npgb_l3_cycle_predict(f,TRUE,regime,dc->PredictionMinIntervalUs,dc->PredictionMaxIntervalUs), regime, dc->PredictionMinIntervalUs,
                     dc->PredictionMaxIntervalUs);
             }
             f->TxEnsemblePredIntervalUs = p;
@@ -3687,7 +3659,7 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
                     (do_long_state && regime == 3u) ? f->RxLongPredIntervalUs : 0.0,
                     do_pll ? f->RxPllPredIntervalUs : 0.0,
                     gc->EnableAr2Prediction ? f->RxAr2PredIntervalUs : 0.0,
-                    npgb_l3_markov_predict(f,FALSE,regime,dc->PredictionMinIntervalUs,dc->PredictionMaxIntervalUs),
+                    npgb_l3_cycle_predict(f,FALSE,regime,dc->PredictionMinIntervalUs,dc->PredictionMaxIntervalUs),
                     regime, dc->PredictionMinIntervalUs,
                     dc->PredictionMaxIntervalUs);
             }
