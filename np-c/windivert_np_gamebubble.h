@@ -145,6 +145,8 @@ typedef struct {
     BOOL          TxL3UsingIncumbent, RxL3UsingIncumbent;
     UINT32        TxL3BetterStreak, RxL3BetterStreak;
     UINT32        TxL3WorseStreak, RxL3WorseStreak;
+    UINT64        TxL3ShadowBetterPackets, RxL3ShadowBetterPackets;
+    UINT64        TxL3ShadowWorsePackets, RxL3ShadowWorsePackets;
     double        TxL3FinalEarlyMissRateEwma, RxL3FinalEarlyMissRateEwma;
     double        TxL3FinalLateMissRateEwma, RxL3FinalLateMissRateEwma;
     UINT32        TxL3FinalMissSamples, RxL3FinalMissSamples;
