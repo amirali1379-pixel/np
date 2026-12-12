@@ -90,6 +90,7 @@ typedef struct {
     /* Measurement-only paired forecast deltas, grouped by the forecast regime. */
     double paired_d_mean[4], paired_d_m2[4];
     uint32_t paired_d_n[4];
+    uint64_t best_expert_choice[4][EXPERTS];
 } STATE;
 
 typedef struct {
@@ -115,6 +116,9 @@ typedef struct {
     uint32_t idle_gap_samples, non_idle_samples;
     double paired_d_mean[4], paired_d_stderr[4];
     uint32_t paired_d_n[4];
+    uint64_t best_expert_choice[4][EXPERTS];
+    double regime_expert_mae[4][EXPERTS];
+    uint32_t regime_expert_samples[4][EXPERTS];
 } METRICS;
 
 static int iequals(const char *a,const char *b)
@@ -827,6 +831,11 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
                 s->best_override_count++;
                 if(candidates[5]>0.0 && fabs(best-candidates[5])<0.01)
                     s->cycle_best_override_count++;
+                for(i=0u;i<EXPERTS;i++) if(candidates[i]>0.0 && fabs(best-candidates[i])<0.01) {
+                    if(s->best_expert_choice[active_regime][i]<UINT64_MAX)
+                        s->best_expert_choice[active_regime][i]++;
+                    break;
+                }
             }
         }
         s->using_incumbent=s->regime_using_incumbent[active_regime];
@@ -966,7 +975,16 @@ static METRICS run_intervals(const char *name, const uint64_t *intervals,
     memcpy(m.gate_was_incumbent,s.gate_was_incumbent,sizeof(m.gate_was_incumbent));
     memcpy(m.gate_was_blend,s.gate_was_blend,sizeof(m.gate_was_blend));
     memcpy(m.gate_reject,s.gate_reject,sizeof(m.gate_reject));
-    for(i=0u;i<4u;i++){m.cycle_obs[i]=s.cycle[i].observations;m.cycle_pos[i]=s.cycle[i].positive_samples;m.cycle_neg[i]=s.cycle[i].negative_samples;m.cycle_regime_mae[i]=s.regime_n[i][5]?s.regime_error[i][5]:0.0;m.cycle_regime_samples[i]=s.regime_n[i][5];}
+    for(i=0u;i<4u;i++){
+        uint32_t e;
+        m.cycle_obs[i]=s.cycle[i].observations;m.cycle_pos[i]=s.cycle[i].positive_samples;m.cycle_neg[i]=s.cycle[i].negative_samples;
+        m.cycle_regime_mae[i]=s.regime_n[i][5]?s.regime_error[i][5]:0.0;m.cycle_regime_samples[i]=s.regime_n[i][5];
+        for(e=0u;e<EXPERTS;e++) {
+            m.regime_expert_mae[i][e]=s.regime_n[i][e]?s.regime_error[i][e]:0.0;
+            m.regime_expert_samples[i][e]=s.regime_n[i][e];
+            m.best_expert_choice[i][e]=s.best_expert_choice[i][e];
+        }
+    }
     for(i=0u;i<EXPERTS;i++) {
         m.expert_mae[i]=s.expert_n[i]?s.expert_error[i]:0.0;
         m.expert_samples[i]=s.expert_n[i];
@@ -1330,6 +1348,14 @@ static int run_quality_assertions(const char *config_path)
     printf("QUALITY cycle-regime idle=[%.2f(%u),%.2f(%u),%.2f(%u),%.2f(%u)] burst=[%.2f(%u),%.2f(%u),%.2f(%u),%.2f(%u)]\\n",
         idle_l3.cycle_regime_mae[0],idle_l3.cycle_regime_samples[0],idle_l3.cycle_regime_mae[1],idle_l3.cycle_regime_samples[1],idle_l3.cycle_regime_mae[2],idle_l3.cycle_regime_samples[2],idle_l3.cycle_regime_mae[3],idle_l3.cycle_regime_samples[3],
         burst_l3.cycle_regime_mae[0],burst_l3.cycle_regime_samples[0],burst_l3.cycle_regime_mae[1],burst_l3.cycle_regime_samples[1],burst_l3.cycle_regime_mae[2],burst_l3.cycle_regime_samples[2],burst_l3.cycle_regime_mae[3],burst_l3.cycle_regime_samples[3]);
+    printf("QUALITY burst-regime0 experts Holt=%.2f(%u)/%llu Fast=%.2f(%u)/%llu Long=%.2f(%u)/%llu PLL=%.2f(%u)/%llu AR2=%.2f(%u)/%llu Cycle=%.2f(%u)/%llu Inc=%.2f(%u)/%llu\\n",
+        burst_l3.regime_expert_mae[0][0],burst_l3.regime_expert_samples[0][0],(unsigned long long)burst_l3.best_expert_choice[0][0],
+        burst_l3.regime_expert_mae[0][1],burst_l3.regime_expert_samples[0][1],(unsigned long long)burst_l3.best_expert_choice[0][1],
+        burst_l3.regime_expert_mae[0][2],burst_l3.regime_expert_samples[0][2],(unsigned long long)burst_l3.best_expert_choice[0][2],
+        burst_l3.regime_expert_mae[0][3],burst_l3.regime_expert_samples[0][3],(unsigned long long)burst_l3.best_expert_choice[0][3],
+        burst_l3.regime_expert_mae[0][4],burst_l3.regime_expert_samples[0][4],(unsigned long long)burst_l3.best_expert_choice[0][4],
+        burst_l3.regime_expert_mae[0][5],burst_l3.regime_expert_samples[0][5],(unsigned long long)burst_l3.best_expert_choice[0][5],
+        burst_l3.regime_expert_mae[0][6],burst_l3.regime_expert_samples[0][6],(unsigned long long)burst_l3.best_expert_choice[0][6]);
     printf("QUALITY cycle-experts idle MAE=%.2f n=%u shadow=%.2f incumbent=%.2f published=%llu; burst MAE=%.2f n=%u shadow=%.2f incumbent=%.2f published=%llu\\n",
         idle_l3.expert_mae[5],idle_l3.expert_samples[5],idle_l3.shadow_mae,idle_l3.incumbent_mae,(unsigned long long)idle_l3.blend_published_count,
         burst_l3.expert_mae[5],burst_l3.expert_samples[5],burst_l3.shadow_mae,burst_l3.incumbent_mae,(unsigned long long)burst_l3.blend_published_count);
