@@ -143,31 +143,32 @@ static void test_incumbent_is_not_double_counted_as_an_expert(void)
     assert(next[6]==3000.0);
 }
 
-static void test_best_expert_promotion_uses_relaxed_nonregression_gate(void)
+static void test_best_expert_promotion_relaxes_regime2_only(void)
 {
-    /* Modest positive evidence and equal MAE are now sufficient. */
+    /* Regime 2 accepts modest positive evidence and non-regressing MAE. */
     assert(WdnpGameBubbleL3ShouldPromoteBestExpert(
-        100.0,100.0,8u,8u,4u,3u,0.104,0.10,0.024,0.02,8u)==1);
-    /* A material MAE regression still blocks promotion. */
+        2u,100.0,100.0,8u,8u,4u,3u,0.104,0.10,0.024,0.02,8u)==1);
+    /* Regime 2 still blocks material MAE and deadline regressions. */
     assert(WdnpGameBubbleL3ShouldPromoteBestExpert(
-        100.1,100.0,100u,100u,80u,20u,0.10,0.10,0.02,0.02,100u)==0);
-    /* Deadline regression beyond the 0.5 percentage-point allowance blocks. */
+        2u,100.1,100.0,100u,100u,80u,20u,0.10,0.10,0.02,0.02,100u)==0);
     assert(WdnpGameBubbleL3ShouldPromoteBestExpert(
-        95.0,100.0,100u,100u,80u,20u,0.106,0.10,0.02,0.02,100u)==0);
+        2u,95.0,100.0,100u,100u,80u,20u,0.106,0.10,0.02,0.02,100u)==0);
     assert(WdnpGameBubbleL3ShouldPromoteBestExpert(
-        95.0,100.0,100u,100u,80u,20u,0.10,0.10,0.026,0.02,100u)==0);
-    /* Insufficient observations or safety samples still block promotion. */
+        2u,95.0,100.0,100u,100u,80u,20u,0.10,0.10,0.026,0.02,100u)==0);
     assert(WdnpGameBubbleL3ShouldPromoteBestExpert(
-        90.0,100.0,7u,100u,80u,20u,0.10,0.10,0.02,0.02,100u)==0);
+        2u,90.0,100.0,7u,100u,80u,20u,0.10,0.10,0.02,0.02,100u)==0);
     assert(WdnpGameBubbleL3ShouldPromoteBestExpert(
-        90.0,100.0,100u,100u,80u,20u,0.10,0.10,0.02,0.02,7u)==0);
+        2u,90.0,100.0,100u,100u,80u,20u,0.10,0.10,0.02,0.02,7u)==0);
     assert(WdnpGameBubbleL3ShouldPromoteBestExpert(
-        90.0,100.0,100u,100u,3u,2u,0.10,0.10,0.02,0.02,100u)==0);
-    /* More wins than losses remains mandatory. */
+        2u,90.0,100.0,100u,100u,3u,2u,0.10,0.10,0.02,0.02,100u)==0);
     assert(WdnpGameBubbleL3ShouldPromoteBestExpert(
-        90.0,100.0,100u,100u,20u,20u,0.10,0.10,0.02,0.02,100u)==0);
+        2u,90.0,100.0,100u,100u,20u,20u,0.10,0.10,0.02,0.02,100u)==0);
+    /* Regime 0 keeps the former 32-sample / 16-win / 5%-better policy. */
+    assert(WdnpGameBubbleL3ShouldPromoteBestExpert(
+        0u,95.0,100.0,100u,100u,80u,20u,0.103,0.10,0.02,0.02,100u)==0);
+    assert(WdnpGameBubbleL3ShouldPromoteBestExpert(
+        0u,95.0,100.0,100u,100u,80u,20u,0.10,0.10,0.02,0.02,100u)==1);
 }
-
 static void test_noisy_best_expert_override_requires_clear_gap(void)
 {
     double c[7]={1200.0,2000.0,0.0,0.0,0.0,1000.0,1500.0};
@@ -586,7 +587,7 @@ int main(void)
     test_logic3_starts_on_incumbent_until_blend_proves_better();
     test_latch_requires_net_shadow_wins();
     test_incumbent_is_not_double_counted_as_an_expert();
-    test_best_expert_promotion_uses_relaxed_nonregression_gate();
+    test_best_expert_promotion_relaxes_regime2_only();
     test_noisy_best_expert_override_requires_clear_gap();
     test_zero_mae_expert_participates_in_blend();
     test_l3_latch_uses_cumulative_absolute_error();
