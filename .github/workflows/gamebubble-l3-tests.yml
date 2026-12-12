@@ -31,6 +31,10 @@ jobs:
         run: gcc -std=c11 -O2 -Wall -Wextra -Werror -pedantic tests/gamebubble_logic3_online_expert_test.c -o gamebubble_logic3_online_expert_test
       - name: Run Logic 3 tests
         run: ./gamebubble_logic3_online_expert_test
+      - name: Compile production-helper replay harness
+        run: gcc -std=c11 -O2 -Wall -Wextra -Werror -pedantic tests/gamebubble_logic3_replay_test.c -lm -o gamebubble_logic3_replay_test
+      - name: Replay synthetic traces with both checked-in configs
+        run: ./gamebubble_logic3_replay_test
 
   msvc-regressions:
     name: GameBubble regressions (MSVC)
