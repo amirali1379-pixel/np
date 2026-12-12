@@ -601,8 +601,25 @@ static __inline double WdnpGameBubbleL3Blend(
         /* The active regime's own prequential loss is authoritative after
          * three observations; global loss is only the warm-start prior. */
         if (regime < 4u && regime_samples[regime * WDNP_GB_L3_EXPERT_COUNT + i] >= 3u) {
-            e = regime_error[regime * WDNP_GB_L3_EXPERT_COUNT + i];
-            evidence = regime_samples[regime * WDNP_GB_L3_EXPERT_COUNT + i];
+            uint32_t local_samples =
+                regime_samples[regime * WDNP_GB_L3_EXPERT_COUNT + i];
+            double local_error =
+                regime_error[regime * WDNP_GB_L3_EXPERT_COUNT + i];
+            /* A few noisy observations must not erase the cross-regime
+             * prior. Shrink the local EWMA toward the global expert loss;
+             * the local context naturally takes over as its evidence grows. */
+            if (samples[i] >= 3u && WdnpGameBubbleMathValid(error[i]) &&
+                error[i] >= 1.0 && WdnpGameBubbleMathValid(local_error) &&
+                local_error >= 1.0) {
+                const double prior_samples = 8.0;
+                double local_weight = (double)local_samples /
+                    ((double)local_samples + prior_samples);
+                e = local_weight * local_error +
+                    (1.0 - local_weight) * error[i];
+            } else {
+                e = local_error;
+            }
+            evidence = local_samples;
         } else e = error[i];
         next[i] = 0.0;
         if (candidate[i] != candidate[i] ||
