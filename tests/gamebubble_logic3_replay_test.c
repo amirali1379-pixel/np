@@ -1348,6 +1348,14 @@ static int run_quality_assertions(const char *config_path)
     printf("QUALITY cycle-regime idle=[%.2f(%u),%.2f(%u),%.2f(%u),%.2f(%u)] burst=[%.2f(%u),%.2f(%u),%.2f(%u),%.2f(%u)]\\n",
         idle_l3.cycle_regime_mae[0],idle_l3.cycle_regime_samples[0],idle_l3.cycle_regime_mae[1],idle_l3.cycle_regime_samples[1],idle_l3.cycle_regime_mae[2],idle_l3.cycle_regime_samples[2],idle_l3.cycle_regime_mae[3],idle_l3.cycle_regime_samples[3],
         burst_l3.cycle_regime_mae[0],burst_l3.cycle_regime_samples[0],burst_l3.cycle_regime_mae[1],burst_l3.cycle_regime_samples[1],burst_l3.cycle_regime_mae[2],burst_l3.cycle_regime_samples[2],burst_l3.cycle_regime_mae[3],burst_l3.cycle_regime_samples[3]);
+    printf("QUALITY idle-regime0 experts Holt=%.2f(%u)/%llu Fast=%.2f(%u)/%llu Long=%.2f(%u)/%llu PLL=%.2f(%u)/%llu AR2=%.2f(%u)/%llu Cycle=%.2f(%u)/%llu Inc=%.2f(%u)/%llu\\n",
+        idle_l3.regime_expert_mae[0][0],idle_l3.regime_expert_samples[0][0],(unsigned long long)idle_l3.best_expert_choice[0][0],
+        idle_l3.regime_expert_mae[0][1],idle_l3.regime_expert_samples[0][1],(unsigned long long)idle_l3.best_expert_choice[0][1],
+        idle_l3.regime_expert_mae[0][2],idle_l3.regime_expert_samples[0][2],(unsigned long long)idle_l3.best_expert_choice[0][2],
+        idle_l3.regime_expert_mae[0][3],idle_l3.regime_expert_samples[0][3],(unsigned long long)idle_l3.best_expert_choice[0][3],
+        idle_l3.regime_expert_mae[0][4],idle_l3.regime_expert_samples[0][4],(unsigned long long)idle_l3.best_expert_choice[0][4],
+        idle_l3.regime_expert_mae[0][5],idle_l3.regime_expert_samples[0][5],(unsigned long long)idle_l3.best_expert_choice[0][5],
+        idle_l3.regime_expert_mae[0][6],idle_l3.regime_expert_samples[0][6],(unsigned long long)idle_l3.best_expert_choice[0][6]);
     printf("QUALITY burst-regime0 experts Holt=%.2f(%u)/%llu Fast=%.2f(%u)/%llu Long=%.2f(%u)/%llu PLL=%.2f(%u)/%llu AR2=%.2f(%u)/%llu Cycle=%.2f(%u)/%llu Inc=%.2f(%u)/%llu\\n",
         burst_l3.regime_expert_mae[0][0],burst_l3.regime_expert_samples[0][0],(unsigned long long)burst_l3.best_expert_choice[0][0],
         burst_l3.regime_expert_mae[0][1],burst_l3.regime_expert_samples[0][1],(unsigned long long)burst_l3.best_expert_choice[0][1],
