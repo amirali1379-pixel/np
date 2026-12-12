@@ -646,8 +646,7 @@ static __inline double WdnpGameBubbleL3Blend(
             candidate[i] > 1.0e300 || candidate[i] < -1.0e300)
             continue;
         next[i] = candidate[i];
-        if (i == WDNP_GB_L3_EXPERT_COUNT - 1u)
-            continue; /* incumbent is fallback/comparator, never an expert */
+        /* Incumbent remains an anchor expert, but the shared 70% cap applies. */
         if (evidence < 3u || !WdnpGameBubbleMathValid(e) ||
             e < 1.0 || e > 1.0e300)
             e = 1.0; /* neutral prior until enough prequential evidence */
@@ -660,14 +659,14 @@ static __inline double WdnpGameBubbleL3Blend(
     /* Inverse-loss weighting with sparse-context shrinkage. */
     scale = (double)min_us * 0.05 + 1.0;
     if (!WdnpGameBubbleMathValid(scale) || scale <= 0.0) return incumbent;
-    for (i = 0u; i + 1u < WDNP_GB_L3_EXPERT_COUNT; ++i) {
+    for (i = 0u; i < WDNP_GB_L3_EXPERT_COUNT; ++i) {
         if (losses[i] >= 1.0e300) continue;
         weights[i] = 1.0 / (losses[i] + scale);
         total += weights[i];
     }
     if (!WdnpGameBubbleMathValid(total) || total <= 1.0e-300 ||
         total > 1.0e300) return incumbent;
-    for (i = 0u; i + 1u < WDNP_GB_L3_EXPERT_COUNT; ++i) {
+    for (i = 0u; i < WDNP_GB_L3_EXPERT_COUNT; ++i) {
         if (weights[i] <= 0.0) continue;
         weights[i] /= total;
         if (weights[i] > largest_weight) {
