@@ -163,7 +163,7 @@ static void test_sparse_regime_loss_is_shrunk_toward_global_prior(void)
     double next[7];
     uint32_t n[7]={0,20,20,0,0,0,0};
     double re[4][7]={{0}}; uint32_t rn[4][7]={{0}};
-    re[0][1]=1.0; re[0][2]=1000.0;
+    re[0][1]=1000.0; re[0][2]=1.0;
     rn[0][1]=rn[0][2]=3u;
     /* Three noisy local samples cannot completely reverse a strong
      * cross-regime preference; the old hard switch did so immediately. */
