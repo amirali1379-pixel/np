@@ -30,6 +30,18 @@ try {
     if ($LASTEXITCODE -ne 0) {
         throw "GameBubble Logic 3 online-expert tests failed with exit code $LASTEXITCODE"
     }
+
+    $replaySource = Join-Path $PSScriptRoot "gamebubble_logic3_replay_test.c"
+    $replayExe = Join-Path $buildDir "gamebubble_logic3_replay_test.exe"
+    $replayObj = Join-Path $buildDir "gamebubble_logic3_replay_test.obj"
+    & cl.exe /nologo /W4 /WX /TC "/I$repoRoot\\np-c" "$replaySource" "/Fo$replayObj" "/Fe$replayExe"
+    if ($LASTEXITCODE -ne 0) {
+        throw "GameBubble Logic 3 replay test compilation failed with exit code $LASTEXITCODE"
+    }
+    & $replayExe
+    if ($LASTEXITCODE -ne 0) {
+        throw "GameBubble Logic 3 replay tests failed with exit code $LASTEXITCODE"
+    }
 }
 finally {
     Pop-Location

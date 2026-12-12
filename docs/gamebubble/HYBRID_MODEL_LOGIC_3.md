@@ -85,6 +85,7 @@ Still required before claiming full validation:
 - Build the complete `windivert.vcxproj` target in the target Windows toolchain.
 - Verify IN/OUT selector values 0, 1, 2 and 3 load correctly from old and new INI files.
 - Run deterministic TX and RX replay traces for stable cadence, burst entry/exit, transition, noisy intervals, idle reseed and timestamp rollback.
+- A deterministic synthetic Logic 1 vs Logic 3 replay test covers stable jitter, burst entry/exit, idle-to-burst and noisy traces; it reports MAE, early/late miss rates and a synthetic deadline-eligibility proxy. Real captured-packet replay, confidence calibration and production deadline eligibility remain separate validation tasks.
 - Compare Logic 0, 1 and 3 on identical captures, measuring absolute prediction error, late-deadline error, early-deadline error, confidence, and deadline eligibility.
 - Perform controlled in-game A/B testing only after those checks.
 

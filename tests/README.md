@@ -21,3 +21,5 @@ referenced by the source but absent from this repository. This validates the
 translation unit's C syntax, not the missing logger integration. The complete
 WinDivert project and live packet path still require a separate Windows build
 and replay validation.
+
+- The deterministic synthetic Logic 1 vs Logic 3 replay across stable jitter, burst entry/exit, idle-to-burst and noisy traces. It prints MAE, early/late miss rates and deadline-eligibility proxy percentages and enforces the requested 2% MAE and non-regression assertions.
