@@ -556,7 +556,9 @@ static UINT8 npgb_l3_regime(WDNP_GB_FLOW *f, BOOL outbound,
     return old_regime;
 }
 
-static VOID npgb_l3_discard_pending(WDNP_GB_FLOW *f, BOOL outbound)
+static VOID npgb_l3_discard_pending(WDNP_GB_FLOW *f, BOOL outbound,
+                                     UINT64 actual_us, const NPGB_DIRECTION_CFG *dc,
+                                     BOOL observe_cycle)
 {
     if (!f) return;
     WdnpGameBubbleL3ClearPending(
@@ -564,12 +566,20 @@ static VOID npgb_l3_discard_pending(WDNP_GB_FLOW *f, BOOL outbound)
         outbound ? &f->TxL3LastFinalForecastUs : &f->RxL3LastFinalForecastUs);
     if (outbound) f->TxL3LastBaseForecastUs=0.0;
     else f->RxL3LastBaseForecastUs=0.0;
-    if (outbound) {
-        f->TxL3PendingRegime=0;
-        { UINT32 r; for(r=0u;r<4u;r++)WdnpGameBubbleL3CycleBreak(&f->TxL3Cycle[r]); }
-    } else {
-        f->RxL3PendingRegime=0;
-        { UINT32 r; for(r=0u;r<4u;r++)WdnpGameBubbleL3CycleBreak(&f->RxL3Cycle[r]); }
+    if (outbound) f->TxL3PendingRegime=0;
+    else f->RxL3PendingRegime=0;
+    if (observe_cycle && dc) {
+        WDNP_GB_L3_CYCLE_STATE *cycle=outbound?f->TxL3Cycle:f->RxL3Cycle;
+        UINT8 regime=outbound?f->TxL3Regime:f->RxL3Regime;
+        UINT32 r;
+        if (actual_us>(UINT64)dc->IdleResetMs*1000ULL) {
+            for(r=0u;r<4u;r++)WdnpGameBubbleL3CycleBreak(&cycle[r]);
+        } else if(actual_us>dc->PredictionMaxIntervalUs) {
+            for(r=0u;r<4u;r++)WdnpGameBubbleL3CycleReset(&cycle[r]);
+        } else if(regime<4u) {
+            WdnpGameBubbleL3CycleObserve(&cycle[regime],(double)actual_us,
+                dc->PredictionMinIntervalUs,dc->PredictionMaxIntervalUs);
+        }
     }
 }
 
@@ -2786,7 +2796,7 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
         idle_gap = WdnpGameBubbleIsIdleGap(
             delta, now_us, f->TxNextArrivalUs, idle_limit_us);
         if (model_logic == 3u && !idle_gap) npgb_l3_score(f, TRUE, delta, dc);
-        else npgb_l3_discard_pending(f, TRUE);
+        else npgb_l3_discard_pending(f, TRUE, delta, dc, model_logic==3u);
         if (model_logic == 3u && idle_gap)
             npgb_ar2_reset(f, TRUE);
         else
@@ -3282,7 +3292,7 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
         idle_gap = WdnpGameBubbleIsIdleGap(
             delta, now_us, f->RxNextArrivalUs, idle_limit_us);
         if (model_logic == 3u && !idle_gap) npgb_l3_score(f, FALSE, delta, dc);
-        else npgb_l3_discard_pending(f, FALSE);
+        else npgb_l3_discard_pending(f, FALSE, delta, dc, model_logic==3u);
         if (model_logic == 3u && idle_gap)
             npgb_ar2_reset(f, FALSE);
         else
