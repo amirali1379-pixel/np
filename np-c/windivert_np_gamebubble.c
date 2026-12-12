@@ -518,9 +518,9 @@ static VOID npgb_l3_score(WDNP_GB_FLOW *f, BOOL outbound,
     regime_samples=outbound?f->TxL3RegimeExpertSamples:f->RxL3RegimeExpertSamples;
     for(i=0;i<NPGB_L3_EXPERTS;i++) {
         if(!npgb_double_valid(forecast[i]) || forecast[i]<=0.0) continue;
-        WdnpGameBubbleL3ScoreRegimeLoss(forecast[i],(double)actual_us,alpha,
+        WdnpGameBubbleL3ScoreMeanLoss(forecast[i],(double)actual_us,
             &error[i],&samples[i]);
-        WdnpGameBubbleL3ScoreRegimeLoss(forecast[i],(double)actual_us,alpha,
+        WdnpGameBubbleL3ScoreMeanLoss(forecast[i],(double)actual_us,
             &regime_error[regime][i],&regime_samples[regime][i]);
         forecast[i]=0.0;
     }
