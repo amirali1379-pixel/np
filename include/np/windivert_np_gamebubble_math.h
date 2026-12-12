@@ -954,15 +954,17 @@ static __inline int WdnpGameBubbleL3ShouldPromoteBestExpert(
     double shadow_early, double incumbent_early,
     double shadow_late, double incumbent_late, uint32_t safety_samples)
 {
-    const double miss_tolerance=0.002;
+    /* Relaxed promotion gate: require modest evidence, non-regressing MAE,
+     * and keep paired early/late miss growth within 0.5 percentage points. */
+    const double miss_tolerance=0.005;
     if (!WdnpGameBubbleMathValid(blend_loss) || !WdnpGameBubbleMathValid(incumbent_loss) ||
         !WdnpGameBubbleMathValid(shadow_early) || !WdnpGameBubbleMathValid(incumbent_early) ||
         !WdnpGameBubbleMathValid(shadow_late) || !WdnpGameBubbleMathValid(incumbent_late) ||
-        blend_loss<0.0 || incumbent_loss<=0.0 || blend_samples<32u || incumbent_samples<32u ||
-        safety_samples<32u || shadow_better_packets<16u || shadow_better_packets<=shadow_worse_packets)
+        blend_loss<0.0 || incumbent_loss<=0.0 || blend_samples<8u || incumbent_samples<8u ||
+        safety_samples<8u || shadow_better_packets<4u || shadow_better_packets<=shadow_worse_packets)
         return 0;
     if(shadow_early>incumbent_early+miss_tolerance || shadow_late>incumbent_late+miss_tolerance)return 0;
-    return blend_loss<=incumbent_loss*0.95;
+    return blend_loss<=incumbent_loss;
 }
 
 static __inline double WdnpGameBubbleL3SelectPrediction(
