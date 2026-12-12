@@ -395,7 +395,7 @@ static void score_previous(STATE *s, double interval,
                            int selector, int idle, const CONFIG *c)
 {
     uint32_t i;
-    double ae;
+    double ae=0.0;
     if(s->pending_incumbent>0.0) {
         s->incumbent_mae_sum+=fabs(interval-s->pending_incumbent);
         if(s->incumbent_mae_samples<0xFFFFFFFFu)s->incumbent_mae_samples++;
