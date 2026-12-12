@@ -18,6 +18,8 @@ typedef struct {
     uint32_t wilson_enabled, wilson_min_samples, wilson_z_permille;
     uint32_t calibration_tolerance_pm, calibration_alpha_pm;
     uint32_t burst_threshold, burst_min;
+    uint32_t change_point_enabled, change_point_min;
+    uint32_t change_point_relative, change_point_sigma, change_point_absolute;
 } CONFIG;
 
 typedef struct {
@@ -39,7 +41,7 @@ typedef struct {
     double last_forecast;
     uint32_t last_confidence;
     uint8_t regime;
-    uint32_t regime_streak;
+    uint32_t regime_streak, burst_count, shift_up, shift_down;
 } STATE;
 
 typedef struct {
@@ -123,6 +125,11 @@ static void load_config(const char *path, int outbound, CONFIG *c)
     c->calibration_alpha_pm=GET("CalibrationEwmaAlphaPermille",200u);
     c->burst_threshold=GET("BurstIntervalThresholdUs",12000u);
     c->burst_min=GET("BurstMinConsecutiveIntervals",3u);
+    c->change_point_enabled=GET("EnableChangePointDetection",1u);
+    c->change_point_min=GET("ChangePointMinConsecutiveSamples",3u);
+    c->change_point_relative=GET("ChangePointRelativeThresholdPermille",250u);
+    c->change_point_sigma=GET("ChangePointSigmaMultiplierPermille",3000u);
+    c->change_point_absolute=GET("ChangePointAbsoluteThresholdUs",1000u);
 #undef GET
     if(c->max_interval<c->min_interval)c->max_interval=c->min_interval;
     if(c->fast_floor<c->alpha)c->fast_floor=c->alpha;
@@ -218,7 +225,7 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
                          const CONFIG *c, METRICS *m)
 {
     uint64_t delta, model_delta;
-    int idle=0;
+    int idle=0, change_point=0;
     double holt,fast,incumbent,published,shadow=0.0;
     double candidates[EXPERTS],next[EXPERTS];
     uint32_t i,confidence;
@@ -249,8 +256,32 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
         s->pending_shadow=0.0;
         s->pending_incumbent=0.0;
     }
+    if(delta<c->burst_threshold) {
+        if(s->burst_count<c->burst_min)s->burst_count++;
+    } else s->burst_count=0u;
+    if(idle)s->burst_count=0u;
+    change_point=idle;
+    if(!change_point && c->change_point_enabled &&
+       s->burst_count<c->burst_min) {
+        change_point=WdnpGameBubbleChangePoint((double)delta,s->level,
+            s->variance,c->change_point_min,c->change_point_relative,
+            c->change_point_sigma,c->change_point_absolute,
+            &s->shift_up,&s->shift_down);
+    } else if(!change_point) {
+        s->shift_up=s->shift_down=0u;
+    }
     model_delta=idle?WdnpGameBubbleBoundIdleReseedInterval(delta,
         c->min_interval,c->max_interval):delta;
+    if(change_point) {
+        s->level=(double)model_delta;s->trend=0.0;s->variance=0.0;s->samples=0u;
+        s->fast_level=(double)model_delta;s->fast_samples=0u;
+        s->holt_error=s->fast_error=0.0;
+        s->holt_error_n=s->fast_error_n=0u;
+        s->holt_hit_rate=s->fast_hit_rate=s->ensemble_hit_rate=0.0;
+        s->holt_hit_n=s->fast_hit_n=s->ensemble_hit_n=0u;
+        s->prediction_error=0.0;
+        s->shift_up=s->shift_down=0u;
+    }
     if(idle)s->regime_streak=0u;
     {
         double fast_alpha=c->fast_floor;
