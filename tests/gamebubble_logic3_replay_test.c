@@ -468,7 +468,7 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
         int was_using_incumbent=s->using_incumbent;
         candidates[0]=holt;candidates[1]=fast;
         for(i=2;i<6;i++)candidates[i]=0.0;
-        if(c->l3_long_enabled)candidates[2]=s->long_level;
+        if(c->l3_long_enabled && (s->regime==0u || s->regime==3u))candidates[2]=s->long_level;
         candidates[6]=incumbent;
         published=WdnpGameBubbleL3SelectPrediction(candidates,
             s->expert_error,s->expert_n,&s->regime_error[0][0],
