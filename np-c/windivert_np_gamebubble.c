@@ -2447,7 +2447,7 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
     NPGB_DIRECTION_CFG direction_cfg;
     const WDNP_CFG_GAME_BUBBLE *gc;
     const NPGB_DIRECTION_CFG *dc;
-    BOOL do_bayes, do_pll, do_long, do_robust;
+    BOOL do_bayes, do_pll, do_long, do_long_state, do_robust;
     WDNP_GB_AB_COUNTERS *ab = NULL;
     UINT32 ab_slot = 0u, ab_lead = 0u;
     UINT64 ab_deadline = 0u, ab_upper = 0u;
@@ -2460,6 +2460,8 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
     do_bayes = gc->EnableBayesianEnsemble;
     do_pll = gc->EnablePhaseLockedPrediction && key->Protocol == WDNP_IPPROTO_UDP;
     do_long = gc->EnableLongTimescalePrediction && key->Protocol == WDNP_IPPROTO_UDP;
+    do_long_state = do_long || (gc->L3EnableLongTimescaleExpert &&
+        model_logic == 3u && key->Protocol == WDNP_IPPROTO_UDP);
     do_robust = gc->EnableRobustStatistics && key->Protocol == WDNP_IPPROTO_UDP;
     if ((dir == 0 && !gc->EnableOutbound) ||
         (dir != 0 && !gc->EnableInbound))
@@ -2590,7 +2592,7 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
                 f->TxHoltCalSamples = f->TxFastCalSamples = 0;
                 f->TxEnsembleCalSamples = 0;
                 f->TxEnsemblePredIntervalUs = 0.0;
-                if (do_long) {
+                if (do_long_state) {
                     f->TxLongLevelUs = f->TxLongPredIntervalUs = f->TxLongPredErrEwmaUs = 0.0;
                     f->TxLongSamples = f->TxLongErrSamples = 0;
                 }
@@ -2632,7 +2634,7 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
 
         if (idle_gap) {
             if (!dc->IdleContinuity) {
-                npgb_reset_direction_models(f, TRUE, do_bayes, do_pll, do_long, do_robust);
+                npgb_reset_direction_models(f, TRUE, do_bayes, do_pll, do_long_state, do_robust);
                 npgb_recompute_deadline_caches_locked(gb);
                 npgb_update_error_contribution_locked(gb, f, TRUE);
                 npgb_update_compensation_from_cached_errors_locked(gb, f->LastSeenMs);
@@ -2770,12 +2772,12 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
             }
             /* Long-timescale cadence learns every raw interval independently of the
              * short-term robust filter; only idle gaps are bounded for reseeding. */
-            if (do_long && !dc->LongTimescaleBurstLearning &&
+            if (do_long_state && !dc->LongTimescaleBurstLearning &&
                 f->TxBurstCount >= dc->BurstMinConsecutiveIntervals) {
                 f->TxLongLevelUs = f->TxLongPredIntervalUs = f->TxLongPredErrEwmaUs = 0.0;
                 f->TxLongSamples = f->TxLongErrSamples = 0;
             }
-            if (do_long && (dc->LongTimescaleBurstLearning || f->TxBurstCount < dc->BurstMinConsecutiveIntervals)) {
+            if (do_long_state && (dc->LongTimescaleBurstLearning || f->TxBurstCount < dc->BurstMinConsecutiveIntervals)) {
                 {
                     UINT64 long_sample = dc->LongTimescaleRawCadence ? delta : model_delta;
                     double long_alpha = (double)gc->LongTimescaleAlphaPermille / 1000.0;
@@ -2995,7 +2997,7 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
                 p = npgb_l3_predict(gb, f, TRUE,
                     key->Protocol == WDNP_IPPROTO_UDP, p,
                     f->TxHoltPredIntervalUs, f->TxFastPredIntervalUs,
-                    do_long ? f->TxLongPredIntervalUs : 0.0,
+                    do_long_state ? f->TxLongPredIntervalUs : 0.0,
                     do_pll ? f->TxPllPredIntervalUs : 0.0,
                     gc->EnableAr2Prediction ? f->TxAr2PredIntervalUs : 0.0,
                     0.0, regime, dc->PredictionMinIntervalUs,
@@ -3120,7 +3122,7 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
 
         if (idle_gap) {
             if (!dc->IdleContinuity) {
-                npgb_reset_direction_models(f, FALSE, do_bayes, do_pll, do_long, do_robust);
+                npgb_reset_direction_models(f, FALSE, do_bayes, do_pll, do_long_state, do_robust);
                 npgb_recompute_deadline_caches_locked(gb);
                 npgb_update_error_contribution_locked(gb, f, FALSE);
                 npgb_update_rx_lead_error_for_flow_locked(gb, f);
@@ -3470,7 +3472,7 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
                 p = npgb_l3_predict(gb, f, FALSE,
                     key->Protocol == WDNP_IPPROTO_UDP, p,
                     f->RxHoltPredIntervalUs, f->RxFastPredIntervalUs,
-                    do_long ? f->RxLongPredIntervalUs : 0.0,
+                    do_long_state ? f->RxLongPredIntervalUs : 0.0,
                     do_pll ? f->RxPllPredIntervalUs : 0.0,
                     gc->EnableAr2Prediction ? f->RxAr2PredIntervalUs : 0.0,
                     gc->EnableLagPatternCorrelation ? f->LagPatternPredIntervalUs : 0.0,
