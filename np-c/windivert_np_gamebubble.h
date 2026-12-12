@@ -162,6 +162,15 @@ typedef struct {
     UINT32        RxBayesPllHits, RxBayesPllTrials;
 } WDNP_GB_FLOW;
 
+typedef struct _WDNP_GB_AB_COUNTERS {
+    volatile LONG64 PacketsSeen;
+    volatile LONG64 EligibleAtArrival;
+    volatile LONG64 InsideSpinWindow;
+    volatile LONG64 L3FallbackToIncumbent;
+    double FinalForecastMaeEwmaUs;
+    UINT64 FinalForecastMaeSamples;
+} WDNP_GB_AB_COUNTERS;
+
 typedef struct WDNP_GAMEBUBBLE {
     WDNP_CONFIG  *Cfg;
     /* Tracks runtime gate transitions so legacy aggregate counters can drop
@@ -184,6 +193,8 @@ typedef struct WDNP_GAMEBUBBLE {
 
     volatile LONG64 TotalPktsTx;
     volatile LONG64 TotalPktsRx;
+    /* Read-only A/B telemetry indexed [selector 1, selector 3]. */
+    WDNP_GB_AB_COUNTERS TxAB[2], RxAB[2];
     volatile LONG64 TimerBoosts;
     volatile LONG64 TimerRestores;
 
