@@ -608,25 +608,24 @@ static __inline double WdnpGameBubbleL3Blend(
     double next[WDNP_GB_L3_EXPERT_COUNT], double incumbent)
 {
     double weights[WDNP_GB_L3_EXPERT_COUNT];
+    double losses[WDNP_GB_L3_EXPERT_COUNT];
     double total = 0.0, normalized_total = 0.0, weighted = 0.0;
+    double minimum_loss = 1.7976931348623157e308;
     double largest_weight = 0.0;
-    double other_total = 0.0, excess;
+    double other_total = 0.0, excess, scale;
     uint32_t i, valid = 0u, largest_index = WDNP_GB_L3_EXPERT_COUNT;
     if (min_us == 0u) min_us = 1u;
     if (max_us < min_us) max_us = min_us;
     for (i = 0u; i < WDNP_GB_L3_EXPERT_COUNT; ++i) {
-        double e, reliability;
+        double e;
         uint32_t evidence = samples[i];
-        /* The active regime's own prequential loss is authoritative after
-         * three observations; global loss is only the warm-start prior. */
-        if (regime < 4u && regime_samples[regime * WDNP_GB_L3_EXPERT_COUNT + i] >= 3u) {
+        if (regime < 4u &&
+            regime_samples[regime * WDNP_GB_L3_EXPERT_COUNT + i] >= 3u) {
             uint32_t local_samples =
                 regime_samples[regime * WDNP_GB_L3_EXPERT_COUNT + i];
             double local_error =
                 regime_error[regime * WDNP_GB_L3_EXPERT_COUNT + i];
-            /* A few noisy observations must not erase the cross-regime
-             * prior. Shrink the local EWMA toward the global expert loss;
-             * the local context naturally takes over as its evidence grows. */
+            /* Shrink sparse local evidence toward the cross-regime prior. */
             if (samples[i] >= 3u && WdnpGameBubbleMathValid(error[i]) &&
                 error[i] >= 1.0 && WdnpGameBubbleMathValid(local_error) &&
                 local_error >= 1.0) {
@@ -635,67 +634,76 @@ static __inline double WdnpGameBubbleL3Blend(
                     ((double)local_samples + prior_samples);
                 e = local_weight * local_error +
                     (1.0 - local_weight) * error[i];
-            } else {
-                e = local_error;
-            }
+            } else e = local_error;
             evidence = local_samples;
         } else e = error[i];
         next[i] = 0.0;
-        if (candidate[i] != candidate[i] ||
+        weights[i] = 0.0;
+        losses[i] = 1.7976931348623157e308;
+        if (!WdnpGameBubbleMathValid(candidate[i]) ||
             candidate[i] < (double)min_us ||
             candidate[i] > (double)max_us ||
-            candidate[i] > 1.0e300 || candidate[i] < -1.0e300) {
-            weights[i] = 0.0;
+            candidate[i] > 1.0e300 || candidate[i] < -1.0e300)
             continue;
-        }
         next[i] = candidate[i];
-        if (evidence < 3u || e != e || e < 1.0 || e > 1.0e300)
-            reliability = 1.0;
-        else
-            reliability = 1.0 / (e + (double)min_us * 0.05 + 1.0);
-        /* No hand-authored expert preference multipliers: regime adaptation
-         * comes from measured loss in this regime, not assumed model roles. */
-        weights[i] = reliability;
-        /* The incumbent is a fallback/comparison target, not an expert.
-         * Feeding it back into its own mixture makes L3 self-referential and
-         * suppresses any genuine benefit from its independently scored models. */
         if (i == WDNP_GB_L3_EXPERT_COUNT - 1u)
-            weights[i] = 0.0;
-        if (weights[i] > 0.0 && weights[i] < 1.0e300) {
-            total += weights[i];
-            valid++;
-        } else weights[i] = 0.0;
+            continue; /* incumbent is fallback/comparator, never an expert */
+        if (evidence < 3u || !WdnpGameBubbleMathValid(e) ||
+            e < 1.0 || e > 1.0e300)
+            e = 1.0; /* neutral prior until enough prequential evidence */
+        losses[i] = e;
+        if (e < minimum_loss) minimum_loss = e;
+        valid++;
     }
-    if (valid < 2u || total <= 1.0e-300 || total > 1.0e300)
-        return incumbent;
-    for (i = 0u; i < WDNP_GB_L3_EXPERT_COUNT; ++i) {
-        if (weights[i] > 0.0) {
-            weights[i] /= total;
-            if (weights[i] > largest_weight) {
-                largest_weight = weights[i];
-                largest_index = i;
-            }
+    if (valid < 2u || minimum_loss >= 1.0e300) return incumbent;
+
+    /* Online Hedge-style softmax: focus weight on experts with lower
+     * prequential loss, while the 70% cap prevents one expert monopolizing
+     * the forecast. The scale is tied to the best observed loss and interval
+     * floor, so the temperature is dimensionless across packet cadences. */
+    scale = minimum_loss + (double)min_us * 0.05 + 1.0;
+    if (!WdnpGameBubbleMathValid(scale) || scale <= 0.0) return incumbent;
+    for (i = 0u; i + 1u < WDNP_GB_L3_EXPERT_COUNT; ++i) {
+        if (losses[i] >= 1.0e300) continue;
+        {
+            double relative_loss = (losses[i] - minimum_loss) / scale;
+            double exponent;
+            if (!WdnpGameBubbleMathValid(relative_loss) || relative_loss < 0.0)
+                relative_loss = 0.0;
+            exponent = -2.0 * relative_loss;
+            if (exponent < -50.0) exponent = -50.0;
+            weights[i] = exp(exponent);
+            total += weights[i];
         }
     }
-    /* Cap the final normalized share, then redistribute the excess in
-     * proportion to the other experts so the weights still sum to one. */
+    if (!WdnpGameBubbleMathValid(total) || total <= 1.0e-300 ||
+        total > 1.0e300) return incumbent;
+    for (i = 0u; i + 1u < WDNP_GB_L3_EXPERT_COUNT; ++i) {
+        if (weights[i] <= 0.0) continue;
+        weights[i] /= total;
+        if (weights[i] > largest_weight) {
+            largest_weight = weights[i];
+            largest_index = i;
+        }
+    }
     if (largest_index < WDNP_GB_L3_EXPERT_COUNT && largest_weight > 0.70) {
         excess = largest_weight - 0.70;
         weights[largest_index] = 0.70;
-        for (i = 0u; i < WDNP_GB_L3_EXPERT_COUNT; ++i)
+        for (i = 0u; i + 1u < WDNP_GB_L3_EXPERT_COUNT; ++i)
             if (i != largest_index) other_total += weights[i];
         if (other_total > 1.0e-300) {
-            for (i = 0u; i < WDNP_GB_L3_EXPERT_COUNT; ++i)
+            for (i = 0u; i + 1u < WDNP_GB_L3_EXPERT_COUNT; ++i)
                 if (i != largest_index && weights[i] > 0.0)
                     weights[i] += excess * weights[i] / other_total;
         }
     }
-    for (i = 0u; i < WDNP_GB_L3_EXPERT_COUNT; ++i)
+    for (i = 0u; i + 1u < WDNP_GB_L3_EXPERT_COUNT; ++i)
         normalized_total += weights[i];
     if (normalized_total <= 1.0e-300) return incumbent;
-    for (i = 0u; i < WDNP_GB_L3_EXPERT_COUNT; ++i)
+    for (i = 0u; i + 1u < WDNP_GB_L3_EXPERT_COUNT; ++i)
         if (weights[i] > 0.0) weighted += weights[i] * candidate[i];
-    if (weighted != weighted || weighted <= 0.0) return incumbent;
+    if (!WdnpGameBubbleMathValid(weighted) || weighted <= 0.0)
+        return incumbent;
     weighted /= normalized_total;
     if (weighted < (double)min_us) weighted = (double)min_us;
     if (weighted > (double)max_us) weighted = (double)max_us;
