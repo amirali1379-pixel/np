@@ -18,7 +18,7 @@ enum {
 };
 
 typedef struct {
-    double alpha, beta, variance_alpha, error_alpha, fast_floor;
+    double alpha, beta, variance_alpha, error_alpha, fast_floor, long_alpha;
     uint32_t min_interval, max_interval, min_confidence, confidence_samples;
     uint32_t spin_lead, miss_timeout, idle_reset_ms, prediction_error_min;
     uint32_t confidence_error_min, calibration_enabled, calibration_min, calibration_floor;
@@ -29,12 +29,12 @@ typedef struct {
     uint32_t change_point_relative, change_point_sigma, change_point_absolute;
     uint32_t disagreement_enabled, disagreement_min_samples;
     uint32_t disagreement_min_spread, disagreement_penalty_scale;
-    uint32_t disagreement_max_penalty;
+    uint32_t disagreement_max_penalty, l3_long_enabled;
 } CONFIG;
 
 typedef struct {
-    double level, trend, variance, fast_level;
-    uint32_t samples, fast_samples;
+    double level, trend, variance, fast_level, long_level;
+    uint32_t samples, fast_samples, long_samples;
     double holt_error, fast_error, holt_hit_rate, fast_hit_rate;
     double ensemble_hit_rate;
     uint32_t holt_error_n, fast_error_n, holt_hit_n, fast_hit_n, ensemble_hit_n;
@@ -216,6 +216,8 @@ static void load_config(const char *path, int outbound, CONFIG *c)
     c->disagreement_min_spread=GET_GLOBAL("EnsembleDisagreementMinSpreadPermille",150u); printf("%u [FILE]\n",c->disagreement_min_spread);
     c->disagreement_penalty_scale=GET_GLOBAL("EnsembleDisagreementPenaltyScalePermille",100u); printf("%u [FILE]\n",c->disagreement_penalty_scale);
     c->disagreement_max_penalty=GET_GLOBAL("EnsembleDisagreementMaxPenaltyPermille",500u); printf("%u [FILE]\n",c->disagreement_max_penalty);
+    c->l3_long_enabled=GET_GLOBAL("L3EnableLongTimescaleExpert",0u); printf("%u [FILE]\n",c->l3_long_enabled);
+    c->long_alpha=(double)GET_GLOBAL("LongTimescaleAlphaPermille",25u)/1000.0; printf("%.3f [FILE]\n",c->long_alpha);
 #undef GET_GLOBAL
 #undef GET
     if(c->max_interval<c->min_interval)c->max_interval=c->min_interval;
@@ -302,15 +304,11 @@ static void score_previous(STATE *s, double interval,
             &s->final_loss,&s->final_n);
         WdnpGameBubbleL3ScoreMeanLoss(s->pending_incumbent,interval,
             &s->incumbent_loss,&s->incumbent_n);
-        WdnpGameBubbleL3ScoreRegimeLoss(s->pending[0],interval,score_alpha,
-            &s->regime_error[s->pending_regime][0],
-            &s->regime_n[s->pending_regime][0]);
-        WdnpGameBubbleL3ScoreRegimeLoss(s->pending[1],interval,score_alpha,
-            &s->regime_error[s->pending_regime][1],
-            &s->regime_n[s->pending_regime][1]);
-        WdnpGameBubbleL3ScoreRegimeLoss(s->pending[6],interval,score_alpha,
-            &s->regime_error[s->pending_regime][6],
-            &s->regime_n[s->pending_regime][6]);
+        for(i=0u;i<EXPERTS;i++)
+            if(s->pending[i]>0.0)
+                WdnpGameBubbleL3ScoreRegimeLoss(s->pending[i],interval,score_alpha,
+                    &s->regime_error[s->pending_regime][i],
+                    &s->regime_n[s->pending_regime][i]);
     }
     if(selector==3 && !idle) {
         double sigma=s->variance>0.0?sqrt(s->variance):0.0;
@@ -431,6 +429,7 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
     if(change_point) {
         s->level=(double)model_delta;s->trend=0.0;s->variance=0.0;s->samples=0u;
         s->fast_level=(double)model_delta;s->fast_samples=0u;
+        s->long_level=0.0;s->long_samples=0u;
         s->holt_error=s->fast_error=0.0;
         s->holt_error_n=s->fast_error_n=0u;
         s->holt_hit_rate=s->fast_hit_rate=s->ensemble_hit_rate=0.0;
@@ -448,6 +447,19 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
     }
     WdnpGameBubbleHoltStep(&s->level,&s->trend,&s->variance,&s->samples,
         c->alpha,c->beta,c->variance_alpha,model_delta);
+    if(selector==3 && c->l3_long_enabled) {
+        if(s->burst_count>=c->burst_min) {
+            s->long_level=0.0;s->long_samples=0u;
+        } else {
+            if(s->long_samples==0u || !WdnpGameBubbleMathValid(s->long_level) ||
+               s->long_level<=0.0)
+                s->long_level=(double)model_delta;
+            else
+                s->long_level=c->long_alpha*(double)model_delta+
+                    (1.0-c->long_alpha)*s->long_level;
+            if(s->long_samples<0xFFFFFFFFu)s->long_samples++;
+        }
+    }
     holt=clamp_interval(s->level+s->trend,c);
     fast=clamp_interval(s->fast_level,c);
     incumbent=incumbent_forecast(s,c,holt,fast);
@@ -456,6 +468,7 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
         int was_using_incumbent=s->using_incumbent;
         candidates[0]=holt;candidates[1]=fast;
         for(i=2;i<6;i++)candidates[i]=0.0;
+        if(c->l3_long_enabled)candidates[2]=s->long_level;
         candidates[6]=incumbent;
         published=WdnpGameBubbleL3SelectPrediction(candidates,
             s->expert_error,s->expert_n,&s->regime_error[0][0],
