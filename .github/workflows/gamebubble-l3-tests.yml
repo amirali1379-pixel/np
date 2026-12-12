@@ -59,3 +59,8 @@ jobs:
           #define WdxControlLogAt(...) ((void)0)
           "@ | Set-Content -Encoding ascii (Join-Path $shimConfig "windivert_control_center.h")
           cl.exe /nologo /W4 /TC /c "/I$shimRoot" "/I$env:GITHUB_WORKSPACE\np-c" "/I$env:GITHUB_WORKSPACE\include" "$env:GITHUB_WORKSPACE\np-c\windivert_np_gamebubble.c" "/Fo$env:TEMP\windivert_np_gamebubble.obj"
+      - name: Compile optional UDP trace logging path
+        shell: pwsh
+        run: |
+          $shimRoot = Join-Path $env:RUNNER_TEMP "gamebubble-logger-shim"
+          cl.exe /nologo /W4 /TC /DWDNP_GB_TRACE_ARRIVALS /c "/I$shimRoot" "/I$env:GITHUB_WORKSPACE\np-c" "/I$env:GITHUB_WORKSPACE\include" "$env:GITHUB_WORKSPACE\np-c\windivert_np_gamebubble.c" "/Fo$env:TEMP\windivert_np_gamebubble_trace.obj"
