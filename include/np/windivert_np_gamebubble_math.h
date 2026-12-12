@@ -246,10 +246,9 @@ static __inline int WdnpGameBubbleHoltFastWeights(
     double *fast_weight, double *denom)
 {
     if(!he||!fe||!holt_weight||!fast_weight||!denom||
-       holt_error_samples<2u||fast_error_samples<2u||
-       !WdnpGameBubbleMathValid(holt_error)||
-       !WdnpGameBubbleMathValid(fast_error)) return 0;
-    *he=holt_error;*fe=fast_error;
+       holt_error_samples<2u||fast_error_samples<2u) return 0;
+    *he=WdnpGameBubbleMathValid(holt_error)?holt_error:1.0;
+    *fe=WdnpGameBubbleMathValid(fast_error)?fast_error:1.0;
     if(*he<1.0)*he=1.0;
     if(*fe<1.0)*fe=1.0;
     *holt_weight=1.0/(*he);
