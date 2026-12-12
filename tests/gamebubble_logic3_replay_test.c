@@ -454,6 +454,7 @@ static void replay_ar2_observe(STATE *s, uint64_t interval,
         s->ar2_prev1=s->ar2_prev2=0.0;
         s->ar2_xx11=s->ar2_xx22=s->ar2_xx12=0.0;
         s->ar2_xy1=s->ar2_xy2=s->ar2_prediction=0.0;s->ar2_samples=0u;
+        return;
     }
     if(alpha<=0.0 || alpha>1.0) alpha=0.1;
     if(interval<c->burst_threshold || s->burst_count>=c->burst_min) {
@@ -574,7 +575,7 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
         model_delta=replay_robust_clip(s,model_delta,c,reset_robust);
     }
     score_holt_fast_and_calibration(s,(double)delta,c);
-    if(selector==3) replay_ar2_observe(s,model_delta,c,change_point);
+    if(selector==3) replay_ar2_observe(s,model_delta,c,idle);
     {
         double fast_alpha=c->fast_floor;
         if(fast_alpha<c->alpha)fast_alpha=c->alpha;
