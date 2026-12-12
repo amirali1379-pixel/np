@@ -1377,6 +1377,14 @@ static int run_quality_assertions(const char *config_path)
         burst_l3.regime_expert_mae[0][4],burst_l3.regime_expert_samples[0][4],(unsigned long long)burst_l3.best_expert_choice[0][4],
         burst_l3.regime_expert_mae[0][5],burst_l3.regime_expert_samples[0][5],(unsigned long long)burst_l3.best_expert_choice[0][5],
         burst_l3.regime_expert_mae[0][6],burst_l3.regime_expert_samples[0][6],(unsigned long long)burst_l3.best_expert_choice[0][6]);
+    printf("QUALITY burst-regime2 experts Holt=%.2f(%u)/%llu Fast=%.2f(%u)/%llu Long=%.2f(%u)/%llu PLL=%.2f(%u)/%llu AR2=%.2f(%u)/%llu Cycle=%.2f(%u)/%llu Inc=%.2f(%u)/%llu\\n",
+        burst_l3.regime_expert_mae[2][0],burst_l3.regime_expert_samples[2][0],(unsigned long long)burst_l3.best_expert_choice[2][0],
+        burst_l3.regime_expert_mae[2][1],burst_l3.regime_expert_samples[2][1],(unsigned long long)burst_l3.best_expert_choice[2][1],
+        burst_l3.regime_expert_mae[2][2],burst_l3.regime_expert_samples[2][2],(unsigned long long)burst_l3.best_expert_choice[2][2],
+        burst_l3.regime_expert_mae[2][3],burst_l3.regime_expert_samples[2][3],(unsigned long long)burst_l3.best_expert_choice[2][3],
+        burst_l3.regime_expert_mae[2][4],burst_l3.regime_expert_samples[2][4],(unsigned long long)burst_l3.best_expert_choice[2][4],
+        burst_l3.regime_expert_mae[2][5],burst_l3.regime_expert_samples[2][5],(unsigned long long)burst_l3.best_expert_choice[2][5],
+        burst_l3.regime_expert_mae[2][6],burst_l3.regime_expert_samples[2][6],(unsigned long long)burst_l3.best_expert_choice[2][6]);
     printf("QUALITY cycle-experts idle MAE=%.2f n=%u shadow=%.2f incumbent=%.2f published=%llu; burst MAE=%.2f n=%u shadow=%.2f incumbent=%.2f published=%llu\\n",
         idle_l3.expert_mae[5],idle_l3.expert_samples[5],idle_l3.shadow_mae,idle_l3.incumbent_mae,(unsigned long long)idle_l3.blend_published_count,
         burst_l3.expert_mae[5],burst_l3.expert_samples[5],burst_l3.shadow_mae,burst_l3.incumbent_mae,(unsigned long long)burst_l3.blend_published_count);
