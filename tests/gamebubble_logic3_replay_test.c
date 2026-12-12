@@ -184,7 +184,7 @@ static uint32_t ini_value(const char *path, const char *key, uint32_t fallback)
         }
         if(!in_gamebubble || !(eq=strchr(p,'='))) continue;
         *eq=0;
-        if(strcmp(trim(p),key)!=0) continue;
+        if(!iequals(trim(p),key)) continue;
         value_text=trim(eq+1);
         value=strtoul(value_text,&end,10);
         if(end==value_text || *trim(end)!=0 || value>0xFFFFFFFFul) {
