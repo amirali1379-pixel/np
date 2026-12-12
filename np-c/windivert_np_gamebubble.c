@@ -421,6 +421,10 @@ static VOID npgb_l3_reset(WDNP_GB_FLOW *f, BOOL outbound)
         f->TxL3QuantileOffsetUs=0.0; f->TxL3QuantileSamples=0;
         f->TxL3LastFinalForecastUs=0.0; f->TxL3LastBaseForecastUs=0.0;
         f->TxL3ShadowLossEwmaUs=0.0; f->TxL3IncumbentLossEwmaUs=0.0;
+        WdnpZero(f->TxL3RegimeShadowLossEwmaUs,sizeof(f->TxL3RegimeShadowLossEwmaUs));
+        WdnpZero(f->TxL3RegimeIncumbentLossEwmaUs,sizeof(f->TxL3RegimeIncumbentLossEwmaUs));
+        WdnpZero(f->TxL3RegimeShadowLossSamples,sizeof(f->TxL3RegimeShadowLossSamples));
+        WdnpZero(f->TxL3RegimeIncumbentLossSamples,sizeof(f->TxL3RegimeIncumbentLossSamples));
         f->TxL3ShadowLossSamples=0; f->TxL3IncumbentLossSamples=0;
         f->TxL3UsingIncumbent=TRUE;
         f->TxL3BetterStreak=f->TxL3WorseStreak=0u;
@@ -451,6 +455,10 @@ static VOID npgb_l3_reset(WDNP_GB_FLOW *f, BOOL outbound)
         f->RxL3QuantileOffsetUs=0.0; f->RxL3QuantileSamples=0;
         f->RxL3LastFinalForecastUs=0.0; f->RxL3LastBaseForecastUs=0.0;
         f->RxL3ShadowLossEwmaUs=0.0; f->RxL3IncumbentLossEwmaUs=0.0;
+        WdnpZero(f->RxL3RegimeShadowLossEwmaUs,sizeof(f->RxL3RegimeShadowLossEwmaUs));
+        WdnpZero(f->RxL3RegimeIncumbentLossEwmaUs,sizeof(f->RxL3RegimeIncumbentLossEwmaUs));
+        WdnpZero(f->RxL3RegimeShadowLossSamples,sizeof(f->RxL3RegimeShadowLossSamples));
+        WdnpZero(f->RxL3RegimeIncumbentLossSamples,sizeof(f->RxL3RegimeIncumbentLossSamples));
         f->RxL3ShadowLossSamples=0; f->RxL3IncumbentLossSamples=0;
         f->RxL3UsingIncumbent=TRUE;
         f->RxL3BetterStreak=f->RxL3WorseStreak=0u;
@@ -670,6 +678,19 @@ static VOID npgb_l3_score(WDNP_GB_FLOW *f, BOOL outbound,
             WdnpGameBubbleL3ScoreMeanLoss(incumbent_forecast,(double)actual_us,
                 &f->RxL3IncumbentLossEwmaUs,&f->RxL3IncumbentLossSamples);
         }
+        if(regime<4u) {
+            if(outbound) {
+                WdnpGameBubbleL3ScoreMeanLoss(base_forecast,(double)actual_us,
+                    &f->TxL3RegimeShadowLossEwmaUs[regime],&f->TxL3RegimeShadowLossSamples[regime]);
+                WdnpGameBubbleL3ScoreMeanLoss(incumbent_forecast,(double)actual_us,
+                    &f->TxL3RegimeIncumbentLossEwmaUs[regime],&f->TxL3RegimeIncumbentLossSamples[regime]);
+            } else {
+                WdnpGameBubbleL3ScoreMeanLoss(base_forecast,(double)actual_us,
+                    &f->RxL3RegimeShadowLossEwmaUs[regime],&f->RxL3RegimeShadowLossSamples[regime]);
+                WdnpGameBubbleL3ScoreMeanLoss(incumbent_forecast,(double)actual_us,
+                    &f->RxL3RegimeIncumbentLossEwmaUs[regime],&f->RxL3RegimeIncumbentLossSamples[regime]);
+            }
+        }
     } else {
         if(outbound)f->TxL3BetterStreak=f->TxL3WorseStreak=0u;
         else f->RxL3BetterStreak=f->RxL3WorseStreak=0u;
@@ -808,10 +829,10 @@ static double npgb_l3_predict(WDNP_GAMEBUBBLE *gb, WDNP_GB_FLOW *f,
     result=WdnpGameBubbleL3SelectPrediction(candidates,error,samples,
         &regime_error[0][0],&regime_samples[0][0],regime,min_us,max_us,
         forecast,incumbent,
-        outbound?f->TxL3ShadowLossEwmaUs:f->RxL3ShadowLossEwmaUs,
-        outbound?f->TxL3IncumbentLossEwmaUs:f->RxL3IncumbentLossEwmaUs,
-        outbound?f->TxL3ShadowLossSamples:f->RxL3ShadowLossSamples,
-        outbound?f->TxL3IncumbentLossSamples:f->RxL3IncumbentLossSamples,
+        outbound?f->TxL3RegimeShadowLossEwmaUs[regime]:f->RxL3RegimeShadowLossEwmaUs[regime],
+        outbound?f->TxL3RegimeIncumbentLossEwmaUs[regime]:f->RxL3RegimeIncumbentLossEwmaUs[regime],
+        outbound?f->TxL3RegimeShadowLossSamples[regime]:f->RxL3RegimeShadowLossSamples[regime],
+        outbound?f->TxL3RegimeIncumbentLossSamples[regime]:f->RxL3RegimeIncumbentLossSamples[regime],
         &using_incumbent,better_streak,worse_streak,&shadow,
         outbound?f->TxL3RegimeShadowBetterPackets[regime]:f->RxL3RegimeShadowBetterPackets[regime],
         outbound?f->TxL3RegimeShadowWorsePackets[regime]:f->RxL3RegimeShadowWorsePackets[regime],
