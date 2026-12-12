@@ -143,20 +143,29 @@ static void test_incumbent_is_not_double_counted_as_an_expert(void)
     assert(next[6]==3000.0);
 }
 
-static void test_best_expert_promotion_requires_deadline_safety(void)
+static void test_best_expert_promotion_uses_relaxed_nonregression_gate(void)
 {
+    /* Modest positive evidence and equal MAE are now sufficient. */
     assert(WdnpGameBubbleL3ShouldPromoteBestExpert(
-        95.0,100.0,100u,100u,60u,20u,0.10,0.10,0.02,0.02,100u)==1);
+        100.0,100.0,8u,8u,4u,3u,0.104,0.10,0.024,0.02,8u)==1);
+    /* A material MAE regression still blocks promotion. */
     assert(WdnpGameBubbleL3ShouldPromoteBestExpert(
-        95.0,100.0,100u,100u,80u,20u,0.103,0.10,0.02,0.02,100u)==0);
+        100.1,100.0,100u,100u,80u,20u,0.10,0.10,0.02,0.02,100u)==0);
+    /* Deadline regression beyond the 0.5 percentage-point allowance blocks. */
     assert(WdnpGameBubbleL3ShouldPromoteBestExpert(
-        95.0,100.0,100u,100u,80u,20u,0.10,0.10,0.023,0.02,100u)==0);
+        95.0,100.0,100u,100u,80u,20u,0.106,0.10,0.02,0.02,100u)==0);
     assert(WdnpGameBubbleL3ShouldPromoteBestExpert(
-        96.0,100.0,100u,100u,90u,10u,0.10,0.10,0.02,0.02,100u)==0);
+        95.0,100.0,100u,100u,80u,20u,0.10,0.10,0.026,0.02,100u)==0);
+    /* Insufficient observations or safety samples still block promotion. */
     assert(WdnpGameBubbleL3ShouldPromoteBestExpert(
-        90.0,100.0,20u,100u,80u,20u,0.10,0.10,0.02,0.02,100u)==0);
+        90.0,100.0,7u,100u,80u,20u,0.10,0.10,0.02,0.02,100u)==0);
     assert(WdnpGameBubbleL3ShouldPromoteBestExpert(
-        95.0,100.0,100u,100u,60u,20u,0.10,0.10,0.02,0.02,20u)==0);
+        90.0,100.0,100u,100u,80u,20u,0.10,0.10,0.02,0.02,7u)==0);
+    assert(WdnpGameBubbleL3ShouldPromoteBestExpert(
+        90.0,100.0,100u,100u,3u,2u,0.10,0.10,0.02,0.02,100u)==0);
+    /* More wins than losses remains mandatory. */
+    assert(WdnpGameBubbleL3ShouldPromoteBestExpert(
+        90.0,100.0,100u,100u,20u,20u,0.10,0.10,0.02,0.02,100u)==0);
 }
 
 static void test_noisy_best_expert_override_requires_clear_gap(void)
