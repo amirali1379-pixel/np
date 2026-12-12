@@ -657,23 +657,13 @@ static __inline double WdnpGameBubbleL3Blend(
     }
     if (valid < 2u || minimum_loss >= 1.0e300) return incumbent;
 
-    /* Rational softmax: focus weight on experts with lower prequential
-     * loss without requiring libm at link time. The 70% cap prevents one
-     * expert monopolizing the forecast. Scale is cadence-normalized. */
-    scale = minimum_loss + (double)min_us * 0.05 + 1.0;
+    /* Inverse-loss weighting with sparse-context shrinkage. */
+    scale = (double)min_us * 0.05 + 1.0;
     if (!WdnpGameBubbleMathValid(scale) || scale <= 0.0) return incumbent;
     for (i = 0u; i + 1u < WDNP_GB_L3_EXPERT_COUNT; ++i) {
         if (losses[i] >= 1.0e300) continue;
-        {
-            double relative_loss = (losses[i] - minimum_loss) / scale;
-            double denominator;
-            if (!WdnpGameBubbleMathValid(relative_loss) || relative_loss < 0.0)
-                relative_loss = 0.0;
-            if (relative_loss > 1000000.0) relative_loss = 1000000.0;
-            denominator = 1.0 + relative_loss;
-            weights[i] = 1.0 / (denominator * denominator);
-            total += weights[i];
-        }
+        weights[i] = 1.0 / (losses[i] + scale);
+        total += weights[i];
     }
     if (!WdnpGameBubbleMathValid(total) || total <= 1.0e-300 ||
         total > 1.0e300) return incumbent;
