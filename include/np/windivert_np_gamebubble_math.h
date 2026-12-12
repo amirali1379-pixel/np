@@ -160,6 +160,34 @@ static __inline void WdnpGameBubbleFastStep(
     if (*samples < 0xFFFFFFFFu) (*samples)++;
 }
 
+static __inline uint32_t WdnpGameBubbleApplyDisagreementGuard(
+    uint32_t confidence, const double values[4], const uint32_t samples[4],
+    uint32_t minimum_model_samples, uint32_t minimum_spread_permille,
+    uint32_t penalty_scale_permille, uint32_t maximum_penalty_permille)
+{
+    double minimum=1.7976931348623157e308,maximum=0.0,mean=0.0,spread;
+    uint32_t n=0u,i,penalty;
+    if(!values||!samples||confidence==0u)return confidence;
+    for(i=0u;i<4u;i++) {
+        if(samples[i]>=minimum_model_samples &&
+           WdnpGameBubbleMathValid(values[i]) && values[i]>0.0) {
+            if(values[i]<minimum)minimum=values[i];
+            if(values[i]>maximum)maximum=values[i];
+            mean+=values[i];n++;
+        }
+    }
+    if(n<2u)return confidence;
+    mean/=(double)n;
+    if(mean<=0.0||!WdnpGameBubbleMathValid(mean))return confidence;
+    spread=(maximum-minimum)/mean*1000.0;
+    if(!WdnpGameBubbleMathValid(spread)||spread<(double)minimum_spread_permille)
+        return confidence;
+    penalty=(uint32_t)(spread*(double)penalty_scale_permille/1000.0);
+    if(penalty>maximum_penalty_permille)penalty=maximum_penalty_permille;
+    if(penalty>1000u)penalty=1000u;
+    return (confidence*(1000u-penalty))/1000u;
+}
+
 static __inline uint32_t WdnpGameBubbleApplyCalibrationConfidence(
     uint32_t confidence, double hit_rate_pct, uint32_t samples,
     uint32_t minimum_samples, int wilson_enabled,
