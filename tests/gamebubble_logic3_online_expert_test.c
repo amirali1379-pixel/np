@@ -179,6 +179,21 @@ static void test_online_loss_changes_expert_weight(void)
     assert(next[0]==1000.0 && next[1]==2000.0 && next[6]==1500.0);
 }
 
+static void test_untrained_expert_is_scored_but_cannot_dominate(void)
+{
+    double c[7]={1000.0,2000.0,0.0,0.0,0.0,0.0,1500.0};
+    double e[7]={100.0,0.0,0.0,0.0,0.0,0.0,100.0};
+    double next[7];
+    uint32_t n[7]={20u,0u,0u,0u,0u,0u,20u};
+    double re[4][7]={{0}}; uint32_t rn[4][7]={{0}};
+    double p=WdnpGameBubbleL3Blend(c,e,n,&re[0][0],&rn[0][0],
+        0u,100u,3000u,next,1500.0);
+    /* It is retained for next-packet scoring, but contributes no weight
+     * until at least three real outcomes have been observed. */
+    assert(next[1]==2000.0);
+    assert(p>1000.0 && p<1500.0);
+}
+
 static void test_normalized_expert_weight_cap(void)
 {
     double c[7]={1000,2000,0,0,0,0,0};
@@ -390,6 +405,7 @@ int main(void)
     test_l3_latch_uses_cumulative_absolute_error();
     test_latch_requires_net_positive_regime_evidence();
     test_online_loss_changes_expert_weight();
+    test_untrained_expert_is_scored_but_cannot_dominate();
     test_normalized_expert_weight_cap();
     test_context_switches_expert_preference();
     test_regime_specific_learning_overrides_global_warm_start();
