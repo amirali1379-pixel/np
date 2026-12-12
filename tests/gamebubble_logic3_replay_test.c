@@ -24,7 +24,8 @@ typedef struct {
     double level, trend, variance, fast_level;
     uint32_t samples, fast_samples;
     double holt_error, fast_error, holt_hit_rate, fast_hit_rate;
-    uint32_t holt_error_n, fast_error_n, holt_hit_n, fast_hit_n;
+    double ensemble_hit_rate;
+    uint32_t holt_error_n, fast_error_n, holt_hit_n, fast_hit_n, ensemble_hit_n;
     double prediction_error;
     uint32_t prediction_errors;
     double expert_error[EXPERTS], regime_error[4][EXPERTS];
@@ -194,6 +195,10 @@ static void score_previous(STATE *s, uint64_t actual, double interval,
             &s->regime_error[s->pending_regime][6],
             &s->regime_n[s->pending_regime][6]);
     }
+    if(s->last_forecast>0.0)
+        WdnpGameBubbleCalibrationUpdate(s->last_forecast,interval,
+            c->calibration_floor,c->calibration_tolerance_pm,
+            c->calibration_alpha_pm,&s->ensemble_hit_rate,&s->ensemble_hit_n);
     if(s->pending[0]>0.0)
         WdnpGameBubbleCalibrationUpdate(s->pending[0],interval,
             c->calibration_floor,c->calibration_tolerance_pm,
@@ -272,7 +277,7 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
         s->prediction_error,s->prediction_errors,c->confidence_error_min);
     if(c->calibration_enabled)
         confidence=WdnpGameBubbleApplyCalibrationConfidence(confidence,
-            s->holt_hit_rate,s->holt_hit_n,c->calibration_min,
+            s->ensemble_hit_rate,s->ensemble_hit_n,c->calibration_min,
             (int)c->wilson_enabled,c->wilson_min_samples,
             c->wilson_z_permille,c->calibration_alpha_pm);
     s->last_confidence=confidence;
