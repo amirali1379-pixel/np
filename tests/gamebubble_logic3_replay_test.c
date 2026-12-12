@@ -66,9 +66,6 @@ typedef struct {
     uint32_t regime_streak, burst_count, shift_up, shift_down;
     double residual_previous, residual_covariance, residual_variance;
     uint32_t residual_samples;
-    double ar2_prev1, ar2_prev2, ar2_xx11, ar2_xx22, ar2_xx12;
-    double ar2_xy1, ar2_xy2, ar2_prediction;
-    uint32_t ar2_samples;
 } STATE;
 
 typedef struct {
@@ -446,43 +443,6 @@ static void score_holt_fast_and_calibration(STATE *s,double interval,
     s->pending_incumbent=0.0;
 }
 
-static void replay_ar2_observe(STATE *s, uint64_t interval,
-                                const CONFIG *c, int reset)
-{
-    double alpha=c->ar2_alpha, x1, x2, det, a1, a2, next;
-    if(reset) {
-        s->ar2_prev1=s->ar2_prev2=0.0;
-        s->ar2_xx11=s->ar2_xx22=s->ar2_xx12=0.0;
-        s->ar2_xy1=s->ar2_xy2=s->ar2_prediction=0.0;s->ar2_samples=0u;
-        return;
-    }
-    if(alpha<=0.0 || alpha>1.0) alpha=0.1;
-    if(interval<c->burst_threshold || s->burst_count>=c->burst_min) {
-        s->ar2_prev1=s->ar2_prev2=0.0;
-        s->ar2_xx11=s->ar2_xx22=s->ar2_xx12=0.0;
-        s->ar2_xy1=s->ar2_xy2=s->ar2_prediction=0.0;s->ar2_samples=0u;
-        return;
-    }
-    if(s->ar2_prev1>0.0 && s->ar2_prev2>0.0) {
-        x1=s->ar2_prev1; x2=s->ar2_prev2;
-        s->ar2_xx11=(1.0-alpha)*s->ar2_xx11+alpha*x1*x1;
-        s->ar2_xx22=(1.0-alpha)*s->ar2_xx22+alpha*x2*x2;
-        s->ar2_xx12=(1.0-alpha)*s->ar2_xx12+alpha*x1*x2;
-        s->ar2_xy1=(1.0-alpha)*s->ar2_xy1+alpha*x1*(double)interval;
-        s->ar2_xy2=(1.0-alpha)*s->ar2_xy2+alpha*x2*(double)interval;
-        if(s->ar2_samples<0xFFFFFFFFu)s->ar2_samples++;
-    }
-    s->ar2_prediction=0.0;
-    det=s->ar2_xx11*s->ar2_xx22-s->ar2_xx12*s->ar2_xx12;
-    if(s->ar2_samples>=2u && isfinite(det) && det>2.2250738585072014e-308) {
-        a1=(s->ar2_xy1*s->ar2_xx22-s->ar2_xy2*s->ar2_xx12)/det;
-        a2=(s->ar2_xy2*s->ar2_xx11-s->ar2_xy1*s->ar2_xx12)/det;
-        next=a1*(double)interval+a2*s->ar2_prev1;
-        if(isfinite(next) && next>0.0)s->ar2_prediction=clamp_interval(next,c);
-    }
-    s->ar2_prev2=s->ar2_prev1;s->ar2_prev1=(double)interval;
-}
-
 static double replay_one(STATE *s, uint64_t arrival, int selector,
                          const CONFIG *c, METRICS *m)
 {
@@ -559,9 +519,6 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
         s->fast_level=(double)model_delta;s->fast_samples=0u;
         s->robust_count=0u;s->robust_next=0u;
         s->long_level=0.0;s->long_samples=0u;
-        s->ar2_prev1=s->ar2_prev2=0.0;
-        s->ar2_xx11=s->ar2_xx22=s->ar2_xx12=0.0;
-        s->ar2_xy1=s->ar2_xy2=s->ar2_prediction=0.0;s->ar2_samples=0u;
         s->holt_error=s->fast_error=0.0;
         s->holt_error_n=s->fast_error_n=0u;
         s->holt_hit_rate=s->fast_hit_rate=s->ensemble_hit_rate=0.0;
@@ -575,7 +532,6 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
         model_delta=replay_robust_clip(s,model_delta,c,reset_robust);
     }
     score_holt_fast_and_calibration(s,(double)delta,c);
-    if(selector==3) replay_ar2_observe(s,model_delta,c,idle);
     {
         double fast_alpha=c->fast_floor;
         if(fast_alpha<c->alpha)fast_alpha=c->alpha;
@@ -606,7 +562,6 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
         candidates[0]=holt;candidates[1]=fast;
         for(i=2;i<6;i++)candidates[i]=0.0;
         if(c->l3_long_enabled && s->regime==3u)candidates[2]=s->long_level;
-        candidates[4]=s->ar2_prediction;
         candidates[6]=incumbent;
         published=WdnpGameBubbleL3SelectPrediction(candidates,
             s->expert_error,s->expert_n,&s->regime_error[0][0],
