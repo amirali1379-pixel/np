@@ -319,16 +319,13 @@ static __inline int WdnpGameBubbleChangePoint(
 static __inline uint64_t WdnpGameBubblePredictionDeadline(
     uint64_t now_us, double interval_us)
 {
-    uint64_t interval;
-    if (!WdnpGameBubbleMathValid(interval_us) || interval_us <= 0.0)
-        return now_us;
-    if (interval_us >= 18446744073709551615.0 - (double)now_us)
-        return 0xFFFFFFFFFFFFFFFFULL;
-    interval = (uint64_t)(interval_us + 0.5);
-    return now_us + interval;
+    uint64_t max_value=0xFFFFFFFFFFFFFFFFULL, interval;
+    if(!WdnpGameBubbleMathValid(interval_us)||interval_us<=0.0)return now_us;
+    if(interval_us>=(double)max_value)return max_value;
+    interval=(uint64_t)interval_us;
+    if(max_value-now_us<interval)return max_value;
+    return now_us+interval;
 }
-
-#define WDNP_GB_L3_EXPERT_COUNT 7u
 
 static __inline uint8_t WdnpGameBubbleL3ClassifyRegime(
     uint64_t actual_us, uint32_t burst_threshold_us,
