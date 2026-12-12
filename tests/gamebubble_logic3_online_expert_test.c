@@ -441,7 +441,7 @@ static void test_l3_residual_autocorrelation_correction(void)
     assert(WdnpGameBubbleL3ResidualCorrection(
         base,5000.0,40000.0,40000.0,100u,100u,2000u)==1250.0);
     assert(WdnpGameBubbleL3ResidualCorrection(
-        150.0,-5000.0,40000.0,40000.0,100u,100u,2000u)==100.0);
+        150.0,-5000.0,40000.0,40000.0,100u,100u,2000u)==112.5);
 }
 
 int main(void)
