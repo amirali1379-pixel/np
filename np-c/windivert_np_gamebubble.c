@@ -2175,14 +2175,14 @@ static VOID npgb_ar2_reset(WDNP_GB_FLOW *f, BOOL outbound)
 static VOID npgb_ar2_observe(WDNP_GB_FLOW *f,
                               const WDNP_CFG_GAME_BUBBLE *gc,
                               BOOL outbound, UINT64 interval_us,
-                              BOOL burst, BOOL change_point, BOOL force_enable,
+                              BOOL burst, BOOL change_point,
                               UINT32 min_interval_us,
                               UINT32 max_interval_us)
 {
     double *prev1,*prev2,*xx11,*xx22,*xx12,*xy1,*xy2,*pred,*error;
     UINT32 *samples,*error_samples;
     double alpha, x1, x2, y, determinant, a1, a2, next;
-    if (!f || !gc || (!gc->EnableAr2Prediction && !force_enable)) return;
+    if (!f || !gc || !gc->EnableAr2Prediction) return;
     if (outbound) {
         prev1=&f->TxAr2Prev1Us; prev2=&f->TxAr2Prev2Us;
         xx11=&f->TxAr2XX11; xx22=&f->TxAr2XX22; xx12=&f->TxAr2XX12;
@@ -2685,7 +2685,7 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
             npgb_ar2_observe(f, gc, TRUE, delta,
                 (delta < dc->BurstIntervalThresholdUs ||
                  f->TxBurstCount >= dc->BurstMinConsecutiveIntervals),
-                FALSE, model_logic == 3u, dc->PredictionMinIntervalUs,
+                FALSE, FALSE, dc->PredictionMinIntervalUs,
                 dc->PredictionMaxIntervalUs);
         f->TxLastIntervalUs = delta;
         f->TxIntervalObservedAtUs = now_us;
@@ -3074,7 +3074,7 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
                     f->TxHoltPredIntervalUs, f->TxFastPredIntervalUs,
                     (do_long_state && regime == 3u) ? f->TxLongPredIntervalUs : 0.0,
                     do_pll ? f->TxPllPredIntervalUs : 0.0,
-                    (gc->EnableAr2Prediction || model_logic == 3u) ? f->TxAr2PredIntervalUs : 0.0,
+                    gc->EnableAr2Prediction ? f->TxAr2PredIntervalUs : 0.0,
                     0.0, regime, dc->PredictionMinIntervalUs,
                     dc->PredictionMaxIntervalUs);
             }
@@ -3181,7 +3181,7 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
             npgb_ar2_observe(f, gc, FALSE, delta,
                 (delta < dc->BurstIntervalThresholdUs ||
                  f->RxBurstCount >= dc->BurstMinConsecutiveIntervals),
-                FALSE, model_logic == 3u, dc->PredictionMinIntervalUs,
+                FALSE, dc->PredictionMinIntervalUs,
                 dc->PredictionMaxIntervalUs);
         npgb_lag_pattern_observe(f, gc, now_us, delta,
             dc->PredictionMinIntervalUs, dc->PredictionMaxIntervalUs);
@@ -3557,7 +3557,7 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
                     f->RxHoltPredIntervalUs, f->RxFastPredIntervalUs,
                     (do_long_state && regime == 3u) ? f->RxLongPredIntervalUs : 0.0,
                     do_pll ? f->RxPllPredIntervalUs : 0.0,
-                    (gc->EnableAr2Prediction || model_logic == 3u) ? f->RxAr2PredIntervalUs : 0.0,
+                    gc->EnableAr2Prediction ? f->RxAr2PredIntervalUs : 0.0,
                     gc->EnableLagPatternCorrelation ? f->LagPatternPredIntervalUs : 0.0,
                     regime, dc->PredictionMinIntervalUs,
                     dc->PredictionMaxIntervalUs);
