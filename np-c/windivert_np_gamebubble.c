@@ -2721,6 +2721,8 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
     double measured_rtt_us = 0.0;
     UINT64 idle_limit_us, prev, delta, model_delta, miss_limit_us;
     BOOL idle_gap;
+    double idle_warm_seed = 0.0;
+    UINT32 idle_warm_samples = 0u;
     BOOL tx_prediction_event = FALSE;
     UINT32 model_logic;
     double alpha, beta;
@@ -2896,6 +2898,10 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
         model_delta = delta;
         idle_gap = WdnpGameBubbleIsIdleGap(
             delta, now_us, f->TxNextArrivalUs, idle_limit_us);
+        if (model_logic == 3u && gc->L3EnableIdleWarmStart) {
+            idle_warm_seed = f->TxL3RegimeMeanUs[0];
+            idle_warm_samples = f->TxL3RegimeMeanSamples[0];
+        }
         /* Score the forecast even when this arrival is classified as an idle gap.
          * It is still the outcome of the pending deadline; discarding it prevents
          * the recurrence expert from learning whether its gap forecast was right. */
@@ -2935,7 +2941,16 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
                 return;
             }
             f->TxBurstCount = 0;
-            if (dc->IdleReseedBound && dc->PredictionMaxIntervalUs != 0 &&
+            if (model_logic == 3u && gc->L3EnableIdleWarmStart &&
+                idle_warm_samples >= gc->L3IdleWarmStartMinSamples &&
+                npgb_double_valid(idle_warm_seed) &&
+                idle_warm_seed >= (double)dc->PredictionMinIntervalUs &&
+                idle_warm_seed <= (double)dc->PredictionMaxIntervalUs) {
+                /* Re-seed from the last qualified steady cadence, not from
+                 * the idle duration. The normal post-reset sample counters
+                 * keep confidence low until fresh burst arrivals accumulate. */
+                model_delta = (UINT64)idle_warm_seed;
+            } else if (dc->IdleReseedBound && dc->PredictionMaxIntervalUs != 0 &&
                 dc->PredictionMaxIntervalUs >= dc->PredictionMinIntervalUs)
                 model_delta = WdnpGameBubbleBoundIdleReseedInterval(
                     delta, dc->PredictionMinIntervalUs, dc->PredictionMaxIntervalUs);
@@ -3395,6 +3410,10 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
         model_delta = delta;
         idle_gap = WdnpGameBubbleIsIdleGap(
             delta, now_us, f->RxNextArrivalUs, idle_limit_us);
+        if (model_logic == 3u && gc->L3EnableIdleWarmStart) {
+            idle_warm_seed = f->RxL3RegimeMeanUs[0];
+            idle_warm_samples = f->RxL3RegimeMeanSamples[0];
+        }
         /* Inbound idle gaps are scored against the pending prediction too. */
         if (model_logic == 3u) npgb_l3_score(f, FALSE, delta, dc);
         else npgb_l3_discard_pending(f, FALSE, delta, dc, FALSE);
@@ -3433,7 +3452,15 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
                 return;
             }
             f->RxBurstCount = 0;
-            if (dc->IdleReseedBound && dc->PredictionMaxIntervalUs != 0 &&
+            if (model_logic == 3u && gc->L3EnableIdleWarmStart &&
+                idle_warm_samples >= gc->L3IdleWarmStartMinSamples &&
+                npgb_double_valid(idle_warm_seed) &&
+                idle_warm_seed >= (double)dc->PredictionMinIntervalUs &&
+                idle_warm_seed <= (double)dc->PredictionMaxIntervalUs) {
+                /* Re-seed from the last qualified steady cadence, not from
+                 * the idle duration. Fresh post-reset samples ramp confidence. */
+                model_delta = (UINT64)idle_warm_seed;
+            } else if (dc->IdleReseedBound && dc->PredictionMaxIntervalUs != 0 &&
                 dc->PredictionMaxIntervalUs >= dc->PredictionMinIntervalUs)
                 model_delta = WdnpGameBubbleBoundIdleReseedInterval(
                     delta, dc->PredictionMinIntervalUs, dc->PredictionMaxIntervalUs);
