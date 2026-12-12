@@ -49,11 +49,35 @@ try {
     }
 
     # Exercise the real production entry point, not only the portable validator.
+    # windivert_np_config.c expects the parent WinDivert config header; provide
+    # the same minimal compile-only shim used by the CI production-TU check.
     $loaderSource = Join-Path $PSScriptRoot "gamebubble_production_loader_test.c"
     $loaderExe = Join-Path $buildDir "gamebubble_production_loader_test.exe"
-    & cl.exe /nologo /TC /Gy /D_CRT_SECURE_NO_WARNINGS "/I$repoRoot\np-c" "$repoRoot\np-c\windivert_np_config.c" "$loaderSource" "/Fe$loaderExe" /link /OPT:REF
-    if ($LASTEXITCODE -ne 0) {
-        throw "Production config loader integration test compilation failed with exit code $LASTEXITCODE"
+    $windivertConfigStub = Join-Path $repoRoot "windivert_config.h"
+    if (Test-Path -LiteralPath $windivertConfigStub) {
+        throw "Refusing to overwrite existing $windivertConfigStub"
+    }
+    @"
+#pragma once
+typedef struct _WINDIVERT_CONFIG {
+    struct {
+        const void *GamingUdpPortRanges;
+        unsigned int GamingUdpPortRangeCount;
+        const void *GamingTcpPortRanges;
+        unsigned int GamingTcpPortRangeCount;
+    } Mt;
+} WINDIVERT_CONFIG;
+BOOL WinDivertConfigLoad(WINDIVERT_CONFIG *config);
+BOOL WinDivertPortInRanges(unsigned short port, const void *ranges, unsigned int count);
+"@ | Set-Content -Encoding ascii $windivertConfigStub
+    try {
+        & cl.exe /nologo /TC /Gy "/I$repoRoot\np-c" "/I$repoRoot\include" "$repoRoot\np-c\windivert_np_config.c" "$loaderSource" "/Fe$loaderExe" /link /OPT:REF
+        if ($LASTEXITCODE -ne 0) {
+            throw "Production config loader integration test compilation failed with exit code $LASTEXITCODE"
+        }
+    }
+    finally {
+        Remove-Item -LiteralPath $windivertConfigStub -Force -ErrorAction SilentlyContinue
     }
     & $loaderExe
     if ($LASTEXITCODE -ne 0) {
