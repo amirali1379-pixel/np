@@ -520,20 +520,10 @@ static VOID npgb_l3_score(WDNP_GB_FLOW *f, BOOL outbound,
     }
     if(npgb_double_valid(base_forecast) && base_forecast>0.0 &&
        npgb_double_valid(incumbent_forecast) && incumbent_forecast>0.0) {
-        double shadow_error=fabs((double)actual_us-base_forecast);
-        double incumbent_error=fabs((double)actual_us-incumbent_forecast);
-        UINT32 *better=outbound?&f->TxL3BetterStreak:&f->RxL3BetterStreak;
-        UINT32 *worse=outbound?&f->TxL3WorseStreak:&f->RxL3WorseStreak;
-        if(incumbent_error>0.0) {
-            if(shadow_error<=incumbent_error*0.97) {
-                if(*better<16u)(*better)++;
-            } else *better=0u;
-            if(shadow_error>=incumbent_error*1.03) {
-                if(*worse<16u)(*worse)++;
-            } else *worse=0u;
-        } else {
-            *better=0u;*worse=0u;
-        }
+        WdnpGameBubbleL3UpdateEvidenceStreaks(base_forecast,
+            incumbent_forecast,(double)actual_us,
+            outbound?&f->TxL3BetterStreak:&f->RxL3BetterStreak,
+            outbound?&f->TxL3WorseStreak:&f->RxL3WorseStreak);
         if(outbound) {
             WdnpGameBubbleL3ScoreRegimeLoss(base_forecast,(double)actual_us,alpha,
                 &f->TxL3ShadowLossEwmaUs,&f->TxL3ShadowLossSamples);
