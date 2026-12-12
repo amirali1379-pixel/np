@@ -506,7 +506,7 @@ static void print_pair(const char *trace,METRICS a,METRICS b)
         b.final_samples,b.incumbent_samples,b.incumbent_mae);
     fflush(stdout);
     assert(b.coverage+0.5>=a.coverage);
-    assert(b.mae<=1.02*a.mae || a.mae==0.0);
+    assert(b.mae<=1.02*a.mae || (a.mae==0.0 && b.mae==0.0));
 }
 
 static int run_config(const char *config_path,const char *csv_path)
