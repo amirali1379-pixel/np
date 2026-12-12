@@ -726,7 +726,7 @@ static __inline int WdnpGameBubbleL3BestExpertOverride(
     double second_loss = 1.7976931348623157e308;
     uint32_t best_index = WDNP_GB_L3_EXPERT_COUNT;
     uint32_t trained = 0u, i;
-    if (!selected || regime != 3u) return 0;
+    if (!selected || regime >= 4u) return 0;
     for (i = 0u; i + 1u < WDNP_GB_L3_EXPERT_COUNT; ++i) {
         double e = error[i];
         uint32_t evidence = samples[i];
