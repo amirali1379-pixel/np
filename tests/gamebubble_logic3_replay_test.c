@@ -769,10 +769,16 @@ static int run_quality_assertions(const char *config_path)
            stable_l3.late_miss, stable_l3.mae);
     printf("QUALITY burst-entry-exit OUT L3_own_blend_packets=%llu "
            "L3_cov=%.2f%% L3_no_deadline=%.2f%% L3_early=%.2f%% "
-           "L3_late=%.2f%% L3_MAE=%.2f\n",
+           "L3_late=%.2f%% L3_MAE=%.2f shadow_MAE=%.2f incumbent_MAE=%.2f "
+           "shadow_cmp=%llu/%llu/%llu max_streak=%u/%u\n",
            (unsigned long long)burst_l3.blend_published_count,
            burst_l3.coverage, burst_l3.no_deadline, burst_l3.early_miss,
-           burst_l3.late_miss, burst_l3.mae);
+           burst_l3.late_miss, burst_l3.mae, burst_l3.shadow_mae,
+           burst_l3.incumbent_mae,
+           (unsigned long long)burst_l3.shadow_better_packets,
+           (unsigned long long)burst_l3.shadow_worse_packets,
+           (unsigned long long)burst_l3.shadow_tie_packets,
+           burst_l3.max_better_streak, burst_l3.max_worse_streak);
 
     if (stable_l3.coverage < 90.0 || stable_l3.no_deadline > 10.0) {
         fprintf(stderr,
@@ -780,10 +786,11 @@ static int run_quality_assertions(const char *config_path)
                 "and no_deadline <= 10%%\n");
         failed = 1;
     }
-    if (burst_l3.blend_published_count == 0u) {
+    if (burst_l3.shadow_mae >= burst_l3.incumbent_mae) {
         fprintf(stderr,
-                "QUALITY ASSERTION FAILED: burst-entry-exit requires "
-                "L3_own_blend_packets > 0\n");
+                "QUALITY ASSERTION FAILED: burst-entry-exit shadow MAE %.2f "
+                "must beat incumbent MAE %.2f\n",
+                burst_l3.shadow_mae, burst_l3.incumbent_mae);
         failed = 1;
     }
     if (!failed)
