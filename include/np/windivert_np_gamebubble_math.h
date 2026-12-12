@@ -876,4 +876,29 @@ static __inline double WdnpGameBubbleL3ResidualCorrection(
     return result;
 }
 
+
+/* Regime-local signed residual calibration. Positive residual means the
+ * prior forecast was too short; negative residual means it was too long.
+ * Shrink the estimate during warm-up and cap its influence on the base. */
+static __inline double WdnpGameBubbleL3BiasCorrection(
+    double base, double mean_residual, uint32_t samples,
+    uint32_t min_us, uint32_t max_us)
+{
+    double confidence, correction, limit, result;
+    if (!WdnpGameBubbleMathValid(base) || base <= 0.0 ||
+        !WdnpGameBubbleMathValid(mean_residual) || samples < 8u)
+        return base;
+    confidence = (double)samples / ((double)samples + 16.0);
+    correction = confidence * mean_residual;
+    limit = base * 0.25;
+    if (correction > limit) correction = limit;
+    if (correction < -limit) correction = -limit;
+    result = base + correction;
+    if (min_us == 0u) min_us = 1u;
+    if (max_us < min_us) max_us = min_us;
+    if (result < (double)min_us) result = (double)min_us;
+    if (result > (double)max_us) result = (double)max_us;
+    return result;
+}
+
 #endif /* __WINDIVERT_NP_GAMEBUBBLE_MATH_H */
