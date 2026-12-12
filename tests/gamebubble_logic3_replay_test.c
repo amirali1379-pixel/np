@@ -37,6 +37,7 @@ typedef struct {
     double final_loss, incumbent_loss;
     uint32_t final_n, incumbent_n;
     int using_incumbent;
+    uint32_t better_streak, worse_streak;
     uint64_t last_arrival, deadline;
     double last_forecast, incumbent_mae_sum;
     uint32_t incumbent_mae_samples;
@@ -327,7 +328,8 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
             s->expert_error,s->expert_n,&s->regime_error[0][0],
             &s->regime_n[0][0],s->regime,c->min_interval,c->max_interval,
             next,incumbent,s->final_loss,s->incumbent_loss,s->final_n,
-            s->incumbent_n,&s->using_incumbent,&shadow);
+            s->incumbent_n,&s->using_incumbent,&s->better_streak,
+            &s->worse_streak,&shadow);
         for(i=0;i<EXPERTS;i++)s->pending[i]=next[i];
         s->pending_shadow=shadow;
         s->pending_incumbent=incumbent;
