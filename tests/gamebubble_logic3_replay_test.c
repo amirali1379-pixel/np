@@ -216,6 +216,22 @@ static void score_previous(STATE *s, uint64_t actual, double interval,
         WdnpGameBubbleCalibrationUpdate(s->pending[1],interval,
             c->calibration_floor,c->calibration_tolerance_pm,
             c->calibration_alpha_pm,&s->fast_hit_rate,&s->fast_hit_n);
+    if(selector==3 && !idle) {
+        double sigma=s->variance>0.0?sqrt(s->variance):0.0;
+        double cv=s->level>1.0?sigma/s->level:0.0;
+        double threshold=s->level*(double)c->change_point_relative/1000.0;
+        double sigma_threshold=sigma*(double)c->change_point_sigma/1000.0;
+        double deviation=fabs(interval-s->level);
+        uint8_t candidate;
+        if(sigma_threshold>threshold)threshold=sigma_threshold;
+        if((double)c->change_point_absolute>threshold)
+            threshold=(double)c->change_point_absolute;
+        candidate=WdnpGameBubbleL3ClassifyRegime((uint64_t)interval,
+            c->burst_threshold,s->burst_count,deviation,threshold,cv,
+            (double)c->change_point_relative/1000.0);
+        s->regime=WdnpGameBubbleL3AdvanceRegime(s->regime,candidate,
+                                                &s->regime_streak);
+    }
     for(i=0;i<EXPERTS;i++)s->pending[i]=0.0;
     s->pending_shadow=0.0;
     (void)actual;
