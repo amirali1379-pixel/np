@@ -1,4 +1,9 @@
 #define _CRT_SECURE_NO_WARNINGS
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <winsock2.h>
+#include <windows.h>
 #include "../np-c/windivert_np_config.h"
 #include <stdio.h>
 #include <string.h>
