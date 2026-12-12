@@ -85,6 +85,16 @@ static void test_empty_and_missing_paths(void)
 
 static void test_numeric_ranges(void)
 {
+    expect_rejected("L3 long-timescale flag above boolean range",
+        "[GameBubble]\nL3EnableLongTimescaleExpert=2\n",
+        "L3EnableLongTimescaleExpert", "0..1");
+    expect_rejected("L3 long-timescale flag malformed",
+        "[GameBubble]\nL3EnableLongTimescaleExpert=true\n",
+        "L3EnableLongTimescaleExpert", "invalid unsigned integer");
+    expect_accepted("L3 long-timescale flag disabled",
+        "[GameBubble]\nL3EnableLongTimescaleExpert=0\n");
+    expect_accepted("L3 long-timescale flag enabled",
+        "[GameBubble]\nL3EnableLongTimescaleExpert=1\n");
     expect_rejected("alpha below minimum",
         "[GameBubble]\nOutboundPredictionAlphaPermille=0\n",
         "OutboundPredictionAlphaPermille", "1..1000");
