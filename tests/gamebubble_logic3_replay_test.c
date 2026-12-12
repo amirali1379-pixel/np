@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "../include/np/windivert_np_gamebubble_math.h"
+#include "../include/np/windivert_np_config_validation.h"
 
 #define MAX_TRACE 100000u
 #define EXPERTS WDNP_GB_L3_EXPERT_COUNT
@@ -790,6 +791,14 @@ int main(int argc,char **argv)
     if(!config) {
         fprintf(stderr,"FATAL: --config with an absolute INI path is required\n");
         return 2;
+    }
+    {
+        char validation_error[512];
+        if (!NpConfigValidateGameBubbleIni(config, validation_error,
+                                           sizeof(validation_error))) {
+            fprintf(stderr, "CONFIG VALIDATION FAILED: %s\n", validation_error);
+            return 4;
+        }
     }
     if(assert_quality)
         return run_quality_assertions(config);
