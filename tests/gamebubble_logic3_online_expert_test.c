@@ -117,6 +117,31 @@ static void test_logic3_starts_on_incumbent_until_blend_proves_better(void)
 }
 
 
+static void test_l3_mixture_does_not_feed_back_incumbent(void)
+{
+    double c[7]={1000,2000,0,0,0,0,3000};
+    double e[7]={10,1000,0,0,0,0,1};
+    double next[7];
+    uint32_t n[7]={20,20,0,0,0,0,20};
+    double re[4][7]={{0}}; uint32_t rn[4][7]={{0}};
+    double p=WdnpGameBubbleL3Blend(c,e,n,&re[0][0],&rn[0][0],0,100,4000,next,3000);
+    /* The incumbent remains available for comparison/fallback but cannot
+     * pull the independent expert mixture toward itself. */
+    assert(p<1500.0);
+    assert(next[6]==3000.0);
+}
+
+static void test_l3_latch_uses_cumulative_absolute_error(void)
+{
+    double mean=0.0;
+    uint32_t n=0u;
+    WdnpGameBubbleL3ScoreMeanLoss(1000.0,1200.0,&mean,&n);
+    WdnpGameBubbleL3ScoreMeanLoss(1000.0,800.0,&mean,&n);
+    assert(n==2u && mean==200.0);
+    WdnpGameBubbleL3ScoreMeanLoss(1000.0,1000.0,&mean,&n);
+    assert(n==3u && fabs(mean-(400.0/3.0))<0.001);
+}
+
 static void test_online_loss_changes_expert_weight(void)
 {
     double c[7]={1000,2000,0,0,0,0,1500};
@@ -335,6 +360,8 @@ int main(void)
     test_incumbent_fallback_latch_recovers_from_shadow_scoring();
     test_incumbent_fallback_stays_when_blend_remains_worse();
     test_logic3_starts_on_incumbent_until_blend_proves_better();
+    test_l3_mixture_does_not_feed_back_incumbent();
+    test_l3_latch_uses_cumulative_absolute_error();
     test_online_loss_changes_expert_weight();
     test_normalized_expert_weight_cap();
     test_context_switches_expert_preference();
