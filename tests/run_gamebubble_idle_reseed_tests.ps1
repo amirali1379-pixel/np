@@ -40,6 +40,14 @@ try {
     }
     $defaultConfig = Join-Path $repoRoot "np_config.ini"
     $cs2Config = Join-Path $repoRoot "np_config_cs2_low_latency.ini"
+    & $replayExe --config $defaultConfig --assert-outbound 1500 800
+    if ($LASTEXITCODE -ne 0) {
+        throw "np_config.ini profile assertion failed with exit code $LASTEXITCODE"
+    }
+    & $replayExe --config $cs2Config --assert-outbound 800 800
+    if ($LASTEXITCODE -ne 0) {
+        throw "CS2 profile assertion failed with exit code $LASTEXITCODE"
+    }
     & $replayExe --config $defaultConfig
     if ($LASTEXITCODE -ne 0) {
         throw "GameBubble Logic 3 np_config.ini replay failed with exit code $LASTEXITCODE"
