@@ -468,7 +468,7 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
         int was_using_incumbent=s->using_incumbent;
         candidates[0]=holt;candidates[1]=fast;
         for(i=2;i<6;i++)candidates[i]=0.0;
-        if(c->l3_long_enabled && (s->regime==0u || s->regime==3u))candidates[2]=s->long_level;
+        if(c->l3_long_enabled && s->regime==3u)candidates[2]=s->long_level;
         candidates[6]=incumbent;
         published=WdnpGameBubbleL3SelectPrediction(candidates,
             s->expert_error,s->expert_n,&s->regime_error[0][0],
@@ -763,7 +763,7 @@ static int run_quality_assertions(const char *config_path)
 {
     CONFIG cfg;
     uint64_t intervals[1024];
-    METRICS stable_l3, burst_l3;
+    METRICS stable_l3, noisy_l3;
     uint32_t i;
     int failed = 0;
 
@@ -773,41 +773,40 @@ static int run_quality_assertions(const char *config_path)
     stable_l3 = run_intervals("stable-jitter", intervals, 1024u, 3, &cfg);
 
     for (i = 0u; i < 1024u; ++i)
-        intervals[i] = synthetic_interval("burst-entry-exit", i);
-    burst_l3 = run_intervals("burst-entry-exit", intervals, 1024u, 3, &cfg);
+        intervals[i] = synthetic_interval("noisy", i);
+    noisy_l3 = run_intervals("noisy", intervals, 1024u, 3, &cfg);
 
     printf("QUALITY stable-jitter OUT L3_cov=%.2f%% L3_no_deadline=%.2f%% "
-           "L3_early=%.2f%% L3_late=%.2f%% L3_MAE=%.2f\n",
+           "L3_early=%.2f%% L3_late=%.2f%% L3_MAE=%.2f\\n",
            stable_l3.coverage, stable_l3.no_deadline, stable_l3.early_miss,
            stable_l3.late_miss, stable_l3.mae);
-    printf("QUALITY burst-entry-exit OUT L3_own_blend_packets=%llu "
+    printf("QUALITY noisy OUT L3_own_blend_packets=%llu "
            "L3_cov=%.2f%% L3_no_deadline=%.2f%% L3_early=%.2f%% "
            "L3_late=%.2f%% L3_MAE=%.2f shadow_MAE=%.2f incumbent_MAE=%.2f "
-           "shadow_cmp=%llu/%llu/%llu max_streak=%u/%u\n",
-           (unsigned long long)burst_l3.blend_published_count,
-           burst_l3.coverage, burst_l3.no_deadline, burst_l3.early_miss,
-           burst_l3.late_miss, burst_l3.mae, burst_l3.shadow_mae,
-           burst_l3.incumbent_mae,
-           (unsigned long long)burst_l3.shadow_better_packets,
-           (unsigned long long)burst_l3.shadow_worse_packets,
-           (unsigned long long)burst_l3.shadow_tie_packets,
-           burst_l3.max_better_streak, burst_l3.max_worse_streak);
+           "shadow_cmp=%llu/%llu/%llu max_streak=%u/%u\\n",
+           (unsigned long long)noisy_l3.blend_published_count,
+           noisy_l3.coverage, noisy_l3.no_deadline, noisy_l3.early_miss,
+           noisy_l3.late_miss, noisy_l3.mae, noisy_l3.shadow_mae,
+           noisy_l3.incumbent_mae,
+           (unsigned long long)noisy_l3.shadow_better_packets,
+           (unsigned long long)noisy_l3.shadow_worse_packets,
+           (unsigned long long)noisy_l3.shadow_tie_packets,
+           noisy_l3.max_better_streak, noisy_l3.max_worse_streak);
 
     if (stable_l3.coverage < 90.0 || stable_l3.no_deadline > 10.0) {
         fprintf(stderr,
                 "QUALITY ASSERTION FAILED: stable-jitter requires L3 coverage >= 90%% "
-                "and no_deadline <= 10%%\n");
+                "and no_deadline <= 10%%\\n");
         failed = 1;
     }
-    if (burst_l3.shadow_mae >= burst_l3.incumbent_mae) {
+    if (noisy_l3.shadow_mae >= noisy_l3.incumbent_mae) {
         fprintf(stderr,
-                "QUALITY ASSERTION FAILED: burst-entry-exit shadow MAE %.2f "
-                "must beat incumbent MAE %.2f\n",
-                burst_l3.shadow_mae, burst_l3.incumbent_mae);
+                "QUALITY ASSERTION FAILED: noisy shadow MAE %.2f must beat incumbent MAE %.2f\\n",
+                noisy_l3.shadow_mae, noisy_l3.incumbent_mae);
         failed = 1;
     }
     if (!failed)
-        printf("QUALITY ASSERTIONS PASS: %s\n", config_path);
+        printf("QUALITY ASSERTIONS PASS: %s\\n", config_path);
     return failed ? 1 : 0;
 }
 
