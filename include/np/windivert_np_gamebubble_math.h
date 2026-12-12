@@ -120,6 +120,16 @@ static __inline double WdnpGameBubbleL3CyclePredict(
  * that the observed packet arrived on time. Treat a gap as idle only when it
  * exceeds the configured grace period AND is later than the previous forecast
  * by more than that same grace period. */
+/* Logic 3 treats a configured-length absence as a phase reset even when
+ * the previous forecast was early enough to fall just inside the grace window.
+ * Legacy Logic 0/1/2 keep the established forecast-relative idle rule. */
+static __inline int WdnpGameBubbleL3IsIdleGap(
+    uint32_t model_logic, uint64_t observed_interval_us,
+    uint64_t idle_grace_us)
+{
+    return model_logic==3u && observed_interval_us>idle_grace_us;
+}
+
 static __inline int WdnpGameBubbleIsIdleGap(
     uint64_t observed_interval_us,
     uint64_t now_us,
