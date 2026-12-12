@@ -1,6 +1,10 @@
 # GameBubble Logic 3 — Contextual Online Expert Model
 
-**Status:** Logic 3 online-expert math tests and deterministic synthetic replay tests pass on feat/gamebubble-hybrid-logic3. The incumbent fallback now shadow-scores the blend with a 16-sample / 3% hysteretic latch. The replay is still a math-level simulation, not a production packet-path replay; recorded-trace support, real spin-window coverage, runtime A/B counters, the full windivert.vcxproj build and in-game A/B remain pending. No in-game result is claimed.
+**Status:** The shared pure prediction helpers used by production are now also used by the offline replay: robust Holt update, Fast EWMA update, prediction confidence, calibration EWMA and confidence gate, weighted Holt/Fast blend, Logic 3 expert blend and the 16-sample / 3% incumbent latch. The harness runs identical synthetic traces through selector 1 and selector 3 with fresh state and reads the resulting forecast/deadline/confidence values from that pure prediction step. This is the explicit fallback allowed when linking the full Win32 `WdnpGameBubbleOnPacket` dependency graph would require large stubs: the harness does **not** invoke `WdnpGameBubbleOnPacket` and does not validate the full per-flow publication/scheduler path.
+
+The harness reports deadline coverage, no-deadline, early-miss, late-miss and final-forecast MAE using direction-specific values read from `np_config.ini` and `np_config_cs2_low_latency.ini`. It accepts recorded CSV traces; no user-recorded trace has yet been supplied or replayed, so the current evidence is synthetic-only. A compile-time `WDNP_GB_TRACE_ARRIVALS` option emits real UDP arrival timestamps for later capture. Runtime selector 1/3 A/B counters are exposed in GameBubble stats JSON.
+
+**Still unverified:** recorded CS2 capture replay; equivalence of the pure helper harness to every production scheduler gate and per-flow publication detail; full `windivert.vcxproj` build/link; real logger integration; and in-game selector 1 vs 3 A/B. CI syntax-compiles the production GameBubble translation unit with the logger-only shim, but this is not a full project build. No in-game result is claimed.
 
 ## Selector contract
 
@@ -85,7 +89,7 @@ Still required before claiming full validation:
 - Build the complete `windivert.vcxproj` target in the target Windows toolchain.
 - Verify IN/OUT selector values 0, 1, 2 and 3 load correctly from old and new INI files.
 - Run deterministic TX and RX replay traces for stable cadence, burst entry/exit, transition, noisy intervals, idle reseed and timestamp rollback.
-- A deterministic synthetic Logic 1 vs Logic 3 replay test covers stable jitter, burst entry/exit, idle-to-burst and noisy traces; it reports MAE, early/late miss rates and a synthetic deadline-eligibility proxy. Real captured-packet replay, confidence calibration and production deadline eligibility remain separate validation tasks.
+- `tests/gamebubble_logic3_replay_test.c` uses the shared production pure prediction helpers rather than carrying its own Holt/Fast implementation. It runs selector 1 and selector 3 with independent fresh state over stable jitter, burst entry/exit, idle-to-burst and noisy traces, plus optional recorded CSV input. It reports final-forecast MAE and spin-window coverage/no-deadline/early/late outcomes using the configured directional lead and miss timeout. The test explicitly does not call `WdnpGameBubbleOnPacket`; see the status caveat above.
 - Compare Logic 0, 1 and 3 on identical captures, measuring absolute prediction error, late-deadline error, early-deadline error, confidence, and deadline eligibility.
 - Perform controlled in-game A/B testing only after those checks.
 
