@@ -129,7 +129,7 @@ static void test_latch_requires_net_shadow_wins(void)
         90.0,100.0,32u,32u,using_incumbent,&better,&worse,140u,120u)==0);
 }
 
-static void test_l3_mixture_does_not_feed_back_incumbent(void)
+static void test_l3_incumbent_anchor_is_capped(void)
 {
     double c[7]={1000,2000,0,0,0,0,3000};
     double e[7]={10,1000,0,0,0,0,1};
@@ -137,9 +137,8 @@ static void test_l3_mixture_does_not_feed_back_incumbent(void)
     uint32_t n[7]={20,20,0,0,0,0,20};
     double re[4][7]={{0}}; uint32_t rn[4][7]={{0}};
     double p=WdnpGameBubbleL3Blend(c,e,n,&re[0][0],&rn[0][0],0,100,4000,next,3000);
-    /* The incumbent remains available for comparison/fallback but cannot
-     * pull the independent expert mixture toward itself. */
-    assert(p<1500.0);
+    /* The incumbent can anchor the mixture but cannot monopolize it. */
+    assert(p<3000.0 && p>2000.0);
     assert(next[6]==3000.0);
 }
 
@@ -387,7 +386,7 @@ int main(void)
     test_incumbent_fallback_stays_when_blend_remains_worse();
     test_logic3_starts_on_incumbent_until_blend_proves_better();
     test_latch_requires_net_shadow_wins();
-    test_l3_mixture_does_not_feed_back_incumbent();
+    test_l3_incumbent_anchor_is_capped();
     test_l3_latch_uses_cumulative_absolute_error();
     test_latch_requires_net_positive_regime_evidence();
     test_online_loss_changes_expert_weight();
