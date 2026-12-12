@@ -50,6 +50,7 @@ typedef struct {
     uint32_t better_streak, worse_streak;
     uint32_t max_better_streak, max_worse_streak;
     uint64_t shadow_better_packets, shadow_worse_packets, shadow_tie_packets;
+    uint64_t regime_shadow_better[4], regime_shadow_worse[4];
     uint64_t override_correct, override_wrong, latch_promotions, latch_demotions;
     uint64_t last_arrival, TxNextArrivalUs, TxEligibleDeadlineUs;
     uint32_t TxConfidencePct;
@@ -267,8 +268,13 @@ static void score_previous(STATE *s, double interval,
             double shadow_error=fabs(interval-s->pending_shadow);
             double incumbent_error=fabs(interval-s->pending_incumbent);
             if(incumbent_error>0.0) {
-                if(shadow_error < incumbent_error) s->shadow_better_packets++;
-                else if(shadow_error > incumbent_error) s->shadow_worse_packets++;
+                if(shadow_error < incumbent_error) {
+                    s->shadow_better_packets++;
+                    if(s->pending_regime<4u)s->regime_shadow_better[s->pending_regime]++;
+                } else if(shadow_error > incumbent_error) {
+                    s->shadow_worse_packets++;
+                    if(s->pending_regime<4u)s->regime_shadow_worse[s->pending_regime]++;
+                }
                 else s->shadow_tie_packets++;
                 if(shadow_error<=incumbent_error*0.97) {
                     if(s->better_streak<16u)s->better_streak++;
@@ -456,8 +462,9 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
             &s->regime_n[0][0],s->regime,c->min_interval,c->max_interval,
             next,incumbent,s->final_loss,s->incumbent_loss,s->final_n,
             s->incumbent_n,&s->using_incumbent,&s->better_streak,
-            &s->worse_streak,&shadow,s->shadow_better_packets,
-            s->shadow_worse_packets);
+            &s->worse_streak,&shadow,
+            s->regime_shadow_better[s->regime<4u?s->regime:0u],
+            s->regime_shadow_worse[s->regime<4u?s->regime:0u]);
         if(was_using_incumbent && !s->using_incumbent)s->latch_promotions++;
         if(!was_using_incumbent && s->using_incumbent)s->latch_demotions++;
         for(i=0;i<EXPERTS;i++)s->pending[i]=next[i];
