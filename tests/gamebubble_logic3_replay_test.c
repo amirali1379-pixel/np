@@ -66,6 +66,7 @@ typedef struct {
     uint64_t no_deadline_reason[NO_DL_REASON_COUNT];
     double final_loss, incumbent_loss, incumbent_mae;
     uint32_t final_samples, incumbent_samples;
+    uint32_t better_streak, worse_streak; int using_incumbent;
 } METRICS;
 
 static int iequals(const char *a,const char *b)
@@ -516,6 +517,8 @@ static METRICS run_intervals(const char *name, const uint64_t *intervals,
     m.blend_published_count=s.blend_published_packets;
     m.final_loss=s.final_loss;m.incumbent_loss=s.incumbent_loss;
     m.final_samples=s.final_n;m.incumbent_samples=s.incumbent_n;
+    m.better_streak=s.better_streak;m.worse_streak=s.worse_streak;
+    m.using_incumbent=s.using_incumbent;
     m.incumbent_mae=s.incumbent_mae_samples?
         s.incumbent_mae_sum/(double)s.incumbent_mae_samples:0.0;
     if(m.packets) {
@@ -637,11 +640,11 @@ static void print_pair(const char *trace,METRICS a,METRICS b)
     printf("%-20s L1_MAE=%9.2f L3_MAE=%9.2f L1_cov=%6.2f%% L3_cov=%6.2f%% "
            "L1_no_deadline=%6.2f%% L3_no_deadline=%6.2f%% "
            "L1_early=%6.2f%% L1_late=%6.2f%% L3_early=%6.2f%% L3_late=%6.2f%% "
-           "fallback_packets=%llu L3_own_blend_packets=%llu loss=%.2f/%.2f samples=%u/%u incumbent_MAE=%.2f\n",
+           "fallback_packets=%llu L3_own_blend_packets=%llu loss=%.2f/%.2f samples=%u/%u incumbent_MAE=%.2f better_streak=%u worse_streak=%u latch=%s\n",
         trace,a.mae,b.mae,a.coverage,b.coverage,a.no_deadline,b.no_deadline,
         a.early_miss,a.late_miss,b.early_miss,b.late_miss,
         (unsigned long long)b.fallback_count,(unsigned long long)b.blend_published_count,b.final_loss,b.incumbent_loss,
-        b.final_samples,b.incumbent_samples,b.incumbent_mae);
+        b.final_samples,b.incumbent_samples,b.incumbent_mae,b.better_streak,b.worse_streak,b.using_incumbent?"INCUMBENT":"BLEND");
     printf("  no-deadline reasons L1: confidence_samples=%llu prediction_error_min_samples=%llu confidence_error_samples=%llu low_confidence=%llu disagreement_guard=%llu interval_range=%llu idle_or_change_reset=%llu other=%llu\n",
         (unsigned long long)a.no_deadline_reason[NO_DL_CONFIDENCE_SAMPLES],
         (unsigned long long)a.no_deadline_reason[NO_DL_PREDICTION_ERROR_MIN],
