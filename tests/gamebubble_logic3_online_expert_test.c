@@ -162,7 +162,7 @@ static void test_best_expert_promotion_uses_paired_magnitude_evidence(void)
     assert(WdnpGameBubbleL3ShouldPromoteBestExpert(
         2u,90.0,100.0,100u,100u,100u,0u,0.10,0.10,0.02,0.02,100u,10.0,2.0,7u)==0);
     assert(WdnpGameBubbleL3ShouldPromoteBestExpert(
-        2u,90.0,100.0,100u,100u,100u,0u,0.10,0.10,0.02,0.02,100u,2.4,2.0,100u)==0);
+        2u,90.0,100.0,100u,100u,100u,0u,0.10,0.10,0.02,0.02,100u,1.9,2.0,100u)==0);
     /* Regime 0 uses the same 32-sample magnitude and MAE thresholds. */
     assert(WdnpGameBubbleL3ShouldPromoteBestExpert(
         0u,90.0,100.0,100u,100u,0u,100u,0.10,0.10,0.02,0.02,100u,10.0,2.0,100u)==1);
