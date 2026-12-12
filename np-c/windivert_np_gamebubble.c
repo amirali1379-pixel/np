@@ -434,6 +434,8 @@ static VOID npgb_l3_reset(WDNP_GB_FLOW *f, BOOL outbound)
         WdnpZero(f->TxL3RegimeMeanUs,sizeof(f->TxL3RegimeMeanUs));
         WdnpZero(f->TxL3RegimeMeanSamples,sizeof(f->TxL3RegimeMeanSamples));
         WdnpZero(f->TxL3RegimeTransitions,sizeof(f->TxL3RegimeTransitions));
+        WdnpZero(f->TxL3RegimeTransitions2,sizeof(f->TxL3RegimeTransitions2));
+        f->TxL3PreviousRegime=0xFFu;
     } else {
         f->RxL3QuantileOffsetUs=0.0; f->RxL3QuantileSamples=0;
         f->RxL3LastFinalForecastUs=0.0; f->RxL3LastBaseForecastUs=0.0;
@@ -454,6 +456,8 @@ static VOID npgb_l3_reset(WDNP_GB_FLOW *f, BOOL outbound)
         WdnpZero(f->RxL3RegimeMeanUs,sizeof(f->RxL3RegimeMeanUs));
         WdnpZero(f->RxL3RegimeMeanSamples,sizeof(f->RxL3RegimeMeanSamples));
         WdnpZero(f->RxL3RegimeTransitions,sizeof(f->RxL3RegimeTransitions));
+        WdnpZero(f->RxL3RegimeTransitions2,sizeof(f->RxL3RegimeTransitions2));
+        f->RxL3PreviousRegime=0xFFu;
     }
 }
 
@@ -489,6 +493,8 @@ static UINT8 npgb_l3_regime(WDNP_GB_FLOW *f, BOOL outbound,
         UINT8 previous=old_regime;
         UINT8 next=WdnpGameBubbleL3AdvanceRegime(old_regime,candidate,&streak);
         UINT32 *transitions=outbound?&f->TxL3RegimeTransitions[0][0]:&f->RxL3RegimeTransitions[0][0];
+        UINT32 *transitions2=outbound?&f->TxL3RegimeTransitions2[0][0][0]:&f->RxL3RegimeTransitions2[0][0][0];
+        UINT8 *prior=outbound?&f->TxL3PreviousRegime:&f->RxL3PreviousRegime;
         double *means=outbound?f->TxL3RegimeMeanUs:f->RxL3RegimeMeanUs;
         UINT32 *counts=outbound?f->TxL3RegimeMeanSamples:f->RxL3RegimeMeanSamples;
         UINT32 *edge;
@@ -496,7 +502,12 @@ static UINT8 npgb_l3_regime(WDNP_GB_FLOW *f, BOOL outbound,
         if(previous<4u && next<4u) {
             edge=&transitions[(UINT32)previous*4u+(UINT32)next];
             if(*edge<0xFFFFFFFFu)(*edge)++;
+            if(*prior<4u) {
+                edge=&transitions2[((UINT32)(*prior)*4u+(UINT32)previous)*4u+(UINT32)next];
+                if(*edge<0xFFFFFFFFu)(*edge)++;
+            }
         }
+        *prior=previous;
         if(next<4u && actual_us>0u) {
             means[next]=(counts[next]==0u)?(double)actual_us:
                 (1.0-alpha)*means[next]+alpha*(double)actual_us;
@@ -671,14 +682,17 @@ static VOID npgb_l3_score(WDNP_GB_FLOW *f, BOOL outbound,
 static double npgb_l3_markov_predict(const WDNP_GB_FLOW *f, BOOL outbound,
                                       UINT8 regime, UINT32 min_us, UINT32 max_us)
 {
-    const double *means; const UINT32 *mean_samples,*transitions;
-    UINT64 total=0u; double weighted=0.0,weight=0.0,result; UINT32 j;
+    const double *means; const UINT32 *mean_samples,*transitions,*transitions2;
+    UINT8 previous; UINT64 total=0u; double weighted=0.0,weight=0.0,result; UINT32 j;
     if(!f || regime>=4u)return 0.0;
     means=outbound?f->TxL3RegimeMeanUs:f->RxL3RegimeMeanUs;
     mean_samples=outbound?f->TxL3RegimeMeanSamples:f->RxL3RegimeMeanSamples;
     transitions=outbound?&f->TxL3RegimeTransitions[0][0]:&f->RxL3RegimeTransitions[0][0];
+    transitions2=outbound?&f->TxL3RegimeTransitions2[0][0][0]:&f->RxL3RegimeTransitions2[0][0][0];
+    previous=outbound?f->TxL3PreviousRegime:f->RxL3PreviousRegime;
     for(j=0u;j<4u;j++) {
-        UINT32 n=transitions[(UINT32)regime*4u+j];
+        UINT32 n=(previous<4u)?transitions2[((UINT32)previous*4u+(UINT32)regime)*4u+j]:0u;
+        if(n==0u)n=transitions[(UINT32)regime*4u+j];
         if(n==0u || mean_samples[j]<3u || !npgb_double_valid(means[j]) || means[j]<=0.0)continue;
         total+=(UINT64)n;weighted+=(double)n*means[j];weight+=(double)n;
     }
