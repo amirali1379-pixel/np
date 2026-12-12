@@ -176,8 +176,12 @@ static __inline uint32_t WdnpGameBubbleApplyCalibrationConfidence(
             double neff=(2.0-alpha)/alpha;
             if(neff<n)n=neff;
         }
-        if(p<0.0)p=0.0;if(p>1.0)p=1.0;if(n<1.0)n=1.0;
-        z2=z*z;denom=1.0+z2/n;center=p+z2/(2.0*n);
+        if(p<0.0)p=0.0;
+        if(p>1.0)p=1.0;
+        if(n<1.0)n=1.0;
+        z2=z*z;
+        denom=1.0+z2/n;
+        center=p+z2/(2.0*n);
         margin=z*sqrt((p*(1.0-p)/n)+(z2/(4.0*n*n)));
         lower=(center-margin)/denom;
         if(!WdnpGameBubbleMathValid(lower)||lower<0.0)lower=0.0;
@@ -190,7 +194,7 @@ static __inline uint32_t WdnpGameBubbleApplyCalibrationConfidence(
 static __inline double WdnpGameBubbleWeightedBlend(
     double first, double second, double first_weight, double second_weight)
 {
-    double total = first_weight + second_weight;
+    double total;
     if (!WdnpGameBubbleMathValid(first) || first <= 0.0) return second;
     if (!WdnpGameBubbleMathValid(second) || second <= 0.0) return first;
     if (!WdnpGameBubbleMathValid(first_weight) || first_weight < 0.0)
