@@ -372,6 +372,9 @@ static WDNP_GB_FLOW *npgb_find(WDNP_GAMEBUBBLE *gb,
         if (gb->ActiveCount >= WDNP_GB_BUCKETS) return NULL;
     }
     WdnpZero(free_slot, sizeof(*free_slot));
+    /* New flows begin on the incumbent until the shadow blend proves itself. */
+    free_slot->TxL3UsingIncumbent = TRUE;
+    free_slot->RxL3UsingIncumbent = TRUE;
     free_slot->InUse = TRUE;
     free_slot->Key = *k;
     free_slot->LastSeenMs = WdnpNowMs();
