@@ -345,6 +345,7 @@ VOID WinDivertNpConfigDefaults(WDNP_CONFIG *out)
 
     out->GameBubble.Enabled = TRUE;
     out->GameBubble.EnableRobustStatistics = FALSE;
+    out->GameBubble.L3EnableRobustStatistics = FALSE;
     out->GameBubble.RobustStatisticsWindowSamples = 9;
     out->GameBubble.RobustOutlierMadMultiplierPermille = 3500;
     out->GameBubble.EnableConfidenceLead = FALSE;
@@ -1664,6 +1665,7 @@ static BOOL npcfg_load_file(const char *path, WDNP_CONFIG *out)
     /* ---------------- [GameBubble] ---------------- */
     CFG_BOOL(out->GameBubble.Enabled, "GameBubble", "Enabled", 1);
     CFG_BOOL(out->GameBubble.EnableRobustStatistics, "GameBubble", "EnableRobustStatistics", 0);
+    CFG_BOOL(out->GameBubble.L3EnableRobustStatistics, "GameBubble", "L3EnableRobustStatistics", 0);
     CFG_U32(out->GameBubble.RobustStatisticsWindowSamples, "GameBubble", "RobustStatisticsWindowSamples", 9);
     CFG_U32(out->GameBubble.RobustOutlierMadMultiplierPermille, "GameBubble", "RobustOutlierMadMultiplierPermille", 3500);
     CFG_BOOL(out->GameBubble.EnableConfidenceLead, "GameBubble", "EnableConfidenceLead", 0);
