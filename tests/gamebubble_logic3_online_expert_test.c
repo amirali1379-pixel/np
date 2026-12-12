@@ -468,6 +468,19 @@ static void test_l3_recurrent_idle_gap_forecast(void)
     for(packet=0u;packet<70u;packet++)WdnpGameBubbleL3CycleObserve(&s,15625.0,100u,2000000u);
     WdnpGameBubbleL3CycleObserveGap(&s,500001.0);
     assert(WdnpGameBubbleL3CycleGapPredict(&s,100u,2000000u)==0.0);
+
+    /* A missing recurrence must expire instead of forecasting the stale gap
+     * on every subsequent packet. */
+    WdnpGameBubbleL3CycleReset(&s);
+    for(gap=0u;gap<3u;gap++) {
+        WdnpGameBubbleL3CycleObserveGap(&s,500001.0);
+        for(packet=0u;packet<127u;packet++)
+            WdnpGameBubbleL3CycleObserve(&s,15625.0,100u,2000000u);
+    }
+    assert(WdnpGameBubbleL3CycleGapPredict(&s,100u,2000000u)>0.0);
+    for(packet=0u;packet<8u;packet++)
+        WdnpGameBubbleL3CycleObserve(&s,15625.0,100u,2000000u);
+    assert(WdnpGameBubbleL3CycleGapPredict(&s,100u,2000000u)==0.0);
 }
 
 static void test_l3_modular_cadence_predictor(void)
