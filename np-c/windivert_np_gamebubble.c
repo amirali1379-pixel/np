@@ -933,20 +933,8 @@ static double npgb_l3_predict(WDNP_GAMEBUBBLE *gb, WDNP_GB_FLOW *f,
         outbound?f->TxL3RegimeSafetySamples[regime]:f->RxL3RegimeSafetySamples[regime],
         paired_mean,paired_stderr,paired_samples,
         (gb && gb->Cfg && gb->Cfg->GameBubble.L3EnableBestExpertOverride) ? 1 : 0);
-    /* Apply the online residual-autocorrelation correction to the L3
-     * shadow. It can be published only after the existing L3 promotion gate
-     * has selected the blend; the incumbent fallback remains untouched. */
-    if(npgb_double_valid(shadow) && shadow>0.0) {
-        double corrected=WdnpGameBubbleL3ResidualCorrection(
-            shadow,
-            outbound?f->TxL3RegimeResidualPreviousUs[regime]:f->RxL3RegimeResidualPreviousUs[regime],
-            outbound?f->TxL3RegimeResidualCovariance[regime]:f->RxL3RegimeResidualCovariance[regime],
-            outbound?f->TxL3RegimeResidualVariance[regime]:f->RxL3RegimeResidualVariance[regime],
-            outbound?f->TxL3RegimeResidualSamples[regime]:f->RxL3RegimeResidualSamples[regime],
-            min_us,max_us);
-        shadow=corrected;
-        if(!using_incumbent)result=corrected;
-    }
+    /* Keep the measured raw L3 shadow; residual correction is disabled
+     * until its prequential corrected-vs-raw loss demonstrates improvement. */
     /* Quantile offset is intentionally disabled: the published interval is
      * the unshifted production blend (or incumbent fallback). */
     if(!was_using_incumbent && using_incumbent && gb && udp) {
