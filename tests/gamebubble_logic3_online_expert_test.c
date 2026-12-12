@@ -143,16 +143,20 @@ static void test_incumbent_is_not_double_counted_as_an_expert(void)
     assert(next[6]==3000.0);
 }
 
-static void test_best_expert_promotion_uses_strict_aggregate_gate(void)
+static void test_best_expert_promotion_requires_deadline_safety(void)
 {
     assert(WdnpGameBubbleL3ShouldPromoteBestExpert(
-        95.0,100.0,100u,100u,80u,20u)==1);
+        95.0,100.0,100u,100u,60u,20u,0.10,0.10,0.02,0.02,100u)==1);
     assert(WdnpGameBubbleL3ShouldPromoteBestExpert(
-        95.0,100.0,100u,100u,60u,20u)==0);
+        95.0,100.0,100u,100u,80u,20u,0.103,0.10,0.02,0.02,100u)==0);
     assert(WdnpGameBubbleL3ShouldPromoteBestExpert(
-        96.0,100.0,100u,100u,90u,10u)==0);
+        95.0,100.0,100u,100u,80u,20u,0.10,0.10,0.023,0.02,100u)==0);
     assert(WdnpGameBubbleL3ShouldPromoteBestExpert(
-        90.0,100.0,20u,100u,80u,20u)==0);
+        96.0,100.0,100u,100u,90u,10u,0.10,0.10,0.02,0.02,100u)==0);
+    assert(WdnpGameBubbleL3ShouldPromoteBestExpert(
+        90.0,100.0,20u,100u,80u,20u,0.10,0.10,0.02,0.02,100u)==0);
+    assert(WdnpGameBubbleL3ShouldPromoteBestExpert(
+        95.0,100.0,100u,100u,60u,20u,0.10,0.10,0.02,0.02,20u)==0);
 }
 
 static void test_noisy_best_expert_override_requires_clear_gap(void)
@@ -454,7 +458,7 @@ int main(void)
     test_logic3_starts_on_incumbent_until_blend_proves_better();
     test_latch_requires_net_shadow_wins();
     test_incumbent_is_not_double_counted_as_an_expert();
-    test_best_expert_promotion_uses_strict_aggregate_gate();
+    test_best_expert_promotion_requires_deadline_safety();
     test_noisy_best_expert_override_requires_clear_gap();
     test_l3_latch_uses_cumulative_absolute_error();
     test_latch_requires_net_positive_regime_evidence();
