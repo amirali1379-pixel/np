@@ -635,7 +635,7 @@ static __inline void WdnpGameBubbleL3ScoreMeanLoss(
     error = fabs(actual - forecast);
     if (!WdnpGameBubbleMathValid(error)) return;
     if (*samples == 0u) *mean_loss = error;
-    else *mean_loss += (error - *mean_loss) / ((double)(*samples) + 1.0);
+    else *mean_loss += 0.20 * (error - *mean_loss);
     if (*samples < 0xFFFFFFFFu) (*samples)++;
 }
 
