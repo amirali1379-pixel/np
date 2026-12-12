@@ -12,6 +12,15 @@ static void test_disagreement_guard_respects_configuration(void)
     assert(WdnpGameBubbleShouldUseDisagreementGuard(2u,1)==1);
 }
 
+static void test_idle_gap_discards_pending_without_scoring(void)
+{
+    double pending[7]={100,200,300,400,500,600,700};
+    double final_forecast=800.0;
+    WdnpGameBubbleL3ClearPending(pending,&final_forecast);
+    assert(final_forecast==0.0);
+    for(uint32_t i=0u;i<7u;i++) assert(pending[i]==0.0);
+}
+
 static void test_online_loss_changes_expert_weight(void)
 {
     double c[7]={1000,2000,0,0,0,0,1500};
@@ -209,6 +218,7 @@ static void test_invalid_candidates_and_bounds(void)
 int main(void)
 {
     test_disagreement_guard_respects_configuration();
+    test_idle_gap_discards_pending_without_scoring();
     test_online_loss_changes_expert_weight();
     test_normalized_expert_weight_cap();
     test_context_switches_expert_preference();

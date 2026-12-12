@@ -2667,7 +2667,7 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
         model_delta = delta;
         idle_gap = WdnpGameBubbleIsIdleGap(
             delta, now_us, f->TxNextArrivalUs, idle_limit_us);
-        if (model_logic == 3u) npgb_l3_score(f, TRUE, delta, dc);
+        if (model_logic == 3u && !idle_gap) npgb_l3_score(f, TRUE, delta, dc);
         else npgb_l3_discard_pending(f, TRUE);
         npgb_ar2_observe(f, gc, TRUE, delta,
             (delta < dc->BurstIntervalThresholdUs ||
@@ -3142,7 +3142,7 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
         model_delta = delta;
         idle_gap = WdnpGameBubbleIsIdleGap(
             delta, now_us, f->RxNextArrivalUs, idle_limit_us);
-        if (model_logic == 3u) npgb_l3_score(f, FALSE, delta, dc);
+        if (model_logic == 3u && !idle_gap) npgb_l3_score(f, FALSE, delta, dc);
         else npgb_l3_discard_pending(f, FALSE);
         npgb_ar2_observe(f, gc, FALSE, delta,
             (delta < dc->BurstIntervalThresholdUs ||
