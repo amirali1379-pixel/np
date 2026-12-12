@@ -130,7 +130,7 @@ typedef struct {
     UINT32        TxPllErrSamples, RxPllErrSamples;
 
     /* Logic 3: bounded per-direction online expert learning state.
-     * Expert order: Holt, Fast, Long, PLL, AR2, LagPattern, incumbent ensemble. */
+     * Expert order: Holt, Fast, Long, PLL, AR2, L3 modular-cadence, incumbent ensemble. */
     double        TxL3ForecastUs[7], RxL3ForecastUs[7];
     double        TxL3ErrorEwmaUs[7], RxL3ErrorEwmaUs[7];
     UINT32        TxL3ExpertSamples[7], RxL3ExpertSamples[7];
