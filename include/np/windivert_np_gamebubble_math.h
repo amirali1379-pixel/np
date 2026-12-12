@@ -809,16 +809,17 @@ static __inline double WdnpGameBubbleL3SelectPrediction(
     latch = WdnpGameBubbleL3UpdateIncumbentLatch(blend_loss,incumbent_loss,
         blend_samples,incumbent_samples,*using_incumbent,
         better_streak,worse_streak,shadow_better_packets,shadow_worse_packets);
-    /* Volatile burst/transition contexts remain on the incumbent until
-     * separately validated. Stable/noisy contexts may promote only through
-     * the stricter aggregate best-expert evidence gate. */
-    if (regime == 1u || regime == 2u)
-        latch = 1;
-    else if (allow_best_expert_override &&
-        WdnpGameBubbleL3ShouldPromoteBestExpert(blend_loss,incumbent_loss,
-            blend_samples,incumbent_samples,
-            shadow_better_packets,shadow_worse_packets))
-        latch = 0;
+    /* With the opt-in enabled, use only the stricter aggregate promotion
+     * gate; do not allow the legacy streak gate to activate an unproven blend.
+     * Burst/transition regimes remain on the incumbent. */
+    if (allow_best_expert_override) {
+        if (regime == 1u || regime == 2u)
+            latch = 1;
+        else
+            latch = WdnpGameBubbleL3ShouldPromoteBestExpert(
+                blend_loss,incumbent_loss,blend_samples,incumbent_samples,
+                shadow_better_packets,shadow_worse_packets) ? 0 : 1;
+    }
     *using_incumbent = latch;
     return latch ? incumbent : blend;
 }
