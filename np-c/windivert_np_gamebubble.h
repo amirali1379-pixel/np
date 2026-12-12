@@ -138,6 +138,10 @@ typedef struct {
     double        TxL3QuantileOffsetUs, RxL3QuantileOffsetUs;
     double        TxL3LastBaseForecastUs, RxL3LastBaseForecastUs;
     double        TxL3LastFinalForecastUs, RxL3LastFinalForecastUs;
+    double        TxL3FinalLossEwmaUs, RxL3FinalLossEwmaUs;
+    double        TxL3IncumbentLossEwmaUs, RxL3IncumbentLossEwmaUs;
+    UINT32        TxL3FinalLossSamples, RxL3FinalLossSamples;
+    UINT32        TxL3IncumbentLossSamples, RxL3IncumbentLossSamples;
     double        TxL3FinalEarlyMissRateEwma, RxL3FinalEarlyMissRateEwma;
     double        TxL3FinalLateMissRateEwma, RxL3FinalLateMissRateEwma;
     UINT32        TxL3FinalMissSamples, RxL3FinalMissSamples;

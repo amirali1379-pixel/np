@@ -417,12 +417,16 @@ static VOID npgb_l3_reset(WDNP_GB_FLOW *f, BOOL outbound)
     if(outbound) {
         f->TxL3QuantileOffsetUs=0.0; f->TxL3QuantileSamples=0;
         f->TxL3LastFinalForecastUs=0.0; f->TxL3LastBaseForecastUs=0.0;
+        f->TxL3FinalLossEwmaUs=0.0; f->TxL3IncumbentLossEwmaUs=0.0;
+        f->TxL3FinalLossSamples=0; f->TxL3IncumbentLossSamples=0;
         f->TxL3FinalEarlyMissRateEwma=f->TxL3FinalLateMissRateEwma=0.0;
         f->TxL3FinalMissSamples=0;
         f->TxL3Regime=0; f->TxL3RegimeStreak=0; f->TxL3PendingRegime=0;
     } else {
         f->RxL3QuantileOffsetUs=0.0; f->RxL3QuantileSamples=0;
         f->RxL3LastFinalForecastUs=0.0; f->RxL3LastBaseForecastUs=0.0;
+        f->RxL3FinalLossEwmaUs=0.0; f->RxL3IncumbentLossEwmaUs=0.0;
+        f->RxL3FinalLossSamples=0; f->RxL3IncumbentLossSamples=0;
         f->RxL3FinalEarlyMissRateEwma=f->RxL3FinalLateMissRateEwma=0.0;
         f->RxL3FinalMissSamples=0;
         f->RxL3Regime=0; f->RxL3RegimeStreak=0; f->RxL3PendingRegime=0;
@@ -479,7 +483,7 @@ static VOID npgb_l3_score(WDNP_GB_FLOW *f, BOOL outbound,
                            UINT64 actual_us, const NPGB_DIRECTION_CFG *dc)
 {
     double *forecast, *error;
-    double final_forecast, base_forecast, *quantile_offset;
+    double final_forecast, base_forecast, incumbent_forecast, *quantile_offset;
     UINT32 *quantile_samples;
     double (*regime_error)[NPGB_L3_EXPERTS];
     UINT32 *samples, (*regime_samples)[NPGB_L3_EXPERTS];
@@ -497,6 +501,7 @@ static VOID npgb_l3_score(WDNP_GB_FLOW *f, BOOL outbound,
     samples=outbound?f->TxL3ExpertSamples:f->RxL3ExpertSamples;
     final_forecast=outbound?f->TxL3LastFinalForecastUs:f->RxL3LastFinalForecastUs;
     base_forecast=outbound?f->TxL3LastBaseForecastUs:f->RxL3LastBaseForecastUs;
+    incumbent_forecast=forecast[6];
     quantile_offset=outbound?&f->TxL3QuantileOffsetUs:&f->RxL3QuantileOffsetUs;
     quantile_samples=outbound?&f->TxL3QuantileSamples:&f->RxL3QuantileSamples;
     regime_error=outbound?f->TxL3RegimeErrorEwmaUs:f->RxL3RegimeErrorEwmaUs;
@@ -508,6 +513,20 @@ static VOID npgb_l3_score(WDNP_GB_FLOW *f, BOOL outbound,
         WdnpGameBubbleL3ScoreRegimeLoss(forecast[i],(double)actual_us,alpha,
             &regime_error[regime][i],&regime_samples[regime][i]);
         forecast[i]=0.0;
+    }
+    if(npgb_double_valid(final_forecast) && final_forecast>0.0 &&
+       npgb_double_valid(incumbent_forecast) && incumbent_forecast>0.0) {
+        if(outbound) {
+            WdnpGameBubbleL3ScoreRegimeLoss(final_forecast,(double)actual_us,alpha,
+                &f->TxL3FinalLossEwmaUs,&f->TxL3FinalLossSamples);
+            WdnpGameBubbleL3ScoreRegimeLoss(incumbent_forecast,(double)actual_us,alpha,
+                &f->TxL3IncumbentLossEwmaUs,&f->TxL3IncumbentLossSamples);
+        } else {
+            WdnpGameBubbleL3ScoreRegimeLoss(final_forecast,(double)actual_us,alpha,
+                &f->RxL3FinalLossEwmaUs,&f->RxL3FinalLossSamples);
+            WdnpGameBubbleL3ScoreRegimeLoss(incumbent_forecast,(double)actual_us,alpha,
+                &f->RxL3IncumbentLossEwmaUs,&f->RxL3IncumbentLossSamples);
+        }
     }
     if(npgb_double_valid(final_forecast) && final_forecast>0.0) {
         if(outbound)
@@ -564,6 +583,15 @@ static double npgb_l3_predict(WDNP_GB_FLOW *f, BOOL outbound,
     } else {
         f->RxL3LastFinalForecastUs=result;
         f->RxL3PendingRegime=regime;
+    }
+    if(outbound) {
+        if(WdnpGameBubbleL3ShouldUseIncumbent(f->TxL3FinalLossEwmaUs,
+            f->TxL3IncumbentLossEwmaUs,f->TxL3FinalLossSamples,
+            f->TxL3IncumbentLossSamples)) return incumbent;
+    } else {
+        if(WdnpGameBubbleL3ShouldUseIncumbent(f->RxL3FinalLossEwmaUs,
+            f->RxL3IncumbentLossEwmaUs,f->RxL3FinalLossSamples,
+            f->RxL3IncumbentLossSamples)) return incumbent;
     }
     return result;
 }

@@ -160,6 +160,15 @@ static __inline void WdnpGameBubbleL3ScoreRegimeLoss(
     if (*samples < 0xFFFFFFFFu) (*samples)++;
 }
 
+static __inline int WdnpGameBubbleL3ShouldUseIncumbent(
+    double final_loss, double incumbent_loss,
+    uint32_t final_samples, uint32_t incumbent_samples)
+{
+    return final_samples >= 8u && incumbent_samples >= 8u &&
+           final_loss == final_loss && incumbent_loss == incumbent_loss &&
+           final_loss > incumbent_loss;
+}
+
 static __inline void WdnpGameBubbleL3ClearPending(
     double forecast[WDNP_GB_L3_EXPERT_COUNT], double *final_forecast)
 {

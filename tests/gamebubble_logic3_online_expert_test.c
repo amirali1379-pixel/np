@@ -29,6 +29,15 @@ static void test_disagreement_guard_respects_configuration(void)
     assert(WdnpGameBubbleShouldUseDisagreementGuard(2u,1)==1);
 }
 
+static void test_incumbent_safety_gate(void)
+{
+    assert(!WdnpGameBubbleL3ShouldUseIncumbent(120.0,100.0,7u,7u));
+    assert(!WdnpGameBubbleL3ShouldUseIncumbent(120.0,100.0,8u,7u));
+    assert(!WdnpGameBubbleL3ShouldUseIncumbent(100.0,100.0,8u,8u));
+    assert(!WdnpGameBubbleL3ShouldUseIncumbent(90.0,100.0,8u,8u));
+    assert(WdnpGameBubbleL3ShouldUseIncumbent(101.0,100.0,8u,8u));
+}
+
 static void test_online_loss_changes_expert_weight(void)
 {
     double c[7]={1000,2000,0,0,0,0,1500};
@@ -258,6 +267,7 @@ int main(void)
     test_disagreement_guard_respects_configuration();
     test_idle_gap_discards_pending_without_scoring();
     test_disagreement_guard_respects_configuration();
+    test_incumbent_safety_gate();
     test_online_loss_changes_expert_weight();
     test_normalized_expert_weight_cap();
     test_context_switches_expert_preference();
