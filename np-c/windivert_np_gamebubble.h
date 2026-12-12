@@ -150,6 +150,10 @@ typedef struct {
     double        TxL3RegimeIncumbentLossEwmaUs[4], RxL3RegimeIncumbentLossEwmaUs[4];
     UINT32        TxL3RegimeShadowLossSamples[4], RxL3RegimeShadowLossSamples[4];
     UINT32        TxL3RegimeIncumbentLossSamples[4], RxL3RegimeIncumbentLossSamples[4];
+    /* Per-regime paired d = |incumbent error| - |shadow error| moments. */
+    double        TxL3RegimePairedDiffMeanUs[4], RxL3RegimePairedDiffMeanUs[4];
+    double        TxL3RegimePairedDiffM2Us2[4], RxL3RegimePairedDiffM2Us2[4];
+    UINT32        TxL3RegimePairedDiffSamples[4], RxL3RegimePairedDiffSamples[4];
     /* Promotion/fallback is isolated per regime; a win in one regime must
      * never authorize publication in another regime. */
     BOOL          TxL3RegimeUsingIncumbent[4], RxL3RegimeUsingIncumbent[4];
