@@ -425,6 +425,25 @@ static void test_invalid_candidates_and_bounds(void)
     assert(next[0]==0.0);
 }
 
+static void test_l3_residual_autocorrelation_correction(void)
+{
+    double base=1000.0;
+    /* Positive residual autocorrelation predicts persistence. */
+    assert(WdnpGameBubbleL3ResidualCorrection(
+        base,200.0,40000.0,40000.0,24u,100u,2000u)>base);
+    /* Negative autocorrelation predicts a reversal. */
+    assert(WdnpGameBubbleL3ResidualCorrection(
+        base,200.0,-40000.0,40000.0,24u,100u,2000u)<base);
+    /* Sparse evidence must not move the forecast. */
+    assert(WdnpGameBubbleL3ResidualCorrection(
+        base,200.0,40000.0,40000.0,11u,100u,2000u)==base);
+    /* The correction is bounded to 25% and then interval-clamped. */
+    assert(WdnpGameBubbleL3ResidualCorrection(
+        base,5000.0,40000.0,40000.0,100u,100u,2000u)==1250.0);
+    assert(WdnpGameBubbleL3ResidualCorrection(
+        150.0,-5000.0,40000.0,40000.0,100u,100u,2000u)==100.0);
+}
+
 int main(void)
 {
     test_disagreement_guard_respects_configuration();
@@ -455,6 +474,7 @@ int main(void)
     test_regime_loss_ewma();
     test_prequential_early_late_miss_rates();
     test_invalid_candidates_and_bounds();
+    test_l3_residual_autocorrelation_correction();
     puts("GameBubble Logic 3 online-expert tests: PASS");
     return 0;
 }
