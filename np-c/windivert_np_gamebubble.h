@@ -138,9 +138,9 @@ typedef struct {
     double        TxL3QuantileOffsetUs, RxL3QuantileOffsetUs;
     double        TxL3LastBaseForecastUs, RxL3LastBaseForecastUs;
     double        TxL3LastFinalForecastUs, RxL3LastFinalForecastUs;
-    double        TxL3FinalLossEwmaUs, RxL3FinalLossEwmaUs;
+    double        TxL3ShadowLossEwmaUs, RxL3ShadowLossEwmaUs;
     double        TxL3IncumbentLossEwmaUs, RxL3IncumbentLossEwmaUs;
-    UINT32        TxL3FinalLossSamples, RxL3FinalLossSamples;
+    UINT32        TxL3ShadowLossSamples, RxL3ShadowLossSamples;
     UINT32        TxL3IncumbentLossSamples, RxL3IncumbentLossSamples;
     BOOL          TxL3UsingIncumbent, RxL3UsingIncumbent;
     UINT32        TxL3BetterStreak, RxL3BetterStreak;
