@@ -2526,8 +2526,10 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
     do_long_state = do_long || (gc->L3EnableLongTimescaleExpert &&
         model_logic == 3u && key->Protocol == WDNP_IPPROTO_UDP);
     do_robust = gc->EnableRobustStatistics && key->Protocol == WDNP_IPPROTO_UDP;
-    do_robust_state = do_robust || (gc->L3EnableRobustStatistics &&
-        model_logic == 3u && key->Protocol == WDNP_IPPROTO_UDP);
+    /* Do not feed the legacy MAD clipper into L3's Holt/Fast inputs.
+     * L3 learns from raw observations; the old clipper remains available
+     * only through the established EnableRobustStatistics setting. */
+    do_robust_state = do_robust;
     if ((dir == 0 && !gc->EnableOutbound) ||
         (dir != 0 && !gc->EnableInbound))
         return;
