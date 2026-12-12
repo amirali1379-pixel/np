@@ -52,9 +52,9 @@ Run from the repository root:
 
 The replay executable runs synthetic stable-jitter, burst-entry/exit,
 idle-to-burst (including a 500 ms idle gap), and noisy traces against both
-`np_config.ini` and `np_config_cs2_low_latency.ini`. The checked-in
-`tests/gamebubble_trace_sample.csv` fixture also exercises CSV parsing under
-both GCC and MSVC CI. Each selector gets a fresh
+`np_config.ini` and `np_config_cs2_low_latency.ini`. The checked-in `tests/gamebubble_trace_sample.csv` fixture exercises CSV
+parsing, and `tests/gamebubble_trace_sample.log` exercises extraction of
+`GB_TRACE` rows from mixed logger output under both GCC and MSVC CI. Each selector gets a fresh
 state and identical timestamps. It reports final-forecast MAE, deadline
 coverage, no-deadline, early-miss and late-miss percentages. The asserted
 non-regressions are Logic 3 coverage >= Logic 1 coverage - 0.5 percentage
@@ -67,7 +67,9 @@ Optional offline capture replay:
     $replayExe = Join-Path $env:TEMP "gamebubble-idle-reseed-tests\gamebubble_logic3_replay_test.exe"
     & $replayExe --csv cs2_trace.csv --config np_config_cs2_low_latency.ini
 
-CSV is UTF-8 text with a header and one packet arrival per row:
+CSV is UTF-8 text with a header and one packet arrival per row. The parser
+also accepts a mixed logger file and extracts `GB_TRACE,arrival_us=...,direction=...`
+records directly, ignoring unrelated logger lines. Example CSV:
 
     timestamp_us,direction
     1734000000123456,tx
@@ -83,5 +85,6 @@ invent a flow identifier.
 
 To capture a live UDP arrival trace, build the client with
 `WDNP_GB_TRACE_ARRIVALS` defined. The optional `GB_TRACE` trace-level log line
-emits `arrival_us`, direction and selector. It is disabled in normal builds
+emits `arrival_us`, direction and selector. Replay the resulting mixed log
+directly with the same `--csv` option. The flag is disabled in normal builds
 and adds no INI key.
