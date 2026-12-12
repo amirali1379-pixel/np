@@ -73,22 +73,19 @@ static __inline void WdnpGameBubbleL3CycleObserve(
 static __inline double WdnpGameBubbleL3CyclePredict(
     const WDNP_GB_L3_CYCLE_STATE *s, uint32_t min_us, uint32_t max_us)
 {
-    double positive_sd, negative_sd, range, boundary, prediction;
+    double range, boundary, prediction;
     double positive_tol, negative_tol;
     if (!s || s->observations<12u || s->positive_samples<8u ||
         s->negative_samples<2u || s->positive_mean<=0.0 ||
         s->negative_mean>=0.0 || s->minimum_value<=0.0)
         return 0.0;
-    positive_sd=s->positive_samples>1u?
-        sqrt(s->positive_m2/(double)(s->positive_samples-1u)):1.0e300;
-    negative_sd=s->negative_samples>1u?
-        sqrt(s->negative_m2/(double)(s->negative_samples-1u)):1.0e300;
     positive_tol=s->positive_mean*0.02;
     negative_tol=-s->negative_mean*0.02;
     if (positive_tol<2.0)positive_tol=2.0;
     if (negative_tol<2.0)negative_tol=2.0;
-    if (!isfinite(positive_sd) || !isfinite(negative_sd) ||
-        positive_sd>positive_tol || negative_sd>negative_tol)
+    if (!isfinite(s->positive_m2) || !isfinite(s->negative_m2) ||
+        s->positive_m2>(double)(s->positive_samples-1u)*positive_tol*positive_tol ||
+        s->negative_m2>(double)(s->negative_samples-1u)*negative_tol*negative_tol)
         return 0.0;
     range=s->positive_mean-s->negative_mean;
     if (!isfinite(range) || range<=s->positive_mean*1.20 ||
