@@ -291,7 +291,8 @@ static void test_best_expert_override_uses_regime_local_incumbent_guard(void)
     re[0][0]=140.0;re[0][1]=300.0;re[0][5]=110.0;re[0][6]=100.0;
     rn[0][0]=rn[0][1]=rn[0][5]=rn[0][6]=32u;
     assert(WdnpGameBubbleL3BestExpertOverride(c,e,n,&re[0][0],&rn[0][0],
-        0u,100u,3000u,&selected)==0);
+        0u,100u,3000u,&selected)==1);
+    assert(fabs(selected-1000.0)<0.01);
 }
 
 static void test_normalized_expert_weight_cap(void)
