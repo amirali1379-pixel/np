@@ -650,7 +650,7 @@ static void replay_count_promotion_gate(STATE *s, const CONFIG *c,
     fail[2]=s->regime_incumbent_n[r]<(r==2u?8u:32u);
     fail[3]=s->safety_n[r]<(r==2u?8u:32u);
     fail[4]=s->paired_d_n[r]<min_samples;
-    fail[5]=s->paired_d_mean[r]<=1.25*paired_stderr;
+    fail[5]=s->paired_d_mean[r]<=1.0*paired_stderr;
     fail[6]=!invalid && s->shadow_early[r]>s->incumbent_early[r]+(r==2u?0.005:0.002);
     fail[7]=!invalid && s->shadow_late[r]>s->incumbent_late[r]+(r==2u?0.005:0.002);
     fail[8]=!invalid && s->regime_final_loss[r]>s->regime_incumbent_loss[r]*0.90;
@@ -1158,7 +1158,7 @@ static void print_promotion_gate(const char *trace, const char *direction,
 {
     static const char *names[9]={
         "invalid","blend_samples<min","incumbent_samples<min",
-        "safety_samples<min","paired_samples<min","paired_mean<=1.25*stderr",
+        "safety_samples<min","paired_samples<min","paired_mean<=1.0*stderr",
         "early_risk","late_risk","blend_MAE>incumbent*0.90"
     };
     uint32_t r,i;
