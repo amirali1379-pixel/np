@@ -473,6 +473,17 @@ static void test_l3_modular_cadence_predictor(void)
     assert(WdnpGameBubbleL3CyclePredict(&s,100u,200000u)==0.0);
     WdnpGameBubbleL3CycleReset(&s);
     assert(WdnpGameBubbleL3CyclePredict(&s,100u,200000u)==0.0);
+    /* An idle phase break retains cadence statistics but must not emit a
+     * forecast until a new observed interval re-establishes phase. */
+    for(i=0u;i<40u;i++) {
+        double actual=15475.0+(double)((i*37u)%301u);
+        WdnpGameBubbleL3CycleObserve(&s,actual,100u,200000u);
+    }
+    assert(WdnpGameBubbleL3CyclePredict(&s,100u,200000u)>0.0);
+    WdnpGameBubbleL3CycleBreak(&s);
+    assert(WdnpGameBubbleL3CyclePredict(&s,100u,200000u)==0.0);
+    WdnpGameBubbleL3CycleObserve(&s,16000.0,100u,200000u);
+    assert(WdnpGameBubbleL3CyclePredict(&s,100u,200000u)>0.0);
 }
 
 static void test_l3_residual_autocorrelation_correction(void)
