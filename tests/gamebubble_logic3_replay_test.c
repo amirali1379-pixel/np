@@ -77,8 +77,6 @@ typedef struct {
     double shadow_early[4],shadow_late[4],incumbent_early[4],incumbent_late[4];
     uint32_t safety_n[4];
     uint64_t best_override_count,cycle_best_override_count;
-    uint64_t gate_checks[4], gate_pass[4], gate_was_incumbent[4], gate_was_blend[4];
-    uint64_t gate_reject[4][9];
     double residual_previous, residual_covariance, residual_variance;
     uint32_t residual_samples;
     double regime_residual_previous[4], regime_residual_covariance[4];
@@ -107,6 +105,8 @@ typedef struct {
     uint32_t expert_samples[EXPERTS];
     uint32_t cycle_obs[4],cycle_pos[4],cycle_neg[4];
     uint64_t best_override_count,cycle_best_override_count;
+    uint64_t gate_checks[4], gate_pass[4], gate_was_incumbent[4], gate_was_blend[4];
+    uint64_t gate_reject[4][9];
     double cycle_regime_mae[4]; uint32_t cycle_regime_samples[4];
 } METRICS;
 
