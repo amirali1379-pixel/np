@@ -45,11 +45,7 @@ typedef struct {
     uint32_t prediction_errors;
     double expert_error[EXPERTS], regime_error[4][EXPERTS];
     uint32_t expert_n[EXPERTS], regime_n[4][EXPERTS];
-    double pending[EXPERTS], pending_shadow, pending_shadow_raw, pending_shadow_corrected, pending_incumbent;
-    double raw_shadow_mae_sum, corrected_shadow_mae_sum;
-    uint32_t raw_shadow_mae_samples, corrected_shadow_mae_samples;
-    double regime_raw_shadow_mae[4], regime_corrected_shadow_mae[4];
-    uint32_t regime_shadow_compare_samples[4];
+    double pending[EXPERTS], pending_shadow, pending_incumbent;
     uint32_t pending_regime;
     double final_loss, incumbent_loss;
     uint32_t final_n, incumbent_n;
@@ -100,7 +96,7 @@ typedef struct {
 typedef struct {
     const char *name;
     double mae, coverage, no_deadline, early_miss, late_miss;
-    double shadow_mae, raw_shadow_mae, corrected_shadow_mae, shadow_coverage, shadow_early_miss, shadow_late_miss;
+    double shadow_mae, shadow_coverage, shadow_early_miss, shadow_late_miss;
     uint64_t packets, fallback_count, blend_published_count;
     uint64_t no_deadline_reason[NO_DL_REASON_COUNT];
     double final_loss, incumbent_loss, incumbent_mae;
@@ -431,18 +427,6 @@ static void score_previous(STATE *s, double interval,
         if(s->pending_shadow>0.0 && s->pending_incumbent>0.0) {
             double shadow_error=fabs(interval-s->pending_shadow);
             double incumbent_error=fabs(interval-s->pending_incumbent);
-            if(s->pending_shadow_raw>0.0 && s->pending_shadow_corrected>0.0 && sr<4u &&
-               s->regime_shadow_compare_samples[sr]<0xFFFFFFFFu) {
-                double raw_error=fabs(interval-s->pending_shadow_raw);
-                double corrected_error=fabs(interval-s->pending_shadow_corrected);
-                uint32_t n=++s->regime_shadow_compare_samples[sr];
-                s->regime_raw_shadow_mae[sr]+=(raw_error-s->regime_raw_shadow_mae[sr])/(double)n;
-                s->regime_corrected_shadow_mae[sr]+=(corrected_error-s->regime_corrected_shadow_mae[sr])/(double)n;
-                s->raw_shadow_mae_sum+=raw_error;
-                s->corrected_shadow_mae_sum+=corrected_error;
-                if(s->raw_shadow_mae_samples<0xFFFFFFFFu)s->raw_shadow_mae_samples++;
-                if(s->corrected_shadow_mae_samples<0xFFFFFFFFu)s->corrected_shadow_mae_samples++;
-            }
             if(incumbent_error>0.0) {
                 if(shadow_error<incumbent_error) {
                     s->shadow_better_packets++;
@@ -493,7 +477,7 @@ static void score_previous(STATE *s, double interval,
                 if(s->safety_n[sr]<0xFFFFFFFFu)s->safety_n[sr]++;
             }
             {
-                double residual=interval-s->pending_shadow_corrected;
+                double residual=interval-s->pending_shadow;
                 const double residual_alpha=0.20;
                 if(s->regime_residual_samples[sr]==0u) {
                     s->regime_residual_covariance[sr]=0.0;
@@ -615,8 +599,6 @@ static void score_holt_fast_and_calibration(STATE *s,double interval,
         for(i=0u;i<EXPERTS;i++)s->pending[i]=0.0;
     }
     s->pending_shadow=0.0;
-    s->pending_shadow_raw=0.0;
-    s->pending_shadow_corrected=0.0;
     s->pending_incumbent=0.0;
 }
 
@@ -681,7 +663,7 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
 {
     uint64_t delta, model_delta;
     int idle=0, change_point=0;
-    double holt,fast,incumbent,published,shadow=0.0,shadow_raw=0.0,shadow_corrected=0.0,paired_stderr=0.0;
+    double holt,fast,incumbent,published,shadow=0.0,paired_stderr=0.0;
     double candidates[EXPERTS],next[EXPERTS];
     uint32_t i,confidence,confidence_before_guard,paired_samples;
     uint64_t old_deadline=s->TxEligibleDeadlineUs;
@@ -741,8 +723,6 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
     if(idle) {
         for(i=2u;i<EXPERTS;i++)s->pending[i]=0.0;
         s->pending_shadow=0.0;
-        s->pending_shadow_raw=0.0;
-        s->pending_shadow_corrected=0.0;
     }
     if(delta<c->burst_threshold) {
         if(s->burst_count<c->burst_min)s->burst_count++;
@@ -843,18 +823,6 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
             s->safety_n[active_regime],
             s->paired_d_mean[active_regime],paired_stderr,paired_samples,
             c->l3_best_override ? 1 : 0);
-        shadow_raw=shadow;
-        shadow_corrected=WdnpGameBubbleL3ResidualCorrection(
-            shadow_raw,s->regime_residual_previous[active_regime],
-            s->regime_residual_covariance[active_regime],
-            s->regime_residual_variance[active_regime],
-            s->regime_residual_samples[active_regime],
-            c->min_interval,c->max_interval);
-        if(s->regime_shadow_compare_samples[active_regime]<32u ||
-           s->regime_corrected_shadow_mae[active_regime]<=
-               s->regime_raw_shadow_mae[active_regime]*0.99)
-            shadow=shadow_corrected;
-        if(!s->regime_using_incumbent[active_regime])published=shadow;
         if(c->l3_best_override) {
             double best=0.0;
             if(WdnpGameBubbleL3BestExpertOverride(candidates,s->expert_error,
@@ -873,14 +841,20 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
         s->using_incumbent=s->regime_using_incumbent[active_regime];
         s->better_streak=s->regime_better_streak[active_regime];
         s->worse_streak=s->regime_worse_streak[active_regime];
-        /* Correction is selected only after per-regime paired MAE proves
-         * at least a 1% gain over the raw shadow. */
+        if(shadow>0.0) {
+            double corrected=WdnpGameBubbleL3ResidualCorrection(
+                shadow,s->regime_residual_previous[active_regime],
+                s->regime_residual_covariance[active_regime],
+                s->regime_residual_variance[active_regime],
+                s->regime_residual_samples[active_regime],
+                c->min_interval,c->max_interval);
+            shadow=corrected;
+            if(!s->using_incumbent)published=corrected;
+        }
         if(was_using_incumbent && !s->using_incumbent)s->latch_promotions++;
         if(!was_using_incumbent && s->using_incumbent)s->latch_demotions++;
         for(i=0;i<EXPERTS;i++)s->pending[i]=next[i];
         s->pending_shadow=shadow;
-        s->pending_shadow_raw=shadow_raw;
-        s->pending_shadow_corrected=shadow_corrected;
         s->pending_incumbent=incumbent;
         s->pending_regime=s->regime;
     } else {
@@ -1019,10 +993,6 @@ static METRICS run_intervals(const char *name, const uint64_t *intervals,
         s.incumbent_mae_sum/(double)s.incumbent_mae_samples:0.0;
     m.shadow_mae=s.shadow_mae_samples?
         s.shadow_mae_sum/(double)s.shadow_mae_samples:0.0;
-    m.raw_shadow_mae=s.raw_shadow_mae_samples?
-        s.raw_shadow_mae_sum/(double)s.raw_shadow_mae_samples:0.0;
-    m.corrected_shadow_mae=s.corrected_shadow_mae_samples?
-        s.corrected_shadow_mae_sum/(double)s.corrected_shadow_mae_samples:0.0;
     if(s.shadow_packets) {
         m.shadow_coverage=100.0*(double)s.shadow_coverage/(double)s.shadow_packets;
         m.shadow_early_miss=100.0*(double)s.shadow_early_miss/(double)s.shadow_packets;
@@ -1319,9 +1289,6 @@ static int assert_frozen_l1_and_l3_safety(const char *config_path)
                     l1.early_miss, l3.early_miss, l1.late_miss, l3.late_miss);
                 failed = 1;
             }
-            printf("FROZEN-SHADOW %-5s %-18s raw=%9.2f corrected=%9.2f selected=%9.2f\\n",
-                   direction == 0u ? "OUT" : "IN", names[scenario],
-                   l3.raw_shadow_mae,l3.corrected_shadow_mae,l3.shadow_mae);
             printf("FROZEN-GUARD %-5s %-18s L1_MAE=%9.2f L3_MAE=%9.2f "
                    "L1_cov=%6.2f%% L3_cov=%6.2f%% L1_early=%6.2f%% "
                    "L3_early=%6.2f%% L1_late=%6.2f%% L3_late=%6.2f%%\n",
@@ -1381,7 +1348,6 @@ static int run_quality_assertions(const char *config_path)
     printf("QUALITY cycle-regime idle=[%.2f(%u),%.2f(%u),%.2f(%u),%.2f(%u)] burst=[%.2f(%u),%.2f(%u),%.2f(%u),%.2f(%u)]\\n",
         idle_l3.cycle_regime_mae[0],idle_l3.cycle_regime_samples[0],idle_l3.cycle_regime_mae[1],idle_l3.cycle_regime_samples[1],idle_l3.cycle_regime_mae[2],idle_l3.cycle_regime_samples[2],idle_l3.cycle_regime_mae[3],idle_l3.cycle_regime_samples[3],
         burst_l3.cycle_regime_mae[0],burst_l3.cycle_regime_samples[0],burst_l3.cycle_regime_mae[1],burst_l3.cycle_regime_samples[1],burst_l3.cycle_regime_mae[2],burst_l3.cycle_regime_samples[2],burst_l3.cycle_regime_mae[3],burst_l3.cycle_regime_samples[3]);
-    printf("QUALITY burst-shadow raw=%.2f corrected=%.2f selected=%.2f\\n",burst_l3.raw_shadow_mae,burst_l3.corrected_shadow_mae,burst_l3.shadow_mae);
     printf("QUALITY burst-regime0 experts Holt=%.2f(%u)/%llu Fast=%.2f(%u)/%llu Long=%.2f(%u)/%llu PLL=%.2f(%u)/%llu AR2=%.2f(%u)/%llu Cycle=%.2f(%u)/%llu Inc=%.2f(%u)/%llu\\n",
         burst_l3.regime_expert_mae[0][0],burst_l3.regime_expert_samples[0][0],(unsigned long long)burst_l3.best_expert_choice[0][0],
         burst_l3.regime_expert_mae[0][1],burst_l3.regime_expert_samples[0][1],(unsigned long long)burst_l3.best_expert_choice[0][1],
