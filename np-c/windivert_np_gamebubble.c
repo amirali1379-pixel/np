@@ -431,8 +431,6 @@ static VOID npgb_l3_reset(WDNP_GB_FLOW *f, BOOL outbound)
         f->TxL3ResidualCovariance=0.0;
         f->TxL3ResidualVariance=0.0;
         f->TxL3ResidualSamples=0u;
-        WdnpZero(f->TxL3BiasMeanUs,sizeof(f->TxL3BiasMeanUs));
-        WdnpZero(f->TxL3BiasSamples,sizeof(f->TxL3BiasSamples));
     } else {
         f->RxL3QuantileOffsetUs=0.0; f->RxL3QuantileSamples=0;
         f->RxL3LastFinalForecastUs=0.0; f->RxL3LastBaseForecastUs=0.0;
@@ -450,8 +448,6 @@ static VOID npgb_l3_reset(WDNP_GB_FLOW *f, BOOL outbound)
         f->RxL3ResidualCovariance=0.0;
         f->RxL3ResidualVariance=0.0;
         f->RxL3ResidualSamples=0u;
-        WdnpZero(f->RxL3BiasMeanUs,sizeof(f->RxL3BiasMeanUs));
-        WdnpZero(f->RxL3BiasSamples,sizeof(f->RxL3BiasSamples));
     }
 }
 
@@ -580,17 +576,6 @@ static VOID npgb_l3_score(WDNP_GB_FLOW *f, BOOL outbound,
         if(outbound)f->TxL3BetterStreak=f->TxL3WorseStreak=0u;
         else f->RxL3BetterStreak=f->RxL3WorseStreak=0u;
     }
-    /* Learn signed forecast bias in the regime where the forecast was made.
-     * Update after scoring, so the correction is strictly prequential. */
-    if(regime<4u && npgb_double_valid(base_forecast) && base_forecast>0.0) {
-        double residual=(double)actual_us-base_forecast;
-        double *mean=outbound?&f->TxL3BiasMeanUs[regime]:&f->RxL3BiasMeanUs[regime];
-        UINT32 *count=outbound?&f->TxL3BiasSamples[regime]:&f->RxL3BiasSamples[regime];
-        const double bias_alpha=0.15;
-        *mean=(*count==0u)?residual:(1.0-bias_alpha)*(*mean)+bias_alpha*residual;
-        if(!npgb_double_valid(*mean))*mean=0.0;
-        if(*count<0xFFFFFFFFu)(*count)++;
-    }
     /* Learn serial dependence in L3 shadow residuals only. A positive
      * covariance predicts persistence; a negative covariance predicts
      * reversal. The estimate is updated only after the forecast is scored. */
@@ -698,9 +683,6 @@ static double npgb_l3_predict(WDNP_GAMEBUBBLE *gb, WDNP_GB_FLOW *f,
      * shadow. It can be published only after the existing L3 promotion gate
      * has selected the blend; the incumbent fallback remains untouched. */
     if(npgb_double_valid(shadow) && shadow>0.0) {
-        double bias=(regime<4u)?(outbound?f->TxL3BiasMeanUs[regime]:f->RxL3BiasMeanUs[regime]):0.0;
-        UINT32 bias_n=(regime<4u)?(outbound?f->TxL3BiasSamples[regime]:f->RxL3BiasSamples[regime]):0u;
-        shadow=WdnpGameBubbleL3BiasCorrection(shadow,bias,bias_n,min_us,max_us);
         double corrected=WdnpGameBubbleL3ResidualCorrection(
             shadow,
             outbound?f->TxL3ResidualPreviousUs:f->RxL3ResidualPreviousUs,
