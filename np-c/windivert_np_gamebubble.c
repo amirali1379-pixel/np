@@ -808,8 +808,8 @@ static VOID npgb_l3_score(WDNP_GB_FLOW *f, BOOL outbound,
     /* Learn serial dependence in L3 shadow residuals only. A positive
      * covariance predicts persistence; a negative covariance predicts
      * reversal. The estimate is updated only after the forecast is scored. */
-    if(regime<4u && npgb_double_valid(base_forecast) && base_forecast>0.0) {
-        double residual=(double)actual_us-base_forecast;
+    if(regime<4u && npgb_double_valid(corrected_base_forecast) && corrected_base_forecast>0.0) {
+        double residual=(double)actual_us-corrected_base_forecast;
         double previous=outbound?f->TxL3RegimeResidualPreviousUs[regime]:
                                   f->RxL3RegimeResidualPreviousUs[regime];
         double covariance=outbound?f->TxL3RegimeResidualCovariance[regime]:
