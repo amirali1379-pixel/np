@@ -58,7 +58,7 @@ A Robbins–Monro online quantile estimator tracks residuals of the final Logic 
 - Logic 3's online expert state is stored separately for TX and RX inside each flow.
 - Legacy and Post predictor outputs remain the source of the candidate forecasts; Logic 3 only reads them.
 - Logic 3 does not call the existing adaptive selector, so it does not contaminate the selector's hysteresis/challenger state when the user later switches back to Logic 1.
-- Existing timestamp-rollback continuity, confidence/disagreement protection, idle/change-point handling and deadline publication remain in the existing Post scheduler path.
+- Existing timestamp-rollback continuity, configured confidence/disagreement protection, idle/change-point handling and deadline publication remain in the existing Post scheduler path. Logic 3 does not force the disagreement guard on when its existing configuration is disabled.
 - No TCP support, packet drop/skip, packet mutation, pacing, shaping, FEC, new queue, CPU-budget feature or global NP-module disable was added.
 - No new INI keys are required. Set the appropriate IN or OUT selector to 3.
 

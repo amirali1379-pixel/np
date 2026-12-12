@@ -136,7 +136,6 @@ typedef struct {
     double        TxL3RegimeErrorEwmaUs[4][7], RxL3RegimeErrorEwmaUs[4][7];
     UINT32        TxL3RegimeExpertSamples[4][7], RxL3RegimeExpertSamples[4][7];
     double        TxL3QuantileOffsetUs, RxL3QuantileOffsetUs;
-    double        TxL3LastBaseForecastUs, RxL3LastBaseForecastUs;
     double        TxL3LastFinalForecastUs, RxL3LastFinalForecastUs;
     double        TxL3FinalEarlyMissRateEwma, RxL3FinalEarlyMissRateEwma;
     double        TxL3FinalLateMissRateEwma, RxL3FinalLateMissRateEwma;
