@@ -62,7 +62,8 @@ points and Logic 3 MAE <= 1.02 * Logic 1 MAE.
 
 Optional offline capture replay:
 
-    .\tests\gamebubble_logic3_replay_test.exe --csv cs2_trace.csv --config np_config_cs2_low_latency.ini
+    $replayExe = Join-Path $env:TEMP "gamebubble-idle-reseed-tests\gamebubble_logic3_replay_test.exe"
+    & $replayExe --csv cs2_trace.csv --config np_config_cs2_low_latency.ini
 
 CSV is UTF-8 text with a header and one packet arrival per row:
 
