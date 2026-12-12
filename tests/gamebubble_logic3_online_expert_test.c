@@ -221,6 +221,27 @@ static void test_latch_requires_net_positive_regime_evidence(void)
     assert(using_incumbent==0);
 }
 
+static void test_regime_only_experts_can_learn_without_global_warmup(void)
+{
+    double c[7]={1000.0,2000.0,0.0,0.0,0.0,0.0,1500.0};
+    double e[7]={0.0,0.0,0.0,0.0,0.0,0.0,0.0};
+    double next[7]={0};
+    uint32_t n[7]={0u,0u,0u,0u,0u,0u,0u};
+    double re[4][7]={{0}}; uint32_t rn[4][7]={{0}};
+    double selected=0.0;
+    /* Regime-local evidence is valid evidence even before an expert has
+     * accumulated a cross-regime prior. Three paired outcomes are enough
+     * for blending, while best-expert override keeps its 16-sample gate. */
+    re[0][0]=10.0; re[0][1]=100.0;
+    rn[0][0]=rn[0][1]=3u;
+    assert(WdnpGameBubbleL3Blend(c,e,n,&re[0][0],&rn[0][0],
+        0u,100u,3000u,next,1500.0)<1500.0);
+    rn[0][0]=rn[0][1]=16u;
+    assert(WdnpGameBubbleL3BestExpertOverride(c,e,n,&re[0][0],&rn[0][0],
+        0u,100u,3000u,&selected)==1);
+    assert(selected==1000.0);
+}
+
 static void test_online_loss_changes_expert_weight(void)
 {
     double c[7]={1000,2000,0,0,0,0,1500};
