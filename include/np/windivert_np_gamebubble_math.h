@@ -867,10 +867,9 @@ static __inline double WdnpGameBubbleL3Blend(
         }
     }
     {
-        /* Keep the proven 70% cap in established regimes. A transition
-         * regime may give its well-trained fast expert up to 95% share. */
-        const double max_expert_share =
-            (regime==2u || minimum_loss<=1.0) ? 0.95 : 0.70;
+        /* A trained expert may dominate the blend, but never completely
+         * suppress the remaining independent evidence. */
+        const double max_expert_share = 0.95;
         if (largest_index < WDNP_GB_L3_EXPERT_COUNT &&
             largest_weight > max_expert_share) {
             excess = largest_weight - max_expert_share;
