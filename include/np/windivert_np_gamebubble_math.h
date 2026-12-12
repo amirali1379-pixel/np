@@ -948,23 +948,27 @@ static __inline int WdnpGameBubbleL3BestExpertOverride(
 }
 
 static __inline int WdnpGameBubbleL3ShouldPromoteBestExpert(
+    uint8_t regime,
     double blend_loss, double incumbent_loss,
     uint32_t blend_samples, uint32_t incumbent_samples,
     uint64_t shadow_better_packets, uint64_t shadow_worse_packets,
     double shadow_early, double incumbent_early,
     double shadow_late, double incumbent_late, uint32_t safety_samples)
 {
-    /* Relaxed promotion gate: require modest evidence, non-regressing MAE,
-     * and keep paired early/late miss growth within 0.5 percentage points. */
-    const double miss_tolerance=0.005;
+    /* Relax only Regime 2: other regimes retain the original conservative gate. */
+    const uint32_t min_samples = regime==2u ? 8u : 32u;
+    const uint64_t min_better = regime==2u ? 4u : 16u;
+    const double miss_tolerance = regime==2u ? 0.005 : 0.002;
+    const double loss_limit = regime==2u ? 1.0 : 0.95;
     if (!WdnpGameBubbleMathValid(blend_loss) || !WdnpGameBubbleMathValid(incumbent_loss) ||
         !WdnpGameBubbleMathValid(shadow_early) || !WdnpGameBubbleMathValid(incumbent_early) ||
         !WdnpGameBubbleMathValid(shadow_late) || !WdnpGameBubbleMathValid(incumbent_late) ||
-        blend_loss<0.0 || incumbent_loss<=0.0 || blend_samples<8u || incumbent_samples<8u ||
-        safety_samples<8u || shadow_better_packets<4u || shadow_better_packets<=shadow_worse_packets)
+        blend_loss<0.0 || incumbent_loss<=0.0 || blend_samples<min_samples ||
+        incumbent_samples<min_samples || safety_samples<min_samples ||
+        shadow_better_packets<min_better || shadow_better_packets<=shadow_worse_packets)
         return 0;
     if(shadow_early>incumbent_early+miss_tolerance || shadow_late>incumbent_late+miss_tolerance)return 0;
-    return blend_loss<=incumbent_loss;
+    return blend_loss<=incumbent_loss*loss_limit;
 }
 
 static __inline double WdnpGameBubbleL3SelectPrediction(
@@ -1000,7 +1004,7 @@ static __inline double WdnpGameBubbleL3SelectPrediction(
      * must remain within 0.2 percentage points. No regime is categorically blocked. */
     if (allow_best_expert_override)
         latch = WdnpGameBubbleL3ShouldPromoteBestExpert(
-            blend_loss,incumbent_loss,blend_samples,incumbent_samples,
+            regime,blend_loss,incumbent_loss,blend_samples,incumbent_samples,
             shadow_better_packets,shadow_worse_packets,
             shadow_early,incumbent_early,shadow_late,incumbent_late,safety_samples) ? 0 : 1;
     *using_incumbent = latch;
