@@ -1155,30 +1155,10 @@ static VOID npgb_calibration_update(double predicted_us, double actual_us,
                                      const NPGB_DIRECTION_CFG *dc,
                                      double *hit_rate_pct, UINT32 *samples)
 {
-    double tolerance_us, alpha, hit;
-    if (!dc || !dc->EnablePredictionCalibration || !hit_rate_pct || !samples ||
-        !npgb_double_valid(predicted_us) || !npgb_double_valid(actual_us) ||
-        predicted_us <= 0.0 || actual_us <= 0.0)
-        return;
-    tolerance_us = (double)dc->CalibrationToleranceFloorUs;
-    {
-        double relative_tolerance =
-            predicted_us * (double)dc->CalibrationTolerancePermille / 1000.0;
-        if (npgb_double_valid(relative_tolerance) &&
-            relative_tolerance > tolerance_us)
-            tolerance_us = relative_tolerance;
-    }
-    hit = (fabs(actual_us - predicted_us) <= tolerance_us) ? 100.0 : 0.0;
-    alpha = (double)dc->CalibrationEwmaAlphaPermille / 1000.0;
-    if (!npgb_double_valid(alpha) || alpha < 0.0) alpha = 0.0;
-    if (alpha > 1.5) alpha = 1.5;
-    if (*samples == 0 || !npgb_double_valid(*hit_rate_pct))
-        *hit_rate_pct = hit;
-    else
-        *hit_rate_pct = (1.0 - alpha) * (*hit_rate_pct) + alpha * hit;
-    if (*hit_rate_pct < 0.0) *hit_rate_pct = 0.0;
-    if (*hit_rate_pct > 100.0) *hit_rate_pct = 100.0;
-    if (*samples < 0xFFFFFFFFu) (*samples)++;
+    if (!dc || !dc->EnablePredictionCalibration) return;
+    WdnpGameBubbleCalibrationUpdate(predicted_us,actual_us,
+        dc->CalibrationToleranceFloorUs,dc->CalibrationTolerancePermille,
+        dc->CalibrationEwmaAlphaPermille,hit_rate_pct,samples);
 }
 
 /* Calibration is a conservative ceiling, never a confidence boost. During
@@ -2941,7 +2921,7 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
                                  long_weight * long_pred) / (denom + long_weight);
                         }
                     } else {
-                        p = (holt_weight * holt_p + fast_weight * fast_p) / denom;
+                        p = WdnpGameBubbleWeightedBlend(holt_p,fast_p,holt_weight,fast_weight);
                     }
                     if (do_pll &&
                         f->TxPllSamples >= gc->PhasePllMinSamples &&
@@ -2966,7 +2946,7 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
                             (base_weight + pll_weight);
                     }
                 } else
-                    p = ((fe / (he + fe)) * holt_p) + ((he / (he + fe)) * fast_p);
+                    p = WdnpGameBubbleWeightedBlend(holt_p,fast_p,1.0/he,1.0/fe);
             } else {
                 p = holt_p;
             }
@@ -3394,7 +3374,7 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
                                  long_weight * long_pred) / (denom + long_weight);
                         }
                     } else {
-                        p = (holt_weight * holt_p + fast_weight * fast_p) / denom;
+                        p = WdnpGameBubbleWeightedBlend(holt_p,fast_p,holt_weight,fast_weight);
                     }
                     if (do_pll &&
                         f->RxPllSamples >= gc->PhasePllMinSamples &&
@@ -3419,7 +3399,7 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
                             (base_weight + pll_weight);
                     }
                 } else
-                    p = ((fe / (he + fe)) * holt_p) + ((he / (he + fe)) * fast_p);
+                    p = WdnpGameBubbleWeightedBlend(holt_p,fast_p,1.0/he,1.0/fe);
             } else {
                 p = holt_p;
             }
@@ -3954,7 +3934,7 @@ static VOID WdnpGameBubbleOnPacketPre64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *cor
                                  long_weight * long_pred) / (denom + long_weight);
                         }
                     } else {
-                        p = (holt_weight * holt_p + fast_weight * fast_p) / denom;
+                        p = WdnpGameBubbleWeightedBlend(holt_p,fast_p,holt_weight,fast_weight);
                     }
                     if (do_pll &&
                         f->TxPllSamples >= gc->PhasePllMinSamples &&
@@ -3979,7 +3959,7 @@ static VOID WdnpGameBubbleOnPacketPre64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *cor
                             (base_weight + pll_weight);
                     }
                 } else
-                    p = ((fe / (he + fe)) * holt_p) + ((he / (he + fe)) * fast_p);
+                    p = WdnpGameBubbleWeightedBlend(holt_p,fast_p,1.0/he,1.0/fe);
             } else {
                 p = holt_p;
             }
@@ -4370,7 +4350,7 @@ static VOID WdnpGameBubbleOnPacketPre64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *cor
                                  long_weight * long_pred) / (denom + long_weight);
                         }
                     } else {
-                        p = (holt_weight * holt_p + fast_weight * fast_p) / denom;
+                        p = WdnpGameBubbleWeightedBlend(holt_p,fast_p,holt_weight,fast_weight);
                     }
                     if (do_pll &&
                         f->RxPllSamples >= gc->PhasePllMinSamples &&
@@ -4395,7 +4375,7 @@ static VOID WdnpGameBubbleOnPacketPre64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *cor
                             (base_weight + pll_weight);
                     }
                 } else
-                    p = ((fe / (he + fe)) * holt_p) + ((he / (he + fe)) * fast_p);
+                    p = WdnpGameBubbleWeightedBlend(holt_p,fast_p,1.0/he,1.0/fe);
             } else {
                 p = holt_p;
             }
