@@ -714,6 +714,56 @@ static __inline double WdnpGameBubbleL3Blend(
 /* Exact production final-prediction selector, separated from Win32 flow state.
  * It keeps the unshifted blend as the shadow candidate while the incumbent is
  * published, and is the function used by both production and offline replay. */
+static __inline int WdnpGameBubbleL3BestExpertOverride(
+    const double candidate[WDNP_GB_L3_EXPERT_COUNT],
+    const double error[WDNP_GB_L3_EXPERT_COUNT],
+    const uint32_t samples[WDNP_GB_L3_EXPERT_COUNT],
+    const double *regime_error, const uint32_t *regime_samples,
+    uint8_t regime, uint32_t min_us, uint32_t max_us,
+    double *selected)
+{
+    double best_loss = 1.7976931348623157e308;
+    double second_loss = 1.7976931348623157e308;
+    uint32_t best_index = WDNP_GB_L3_EXPERT_COUNT;
+    uint32_t trained = 0u, i;
+    if (!selected || regime != 3u) return 0;
+    for (i = 0u; i + 1u < WDNP_GB_L3_EXPERT_COUNT; ++i) {
+        double e = error[i];
+        uint32_t evidence = samples[i];
+        if (!WdnpGameBubbleMathValid(candidate[i]) ||
+            candidate[i] < (double)min_us || candidate[i] > (double)max_us)
+            continue;
+        if (regime_error && regime_samples &&
+            regime_samples[regime * WDNP_GB_L3_EXPERT_COUNT + i] >= 3u) {
+            uint32_t local_n =
+                regime_samples[regime * WDNP_GB_L3_EXPERT_COUNT + i];
+            double local_e =
+                regime_error[regime * WDNP_GB_L3_EXPERT_COUNT + i];
+            if (evidence >= 3u && WdnpGameBubbleMathValid(e) && e >= 1.0 &&
+                WdnpGameBubbleMathValid(local_e) && local_e >= 1.0) {
+                double local_weight = (double)local_n /
+                    ((double)local_n + 8.0);
+                e = local_weight * local_e + (1.0 - local_weight) * e;
+            } else e = local_e;
+            evidence = local_n;
+        }
+        if (evidence < 16u || !WdnpGameBubbleMathValid(e) || e < 1.0)
+            continue;
+        trained++;
+        if (e < best_loss) {
+            second_loss = best_loss;
+            best_loss = e;
+            best_index = i;
+        } else if (e < second_loss) second_loss = e;
+    }
+    /* Require two trained independent experts and a 25% loss gap. */
+    if (trained < 2u || best_index >= WDNP_GB_L3_EXPERT_COUNT ||
+        second_loss < best_loss * 1.25)
+        return 0;
+    *selected = candidate[best_index];
+    return 1;
+}
+
 static __inline double WdnpGameBubbleL3SelectPrediction(
     const double candidate[WDNP_GB_L3_EXPERT_COUNT],
     const double error[WDNP_GB_L3_EXPERT_COUNT],
@@ -725,13 +775,18 @@ static __inline double WdnpGameBubbleL3SelectPrediction(
     uint32_t blend_samples, uint32_t incumbent_samples,
     int *using_incumbent, const uint32_t *better_streak,
     const uint32_t *worse_streak, double *shadow_blend,
-    uint64_t shadow_better_packets, uint64_t shadow_worse_packets)
+    uint64_t shadow_better_packets, uint64_t shadow_worse_packets,
+    int allow_best_expert_override)
 {
-    double blend;
+    double blend, best_expert;
     int latch;
     if (!using_incumbent) return incumbent;
     blend = WdnpGameBubbleL3Blend(candidate,error,samples,regime_error,
         regime_samples,regime,min_us,max_us,next,incumbent);
+    if (allow_best_expert_override &&
+        WdnpGameBubbleL3BestExpertOverride(candidate,error,samples,
+            regime_error,regime_samples,regime,min_us,max_us,&best_expert))
+        blend = best_expert;
     if (shadow_blend) *shadow_blend = blend;
     latch = WdnpGameBubbleL3UpdateIncumbentLatch(blend_loss,incumbent_loss,
         blend_samples,incumbent_samples,*using_incumbent,
