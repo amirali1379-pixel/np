@@ -2835,7 +2835,7 @@ BOOL WinDivertNpConfigLoad(WDNP_CONFIG *out, const char *path)
                                        sizeof(validation_error))) {
         OutputDebugStringA("[NP CONFIG] ");
         OutputDebugStringA(validation_error);
-        OutputDebugStringA("\\n");
+        OutputDebugStringA("\n");
         SetLastError(ERROR_INVALID_DATA);
         return FALSE;
     }
