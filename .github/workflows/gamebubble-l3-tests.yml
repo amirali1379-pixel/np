@@ -9,6 +9,7 @@ on:
       - "np-c/windivert_np_config.c"
       - "np-c/windivert_np_config_validation.h"
       - "np_config.ini"
+      - "PacketConfig/np_config.ini"
       - "np_config_cs2_low_latency.ini"
       - "tests/**"
       - ".github/workflows/gamebubble-l3-tests.yml"
@@ -22,6 +23,7 @@ on:
       - "np-c/windivert_np_config.c"
       - "np-c/windivert_np_config_validation.h"
       - "np_config.ini"
+      - "PacketConfig/np_config.ini"
       - "np_config_cs2_low_latency.ini"
       - "tests/**"
       - ".github/workflows/gamebubble-l3-tests.yml"
@@ -47,13 +49,13 @@ jobs:
         run: gcc -std=c11 -O2 -Wall -Wextra -Werror -pedantic tests/gamebubble_logic3_replay_test.c -lm -o gamebubble_logic3_replay_test
       - name: Assert checked-in profile ranges and quality
         run: |
-          ./gamebubble_logic3_replay_test --config "$GITHUB_WORKSPACE/np_config.ini" --assert-outbound-range 1 1000 800
-          ./gamebubble_logic3_replay_test --config "$GITHUB_WORKSPACE/np_config.ini" --assert-inbound-range 1 1000 1000
-          ./gamebubble_logic3_replay_test --config "$GITHUB_WORKSPACE/np_config.ini" --assert-quality
+          ./gamebubble_logic3_replay_test --config "$GITHUB_WORKSPACE/PacketConfig/np_config.ini" --assert-outbound-range 1 1000 800
+          ./gamebubble_logic3_replay_test --config "$GITHUB_WORKSPACE/PacketConfig/np_config.ini" --assert-inbound-range 1 1000 1000
+          ./gamebubble_logic3_replay_test --config "$GITHUB_WORKSPACE/PacketConfig/np_config.ini" --assert-quality
           ./gamebubble_logic3_replay_test --config "$GITHUB_WORKSPACE/np_config_cs2_low_latency.ini" --assert-outbound-range 1 1000 800
       - name: Replay synthetic traces with both checked-in configs
         run: |
-          ./gamebubble_logic3_replay_test --config "$GITHUB_WORKSPACE/np_config.ini"
+          ./gamebubble_logic3_replay_test --config "$GITHUB_WORKSPACE/PacketConfig/np_config.ini"
           ./gamebubble_logic3_replay_test --config "$GITHUB_WORKSPACE/np_config_cs2_low_latency.ini"
       - name: Replay synthetic periodic CSV fixture (not real captures)
         run: |
