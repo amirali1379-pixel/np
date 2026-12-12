@@ -899,7 +899,24 @@ static double npgb_l3_predict(WDNP_GAMEBUBBLE *gb, WDNP_GB_FLOW *f,
      * be trained by the candidate whose publication it controls. */
     if(outbound) f->TxL3LastIncumbentForecastUs=incumbent;
     else f->RxL3LastIncumbentForecastUs=incumbent;
-    candidates[0]=holt; candidates[1]=fast; candidates[2]=long_pred;
+    candidates[0]=holt;
+    {
+        double prior_stable=outbound?f->TxL3RegimeMeanUs[0]:f->RxL3RegimeMeanUs[0];
+        double prior_gap=outbound?f->TxL3RegimeMeanUs[2]:f->RxL3RegimeMeanUs[2];
+        UINT32 stable_n=outbound?f->TxL3RegimeMeanSamples[0]:f->RxL3RegimeMeanSamples[0];
+        UINT32 gap_n=outbound?f->TxL3RegimeMeanSamples[2]:f->RxL3RegimeMeanSamples[2];
+        UINT32 age=outbound?f->TxL3RegimeAge:f->RxL3RegimeAge;
+        double last_interval=(double)(outbound?f->TxLastIntervalUs:f->RxLastIntervalUs);
+        /* After a long-gap transition returns to stable cadence, warm only
+         * the L3 Holt candidate from the first observed post-gap interval. */
+        if(regime==0u && age<=8u && stable_n>=8u && gap_n>0u &&
+           npgb_double_valid(prior_stable) && prior_stable>0.0 &&
+           npgb_double_valid(prior_gap) && prior_gap>prior_stable*4.0 &&
+           npgb_double_valid(last_interval) && last_interval>=(double)min_us &&
+           last_interval<=(double)max_us)
+            candidates[0]=last_interval;
+    }
+    candidates[1]=fast; candidates[2]=long_pred;
     candidates[3]=pll; candidates[4]=ar2; candidates[5]=markov;
     candidates[6]=incumbent;
     forecast=outbound?f->TxL3ForecastUs:f->RxL3ForecastUs;
