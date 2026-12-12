@@ -4495,7 +4495,7 @@ VOID WdnpGameBubbleOnPacket(WDNP_GAMEBUBBLE *gb, WDNP_CORE *core,
 #ifdef WDNP_GB_TRACE_ARRIVALS
     if (key && key->Protocol == WDNP_IPPROTO_UDP) {
         WdxControlLogAt(CC_LOG_TRACE,
-            "GB_TRACE,arrival_us=%llu,direction=%s,selector=%u\\n",
+            "GB_TRACE,arrival_us=%llu,direction=%s,selector=%u\n",
             (unsigned long long)now_us,dir==0?"tx":"rx",(unsigned)model_logic);
     }
 #endif
