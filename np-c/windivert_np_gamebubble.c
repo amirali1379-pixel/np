@@ -435,6 +435,7 @@ static VOID npgb_l3_reset(WDNP_GB_FLOW *f, BOOL outbound)
         f->TxL3ResidualVariance=0.0;
         f->TxL3ResidualSamples=0u;
         WdnpZero(f->TxL3Cycle,sizeof(f->TxL3Cycle));
+        WdnpZero(&f->TxL3CycleGlobal,sizeof(f->TxL3CycleGlobal));
         WdnpZero(f->TxL3RegimeMeanUs,sizeof(f->TxL3RegimeMeanUs));
         WdnpZero(f->TxL3RegimeMeanSamples,sizeof(f->TxL3RegimeMeanSamples));
         WdnpZero(f->TxL3RegimeShadowEarly,sizeof(f->TxL3RegimeShadowEarly));
@@ -464,6 +465,7 @@ static VOID npgb_l3_reset(WDNP_GB_FLOW *f, BOOL outbound)
         f->RxL3ResidualVariance=0.0;
         f->RxL3ResidualSamples=0u;
         WdnpZero(f->RxL3Cycle,sizeof(f->RxL3Cycle));
+        WdnpZero(&f->RxL3CycleGlobal,sizeof(f->RxL3CycleGlobal));
         WdnpZero(f->RxL3RegimeMeanUs,sizeof(f->RxL3RegimeMeanUs));
         WdnpZero(f->RxL3RegimeMeanSamples,sizeof(f->RxL3RegimeMeanSamples));
         WdnpZero(f->RxL3RegimeShadowEarly,sizeof(f->RxL3RegimeShadowEarly));
@@ -544,12 +546,17 @@ static UINT8 npgb_l3_regime(WDNP_GB_FLOW *f, BOOL outbound,
     {
         WDNP_GB_L3_CYCLE_STATE *cycle=outbound?f->TxL3Cycle:f->RxL3Cycle;
         UINT32 r;
+        WDNP_GB_L3_CYCLE_STATE *global=outbound?&f->TxL3CycleGlobal:&f->RxL3CycleGlobal;
         if(actual_us>(UINT64)dc->IdleResetMs*1000ULL) {
             for(r=0u;r<4u;r++)WdnpGameBubbleL3CycleBreak(&cycle[r]);
+            WdnpGameBubbleL3CycleBreak(global);
         } else if(actual_us>dc->PredictionMaxIntervalUs) {
             for(r=0u;r<4u;r++)WdnpGameBubbleL3CycleReset(&cycle[r]);
+            WdnpGameBubbleL3CycleReset(global);
         } else if(old_regime<4u) {
             WdnpGameBubbleL3CycleObserve(&cycle[old_regime],(double)actual_us,
+                dc->PredictionMinIntervalUs,dc->PredictionMaxIntervalUs);
+            WdnpGameBubbleL3CycleObserve(global,(double)actual_us,
                 dc->PredictionMinIntervalUs,dc->PredictionMaxIntervalUs);
         }
     }
@@ -570,14 +577,19 @@ static VOID npgb_l3_discard_pending(WDNP_GB_FLOW *f, BOOL outbound,
     else f->RxL3PendingRegime=0;
     if (observe_cycle && dc) {
         WDNP_GB_L3_CYCLE_STATE *cycle=outbound?f->TxL3Cycle:f->RxL3Cycle;
+        WDNP_GB_L3_CYCLE_STATE *global=outbound?&f->TxL3CycleGlobal:&f->RxL3CycleGlobal;
         UINT8 regime=outbound?f->TxL3Regime:f->RxL3Regime;
         UINT32 r;
         if (actual_us>(UINT64)dc->IdleResetMs*1000ULL) {
             for(r=0u;r<4u;r++)WdnpGameBubbleL3CycleBreak(&cycle[r]);
+            WdnpGameBubbleL3CycleBreak(global);
         } else if(actual_us>dc->PredictionMaxIntervalUs) {
             for(r=0u;r<4u;r++)WdnpGameBubbleL3CycleReset(&cycle[r]);
+            WdnpGameBubbleL3CycleReset(global);
         } else if(regime<4u) {
             WdnpGameBubbleL3CycleObserve(&cycle[regime],(double)actual_us,
+                dc->PredictionMinIntervalUs,dc->PredictionMaxIntervalUs);
+            WdnpGameBubbleL3CycleObserve(global,(double)actual_us,
                 dc->PredictionMinIntervalUs,dc->PredictionMaxIntervalUs);
         }
     }
@@ -752,7 +764,12 @@ static double npgb_l3_cycle_predict(const WDNP_GB_FLOW *f, BOOL outbound,
     const WDNP_GB_L3_CYCLE_STATE *cycle;
     if(!f || regime>=4u)return 0.0;
     cycle=outbound?f->TxL3Cycle:f->RxL3Cycle;
-    return WdnpGameBubbleL3CyclePredict(&cycle[regime],min_us,max_us);
+    {
+        double local=WdnpGameBubbleL3CyclePredict(&cycle[regime],min_us,max_us);
+        if(local>0.0)return local;
+    }
+    return WdnpGameBubbleL3CyclePredict(
+        outbound?&f->TxL3CycleGlobal:&f->RxL3CycleGlobal,min_us,max_us);
 }
 
 static double npgb_l3_predict(WDNP_GAMEBUBBLE *gb, WDNP_GB_FLOW *f,
