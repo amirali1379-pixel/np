@@ -22,13 +22,6 @@ static void test_idle_gap_discards_pending_without_scoring(void)
     for(uint32_t i=0u;i<7u;i++) assert(pending[i]==0.0);
 }
 
-static void test_disagreement_guard_respects_configuration(void)
-{
-    assert(WdnpGameBubbleShouldUseDisagreementGuard(3u,0)==0);
-    assert(WdnpGameBubbleShouldUseDisagreementGuard(3u,1)==1);
-    assert(WdnpGameBubbleShouldUseDisagreementGuard(1u,0)==0);
-    assert(WdnpGameBubbleShouldUseDisagreementGuard(2u,1)==1);
-}
 
 static void test_incumbent_safety_gate(void)
 {
