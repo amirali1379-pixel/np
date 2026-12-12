@@ -157,6 +157,10 @@ static int NpConfigValidateGameBubbleIni(const char *path,
             minimum = 0;
             maximum = 100;
             range = "0..100";
+        } else {
+            minimum = 0;
+            maximum = UINT32_MAX;
+            range = "0..4294967295";
         }
 
         if (value < minimum || value > maximum) {
