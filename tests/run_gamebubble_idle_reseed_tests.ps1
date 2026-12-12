@@ -51,7 +51,7 @@ try {
     # Exercise the real production entry point, not only the portable validator.
     $loaderSource = Join-Path $PSScriptRoot "gamebubble_production_loader_test.c"
     $loaderExe = Join-Path $buildDir "gamebubble_production_loader_test.exe"
-    & cl.exe /nologo /TC /Gy /D_CRT_SECURE_NO_WARNINGS "/I$repoRoot\np-c" "$repoRoot\np-c\\windivert_np_config.c" "$loaderSource" "/Fe$loaderExe" /link /OPT:REF
+    & cl.exe /nologo /TC /Gy /D_CRT_SECURE_NO_WARNINGS "/I$repoRoot\np-c" "$repoRoot\np-c\windivert_np_config.c" "$loaderSource" "/Fe$loaderExe" /link /OPT:REF
     if ($LASTEXITCODE -ne 0) {
         throw "Production config loader integration test compilation failed with exit code $LASTEXITCODE"
     }
@@ -105,7 +105,7 @@ try {
         if ($matches.Count -ne 1) {
             throw "Expected exactly one $key in $defaultConfig; found $($matches.Count)"
         }
-        $badText = [regex]::Replace($badText, $pattern, '\${1}1500$2')
+        $badText = [regex]::Replace($badText, $pattern, '${1}1500$2')
     }
     [System.IO.File]::WriteAllText($badConfig, $badText)
     $badOutput = & $replayExe --config $badConfig 2>&1
