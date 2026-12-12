@@ -383,7 +383,7 @@ static void score_previous(STATE *s, double interval,
         if(s->residual_samples<0xFFFFFFFFu)s->residual_samples++;
     }
     if(s->pending_shadow>0.0 && s->pending_incumbent>0.0 && selector==3 && !idle && s->pending_regime<4u) {
-        uint8_t sr=s->pending_regime;
+        uint32_t sr=s->pending_regime;
         double se=((double)interval+(double)c->spin_lead<s->pending_shadow)?1.0:0.0;
         double sl=((double)interval>s->pending_shadow+(double)c->miss_timeout)?1.0:0.0;
         double ie=((double)interval+(double)c->spin_lead<s->pending_incumbent)?1.0:0.0;
