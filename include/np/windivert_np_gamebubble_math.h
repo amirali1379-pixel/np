@@ -935,11 +935,35 @@ static __inline int WdnpGameBubbleL3BestExpertOverride(
             best_index = i;
         } else if (e < second_loss) second_loss = e;
     }
-    /* Require two trained independent experts and a real separation. A
-     * zero-MAE expert is valid; multiplicative gap tests otherwise collapse
-     * to 0<0 and silently reject the most accurate possible predictor. */
-    if (trained < 2u || best_index >= WDNP_GB_L3_EXPERT_COUNT)
+    /* Usually require two trained experts and a clear separation. If only
+     * one expert is ready, allow it only when it beats the regime-local
+     * incumbent by at least 25%; the independent paired-risk gate still
+     * controls publication. Candidate 6 is the incumbent, not a voter. */
+    if (best_index >= WDNP_GB_L3_EXPERT_COUNT)
         return 0;
+    if (trained < 2u) {
+        double incumbent_error=error[WDNP_GB_L3_EXPERT_COUNT-1u];
+        uint32_t incumbent_n=samples[WDNP_GB_L3_EXPERT_COUNT-1u];
+        if (regime_error && regime_samples &&
+            regime_samples[regime*WDNP_GB_L3_EXPERT_COUNT+
+                (WDNP_GB_L3_EXPERT_COUNT-1u)]>=3u) {
+            uint32_t local_n=regime_samples[regime*WDNP_GB_L3_EXPERT_COUNT+
+                (WDNP_GB_L3_EXPERT_COUNT-1u)];
+            double local_e=regime_error[regime*WDNP_GB_L3_EXPERT_COUNT+
+                (WDNP_GB_L3_EXPERT_COUNT-1u)];
+            if (incumbent_n>=3u && WdnpGameBubbleMathValid(incumbent_error) &&
+                incumbent_error>=0.0 && WdnpGameBubbleMathValid(local_e) &&
+                local_e>=0.0) {
+                double local_weight=(double)local_n/((double)local_n+8.0);
+                incumbent_error=local_weight*local_e+(1.0-local_weight)*incumbent_error;
+            } else incumbent_error=local_e;
+            incumbent_n=local_n;
+        }
+        if (trained!=1u || incumbent_n<16u ||
+            !WdnpGameBubbleMathValid(incumbent_error) || incumbent_error<=0.0 ||
+            best_loss>incumbent_error*0.75)
+            return 0;
+    }
     if (best_loss <= 1.0) {
         if (second_loss < best_loss + 5.0) return 0;
     } else if (second_loss < best_loss * 1.25) return 0;
