@@ -1184,6 +1184,85 @@ static void print_pair(const char *trace,METRICS a,METRICS b)
     }
 }
 
+static int assert_frozen_l1_and_l3_safety(const char *config_path)
+{
+    static const char *names[5] = {
+        "noisy", "idle-to-burst", "burst-entry-exit", "stable-jitter", "random-jitter"
+    };
+    /* Frozen from the passing 7483ab4 replay: MAE, coverage, early, late.
+     * IN/RX coverage and early values are intentionally distinct from OUT/TX. */
+    static const double frozen_l1[2][5][4] = {
+        {
+            {1485.56, 65.00, 33.72, 0.00},
+            {5796.14, 78.10,  0.00, 0.78},
+            { 403.66, 76.25,  3.81, 0.00},
+            {  73.82, 98.73,  0.00, 0.00},
+            {1246.75, 60.70, 38.03, 0.00}
+        },
+        {
+            {1485.56, 65.88, 32.84, 0.00},
+            {5796.14, 78.10,  0.00, 0.78},
+            { 403.66, 76.93,  3.13, 0.00},
+            {  73.82, 98.73,  0.00, 0.00},
+            {1246.75, 71.75, 26.98, 0.00}
+        }
+    };
+    uint64_t intervals[1024];
+    uint32_t direction, scenario, i;
+    int failed = 0;
+
+    for (direction = 0u; direction < 2u; ++direction) {
+        CONFIG cfg;
+        load_config(config_path, direction == 0u, &cfg);
+        for (scenario = 0u; scenario < 5u; ++scenario) {
+            METRICS l1, l3;
+            double actual_l1[4];
+            for (i = 0u; i < 1024u; ++i)
+                intervals[i] = synthetic_interval(names[scenario], i);
+            l1 = run_intervals(names[scenario], intervals, 1024u, 1, &cfg);
+            l3 = run_intervals(names[scenario], intervals, 1024u, 3, &cfg);
+            actual_l1[0] = l1.mae;
+            actual_l1[1] = l1.coverage;
+            actual_l1[2] = l1.early_miss;
+            actual_l1[3] = l1.late_miss;
+
+            if (fabs(actual_l1[0] - frozen_l1[direction][scenario][0]) > 0.01 ||
+                fabs(actual_l1[1] - frozen_l1[direction][scenario][1]) > 0.01 ||
+                fabs(actual_l1[2] - frozen_l1[direction][scenario][2]) > 0.01 ||
+                fabs(actual_l1[3] - frozen_l1[direction][scenario][3]) > 0.01) {
+                fprintf(stderr,
+                    "FROZEN L1 ASSERTION FAILED %s %s: MAE %.2f/%.2f cov %.2f/%.2f early %.2f/%.2f late %.2f/%.2f (actual/frozen)\n",
+                    direction == 0u ? "OUT/TX" : "IN/RX", names[scenario],
+                    actual_l1[0], frozen_l1[direction][scenario][0],
+                    actual_l1[1], frozen_l1[direction][scenario][1],
+                    actual_l1[2], frozen_l1[direction][scenario][2],
+                    actual_l1[3], frozen_l1[direction][scenario][3]);
+                failed = 1;
+            }
+            if (l3.mae > l1.mae * 1.001 ||
+                l3.early_miss > l1.early_miss + 0.2 ||
+                l3.late_miss > l1.late_miss + 0.2 ||
+                l3.coverage < l1.coverage - 0.5) {
+                fprintf(stderr,
+                    "L3 NONREGRESSION ASSERTION FAILED %s %s: L1/L3 MAE %.2f/%.2f cov %.2f/%.2f early %.2f/%.2f late %.2f/%.2f\n",
+                    direction == 0u ? "OUT/TX" : "IN/RX", names[scenario],
+                    l1.mae, l3.mae, l1.coverage, l3.coverage,
+                    l1.early_miss, l3.early_miss, l1.late_miss, l3.late_miss);
+                failed = 1;
+            }
+            printf("FROZEN-GUARD %-5s %-18s L1_MAE=%9.2f L3_MAE=%9.2f "
+                   "L1_cov=%6.2f%% L3_cov=%6.2f%% L1_early=%6.2f%% "
+                   "L3_early=%6.2f%% L1_late=%6.2f%% L3_late=%6.2f%%\n",
+                   direction == 0u ? "OUT" : "IN", names[scenario],
+                   l1.mae, l3.mae, l1.coverage, l3.coverage,
+                   l1.early_miss, l3.early_miss, l1.late_miss, l3.late_miss);
+        }
+    }
+    if (!failed)
+        printf("FROZEN L1 + L3 NONREGRESSION GUARD PASS: 5 scenarios x OUT/IN\n");
+    return failed ? 1 : 0;
+}
+
 static int run_quality_assertions(const char *config_path)
 {
     CONFIG cfg;
@@ -1192,6 +1271,8 @@ static int run_quality_assertions(const char *config_path)
     uint32_t i;
     int failed = 0;
 
+    if (assert_frozen_l1_and_l3_safety(config_path) != 0)
+        return 1;
     load_config(config_path, 1, &cfg);
     if (cfg.l3_robust_enabled) {
         fprintf(stderr, "QUALITY ASSERTION FAILED: legacy robust input filter must remain off for this quality profile\\n");
