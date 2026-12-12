@@ -473,13 +473,14 @@ static __inline double WdnpGameBubbleL3SelectPrediction(
     double next[WDNP_GB_L3_EXPERT_COUNT], double incumbent,
     double blend_loss, double incumbent_loss,
     uint32_t blend_samples, uint32_t incumbent_samples,
-    int *using_incumbent)
+    int *using_incumbent, double *shadow_blend)
 {
     double blend;
     int latch;
     if (!using_incumbent) return incumbent;
     blend = WdnpGameBubbleL3Blend(candidate,error,samples,regime_error,
         regime_samples,regime,min_us,max_us,next,incumbent);
+    if (shadow_blend) *shadow_blend = blend;
     latch = WdnpGameBubbleL3UpdateIncumbentLatch(blend_loss,incumbent_loss,
         blend_samples,incumbent_samples,*using_incumbent);
     *using_incumbent = latch;
