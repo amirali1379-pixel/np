@@ -117,6 +117,18 @@ static void test_logic3_starts_on_incumbent_until_blend_proves_better(void)
 }
 
 
+static void test_latch_requires_net_shadow_wins(void)
+{
+    uint32_t better=16u,worse=0u;
+    int using_incumbent=1;
+    /* A perfect-looking recent streak cannot promote when total paired
+     * evidence still contains more shadow losses than wins. */
+    assert(WdnpGameBubbleL3UpdateIncumbentLatch(
+        90.0,100.0,32u,32u,using_incumbent,&better,&worse,100u,120u)==1);
+    assert(WdnpGameBubbleL3UpdateIncumbentLatch(
+        90.0,100.0,32u,32u,using_incumbent,&better,&worse,140u,120u)==0);
+}
+
 static void test_l3_mixture_does_not_feed_back_incumbent(void)
 {
     double c[7]={1000,2000,0,0,0,0,3000};
@@ -360,6 +372,7 @@ int main(void)
     test_incumbent_fallback_latch_recovers_from_shadow_scoring();
     test_incumbent_fallback_stays_when_blend_remains_worse();
     test_logic3_starts_on_incumbent_until_blend_proves_better();
+    test_latch_requires_net_shadow_wins();
     test_l3_mixture_does_not_feed_back_incumbent();
     test_l3_latch_uses_cumulative_absolute_error();
     test_online_loss_changes_expert_weight();
