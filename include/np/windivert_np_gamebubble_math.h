@@ -963,15 +963,13 @@ static __inline int WdnpGameBubbleL3BestExpertOverride(
             best_index = i;
         } else if (e < second_loss) second_loss = e;
     }
-    /* Usually require two trained experts and a clear separation. If only
-     * one expert is ready, allow it only when it beats the regime-local
-     * incumbent by at least 25%; the independent paired-risk gate still
-     * controls publication. Candidate 6 is the incumbent, not a voter. */
-    if (best_index >= WDNP_GB_L3_EXPERT_COUNT)
-        return 0;
-    if (trained < 2u) {
+    /* Candidate 6 is the incumbent, not a voter. A clear 25% win over
+     * the regime-local incumbent is sufficient even if the second expert
+     * is close; the separate paired-risk gate still controls publication. */
+    {
         double incumbent_error=error[WDNP_GB_L3_EXPERT_COUNT-1u];
         uint32_t incumbent_n=samples[WDNP_GB_L3_EXPERT_COUNT-1u];
+        int strong_incumbent_win=0;
         if (regime_error && regime_samples &&
             regime_samples[regime*WDNP_GB_L3_EXPERT_COUNT+
                 (WDNP_GB_L3_EXPERT_COUNT-1u)]>=3u) {
@@ -987,14 +985,16 @@ static __inline int WdnpGameBubbleL3BestExpertOverride(
             } else incumbent_error=local_e;
             incumbent_n=local_n;
         }
-        if (trained!=1u || incumbent_n<16u ||
-            !WdnpGameBubbleMathValid(incumbent_error) || incumbent_error<=0.0 ||
-            best_loss>incumbent_error*0.75)
-            return 0;
+        strong_incumbent_win=incumbent_n>=16u &&
+            WdnpGameBubbleMathValid(incumbent_error) && incumbent_error>0.0 &&
+            best_loss<=incumbent_error*0.75;
+        if (trained<2u && !strong_incumbent_win) return 0;
+        if (!strong_incumbent_win) {
+            if (best_loss<=1.0) {
+                if (second_loss<best_loss+5.0) return 0;
+            } else if (second_loss<best_loss*1.25) return 0;
+        }
     }
-    if (best_loss <= 1.0) {
-        if (second_loss < best_loss + 5.0) return 0;
-    } else if (second_loss < best_loss * 1.25) return 0;
     *selected = candidate[best_index];
     return 1;
 }
