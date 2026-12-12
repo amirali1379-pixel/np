@@ -208,7 +208,6 @@ static __inline void WdnpGameBubbleL3UpdateQuantileOffset(
             return;
         }
     }
-    }
     target = 0.5 + 0.15 * (early_rate - late_rate);
     if (target < 0.35) target = 0.35;
     if (target > 0.65) target = 0.65;
