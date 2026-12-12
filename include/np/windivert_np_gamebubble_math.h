@@ -461,4 +461,29 @@ static __inline double WdnpGameBubbleL3Blend(
     return weighted;
 }
 
+/* Exact production final-prediction selector, separated from Win32 flow state.
+ * It keeps the unshifted blend as the shadow candidate while the incumbent is
+ * published, and is the function used by both production and offline replay. */
+static __inline double WdnpGameBubbleL3SelectPrediction(
+    const double candidate[WDNP_GB_L3_EXPERT_COUNT],
+    const double error[WDNP_GB_L3_EXPERT_COUNT],
+    const uint32_t samples[WDNP_GB_L3_EXPERT_COUNT],
+    const double *regime_error, const uint32_t *regime_samples,
+    uint8_t regime, uint32_t min_us, uint32_t max_us,
+    double next[WDNP_GB_L3_EXPERT_COUNT], double incumbent,
+    double blend_loss, double incumbent_loss,
+    uint32_t blend_samples, uint32_t incumbent_samples,
+    int *using_incumbent)
+{
+    double blend;
+    int latch;
+    if (!using_incumbent) return incumbent;
+    blend = WdnpGameBubbleL3Blend(candidate,error,samples,regime_error,
+        regime_samples,regime,min_us,max_us,next,incumbent);
+    latch = WdnpGameBubbleL3UpdateIncumbentLatch(blend_loss,incumbent_loss,
+        blend_samples,incumbent_samples,*using_incumbent);
+    *using_incumbent = latch;
+    return latch ? incumbent : blend;
+}
+
 #endif /* __WINDIVERT_NP_GAMEBUBBLE_MATH_H */
