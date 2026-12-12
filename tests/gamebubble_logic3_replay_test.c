@@ -456,7 +456,8 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
             &s->regime_n[0][0],s->regime,c->min_interval,c->max_interval,
             next,incumbent,s->final_loss,s->incumbent_loss,s->final_n,
             s->incumbent_n,&s->using_incumbent,&s->better_streak,
-            &s->worse_streak,&shadow);
+            &s->worse_streak,&shadow,s->shadow_better_packets,
+            s->shadow_worse_packets);
         if(was_using_incumbent && !s->using_incumbent)s->latch_promotions++;
         if(!was_using_incumbent && s->using_incumbent)s->latch_demotions++;
         for(i=0;i<EXPERTS;i++)s->pending[i]=next[i];
