@@ -389,7 +389,8 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
         s->TxNextArrivalUs=WdnpGameBubblePredictionDeadline(arrival,published);
         s->TxConfidencePct=confidence;
         s->TxEligibleDeadlineUs=(s->samples>=c->confidence_samples &&
-                     confidence!=0u && confidence>=min_confidence)?
+                     s->TxConfidencePct!=0u &&
+                     s->TxConfidencePct>=min_confidence)?
             s->TxNextArrivalUs:0u;
     }
     s->last_forecast_interval=published;
@@ -411,11 +412,13 @@ static METRICS run_intervals(const char *name, const uint64_t *intervals,
     memset(&s,0,sizeof(s));memset(&m,0,sizeof(m));m.name=name;
     s.using_incumbent=(selector==3)?1:0;
     for(i=0;i<n;i++) {
-        double prior=s.last_forecast_interval;
+        uint64_t prior_arrival=s.last_arrival;
+        uint64_t prior_next=s.TxNextArrivalUs;
         now+=intervals[i];
         replay_one(&s,now,selector,c,&m);
-        if(prior>0.0 && i>0u) {
-            mae_sum+=fabs((double)intervals[i]-prior);
+        if(prior_arrival>0u && prior_next>prior_arrival) {
+            double predicted_interval=(double)(prior_next-prior_arrival);
+            mae_sum+=fabs((double)intervals[i]-predicted_interval);
             mae_n++;
         }
     }
@@ -514,9 +517,12 @@ static METRICS run_timestamps(const char *name,const uint64_t *timestamps,
     memset(&s,0,sizeof(s));memset(&m,0,sizeof(m));m.name=name;
     s.using_incumbent=(selector==3)?1:0;
     for(i=0;i<n;i++) {
-        double prior=s.last_forecast_interval;
-        if(s.last_arrival && timestamps[i]>s.last_arrival && prior>0.0) {
-            mae_sum+=fabs((double)(timestamps[i]-s.last_arrival)-prior);
+        uint64_t prior_arrival=s.last_arrival;
+        uint64_t prior_next=s.TxNextArrivalUs;
+        if(prior_arrival && timestamps[i]>prior_arrival &&
+           prior_next>prior_arrival) {
+            double predicted_interval=(double)(prior_next-prior_arrival);
+            mae_sum+=fabs((double)(timestamps[i]-prior_arrival)-predicted_interval);
             mae_n++;
         }
         replay_one(&s,timestamps[i],selector,c,&m);
