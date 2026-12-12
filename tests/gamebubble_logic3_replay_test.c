@@ -64,7 +64,7 @@ typedef struct {
     uint32_t last_confidence;
     uint8_t regime;
     uint32_t regime_streak, burst_count, shift_up, shift_down;
-    WDNP_GB_L3_CYCLE_STATE cycle[4];
+    WDNP_GB_L3_CYCLE_STATE cycle[4],cycle_global;
     double regime_mean[4]; uint32_t regime_mean_n[4];
     uint32_t regime_transitions[4][4];
     uint32_t regime_transitions2[4][4][4]; uint32_t duration_transitions[4][5][4];
@@ -455,10 +455,14 @@ static void score_previous(STATE *s, double interval,
     if(selector==3) {
         if(interval>(double)c->idle_reset_ms*1000.0) {
             for(i=0u;i<4u;i++)WdnpGameBubbleL3CycleBreak(&s->cycle[i]);
+            WdnpGameBubbleL3CycleBreak(&s->cycle_global);
         } else if(interval>(double)c->max_interval) {
             for(i=0u;i<4u;i++)WdnpGameBubbleL3CycleReset(&s->cycle[i]);
-        } else if(s->regime<4u) {
-            WdnpGameBubbleL3CycleObserve(&s->cycle[s->regime],interval,
+            WdnpGameBubbleL3CycleReset(&s->cycle_global);
+        } else {
+            if(s->regime<4u)WdnpGameBubbleL3CycleObserve(&s->cycle[s->regime],interval,
+                c->min_interval,c->max_interval);
+            WdnpGameBubbleL3CycleObserve(&s->cycle_global,interval,
                 c->min_interval,c->max_interval);
         }
     }
@@ -496,7 +500,12 @@ static void score_holt_fast_and_calibration(STATE *s,double interval,
 static double replay_cycle_predict(const STATE *s,const CONFIG *c)
 {
     if(!s || s->regime>=4u)return 0.0;
-    return WdnpGameBubbleL3CyclePredict(&s->cycle[s->regime],
+    {
+        double local=WdnpGameBubbleL3CyclePredict(&s->cycle[s->regime],
+            c->min_interval,c->max_interval);
+        if(local>0.0)return local;
+    }
+    return WdnpGameBubbleL3CyclePredict(&s->cycle_global,
         c->min_interval,c->max_interval);
 }
 
