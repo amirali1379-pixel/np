@@ -36,6 +36,18 @@ try {
         throw "GameBubble idle-reseed tests failed with exit code $LASTEXITCODE"
     }
 
+    $configValidationSource = Join-Path $PSScriptRoot "gamebubble_config_validation_test.c"
+    $configValidationExe = Join-Path $buildDir "gamebubble_config_validation_test.exe"
+    $configValidationObj = Join-Path $buildDir "gamebubble_config_validation_test.obj"
+    & cl.exe /nologo /W4 /WX /TC "$configValidationSource" "/Fo$configValidationObj" "/Fe$configValidationExe"
+    if ($LASTEXITCODE -ne 0) {
+        throw "GameBubble config validation test compilation failed with exit code $LASTEXITCODE"
+    }
+    & $configValidationExe
+    if ($LASTEXITCODE -ne 0) {
+        throw "GameBubble config validation tests failed with exit code $LASTEXITCODE"
+    }
+
     $l3Source = Join-Path $PSScriptRoot "gamebubble_logic3_online_expert_test.c"
     $l3Exe = Join-Path $buildDir "gamebubble_logic3_online_expert_test.exe"
     $l3Obj = Join-Path $buildDir "gamebubble_logic3_online_expert_test.obj"
