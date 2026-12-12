@@ -475,6 +475,17 @@ static void test_l3_modular_cadence_predictor(void)
     assert(WdnpGameBubbleL3CyclePredict(&s,100u,200000u)==0.0);
     WdnpGameBubbleL3CycleObserve(&s,16000.0,100u,200000u);
     assert(WdnpGameBubbleL3CyclePredict(&s,100u,200000u)>0.0);
+    /* Irregular intervals must not be mistaken for a stable modular cadence. */
+    WdnpGameBubbleL3CycleReset(&s);
+    {
+        uint32_t random_state=0x12345678u;
+        for(i=0u;i<256u;i++) {
+            random_state=random_state*1664525u+1013904223u;
+            WdnpGameBubbleL3CycleObserve(&s,
+                13000.0+(double)(random_state%5001u),100u,200000u);
+        }
+    }
+    assert(WdnpGameBubbleL3CyclePredict(&s,100u,200000u)==0.0);
 }
 
 static void test_l3_residual_autocorrelation_correction(void)
