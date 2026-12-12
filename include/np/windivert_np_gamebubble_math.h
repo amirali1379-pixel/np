@@ -253,6 +253,38 @@ static __inline uint32_t WdnpGameBubbleConfidence(
     return (uint32_t)confidence;
 }
 
+static __inline int WdnpGameBubbleChangePoint(
+    double sample_us, double level_us, double variance_us2,
+    uint32_t minimum_samples, uint32_t relative_threshold_permille,
+    uint32_t sigma_multiplier_permille, uint32_t absolute_threshold_us,
+    uint32_t *up_count, uint32_t *down_count)
+{
+    double threshold,sigma,deviation;
+    if(!up_count||!down_count||!WdnpGameBubbleMathValid(sample_us)||
+       !WdnpGameBubbleMathValid(level_us)||!WdnpGameBubbleMathValid(variance_us2)||
+       sample_us<=0.0||level_us<=0.0||variance_us2<0.0||minimum_samples<3u)
+        return 0;
+    threshold=level_us*(double)relative_threshold_permille/1000.0;
+    sigma=sqrt(variance_us2);
+    if(WdnpGameBubbleMathValid(sigma)) {
+        double sigma_threshold=sigma*(double)sigma_multiplier_permille/1000.0;
+        if(sigma_threshold>threshold)threshold=sigma_threshold;
+    }
+    if(threshold<(double)absolute_threshold_us)
+        threshold=(double)absolute_threshold_us;
+    deviation=sample_us-level_us;
+    if(deviation>threshold) {
+        *down_count=0u;
+        if(*up_count<minimum_samples)(*up_count)++;
+    } else if(deviation < -threshold) {
+        *up_count=0u;
+        if(*down_count<minimum_samples)(*down_count)++;
+    } else {
+        *up_count=0u;*down_count=0u;
+    }
+    return *up_count>=minimum_samples || *down_count>=minimum_samples;
+}
+
 static __inline uint64_t WdnpGameBubblePredictionDeadline(
     uint64_t now_us, double interval_us)
 {
