@@ -66,6 +66,7 @@ typedef struct {
     uint32_t regime_streak, burst_count, shift_up, shift_down;
     double regime_mean[4]; uint32_t regime_mean_n[4];
     uint32_t regime_transitions[4][4];
+    uint32_t regime_transitions2[4][4][4]; uint8_t previous_regime;
     double residual_previous, residual_covariance, residual_variance;
     uint32_t residual_samples;
 } STATE;
@@ -415,8 +416,13 @@ static void score_previous(STATE *s, double interval,
             uint8_t previous=s->regime;
             uint8_t next=WdnpGameBubbleL3AdvanceRegime(s->regime,candidate,&s->regime_streak);
             double alpha=(next==1u || next==2u)?0.25:0.12;
-            if(previous<4u && next<4u && s->regime_transitions[previous][next]<0xFFFFFFFFu)
-                s->regime_transitions[previous][next]++;
+            if(previous<4u && next<4u) {
+                if(s->regime_transitions[previous][next]<0xFFFFFFFFu)
+                    s->regime_transitions[previous][next]++;
+                if(s->previous_regime<4u && s->regime_transitions2[s->previous_regime][previous][next]<0xFFFFFFFFu)
+                    s->regime_transitions2[s->previous_regime][previous][next]++;
+            }
+            s->previous_regime=previous;
             if(next<4u) {
                 s->regime_mean[next]=(s->regime_mean_n[next]==0u)?interval:
                     (1.0-alpha)*s->regime_mean[next]+alpha*interval;
@@ -462,7 +468,8 @@ static double replay_markov_predict(const STATE *s,const CONFIG *c)
     uint32_t j; uint64_t total=0u; double weighted=0.0,weight=0.0;
     if(s->regime>=4u)return 0.0;
     for(j=0u;j<4u;j++) {
-        uint32_t n=s->regime_transitions[s->regime][j];
+        uint32_t n=(s->previous_regime<4u)?s->regime_transitions2[s->previous_regime][s->regime][j]:0u;
+        if(n==0u)n=s->regime_transitions[s->regime][j];
         if(n==0u || s->regime_mean_n[j]<3u || s->regime_mean[j]<=0.0)continue;
         total+=n;weighted+=(double)n*s->regime_mean[j];weight+=(double)n;
     }
@@ -685,7 +692,7 @@ static METRICS run_intervals(const char *name, const uint64_t *intervals,
     uint64_t now=1000000u;
     double mae_sum=0.0;
     uint32_t mae_n=0u,i;
-    memset(&s,0,sizeof(s));memset(&m,0,sizeof(m));m.name=name;
+    memset(&s,0,sizeof(s));memset(&m,0,sizeof(m));s.previous_regime=0xFFu;m.name=name;
     s.using_incumbent=(selector==3)?1:0;
     for(i=0;i<n;i++) {
         uint64_t prior_arrival=s.last_arrival;
