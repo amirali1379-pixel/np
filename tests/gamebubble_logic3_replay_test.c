@@ -488,7 +488,7 @@ static void print_pair(const char *trace,METRICS a,METRICS b)
 {
     printf("%-20s L1_MAE=%9.2f L3_MAE=%9.2f L1_cov=%6.2f%% L3_cov=%6.2f%% "
            "L1_no_deadline=%6.2f%% L3_no_deadline=%6.2f%% "
-           "L3_early=%6.2f%% L3_late=%6.2f%% fallback=%llu "
+           "L3_early=%6.2f%% L3_late=%6.2f%% incumbent_packets=%llu "
            "loss=%.2f/%.2f samples=%u/%u incumbent_MAE=%.2f\n",
         trace,a.mae,b.mae,a.coverage,b.coverage,a.no_deadline,b.no_deadline,
         b.early_miss,b.late_miss,(unsigned long long)b.fallback_count,
