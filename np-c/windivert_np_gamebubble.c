@@ -629,7 +629,8 @@ static double npgb_l3_predict(WDNP_GAMEBUBBLE *gb, WDNP_GB_FLOW *f,
         outbound?f->TxL3IncumbentLossSamples:f->RxL3IncumbentLossSamples,
         &using_incumbent,better_streak,worse_streak,&shadow,
         outbound?f->TxL3RegimeShadowBetterPackets[regime]:f->RxL3RegimeShadowBetterPackets[regime],
-        outbound?f->TxL3RegimeShadowWorsePackets[regime]:f->RxL3RegimeShadowWorsePackets[regime]);
+        outbound?f->TxL3RegimeShadowWorsePackets[regime]:f->RxL3RegimeShadowWorsePackets[regime],
+        (gb && gb->Cfg && gb->Cfg->GameBubble.L3EnableBestExpertOverride) ? 1 : 0);
     /* Quantile offset is intentionally disabled: the published interval is
      * the unshifted production blend (or incumbent fallback). */
     if(!was_using_incumbent && using_incumbent && gb && udp) {
