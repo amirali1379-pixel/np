@@ -429,6 +429,26 @@ static void test_invalid_candidates_and_bounds(void)
     assert(next[0]==0.0);
 }
 
+static void test_l3_modular_cadence_predictor(void)
+{
+    WDNP_GB_L3_CYCLE_STATE s={0};
+    uint32_t i;
+    double predicted;
+    /* Stable modular cadence: 37us increments with a 301us wrap. */
+    for(i=0u;i<40u;i++) {
+        double actual=15475.0+(double)((i*37u)%301u);
+        WdnpGameBubbleL3CycleObserve(&s,actual,100u,200000u);
+    }
+    predicted=WdnpGameBubbleL3CyclePredict(&s,100u,200000u);
+    assert(predicted>0.0);
+    assert(fabs(predicted-(15475.0+(double)((40u*37u)%301u)))<0.01);
+    /* A single large regime jump is not learned as a cadence step. */
+    WdnpGameBubbleL3CycleObserve(&s,50000.0,100u,200000u);
+    assert(WdnpGameBubbleL3CyclePredict(&s,100u,200000u)==0.0);
+    WdnpGameBubbleL3CycleReset(&s);
+    assert(WdnpGameBubbleL3CyclePredict(&s,100u,200000u)==0.0);
+}
+
 static void test_l3_residual_autocorrelation_correction(void)
 {
     double base=1000.0;
@@ -478,6 +498,7 @@ int main(void)
     test_regime_loss_ewma();
     test_prequential_early_late_miss_rates();
     test_invalid_candidates_and_bounds();
+    test_l3_modular_cadence_predictor();
     test_l3_residual_autocorrelation_correction();
     puts("GameBubble Logic 3 online-expert tests: PASS");
     return 0;
