@@ -184,6 +184,7 @@ typedef struct {
     WDNP_GB_L3_CYCLE_STATE TxL3CycleGlobal, RxL3CycleGlobal;
     double        TxL3RegimeMeanUs[4], RxL3RegimeMeanUs[4];
     UINT32        TxL3RegimeMeanSamples[4], RxL3RegimeMeanSamples[4];
+    UINT32        TxL3IdleFastAdaptRemaining, RxL3IdleFastAdaptRemaining;
     double        TxL3RegimeShadowEarly[4], RxL3RegimeShadowEarly[4];
     double        TxL3RegimeShadowLate[4], RxL3RegimeShadowLate[4];
     double        TxL3RegimeIncumbentEarly[4], RxL3RegimeIncumbentEarly[4];
