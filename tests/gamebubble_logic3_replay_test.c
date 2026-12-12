@@ -640,6 +640,14 @@ static void print_pair(const char *trace,METRICS a,METRICS b)
         a.early_miss,a.late_miss,b.early_miss,b.late_miss,
         (unsigned long long)b.fallback_count,(unsigned long long)b.blend_published_count,b.final_loss,b.incumbent_loss,
         b.final_samples,b.incumbent_samples,b.incumbent_mae);
+    printf("  no-deadline reasons L1: confidence_samples=%llu prediction_error_samples=%llu low_confidence=%llu disagreement_guard=%llu interval_range=%llu idle_or_change_reset=%llu other=%llu\\n",
+        (unsigned long long)a.no_deadline_reason[NO_DL_CONFIDENCE_SAMPLES],
+        (unsigned long long)a.no_deadline_reason[NO_DL_PREDICTION_ERROR_SAMPLES],
+        (unsigned long long)a.no_deadline_reason[NO_DL_LOW_CONFIDENCE],
+        (unsigned long long)a.no_deadline_reason[NO_DL_DISAGREEMENT_GUARD],
+        (unsigned long long)a.no_deadline_reason[NO_DL_INTERVAL_RANGE],
+        (unsigned long long)a.no_deadline_reason[NO_DL_IDLE_RESET],
+        (unsigned long long)a.no_deadline_reason[NO_DL_OTHER]);
     printf("  no-deadline reasons L3: confidence_samples=%llu prediction_error_samples=%llu low_confidence=%llu disagreement_guard=%llu interval_range=%llu idle_or_change_reset=%llu other=%llu\\n",
         (unsigned long long)b.no_deadline_reason[NO_DL_CONFIDENCE_SAMPLES],
         (unsigned long long)b.no_deadline_reason[NO_DL_PREDICTION_ERROR_SAMPLES],
