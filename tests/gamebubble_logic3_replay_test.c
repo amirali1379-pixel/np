@@ -48,6 +48,9 @@ typedef struct {
     uint32_t final_n, incumbent_n;
     int using_incumbent;
     uint32_t better_streak, worse_streak;
+    uint32_t max_better_streak, max_worse_streak;
+    uint64_t shadow_better_packets, shadow_worse_packets, shadow_tie_packets;
+    uint64_t override_correct, override_wrong, latch_promotions, latch_demotions;
     uint64_t last_arrival, TxNextArrivalUs, TxEligibleDeadlineUs;
     uint32_t TxConfidencePct;
     uint32_t last_no_deadline_reason;
@@ -66,7 +69,10 @@ typedef struct {
     uint64_t no_deadline_reason[NO_DL_REASON_COUNT];
     double final_loss, incumbent_loss, incumbent_mae;
     uint32_t final_samples, incumbent_samples;
-    uint32_t better_streak, worse_streak; int using_incumbent;
+    uint32_t better_streak, worse_streak, max_better_streak, max_worse_streak;
+    uint64_t shadow_better_packets, shadow_worse_packets, shadow_tie_packets;
+    uint64_t override_correct, override_wrong, latch_promotions, latch_demotions;
+    int using_incumbent;
 } METRICS;
 
 static int iequals(const char *a,const char *b)
@@ -259,12 +265,21 @@ static void score_previous(STATE *s, double interval,
             double shadow_error=fabs(interval-s->pending_shadow);
             double incumbent_error=fabs(interval-s->pending_incumbent);
             if(incumbent_error>0.0) {
+                if(shadow_error < incumbent_error) s->shadow_better_packets++;
+                else if(shadow_error > incumbent_error) s->shadow_worse_packets++;
+                else s->shadow_tie_packets++;
                 if(shadow_error<=incumbent_error*0.97) {
                     if(s->better_streak<16u)s->better_streak++;
                 } else s->better_streak=0u;
                 if(shadow_error>=incumbent_error*1.03) {
                     if(s->worse_streak<16u)s->worse_streak++;
                 } else s->worse_streak=0u;
+                if(s->better_streak>s->max_better_streak)s->max_better_streak=s->better_streak;
+                if(s->worse_streak>s->max_worse_streak)s->max_worse_streak=s->worse_streak;
+                if(!s->using_incumbent) {
+                    if(shadow_error<incumbent_error)s->override_correct++;
+                    else if(shadow_error>incumbent_error)s->override_wrong++;
+                }
             } else s->better_streak=s->worse_streak=0u;
         } else s->better_streak=s->worse_streak=0u;
     }
@@ -415,6 +430,7 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
     incumbent=incumbent_forecast(s,c,holt,fast);
     published=incumbent;
     if(selector==3) {
+        int was_using_incumbent=s->using_incumbent;
         candidates[0]=holt;candidates[1]=fast;
         for(i=2;i<6;i++)candidates[i]=0.0;
         candidates[6]=incumbent;
@@ -424,6 +440,8 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
             next,incumbent,s->final_loss,s->incumbent_loss,s->final_n,
             s->incumbent_n,&s->using_incumbent,&s->better_streak,
             &s->worse_streak,&shadow);
+        if(was_using_incumbent && !s->using_incumbent)s->latch_promotions++;
+        if(!was_using_incumbent && s->using_incumbent)s->latch_demotions++;
         for(i=0;i<EXPERTS;i++)s->pending[i]=next[i];
         s->pending_shadow=shadow;
         s->pending_incumbent=incumbent;
@@ -518,6 +536,11 @@ static METRICS run_intervals(const char *name, const uint64_t *intervals,
     m.final_loss=s.final_loss;m.incumbent_loss=s.incumbent_loss;
     m.final_samples=s.final_n;m.incumbent_samples=s.incumbent_n;
     m.better_streak=s.better_streak;m.worse_streak=s.worse_streak;
+    m.max_better_streak=s.max_better_streak;m.max_worse_streak=s.max_worse_streak;
+    m.shadow_better_packets=s.shadow_better_packets;m.shadow_worse_packets=s.shadow_worse_packets;
+    m.shadow_tie_packets=s.shadow_tie_packets;m.override_correct=s.override_correct;
+    m.override_wrong=s.override_wrong;m.latch_promotions=s.latch_promotions;
+    m.latch_demotions=s.latch_demotions;
     m.using_incumbent=s.using_incumbent;
     m.incumbent_mae=s.incumbent_mae_samples?
         s.incumbent_mae_sum/(double)s.incumbent_mae_samples:0.0;
@@ -622,6 +645,13 @@ static METRICS run_timestamps(const char *name,const uint64_t *timestamps,
     }
     m.mae=mae_n?mae_sum/(double)mae_n:0.0;
     m.fallback_count=s.fallback_packets;
+    m.blend_published_count=s.blend_published_packets;
+    m.better_streak=s.better_streak;m.worse_streak=s.worse_streak;
+    m.max_better_streak=s.max_better_streak;m.max_worse_streak=s.max_worse_streak;
+    m.shadow_better_packets=s.shadow_better_packets;m.shadow_worse_packets=s.shadow_worse_packets;
+    m.shadow_tie_packets=s.shadow_tie_packets;m.override_correct=s.override_correct;
+    m.override_wrong=s.override_wrong;m.latch_promotions=s.latch_promotions;
+    m.latch_demotions=s.latch_demotions;m.using_incumbent=s.using_incumbent;
     m.final_loss=s.final_loss;m.incumbent_loss=s.incumbent_loss;
     m.final_samples=s.final_n;m.incumbent_samples=s.incumbent_n;
     m.incumbent_mae=s.incumbent_mae_samples?
@@ -640,11 +670,15 @@ static void print_pair(const char *trace,METRICS a,METRICS b)
     printf("%-20s L1_MAE=%9.2f L3_MAE=%9.2f L1_cov=%6.2f%% L3_cov=%6.2f%% "
            "L1_no_deadline=%6.2f%% L3_no_deadline=%6.2f%% "
            "L1_early=%6.2f%% L1_late=%6.2f%% L3_early=%6.2f%% L3_late=%6.2f%% "
-           "fallback_packets=%llu L3_own_blend_packets=%llu loss=%.2f/%.2f samples=%u/%u incumbent_MAE=%.2f better_streak=%u worse_streak=%u latch=%s\n",
+           "fallback_packets=%llu L3_own_blend_packets=%llu loss=%.2f/%.2f samples=%u/%u incumbent_MAE=%.2f streak=%u/%u max_streak=%u/%u shadow_cmp=%llu/%llu/%llu override_correct/wrong=%llu/%llu latch_up/down=%llu/%llu latch=%s\n",
         trace,a.mae,b.mae,a.coverage,b.coverage,a.no_deadline,b.no_deadline,
         a.early_miss,a.late_miss,b.early_miss,b.late_miss,
         (unsigned long long)b.fallback_count,(unsigned long long)b.blend_published_count,b.final_loss,b.incumbent_loss,
-        b.final_samples,b.incumbent_samples,b.incumbent_mae,b.better_streak,b.worse_streak,b.using_incumbent?"INCUMBENT":"BLEND");
+        b.final_samples,b.incumbent_samples,b.incumbent_mae,b.better_streak,b.worse_streak,
+        b.max_better_streak,b.max_worse_streak,(unsigned long long)b.shadow_better_packets,
+        (unsigned long long)b.shadow_worse_packets,(unsigned long long)b.shadow_tie_packets,
+        (unsigned long long)b.override_correct,(unsigned long long)b.override_wrong,
+        (unsigned long long)b.latch_promotions,(unsigned long long)b.latch_demotions,b.using_incumbent?"INCUMBENT":"BLEND");
     printf("  no-deadline reasons L1: confidence_samples=%llu prediction_error_min_samples=%llu confidence_error_samples=%llu low_confidence=%llu disagreement_guard=%llu interval_range=%llu idle_or_change_reset=%llu other=%llu\n",
         (unsigned long long)a.no_deadline_reason[NO_DL_CONFIDENCE_SAMPLES],
         (unsigned long long)a.no_deadline_reason[NO_DL_PREDICTION_ERROR_MIN],
@@ -665,6 +699,8 @@ static void print_pair(const char *trace,METRICS a,METRICS b)
         (unsigned long long)b.no_deadline_reason[NO_DL_OTHER]);
     fflush(stdout);
     assert(b.coverage+0.5>=a.coverage);
+    assert(b.early_miss<=a.early_miss+0.2);
+    assert(b.late_miss<=a.late_miss+0.2);
     assert(b.mae<=1.02*a.mae || (a.mae==0.0 && b.mae==0.0));
 }
 
