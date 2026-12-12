@@ -35,6 +35,8 @@ jobs:
         run: gcc -std=c11 -O2 -Wall -Wextra -Werror -pedantic tests/gamebubble_logic3_replay_test.c -lm -o gamebubble_logic3_replay_test
       - name: Replay synthetic traces with both checked-in configs
         run: ./gamebubble_logic3_replay_test
+      - name: Replay CSV fixture with CS2 low-latency config
+        run: ./gamebubble_logic3_replay_test --csv tests/gamebubble_trace_sample.csv --config np_config_cs2_low_latency.ini
 
   msvc-regressions:
     name: GameBubble regressions (MSVC)
