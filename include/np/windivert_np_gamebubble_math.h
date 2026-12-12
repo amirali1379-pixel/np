@@ -824,4 +824,38 @@ static __inline double WdnpGameBubbleL3SelectPrediction(
     return latch ? incumbent : blend;
 }
 
+
+/* Online AR(1) correction for the residual sequence of the L3 shadow
+ * forecast. The coefficient is estimated prequentially from consecutive
+ * forecast residuals; shrinkage and hard bounds prevent sparse/noisy samples
+ * from producing an unbounded correction. */
+static __inline double WdnpGameBubbleL3ResidualCorrection(
+    double base, double previous_residual, double covariance,
+    double previous_variance, uint32_t samples,
+    uint32_t min_us, uint32_t max_us)
+{
+    double rho, confidence, correction, limit, result;
+    if (!WdnpGameBubbleMathValid(base) || base <= 0.0 ||
+        !WdnpGameBubbleMathValid(previous_residual) ||
+        !WdnpGameBubbleMathValid(covariance) ||
+        !WdnpGameBubbleMathValid(previous_variance) ||
+        samples < 12u || previous_variance <= 1.0)
+        return base;
+    rho = covariance / previous_variance;
+    if (!WdnpGameBubbleMathValid(rho)) return base;
+    if (rho > 0.75) rho = 0.75;
+    if (rho < -0.75) rho = -0.75;
+    confidence = (double)samples / ((double)samples + 12.0);
+    correction = rho * confidence * previous_residual;
+    limit = base * 0.25;
+    if (correction > limit) correction = limit;
+    if (correction < -limit) correction = -limit;
+    result = base + correction;
+    if (min_us == 0u) min_us = 1u;
+    if (max_us < min_us) max_us = min_us;
+    if (result < (double)min_us) result = (double)min_us;
+    if (result > (double)max_us) result = (double)max_us;
+    return result;
+}
+
 #endif /* __WINDIVERT_NP_GAMEBUBBLE_MATH_H */
