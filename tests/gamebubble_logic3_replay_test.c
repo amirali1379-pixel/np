@@ -1381,6 +1381,14 @@ static int run_quality_assertions(const char *config_path)
         idle_l3.regime_expert_mae[0][4],idle_l3.regime_expert_samples[0][4],(unsigned long long)idle_l3.best_expert_choice[0][4],
         idle_l3.regime_expert_mae[0][5],idle_l3.regime_expert_samples[0][5],(unsigned long long)idle_l3.best_expert_choice[0][5],
         idle_l3.regime_expert_mae[0][6],idle_l3.regime_expert_samples[0][6],(unsigned long long)idle_l3.best_expert_choice[0][6]);
+    printf("QUALITY idle-regime2 experts Holt=%.2f(%u)/%llu Fast=%.2f(%u)/%llu Long=%.2f(%u)/%llu PLL=%.2f(%u)/%llu AR2=%.2f(%u)/%llu Cycle=%.2f(%u)/%llu Inc=%.2f(%u)/%llu\\n",
+        idle_l3.regime_expert_mae[2][0],idle_l3.regime_expert_samples[2][0],(unsigned long long)idle_l3.best_expert_choice[2][0],
+        idle_l3.regime_expert_mae[2][1],idle_l3.regime_expert_samples[2][1],(unsigned long long)idle_l3.best_expert_choice[2][1],
+        idle_l3.regime_expert_mae[2][2],idle_l3.regime_expert_samples[2][2],(unsigned long long)idle_l3.best_expert_choice[2][2],
+        idle_l3.regime_expert_mae[2][3],idle_l3.regime_expert_samples[2][3],(unsigned long long)idle_l3.best_expert_choice[2][3],
+        idle_l3.regime_expert_mae[2][4],idle_l3.regime_expert_samples[2][4],(unsigned long long)idle_l3.best_expert_choice[2][4],
+        idle_l3.regime_expert_mae[2][5],idle_l3.regime_expert_samples[2][5],(unsigned long long)idle_l3.best_expert_choice[2][5],
+        idle_l3.regime_expert_mae[2][6],idle_l3.regime_expert_samples[2][6],(unsigned long long)idle_l3.best_expert_choice[2][6]);
     printf("QUALITY burst-regime0 experts Holt=%.2f(%u)/%llu Fast=%.2f(%u)/%llu Long=%.2f(%u)/%llu PLL=%.2f(%u)/%llu AR2=%.2f(%u)/%llu Cycle=%.2f(%u)/%llu Inc=%.2f(%u)/%llu\\n",
         burst_l3.regime_expert_mae[0][0],burst_l3.regime_expert_samples[0][0],(unsigned long long)burst_l3.best_expert_choice[0][0],
         burst_l3.regime_expert_mae[0][1],burst_l3.regime_expert_samples[0][1],(unsigned long long)burst_l3.best_expert_choice[0][1],
