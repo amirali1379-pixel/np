@@ -953,19 +953,22 @@ static __inline int WdnpGameBubbleL3ShouldPromoteBestExpert(
     uint32_t blend_samples, uint32_t incumbent_samples,
     uint64_t shadow_better_packets, uint64_t shadow_worse_packets,
     double shadow_early, double incumbent_early,
-    double shadow_late, double incumbent_late, uint32_t safety_samples)
+    double shadow_late, double incumbent_late, uint32_t safety_samples,
+    double paired_mean, double paired_stderr, uint32_t paired_samples)
 {
-    /* Relax only Regime 2: other regimes retain the original conservative gate. */
     const uint32_t min_samples = regime==2u ? 8u : 32u;
-    const uint64_t min_better = regime==2u ? 4u : 16u;
     const double miss_tolerance = regime==2u ? 0.005 : 0.002;
-    const double loss_limit = regime==2u ? 1.0 : 0.95;
+    const double loss_limit = 0.90;
+    (void)shadow_better_packets;
+    (void)shadow_worse_packets;
     if (!WdnpGameBubbleMathValid(blend_loss) || !WdnpGameBubbleMathValid(incumbent_loss) ||
         !WdnpGameBubbleMathValid(shadow_early) || !WdnpGameBubbleMathValid(incumbent_early) ||
         !WdnpGameBubbleMathValid(shadow_late) || !WdnpGameBubbleMathValid(incumbent_late) ||
         blend_loss<0.0 || incumbent_loss<=0.0 || blend_samples<min_samples ||
         incumbent_samples<min_samples || safety_samples<min_samples ||
-        shadow_better_packets<min_better || shadow_better_packets<=shadow_worse_packets)
+        paired_samples<min_samples || !WdnpGameBubbleMathValid(paired_mean) ||
+        !WdnpGameBubbleMathValid(paired_stderr) || paired_stderr<0.0 ||
+        paired_mean<=1.25*paired_stderr)
         return 0;
     if(shadow_early>incumbent_early+miss_tolerance || shadow_late>incumbent_late+miss_tolerance)return 0;
     return blend_loss<=incumbent_loss*loss_limit;
@@ -985,6 +988,7 @@ static __inline double WdnpGameBubbleL3SelectPrediction(
     uint64_t shadow_better_packets, uint64_t shadow_worse_packets,
     double shadow_early, double incumbent_early,
     double shadow_late, double incumbent_late, uint32_t safety_samples,
+    double paired_mean, double paired_stderr, uint32_t paired_samples,
     int allow_best_expert_override)
 {
     double blend, best_expert;
@@ -1006,7 +1010,8 @@ static __inline double WdnpGameBubbleL3SelectPrediction(
         latch = WdnpGameBubbleL3ShouldPromoteBestExpert(
             regime,blend_loss,incumbent_loss,blend_samples,incumbent_samples,
             shadow_better_packets,shadow_worse_packets,
-            shadow_early,incumbent_early,shadow_late,incumbent_late,safety_samples) ? 0 : 1;
+            shadow_early,incumbent_early,shadow_late,incumbent_late,safety_samples,
+            paired_mean,paired_stderr,paired_samples) ? 0 : 1;
     *using_incumbent = latch;
     return latch ? incumbent : blend;
 }
