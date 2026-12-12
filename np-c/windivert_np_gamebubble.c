@@ -969,6 +969,9 @@ static double npgb_l3_predict(WDNP_GAMEBUBBLE *gb, WDNP_GB_FLOW *f,
             outbound?f->TxL3RegimeResidualVariance[regime]:f->RxL3RegimeResidualVariance[regime],
             outbound?f->TxL3RegimeResidualSamples[regime]:f->RxL3RegimeResidualSamples[regime],
             min_us,max_us);
+        /* Do not let a residual estimate move the L3 forecast by more
+         * than 1% of its base interval without stronger evidence. */
+        if(fabs(corrected-shadow)>fabs(shadow)*0.01) corrected=shadow;
         shadow=corrected;
         if(!using_incumbent)result=corrected;
     }
