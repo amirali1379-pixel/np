@@ -77,11 +77,15 @@ typedef struct {
     double shadow_early[4],shadow_late[4],incumbent_early[4],incumbent_late[4];
     uint32_t safety_n[4];
     uint64_t best_override_count,cycle_best_override_count;
+    uint64_t gate_checks[4], gate_pass[4], gate_was_incumbent[4], gate_was_blend[4];
+    uint64_t gate_reject[4][9];
     double residual_previous, residual_covariance, residual_variance;
     uint32_t residual_samples;
     double regime_residual_previous[4], regime_residual_covariance[4];
     double regime_residual_variance[4];
     uint32_t regime_residual_samples[4];
+    uint64_t gate_checks[4], gate_pass[4], gate_was_incumbent[4], gate_was_blend[4];
+    uint64_t gate_reject[4][9];
     double ar2_prev1, ar2_prev2, ar2_xx11, ar2_xx22, ar2_xx12;
     double ar2_xy1, ar2_xy2, ar2_prediction, ar2_error;
     uint32_t ar2_samples, ar2_error_samples;
@@ -594,6 +598,39 @@ static double replay_cycle_predict(const STATE *s,const CONFIG *c)
     }
 }
 
+/* Diagnostic-only mirror of the production best-expert promotion gate.
+ * Each rejection counter is independent (not first-failure-only), and this
+ * function never changes the prediction or any gate input. */
+static void replay_count_promotion_gate(STATE *s, const CONFIG *c,
+                                        uint32_t r, int was_incumbent)
+{
+    int invalid, fail[9], any=0;
+    if(!s || !c || r>=4u || !c->l3_best_override)return;
+    invalid=!WdnpGameBubbleMathValid(s->regime_final_loss[r]) ||
+        !WdnpGameBubbleMathValid(s->regime_incumbent_loss[r]) ||
+        !WdnpGameBubbleMathValid(s->shadow_early[r]) ||
+        !WdnpGameBubbleMathValid(s->incumbent_early[r]) ||
+        !WdnpGameBubbleMathValid(s->shadow_late[r]) ||
+        !WdnpGameBubbleMathValid(s->incumbent_late[r]) ||
+        s->regime_final_loss[r]<0.0 || s->regime_incumbent_loss[r]<=0.0;
+    fail[0]=invalid;
+    fail[1]=s->regime_final_n[r]<32u;
+    fail[2]=s->regime_incumbent_n[r]<32u;
+    fail[3]=s->safety_n[r]<32u;
+    fail[4]=s->regime_shadow_better[r]<16u;
+    fail[5]=s->regime_shadow_better[r]<=s->regime_shadow_worse[r];
+    fail[6]=!invalid && s->shadow_early[r]>s->incumbent_early[r]+0.002;
+    fail[7]=!invalid && s->shadow_late[r]>s->incumbent_late[r]+0.002;
+    fail[8]=!invalid && s->regime_final_loss[r]>s->regime_incumbent_loss[r]*0.95;
+    s->gate_checks[r]++;
+    if(was_incumbent)s->gate_was_incumbent[r]++;
+    else s->gate_was_blend[r]++;
+    for(int i=0;i<9;i++) {
+        if(fail[i]) { s->gate_reject[r][i]++; any=1; }
+    }
+    if(!any)s->gate_pass[r]++;
+}
+
 static double replay_one(STATE *s, uint64_t arrival, int selector,
                          const CONFIG *c, METRICS *m)
 {
@@ -717,6 +754,7 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
         uint32_t active_regime=s->regime<4u?s->regime:0u;
         int was_using_incumbent=s->regime_using_incumbent[active_regime];
         s->using_incumbent=was_using_incumbent;
+        replay_count_promotion_gate(s,c,active_regime,was_using_incumbent);
         candidates[0]=holt;candidates[1]=fast;
         for(i=2;i<6;i++)candidates[i]=0.0;
         if(c->l3_long_enabled && s->regime==3u)candidates[2]=s->long_level;
@@ -866,6 +904,11 @@ static METRICS run_intervals(const char *name, const uint64_t *intervals,
     m.latch_demotions=s.latch_demotions;
     m.using_incumbent=s.using_incumbent;
     m.best_override_count=s.best_override_count;m.cycle_best_override_count=s.cycle_best_override_count;
+    memcpy(m.gate_checks,s.gate_checks,sizeof(m.gate_checks));
+    memcpy(m.gate_pass,s.gate_pass,sizeof(m.gate_pass));
+    memcpy(m.gate_was_incumbent,s.gate_was_incumbent,sizeof(m.gate_was_incumbent));
+    memcpy(m.gate_was_blend,s.gate_was_blend,sizeof(m.gate_was_blend));
+    memcpy(m.gate_reject,s.gate_reject,sizeof(m.gate_reject));
     for(i=0u;i<4u;i++){m.cycle_obs[i]=s.cycle[i].observations;m.cycle_pos[i]=s.cycle[i].positive_samples;m.cycle_neg[i]=s.cycle[i].negative_samples;m.cycle_regime_mae[i]=s.regime_n[i][5]?s.regime_error[i][5]:0.0;m.cycle_regime_samples[i]=s.regime_n[i][5];}
     for(i=0u;i<EXPERTS;i++) {
         m.expert_mae[i]=s.expert_n[i]?s.expert_error[i]:0.0;
@@ -1006,6 +1049,29 @@ static METRICS run_timestamps(const char *name,const uint64_t *timestamps,
 }
 
 static int safety_failed;
+
+static void print_promotion_gate(const char *trace, const char *direction,
+                                  const METRICS *m)
+{
+    static const char *names[9]={
+        "invalid","blend_samples<32","incumbent_samples<32",
+        "safety_samples<32","better_packets<16","better<=worse",
+        "early_risk","late_risk","blend_MAE>incumbent*0.95"
+    };
+    uint32_t r,i;
+    if(!m)return;
+    for(r=0u;r<4u;r++) {
+        if(!m->gate_checks[r])continue;
+        printf("GATE %-18s %-5s regime=%u checks=%llu pass=%llu incumbent_calls=%llu blend_calls=%llu",
+            trace,direction,r,(unsigned long long)m->gate_checks[r],
+            (unsigned long long)m->gate_pass[r],
+            (unsigned long long)m->gate_was_incumbent[r],
+            (unsigned long long)m->gate_was_blend[r]);
+        for(i=0u;i<9u;i++)
+            printf(" %s=%llu",names[i],(unsigned long long)m->gate_reject[r][i]);
+        printf("\\n");
+    }
+}
 
 static void print_pair(const char *trace,METRICS a,METRICS b)
 {
@@ -1200,6 +1266,7 @@ static int run_config(const char *config_path,const char *csv_path, int csv_is_s
                     METRICS a=run_intervals(names[i],intervals,1024,1,&cfg);
                     METRICS b=run_intervals(names[i],intervals,1024,3,&cfg);
                     print_pair(names[i],a,b);
+                    print_promotion_gate(names[i],dir,&b);
                 }
             }
         }
