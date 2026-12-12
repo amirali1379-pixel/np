@@ -1128,6 +1128,10 @@ static void print_promotion_gate(const char *trace, const char *direction,
             printf(" %s=%llu",names[i],(unsigned long long)m->gate_reject[r][i]);
         printf("\\n");
     }
+    printf("RESET_ADAPT %-18s %-5s warmstart_used=%llu seed_samples=%u fast_adapt_samples=%llu\\n",
+        trace,direction,(unsigned long long)m->idle_warm_start_used,
+        m->idle_warm_start_last_seed_samples,
+        (unsigned long long)m->idle_fast_adapt_used);
 }
 
 static void print_pair(const char *trace,METRICS a,METRICS b)
