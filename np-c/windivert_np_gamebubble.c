@@ -2941,6 +2941,10 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
                 return;
             }
             f->TxBurstCount = 0;
+            if (model_logic == 3u && gc->L3EnableIdleFastAdapt)
+                f->TxL3IdleFastAdaptRemaining = gc->ConfidenceMinSamples;
+            else
+                f->TxL3IdleFastAdaptRemaining = 0u;
             if (model_logic == 3u && gc->L3EnableIdleWarmStart &&
                 idle_warm_samples >= gc->L3IdleWarmStartMinSamples &&
                 npgb_double_valid(idle_warm_seed) &&
@@ -3157,7 +3161,14 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
             if (f->TxFastErrSamples < 0xFFFFFFFFu) f->TxFastErrSamples++;
         }
         {
-            double fast_alpha = (double)dc->FastEwmaAlphaFloorPermille / 1000.0;
+            double fast_alpha;
+            if (model_logic == 3u && !idle_gap &&
+                gc->L3EnableIdleFastAdapt &&
+                f->TxL3IdleFastAdaptRemaining != 0u) {
+                alpha = 1.0;
+                f->TxL3IdleFastAdaptRemaining--;
+            }
+            fast_alpha = (double)dc->FastEwmaAlphaFloorPermille / 1000.0;
             if (fast_alpha < alpha) fast_alpha = alpha;
             WdnpGameBubbleFastStep(&f->TxFastLevelUs,&f->TxFastSamples,
                                   fast_alpha,model_delta);
@@ -3452,6 +3463,10 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
                 return;
             }
             f->RxBurstCount = 0;
+            if (model_logic == 3u && gc->L3EnableIdleFastAdapt)
+                f->RxL3IdleFastAdaptRemaining = gc->ConfidenceMinSamples;
+            else
+                f->RxL3IdleFastAdaptRemaining = 0u;
             if (model_logic == 3u && gc->L3EnableIdleWarmStart &&
                 idle_warm_samples >= gc->L3IdleWarmStartMinSamples &&
                 npgb_double_valid(idle_warm_seed) &&
@@ -3652,7 +3667,14 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
             if (f->RxFastErrSamples < 0xFFFFFFFFu) f->RxFastErrSamples++;
         }
         {
-            double fast_alpha = (double)dc->FastEwmaAlphaFloorPermille / 1000.0;
+            double fast_alpha;
+            if (model_logic == 3u && !idle_gap &&
+                gc->L3EnableIdleFastAdapt &&
+                f->RxL3IdleFastAdaptRemaining != 0u) {
+                alpha = 1.0;
+                f->RxL3IdleFastAdaptRemaining--;
+            }
+            fast_alpha = (double)dc->FastEwmaAlphaFloorPermille / 1000.0;
             if (fast_alpha < alpha) fast_alpha = alpha;
             WdnpGameBubbleFastStep(&f->RxFastLevelUs,&f->RxFastSamples,
                                   fast_alpha,model_delta);
