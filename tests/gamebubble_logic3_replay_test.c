@@ -31,8 +31,7 @@ typedef struct {
     uint32_t disagreement_min_spread, disagreement_penalty_scale;
     uint32_t disagreement_max_penalty, l3_long_enabled;
     uint32_t l3_robust_enabled, robust_window, robust_mad_pm, l3_best_override;
-    uint32_t ar2_enabled, ar2_min_samples, ar2_min_error_samples;
-    uint32_t ar2_min_error_improvement_pm, ar2_max_weight_pm;
+    uint32_t ar2_enabled;
 } CONFIG;
 
 typedef struct {
@@ -663,7 +662,7 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
     }
     if(idle)s->regime_streak=0u;
     if(selector==3 && c->ar2_enabled)
-        replay_ar2_observe(s,c,model_delta,idle || delta<c->burst_threshold || s->burst_count>=c->burst_min);
+        replay_ar2_observe(s,c,model_delta,change_point || idle || delta<c->burst_threshold || s->burst_count>=c->burst_min);
     if(selector==3 && c->l3_robust_enabled) {
         int reset_robust=change_point || s->burst_count>=c->burst_min;
         model_delta=replay_robust_clip(s,model_delta,c,reset_robust);
