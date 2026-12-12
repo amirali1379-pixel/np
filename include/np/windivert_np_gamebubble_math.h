@@ -829,6 +829,19 @@ static __inline double WdnpGameBubbleL3SelectPrediction(
  * forecast. The coefficient is estimated prequentially from consecutive
  * forecast residuals; shrinkage and hard bounds prevent sparse/noisy samples
  * from producing an unbounded correction. */
+static __inline double WdnpGameBubbleL3SqrtPositive(double value)
+{
+    double estimate;
+    uint32_t i;
+    if (!WdnpGameBubbleMathValid(value) || value <= 0.0) return 0.0;
+    estimate = value >= 1.0e8 ? 10000.0 :
+               (value >= 1.0e4 ? 100.0 :
+               (value >= 1.0e2 ? 10.0 : 1.0));
+    for (i = 0u; i < 16u; ++i)
+        estimate = 0.5 * (estimate + value / estimate);
+    return estimate;
+}
+
 static __inline double WdnpGameBubbleL3ResidualCorrection(
     double base, double previous_residual, double covariance,
     double previous_variance, uint32_t samples,
@@ -847,7 +860,7 @@ static __inline double WdnpGameBubbleL3ResidualCorrection(
     if (rho < -0.75) rho = -0.75;
     /* A coefficient must clear a conservative 2.5-sigma sampling-noise
      * threshold before it is treated as predictive rather than coincidence. */
-    if (fabs(rho) <= 2.5 / sqrt((double)samples)) return base;
+    if (fabs(rho) <= 2.5 / WdnpGameBubbleL3SqrtPositive((double)samples)) return base;
     confidence = (double)samples / ((double)samples + 24.0);
     correction = rho * confidence * previous_residual;
     limit = base * 0.10;
