@@ -57,22 +57,34 @@ try {
         throw "GameBubble Logic 3 replay test compilation failed with exit code $LASTEXITCODE"
     }
     $defaultConfig = Resolve-GameBubbleProfile "np_config.ini"
+    $defaultConfigIsFixture = $false
     if (-not $defaultConfig) {
         $defaultConfig = Join-Path $PSScriptRoot "fixtures\gamebubble_logic3_profile_sample.ini"
+        $defaultConfigIsFixture = $true
         Write-Warning "np_config.ini not found; using bundled Logic 3 sample fixture."
     }
     $cs2Config = Resolve-GameBubbleProfile "np_config_cs2_low_latency.ini"
+    $cs2ConfigIsFixture = $false
     if (-not $cs2Config) {
         $cs2Config = Join-Path $PSScriptRoot "fixtures\gamebubble_logic3_cs2_profile_sample.ini"
+        $cs2ConfigIsFixture = $true
         Write-Warning "np_config_cs2_low_latency.ini not found; using bundled CS2 sample fixture."
     }
-    & $replayExe --config $defaultConfig --assert-outbound 1500 800
-    if ($LASTEXITCODE -ne 0) {
-        throw "np_config.ini profile assertion failed with exit code $LASTEXITCODE"
+
+    # Fixed-value assertions validate only our bundled fixtures. Real user profiles
+    # are intentionally allowed to use different tuning values; replay validates
+    # their required keys and behavior without imposing fixture-specific settings.
+    if ($defaultConfigIsFixture) {
+        & $replayExe --config $defaultConfig --assert-outbound 1500 800
+        if ($LASTEXITCODE -ne 0) {
+            throw "Bundled np_config.ini fixture assertion failed with exit code $LASTEXITCODE"
+        }
     }
-    & $replayExe --config $cs2Config --assert-outbound 800 800
-    if ($LASTEXITCODE -ne 0) {
-        throw "CS2 profile assertion failed with exit code $LASTEXITCODE"
+    if ($cs2ConfigIsFixture) {
+        & $replayExe --config $cs2Config --assert-outbound 800 800
+        if ($LASTEXITCODE -ne 0) {
+            throw "Bundled CS2 fixture assertion failed with exit code $LASTEXITCODE"
+        }
     }
     & $replayExe --config $defaultConfig
     if ($LASTEXITCODE -ne 0) {
