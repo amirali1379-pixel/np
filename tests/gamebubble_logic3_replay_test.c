@@ -732,11 +732,11 @@ static int run_config(const char *config_path,const char *csv_path, int csv_is_s
         if(csv_path) {
             uint64_t *ts=j?rx:tx;uint32_t n=j?nrx:ntx;
             if(n) {
-                const char *input_name = csv_is_synthetic ? "synthetic-csv" : "user-csv";
+                const char *input_name = csv_is_synthetic ? "synthetic-input" : "user-csv";
                 METRICS a=run_timestamps(input_name,ts,n,1,&cfg);
                 METRICS b=run_timestamps(input_name,ts,n,3,&cfg);
-                print_pair(j?(csv_is_synthetic?"synthetic-csv-IN":"user-csv-IN"):
-                             (csv_is_synthetic?"synthetic-csv-OUT":"user-csv-OUT"),a,b);
+                print_pair(j?(csv_is_synthetic?"synthetic-input-IN":"user-csv-IN"):
+                             (csv_is_synthetic?"synthetic-input-OUT":"user-csv-OUT"),a,b);
             }
         } else {
             for(i=0;i<4;i++) {
