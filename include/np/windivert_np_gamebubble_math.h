@@ -924,7 +924,7 @@ static __inline int WdnpGameBubbleL3BestExpertOverride(
                     ((double)local_n + 8.0);
                 e = local_weight * local_e + (1.0 - local_weight) * e;
             } else e = local_e;
-            evidence = local_n >= 16u ? local_n : samples[i];
+            evidence = local_n > samples[i] ? local_n : samples[i];
         }
         if (evidence < 16u || !WdnpGameBubbleMathValid(e) || e < 0.0)
             continue;
