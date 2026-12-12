@@ -664,7 +664,6 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
     uint64_t delta, model_delta;
     int idle=0, change_point=0;
     double holt,fast,incumbent,published,shadow=0.0,paired_stderr=0.0;
-    double alpha=c->alpha,beta=c->beta;
     double candidates[EXPERTS],next[EXPERTS];
     uint32_t i,confidence,confidence_before_guard,paired_samples;
     uint64_t old_deadline=s->TxEligibleDeadlineUs;
@@ -766,19 +765,14 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
         model_delta=replay_robust_clip(s,model_delta,c,reset_robust);
     }
     score_holt_fast_and_calibration(s,(double)delta,c);
-    if(selector==3 && s->regime==2u && s->regime_age<=8u) {
-        if(alpha<0.95)alpha=0.95;
-        if(beta<0.35)beta=0.35;
-        if(beta>alpha)beta=alpha;
-    }
     {
         double fast_alpha=c->fast_floor;
-        if(fast_alpha<alpha)fast_alpha=alpha;
+        if(fast_alpha<c->alpha)fast_alpha=c->alpha;
         WdnpGameBubbleFastStep(&s->fast_level,&s->fast_samples,
                                fast_alpha,model_delta);
     }
     WdnpGameBubbleHoltStep(&s->level,&s->trend,&s->variance,&s->samples,
-        alpha,beta,c->variance_alpha,model_delta);
+        c->alpha,c->beta,c->variance_alpha,model_delta);
     if(selector==3 && c->l3_long_enabled) {
         if(s->burst_count>=c->burst_min) {
             s->long_level=0.0;s->long_samples=0u;
@@ -801,7 +795,17 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
         int was_using_incumbent=s->regime_using_incumbent[active_regime];
         s->using_incumbent=was_using_incumbent;
         replay_count_promotion_gate(s,c,active_regime,was_using_incumbent);
-        candidates[0]=holt;candidates[1]=fast;
+        {
+            double l3_holt=holt;
+            if(s->regime==2u && s->regime_age<=8u &&
+               s->regime_mean_n[0]>=8u && s->regime_mean[0]>0.0 && l3_holt>0.0) {
+                double gain=0.50*(double)(9u-s->regime_age)/8.0;
+                l3_holt+=gain*(l3_holt-s->regime_mean[0]);
+                l3_holt=clamp_interval(l3_holt,c);
+            }
+            candidates[0]=l3_holt;
+        }
+        candidates[1]=fast;
         for(i=2;i<6;i++)candidates[i]=0.0;
         if(c->l3_long_enabled && s->regime==3u)candidates[2]=s->long_level;
         candidates[4]=replay_ar2_expert(s,c);
