@@ -51,7 +51,7 @@ try {
     # Exercise the real production entry point, not only the portable validator.
     $loaderSource = Join-Path $PSScriptRoot "gamebubble_production_loader_test.c"
     $loaderExe = Join-Path $buildDir "gamebubble_production_loader_test.exe"
-    & cl.exe /nologo /TC /Gy /D_CRT_SECURE_NO_WARNINGS "/I$repoRoot\\np-c" "$repoRoot\\np-c\\windivert_np_config.c" "$loaderSource" "/Fe$loaderExe" /link /OPT:REF
+    & cl.exe /nologo /TC /Gy /D_CRT_SECURE_NO_WARNINGS "/I$repoRoot\np-c" "$repoRoot\np-c\\windivert_np_config.c" "$loaderSource" "/Fe$loaderExe" /link /OPT:REF
     if ($LASTEXITCODE -ne 0) {
         throw "Production config loader integration test compilation failed with exit code $LASTEXITCODE"
     }
@@ -76,7 +76,7 @@ try {
     $replaySource = Join-Path $PSScriptRoot "gamebubble_logic3_replay_test.c"
     $replayExe = Join-Path $buildDir "gamebubble_logic3_replay_test.exe"
     $replayObj = Join-Path $buildDir "gamebubble_logic3_replay_test.obj"
-    & cl.exe /nologo /W4 /WX /TC "/I$repoRoot\\np-c" "$replaySource" "/Fo$replayObj" "/Fe$replayExe"
+    & cl.exe /nologo /W4 /WX /TC "/I$repoRoot\np-c" "$replaySource" "/Fo$replayObj" "/Fe$replayExe"
     if ($LASTEXITCODE -ne 0) {
         throw "GameBubble Logic 3 replay test compilation failed with exit code $LASTEXITCODE"
     }
@@ -100,12 +100,12 @@ try {
         "OutboundVarianceEwmaAlphaPermille"
     )
     foreach ($key in $badKeys) {
-        $pattern = "(?m)^(\\s*$([regex]::Escape($key))\\s*=\\s*)\\d+(\\s*(?:[;#].*)?)$"
+        $pattern = "(?m)^(\s*$([regex]::Escape($key))\s*=\s*)\d+(\s*(?:[;#].*)?)$"
         $matches = [regex]::Matches($badText, $pattern)
         if ($matches.Count -ne 1) {
             throw "Expected exactly one $key in $defaultConfig; found $($matches.Count)"
         }
-        $badText = [regex]::Replace($badText, $pattern, '11500$2')
+        $badText = [regex]::Replace($badText, $pattern, '\${1}1500$2')
     }
     [System.IO.File]::WriteAllText($badConfig, $badText)
     $badOutput = & $replayExe --config $badConfig 2>&1
@@ -114,7 +114,7 @@ try {
     if ($badExit -eq 0) {
         throw "Replay unexpectedly accepted six 1500-permille values"
     }
-    if (($badOutput -join "`n") -notmatch "CONFIG VALIDATION FAILED:.*outside allowed range 1\\.\\.1000") {
+    if (($badOutput -join "`n") -notmatch "CONFIG VALIDATION FAILED:.*outside allowed range 1\.\.1000") {
         throw "Replay failed, but not with the expected GameBubble validation diagnostic"
     }
     Write-Host "PASS: replay rejects temporary six-key 1500-permille profile (exit=$badExit)"
