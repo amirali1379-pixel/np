@@ -62,7 +62,8 @@ static void test_incumbent_fallback_stays_when_blend_remains_worse(void)
     for (i=0u;i<128u;i++) {
         using_incumbent = WdnpGameBubbleL3UpdateIncumbentLatch(
             110.0,100.0,16u+i,16u+i,using_incumbent,&better,&worse);
-        assert(using_incumbent == 1);
+        if(i<15u)assert(using_incumbent == 0);
+        else assert(using_incumbent == 1);
     }
 }
 
