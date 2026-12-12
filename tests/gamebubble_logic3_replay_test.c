@@ -298,7 +298,7 @@ static void score_previous(STATE *s, double interval,
                            0.35:(s->pending_regime==3u?0.25:0.15);
         for(i=0;i<EXPERTS;i++)
             if(s->pending[i]>0.0)
-                WdnpGameBubbleL3ScoreRegimeLoss(s->pending[i],interval,score_alpha,
+                WdnpGameBubbleL3ScoreMeanLoss(s->pending[i],interval,
                     &s->expert_error[i],&s->expert_n[i]);
         WdnpGameBubbleL3ScoreMeanLoss(s->pending_shadow,interval,
             &s->final_loss,&s->final_n);
@@ -306,7 +306,7 @@ static void score_previous(STATE *s, double interval,
             &s->incumbent_loss,&s->incumbent_n);
         for(i=0u;i<EXPERTS;i++)
             if(s->pending[i]>0.0)
-                WdnpGameBubbleL3ScoreRegimeLoss(s->pending[i],interval,score_alpha,
+                WdnpGameBubbleL3ScoreMeanLoss(s->pending[i],interval,
                     &s->regime_error[s->pending_regime][i],
                     &s->regime_n[s->pending_regime][i]);
     }
