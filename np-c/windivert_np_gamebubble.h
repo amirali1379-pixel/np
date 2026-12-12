@@ -128,6 +128,31 @@ typedef struct {
     UINT32        TxPllSamples, RxPllSamples;
     UINT32        TxPllErrSamples, RxPllErrSamples;
 
+    /* Logic 3: bounded per-direction online expert learning state.
+     * Expert order: Holt, Fast, Long, PLL, AR2, LagPattern, incumbent ensemble. */
+    double        TxL3ForecastUs[7], RxL3ForecastUs[7];
+    double        TxL3ErrorEwmaUs[7], RxL3ErrorEwmaUs[7];
+    UINT32        TxL3ExpertSamples[7], RxL3ExpertSamples[7];
+    double        TxL3RegimeErrorEwmaUs[4][7], RxL3RegimeErrorEwmaUs[4][7];
+    UINT32        TxL3RegimeExpertSamples[4][7], RxL3RegimeExpertSamples[4][7];
+    double        TxL3QuantileOffsetUs, RxL3QuantileOffsetUs;
+    double        TxL3LastBaseForecastUs, RxL3LastBaseForecastUs;
+    double        TxL3LastFinalForecastUs, RxL3LastFinalForecastUs;
+    double        TxL3ShadowLossEwmaUs, RxL3ShadowLossEwmaUs;
+    double        TxL3IncumbentLossEwmaUs, RxL3IncumbentLossEwmaUs;
+    UINT32        TxL3ShadowLossSamples, RxL3ShadowLossSamples;
+    UINT32        TxL3IncumbentLossSamples, RxL3IncumbentLossSamples;
+    BOOL          TxL3UsingIncumbent, RxL3UsingIncumbent;
+    UINT32        TxL3BetterStreak, RxL3BetterStreak;
+    UINT32        TxL3WorseStreak, RxL3WorseStreak;
+    double        TxL3FinalEarlyMissRateEwma, RxL3FinalEarlyMissRateEwma;
+    double        TxL3FinalLateMissRateEwma, RxL3FinalLateMissRateEwma;
+    UINT32        TxL3FinalMissSamples, RxL3FinalMissSamples;
+    UINT32        TxL3QuantileSamples, RxL3QuantileSamples;
+    UINT8         TxL3Regime, RxL3Regime;
+    UINT8         TxL3PendingRegime, RxL3PendingRegime;
+    UINT32        TxL3RegimeStreak, RxL3RegimeStreak;
+
     /* Optional Bayesian hit/trial counters, isolated by model and direction. */
     UINT32        TxBayesHoltHits, TxBayesHoltTrials;
     UINT32        TxBayesFastHits, TxBayesFastTrials;
@@ -138,6 +163,15 @@ typedef struct {
     UINT32        RxBayesLongHits, RxBayesLongTrials;
     UINT32        RxBayesPllHits, RxBayesPllTrials;
 } WDNP_GB_FLOW;
+
+typedef struct _WDNP_GB_AB_COUNTERS {
+    volatile LONG64 PacketsSeen;
+    volatile LONG64 EligibleAtArrival;
+    volatile LONG64 InsideSpinWindow;
+    volatile LONG64 L3FallbackToIncumbent;
+    double FinalForecastMaeEwmaUs;
+    UINT64 FinalForecastMaeSamples;
+} WDNP_GB_AB_COUNTERS;
 
 typedef struct WDNP_GAMEBUBBLE {
     WDNP_CONFIG  *Cfg;
@@ -161,6 +195,8 @@ typedef struct WDNP_GAMEBUBBLE {
 
     volatile LONG64 TotalPktsTx;
     volatile LONG64 TotalPktsRx;
+    /* Read-only A/B telemetry indexed [selector 1, selector 3]. */
+    WDNP_GB_AB_COUNTERS TxAB[2], RxAB[2];
     volatile LONG64 TimerBoosts;
     volatile LONG64 TimerRestores;
 

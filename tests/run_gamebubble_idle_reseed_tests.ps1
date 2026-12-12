@@ -6,6 +6,24 @@ $exe = Join-Path $buildDir "gamebubble_idle_reseed_test.exe"
 $obj = Join-Path $buildDir "gamebubble_idle_reseed_test.obj"
 
 New-Item -ItemType Directory -Force -Path $buildDir | Out-Null
+
+function Resolve-GameBubbleProfile([string]$Name) {
+    # Current branch stores the runnable profiles at repository root.
+    # Also accept the historical PacketConfig layout so older working copies
+    # can run the same test without copying or renaming INI files.
+    $candidates = @(
+        (Join-Path (Join-Path $repoRoot "PacketConfig") $Name),
+        (Join-Path $repoRoot $Name),
+        (Join-Path (Join-Path $PSScriptRoot "fixtures") $Name)
+    )
+    foreach ($candidate in $candidates) {
+        if (Test-Path -LiteralPath $candidate -PathType Leaf) {
+            return (Resolve-Path -LiteralPath $candidate).Path
+        }
+    }
+    return $null
+}
+
 Push-Location $repoRoot
 try {
     & cl.exe /nologo /W4 /WX /TC "/I$repoRoot\np-c" "$PSScriptRoot\gamebubble_idle_reseed_test.c" "/Fo$obj" "/Fe$exe"
@@ -17,6 +35,93 @@ try {
     if ($LASTEXITCODE -ne 0) {
         throw "GameBubble idle-reseed tests failed with exit code $LASTEXITCODE"
     }
+
+    $configValidationSource = Join-Path $PSScriptRoot "gamebubble_config_validation_test.c"
+    $configValidationExe = Join-Path $buildDir "gamebubble_config_validation_test.exe"
+    $configValidationObj = Join-Path $buildDir "gamebubble_config_validation_test.obj"
+    & cl.exe /nologo /W4 /WX /TC "$configValidationSource" "/Fo$configValidationObj" "/Fe$configValidationExe"
+    if ($LASTEXITCODE -ne 0) {
+        throw "GameBubble config validation test compilation failed with exit code $LASTEXITCODE"
+    }
+    & $configValidationExe
+    if ($LASTEXITCODE -ne 0) {
+        throw "GameBubble config validation tests failed with exit code $LASTEXITCODE"
+    }
+
+    $l3Source = Join-Path $PSScriptRoot "gamebubble_logic3_online_expert_test.c"
+    $l3Exe = Join-Path $buildDir "gamebubble_logic3_online_expert_test.exe"
+    $l3Obj = Join-Path $buildDir "gamebubble_logic3_online_expert_test.obj"
+    & cl.exe /nologo /W4 /WX /TC "/I$repoRoot\np-c" "$l3Source" "/Fo$l3Obj" "/Fe$l3Exe"
+    if ($LASTEXITCODE -ne 0) {
+        throw "GameBubble Logic 3 test compilation failed with exit code $LASTEXITCODE"
+    }
+
+    & $l3Exe
+    if ($LASTEXITCODE -ne 0) {
+        throw "GameBubble Logic 3 online-expert tests failed with exit code $LASTEXITCODE"
+    }
+
+    $replaySource = Join-Path $PSScriptRoot "gamebubble_logic3_replay_test.c"
+    $replayExe = Join-Path $buildDir "gamebubble_logic3_replay_test.exe"
+    $replayObj = Join-Path $buildDir "gamebubble_logic3_replay_test.obj"
+    & cl.exe /nologo /W4 /WX /TC "/I$repoRoot\\np-c" "$replaySource" "/Fo$replayObj" "/Fe$replayExe"
+    if ($LASTEXITCODE -ne 0) {
+        throw "GameBubble Logic 3 replay test compilation failed with exit code $LASTEXITCODE"
+    }
+    $defaultConfig = Resolve-GameBubbleProfile "np_config.ini"
+    $defaultConfigIsFixture = $false
+    if (-not $defaultConfig) {
+        $defaultConfig = Join-Path $PSScriptRoot "fixtures\gamebubble_logic3_profile_sample.ini"
+        $defaultConfigIsFixture = $true
+        Write-Warning "np_config.ini not found; using bundled Logic 3 sample fixture."
+    }
+    $cs2Config = Resolve-GameBubbleProfile "np_config_cs2_low_latency.ini"
+    $cs2ConfigIsFixture = $false
+    if (-not $cs2Config) {
+        $cs2Config = Join-Path $PSScriptRoot "fixtures\gamebubble_logic3_cs2_profile_sample.ini"
+        $cs2ConfigIsFixture = $true
+        Write-Warning "np_config_cs2_low_latency.ini not found; using bundled CS2 sample fixture."
+    }
+
+    # Validate the actual selected profile, whether it is the repository root
+    # config, a historical PacketConfig copy, or an explicit bundled fixture.
+    & $replayExe --config $defaultConfig --assert-outbound-range 1 1000 800
+    if ($LASTEXITCODE -ne 0) {
+        throw "np_config.ini outbound alpha range assertion failed with exit code $LASTEXITCODE"
+    }
+    & $replayExe --config $defaultConfig --assert-inbound-range 1 1000 1000
+    if ($LASTEXITCODE -ne 0) {
+        throw "np_config.ini inbound alpha range assertion failed with exit code $LASTEXITCODE"
+    }
+    & $replayExe --config $defaultConfig --assert-quality
+    if ($LASTEXITCODE -ne 0) {
+        throw "np_config.ini Logic 3 quality assertions failed with exit code $LASTEXITCODE"
+    }
+    & $replayExe --config $defaultConfig
+    if ($LASTEXITCODE -ne 0) {
+        throw "GameBubble Logic 3 np_config.ini replay failed with exit code $LASTEXITCODE"
+    }
+    & $replayExe --config $cs2Config
+    if ($LASTEXITCODE -ne 0) {
+        throw "GameBubble Logic 3 CS2 profile replay failed with exit code $LASTEXITCODE"
+    }
+
+    $csvFixture = Join-Path $PSScriptRoot "gamebubble_trace_sample.csv"
+    Write-Warning "gamebubble_trace_sample.csv is a bundled synthetic periodic trace; it is not a real IN/OUT capture."
+    & $replayExe --csv $csvFixture --config $defaultConfig --synthetic-input
+    if ($LASTEXITCODE -ne 0) {
+        throw "GameBubble Logic 3 CSV replay tests failed with exit code $LASTEXITCODE"
+    }
+
+    $traceLogFixture = Join-Path $PSScriptRoot "gamebubble_trace_sample.log"
+    Write-Warning "gamebubble_trace_sample.log is a bundled synthetic GB_TRACE fixture; it is not a real IN/OUT capture."
+    & $replayExe --csv $traceLogFixture --config $defaultConfig --synthetic-input
+    if ($LASTEXITCODE -ne 0) {
+        throw "GameBubble Logic 3 GB_TRACE replay tests failed with exit code $LASTEXITCODE"
+    }
+
+    # User captures: --csv trace.csv --config <absolute-profile.ini>.
+
 }
 finally {
     Pop-Location

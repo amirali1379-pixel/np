@@ -1,13 +1,95 @@
 # GameBubble unit tests
 
-Run the standalone idle/reseed regression tests from a Visual Studio Developer
+Run the standalone GameBubble regression tests from a Visual Studio Developer
 PowerShell by executing:
 
     .\tests\run_gamebubble_idle_reseed_tests.ps1
 
-The tests cover two production rules:
-- Once a flow has a forecast, an interval above IdleResetMs is not an idle reset
-  unless the packet is later than that forecast by more than the same grace.
-- During warm-up, without a prior forecast, observed intervals are retained as
-  cadence evidence. Idle reseeding preserves the observed interval within
-  configured bounds and clamps only values outside those bounds.
+The runner compiles and executes:
+
+- The existing idle/reseed and Logic 3 dispatch-policy tests.
+- The Logic 3 online-expert math tests, covering prequential expert scoring,
+  regime classification, regime-specific online loss, contextual weighting,
+  normalized share cap, frequency-based asymmetric quantile calibration with
+  warm-up, invalid-candidate fallback, configured prediction bounds, clearing
+  pending forecasts, and the incumbent fallback's shadow-scoring recovery and
+  3% / 16-sample hysteresis.
+
+The Logic 3 unit tests call the same platform-independent math helpers used by
+the production GameBubble path. The quantile-offset helper is unit-tested as a
+math primitive but remains disabled in the production prediction path. GitHub Actions runs these tests with strict GCC
+warnings and runs the same regression runner under MSVC on Windows. The Windows job also syntax-compiles the production GameBubble translation unit
+using a CI-only no-op shim for `config/windivert_control_center.h`, which is
+referenced by the source but absent from this repository. This validates the
+translation unit's C syntax, not the missing logger integration. The complete
+WinDivert project and live packet path still require a separate Windows build
+and replay validation.
+
+- The deterministic selector 1 vs selector 3 replay. It uses shared
+  production pure helpers for Holt/Fast updates, Holt/Fast ensemble weights,
+  confidence, calibration, disagreement protection, change-point detection,
+  Logic 3 expert blending/latching and deadline arithmetic. It does not carry
+  its own Holt/Fast implementation. It reports spin-window coverage and
+  deadline miss categories, but does not invoke WdnpGameBubbleOnPacket.
+
+
+## Logic 3 production-helper replay and recorded CSV
+
+The replay no longer contains a private Holt/Fast implementation. Production and
+replay share the same platform-independent helpers for robust Holt updates,
+Fast EWMA updates, prediction confidence, calibration EWMA, weighted Holt/Fast
+forecasting, disagreement confidence protection, change-point detection,
+Logic 3 expert blending, deadline arithmetic, and the incumbent-first
+16-consecutive-sample hysteresis selector.
+The Windows CI job also syntax-compiles the complete GameBubble translation
+unit with the logger-only shim. Linking and invoking `WdnpGameBubbleOnPacket`
+itself still requires the Windows runtime/dependency graph; this replay is the
+explicit pure-prediction-step fallback, not a full packet-path harness.
+
+Run from the repository root:
+
+    .\tests\run_gamebubble_idle_reseed_tests.ps1
+
+The replay executable runs synthetic stable-jitter, burst-entry/exit,
+idle-to-burst (including a 500 ms idle gap), and noisy traces against both
+`np_config.ini` and `np_config_cs2_low_latency.ini`. The checked-in `tests/gamebubble_trace_sample.csv` fixture exercises CSV
+parsing, and `tests/gamebubble_trace_sample.log` exercises extraction of
+`GB_TRACE` rows from mixed logger output under both GCC and MSVC CI. Each selector gets a fresh
+state and identical timestamps. It reports final-forecast MAE, deadline
+coverage, no-deadline, early-miss and late-miss percentages. The asserted
+non-regressions are Logic 3 coverage >= Logic 1 coverage - 0.5 percentage
+points and Logic 3 MAE <= 1.02 * Logic 1 MAE.
+
+### Recorded trace CSV
+
+Optional offline capture replay:
+
+    $replayExe = Join-Path $env:TEMP "gamebubble-idle-reseed-tests\gamebubble_logic3_replay_test.exe"
+    & $replayExe --csv cs2_trace.csv
+
+Omitting `--config` runs the capture against both `np_config.ini` and
+`np_config_cs2_low_latency.ini`. Pass `--config profile.ini` to run only one
+profile.
+    & $replayExe --csv cs2_trace.log --config np_config_cs2_low_latency.ini
+
+CSV is UTF-8 text with a header and one packet arrival per row. The parser
+also accepts a mixed logger file and extracts `GB_TRACE,arrival_us=...,direction=...`
+records directly, ignoring unrelated logger lines. Example CSV:
+
+    timestamp_us,direction
+    1734000000123456,tx
+    1734000000127890,rx
+    1734000000139012,outbound
+    1734000000142345,inbound
+
+`timestamp_us` is an unsigned absolute timestamp in microseconds. Direction
+accepts `tx`/`outbound` or `rx`/`inbound`. Timestamps are replayed in file
+order independently for each direction; capture one flow per direction (or
+pre-filter the CSV to one flow) because this format intentionally does not
+invent a flow identifier.
+
+To capture a live UDP arrival trace, build the client with
+`WDNP_GB_TRACE_ARRIVALS` defined. The optional `GB_TRACE` trace-level log line
+emits `arrival_us`, direction and selector. Replay the resulting mixed log
+directly with the same `--csv` option. The flag is disabled in normal builds
+and adds no INI key.
