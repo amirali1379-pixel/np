@@ -143,6 +143,11 @@ typedef struct {
     double        TxL3IncumbentLossEwmaUs, RxL3IncumbentLossEwmaUs;
     UINT32        TxL3ShadowLossSamples, RxL3ShadowLossSamples;
     UINT32        TxL3IncumbentLossSamples, RxL3IncumbentLossSamples;
+    /* Per-regime paired losses keep the promotion gate in the same context as its safety counters. */
+    double        TxL3RegimeShadowLossEwmaUs[4], RxL3RegimeShadowLossEwmaUs[4];
+    double        TxL3RegimeIncumbentLossEwmaUs[4], RxL3RegimeIncumbentLossEwmaUs[4];
+    UINT32        TxL3RegimeShadowLossSamples[4], RxL3RegimeShadowLossSamples[4];
+    UINT32        TxL3RegimeIncumbentLossSamples[4], RxL3RegimeIncumbentLossSamples[4];
     BOOL          TxL3UsingIncumbent, RxL3UsingIncumbent;
     UINT32        TxL3BetterStreak, RxL3BetterStreak;
     UINT32        TxL3WorseStreak, RxL3WorseStreak;
