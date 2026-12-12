@@ -1007,6 +1007,8 @@ typedef struct {
 
     /* Optional robust clipping of Holt/Fast interval-model inputs only. */
     BOOL   EnableRobustStatistics;
+    /* L3-only opt-in to reuse the existing MAD clipper without changing L0/L1/L2. */
+    BOOL   L3EnableRobustStatistics;
     UINT32 RobustStatisticsWindowSamples;
     UINT32 RobustOutlierMadMultiplierPermille;
 
