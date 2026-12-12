@@ -44,13 +44,13 @@ try {
     }
 
     $csvFixture = Join-Path $PSScriptRoot "gamebubble_trace_sample.csv"
-    & $replayExe --csv $csvFixture --config "np_config_cs2_low_latency.ini"
+    & $replayExe --csv $csvFixture
     if ($LASTEXITCODE -ne 0) {
         throw "GameBubble Logic 3 CSV replay tests failed with exit code $LASTEXITCODE"
     }
 
     $traceLogFixture = Join-Path $PSScriptRoot "gamebubble_trace_sample.log"
-    & $replayExe --csv $traceLogFixture --config "np_config_cs2_low_latency.ini"
+    & $replayExe --csv $traceLogFixture
     if ($LASTEXITCODE -ne 0) {
         throw "GameBubble Logic 3 GB_TRACE replay tests failed with exit code $LASTEXITCODE"
     }
