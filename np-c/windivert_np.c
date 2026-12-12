@@ -287,17 +287,26 @@ BOOL WinDivertNpInit(const char *config_path)
         return (g_np_inited != 0);
     }
 
-    if (config_path) {
+    {
         WDNP_CONFIG cfg;
-        WinDivertNpConfigLoad(&cfg, config_path);
-        if (!cfg.Enabled) {
+        DWORD load_error;
+
+        /*
+         * Config-load failure is fatal. Do not inspect the zeroed config and
+         * accidentally hide the validation/open error as merely "disabled".
+         * WdnpCoreInit loads again, but this early gate must fail closed too.
+         */
+        if (!WinDivertNpConfigLoad(&cfg, config_path)) {
+            load_error = GetLastError();
+            OutputDebugStringA(
+                "[NP INIT] WinDivertNpConfigLoad failed; refusing NP startup. "
+                "See [NP CONFIG] diagnostics for the validation error.\n");
             InterlockedDecrement(&g_np_refcount);
             LeaveCriticalSection(&g_np_init_lock);
+            SetLastError(load_error);
             return FALSE;
         }
-    } else {
-        WDNP_CONFIG cfg;
-        WinDivertNpConfigLoad(&cfg, NULL);
+
         if (!cfg.Enabled) {
             InterlockedDecrement(&g_np_refcount);
             LeaveCriticalSection(&g_np_init_lock);
