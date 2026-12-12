@@ -90,7 +90,6 @@ typedef struct {
     uint32_t ar2_samples, ar2_error_samples;
     uint64_t idle_warm_start_used;
     uint32_t idle_warm_start_last_seed_samples;
-    uint64_t idle_fast_adapt_used;
     uint32_t idle_fast_adapt_remaining;
     uint64_t idle_fast_adapt_used;
 } STATE;
@@ -115,6 +114,7 @@ typedef struct {
     uint64_t gate_reject[4][9];
     uint64_t idle_warm_start_used;
     uint32_t idle_warm_start_last_seed_samples;
+    uint64_t idle_fast_adapt_used;
     double cycle_regime_mae[4]; uint32_t cycle_regime_samples[4];
 } METRICS;
 
