@@ -562,8 +562,13 @@ static VOID npgb_l3_discard_pending(WDNP_GB_FLOW *f, BOOL outbound)
         outbound ? &f->TxL3LastFinalForecastUs : &f->RxL3LastFinalForecastUs);
     if (outbound) f->TxL3LastBaseForecastUs=0.0;
     else f->RxL3LastBaseForecastUs=0.0;
-    if (outbound) f->TxL3PendingRegime=0;
-    else f->RxL3PendingRegime=0;
+    if (outbound) {
+        f->TxL3PendingRegime=0;
+        WdnpZero(f->TxL3Cycle,sizeof(f->TxL3Cycle));
+    } else {
+        f->RxL3PendingRegime=0;
+        WdnpZero(f->RxL3Cycle,sizeof(f->RxL3Cycle));
+    }
 }
 
 static VOID npgb_l3_score(WDNP_GB_FLOW *f, BOOL outbound,
