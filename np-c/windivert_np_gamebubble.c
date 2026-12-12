@@ -971,7 +971,7 @@ static double npgb_l3_predict(WDNP_GAMEBUBBLE *gb, WDNP_GB_FLOW *f,
             min_us,max_us);
         /* Do not let a residual estimate move the L3 forecast by more
          * than 1% of its base interval without stronger evidence. */
-        if(fabs(corrected-shadow)>fabs(shadow)*0.01) corrected=shadow;
+        if(fabs(corrected-shadow)>fabs(shadow)*0.005) corrected=shadow;
         shadow=corrected;
         if(!using_incumbent)result=corrected;
     }
