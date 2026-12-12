@@ -19,6 +19,11 @@ typedef struct _WDNP_GB_L3_CYCLE_STATE {
     uint32_t positive_samples;
     uint32_t negative_samples;
     uint32_t zero_streak;
+    uint32_t intervals_since_gap;
+    uint32_t gap_samples;
+    uint32_t gap_period_samples;
+    double gap_interval_mean,gap_interval_m2;
+    double gap_period_mean,gap_period_m2;
 } WDNP_GB_L3_CYCLE_STATE;
 
 static __inline void WdnpGameBubbleL3CycleBreak(WDNP_GB_L3_CYCLE_STATE *s)
@@ -34,8 +39,66 @@ static __inline void WdnpGameBubbleL3CycleReset(WDNP_GB_L3_CYCLE_STATE *s)
         s->positive_mean=0.0; s->negative_mean=0.0;
         s->positive_m2=0.0; s->negative_m2=0.0;
         s->observations=0u; s->positive_samples=0u; s->negative_samples=0u;
-        s->zero_streak=0u;
+        s->zero_streak=0u; s->intervals_since_gap=0u;
+        s->gap_samples=0u; s->gap_period_samples=0u;
+        s->gap_interval_mean=0.0; s->gap_interval_m2=0.0;
+        s->gap_period_mean=0.0; s->gap_period_m2=0.0;
     }
+}
+
+static __inline void WdnpGameBubbleL3CycleObserveGap(
+    WDNP_GB_L3_CYCLE_STATE *s, double gap_interval_us)
+{
+    if(!s || !isfinite(gap_interval_us) || gap_interval_us<=0.0)return;
+    if(s->gap_samples==0u) {
+        s->gap_interval_mean=gap_interval_us;
+    } else {
+        double next=s->gap_interval_mean+
+            (gap_interval_us-s->gap_interval_mean)/(double)(s->gap_samples+1u);
+        s->gap_interval_m2+=(gap_interval_us-s->gap_interval_mean)*
+                            (gap_interval_us-next);
+        s->gap_interval_mean=next;
+        {
+            double period=(double)s->intervals_since_gap+1.0;
+            if(s->gap_period_samples==0u)s->gap_period_mean=period;
+            else {
+                double pnext=s->gap_period_mean+
+                    (period-s->gap_period_mean)/(double)(s->gap_period_samples+1u);
+                s->gap_period_m2+=(period-s->gap_period_mean)*(period-pnext);
+                s->gap_period_mean=pnext;
+            }
+            if(s->gap_period_samples<0xFFFFFFFFu)s->gap_period_samples++;
+        }
+    }
+    if(s->gap_samples<0xFFFFFFFFu)s->gap_samples++;
+    s->intervals_since_gap=0u;
+    WdnpGameBubbleL3CycleBreak(s);
+}
+
+static __inline double WdnpGameBubbleL3CycleGapPredict(
+    const WDNP_GB_L3_CYCLE_STATE *s, uint32_t min_us, uint32_t max_us)
+{
+    double period_tol,gap_tol,period_sd2,gap_sd2;
+    double next_period;
+    if(!s || s->gap_samples<3u || s->gap_period_samples<2u ||
+       s->gap_period_mean<2.0 || s->gap_interval_mean<(double)min_us ||
+       s->gap_interval_mean>(double)max_us)
+        return 0.0;
+    period_tol=s->gap_period_mean*0.02;
+    if(period_tol<1.0)period_tol=1.0;
+    gap_tol=s->gap_interval_mean*0.02;
+    if(gap_tol<1000.0)gap_tol=1000.0;
+    period_sd2=s->gap_period_samples>1u?
+        s->gap_period_m2/(double)(s->gap_period_samples-1u):0.0;
+    gap_sd2=s->gap_samples>1u?
+        s->gap_interval_m2/(double)(s->gap_samples-1u):0.0;
+    if(!isfinite(period_sd2) || !isfinite(gap_sd2) ||
+       period_sd2>period_tol*period_tol || gap_sd2>gap_tol*gap_tol)
+        return 0.0;
+    next_period=(double)s->intervals_since_gap+1.0;
+    if(next_period< s->gap_period_mean-period_tol)
+        return 0.0;
+    return s->gap_interval_mean;
 }
 
 static __inline void WdnpGameBubbleL3CycleObserve(
@@ -46,6 +109,7 @@ static __inline void WdnpGameBubbleL3CycleObserve(
     uint32_t *n;
     if (!s || !isfinite(actual) || actual < (double)min_us ||
         actual > (double)max_us || actual <= 0.0) return;
+    if(s->intervals_since_gap<0xFFFFFFFFu)s->intervals_since_gap++;
     if (s->last_value > 0.0) {
         delta=actual-s->last_value;
         if (delta==0.0) {
