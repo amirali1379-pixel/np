@@ -1212,37 +1212,12 @@ static BOOL npgb_change_point(double sample_us, double level_us, double var_us,
                                UINT32 *up_count, UINT32 *down_count,
                                const NPGB_DIRECTION_CFG *dc)
 {
-    double threshold, sigma, deviation;
-    UINT32 min_samples;
-    if (!dc || !dc->EnableChangePointDetection ||
-        !up_count || !down_count || !npgb_double_valid(sample_us) ||
-        !npgb_double_valid(level_us) || !npgb_double_valid(var_us) ||
-        sample_us <= 0.0 || level_us <= 0.0 || var_us < 0.0)
-        return FALSE;
-    min_samples = dc->ChangePointMinConsecutiveSamples;
-    if (min_samples < 3) return FALSE;
-    threshold = level_us *
-        (double)dc->ChangePointRelativeThresholdPermille / 1000.0;
-    sigma = sqrt(var_us);
-    if (npgb_double_valid(sigma)) {
-        double sigma_threshold = sigma *
-            (double)dc->ChangePointSigmaMultiplierPermille / 1000.0;
-        if (sigma_threshold > threshold) threshold = sigma_threshold;
-    }
-    if (threshold < (double)dc->ChangePointAbsoluteThresholdUs)
-        threshold = (double)dc->ChangePointAbsoluteThresholdUs;
-    deviation = sample_us - level_us;
-    if (deviation > threshold) {
-        *down_count = 0;
-        if (*up_count < min_samples) (*up_count)++;
-    } else if (deviation < -threshold) {
-        *up_count = 0;
-        if (*down_count < min_samples) (*down_count)++;
-    } else {
-        *up_count = 0;
-        *down_count = 0;
-    }
-    return (*up_count >= min_samples || *down_count >= min_samples);
+    if(!dc || !dc->EnableChangePointDetection)return FALSE;
+    return (BOOL)WdnpGameBubbleChangePoint(sample_us,level_us,var_us,
+        dc->ChangePointMinConsecutiveSamples,
+        dc->ChangePointRelativeThresholdPermille,
+        dc->ChangePointSigmaMultiplierPermille,
+        dc->ChangePointAbsoluteThresholdUs,up_count,down_count);
 }
 
 static UINT64 npgb_prediction_deadline(UINT64 now_us, double interval_us)
