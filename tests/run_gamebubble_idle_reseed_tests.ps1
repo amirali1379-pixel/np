@@ -21,7 +21,7 @@ function Resolve-GameBubbleProfile([string]$Name) {
             return (Resolve-Path -LiteralPath $candidate).Path
         }
     }
-    throw "Required GameBubble profile '$Name' was not found. Checked: $($candidates -join '; '). Update/sync the repository branch or restore the profile file."
+    return $null
 }
 
 Push-Location $repoRoot
@@ -59,10 +59,12 @@ try {
     $defaultConfig = Resolve-GameBubbleProfile "np_config.ini"
     if (-not $defaultConfig) {
         $defaultConfig = Join-Path $PSScriptRoot "fixtures\gamebubble_logic3_profile_sample.ini"
+        Write-Warning "np_config.ini not found; using bundled Logic 3 sample fixture."
     }
     $cs2Config = Resolve-GameBubbleProfile "np_config_cs2_low_latency.ini"
     if (-not $cs2Config) {
         $cs2Config = Join-Path $PSScriptRoot "fixtures\gamebubble_logic3_cs2_profile_sample.ini"
+        Write-Warning "np_config_cs2_low_latency.ini not found; using bundled CS2 sample fixture."
     }
     & $replayExe --config $defaultConfig --assert-outbound 1500 800
     if ($LASTEXITCODE -ne 0) {
