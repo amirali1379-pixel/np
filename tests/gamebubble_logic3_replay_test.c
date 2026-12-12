@@ -604,8 +604,11 @@ static double replay_cycle_predict(const STATE *s,const CONFIG *c)
 static void replay_count_promotion_gate(STATE *s, const CONFIG *c,
                                         uint32_t r, int was_incumbent)
 {
-    int invalid, fail[9], any=0;
+    int invalid, sample_fail=0;
     if(!s || !c || r>=4u || !c->l3_best_override)return;
+    s->gate_checks[r]++;
+    if(was_incumbent)s->gate_was_incumbent[r]++;
+    else s->gate_was_blend[r]++;
     invalid=!WdnpGameBubbleMathValid(s->regime_final_loss[r]) ||
         !WdnpGameBubbleMathValid(s->regime_incumbent_loss[r]) ||
         !WdnpGameBubbleMathValid(s->shadow_early[r]) ||
@@ -613,22 +616,37 @@ static void replay_count_promotion_gate(STATE *s, const CONFIG *c,
         !WdnpGameBubbleMathValid(s->shadow_late[r]) ||
         !WdnpGameBubbleMathValid(s->incumbent_late[r]) ||
         s->regime_final_loss[r]<0.0 || s->regime_incumbent_loss[r]<=0.0;
-    fail[0]=invalid;
-    fail[1]=s->regime_final_n[r]<32u;
-    fail[2]=s->regime_incumbent_n[r]<32u;
-    fail[3]=s->safety_n[r]<32u;
-    fail[4]=s->regime_shadow_better[r]<16u;
-    fail[5]=s->regime_shadow_better[r]<=s->regime_shadow_worse[r];
-    fail[6]=!invalid && s->shadow_early[r]>s->incumbent_early[r]+0.002;
-    fail[7]=!invalid && s->shadow_late[r]>s->incumbent_late[r]+0.002;
-    fail[8]=!invalid && s->regime_final_loss[r]>s->regime_incumbent_loss[r]*0.95;
-    s->gate_checks[r]++;
-    if(was_incumbent)s->gate_was_incumbent[r]++;
-    else s->gate_was_blend[r]++;
-    for(int i=0;i<9;i++) {
-        if(fail[i]) { s->gate_reject[r][i]++; any=1; }
+    if(invalid) { s->gate_reject[r][0]++; return; }
+
+    if(s->regime_final_n[r]<32u) {
+        s->gate_reject[r][1]++; sample_fail=1;
     }
-    if(!any)s->gate_pass[r]++;
+    if(s->regime_incumbent_n[r]<32u) {
+        s->gate_reject[r][2]++; sample_fail=1;
+    }
+    if(s->safety_n[r]<32u) {
+        s->gate_reject[r][3]++; sample_fail=1;
+    }
+    if(s->regime_shadow_better[r]<16u) {
+        s->gate_reject[r][4]++; sample_fail=1;
+    }
+    if(s->regime_shadow_better[r]<=s->regime_shadow_worse[r]) {
+        s->gate_reject[r][5]++; sample_fail=1;
+    }
+    if(sample_fail)return;
+
+    if(s->shadow_early[r]>s->incumbent_early[r]+0.002)
+        s->gate_reject[r][6]++;
+    if(s->shadow_late[r]>s->incumbent_late[r]+0.002)
+        s->gate_reject[r][7]++;
+    if(s->shadow_early[r]>s->incumbent_early[r]+0.002 ||
+       s->shadow_late[r]>s->incumbent_late[r]+0.002)return;
+
+    if(s->regime_final_loss[r]>s->regime_incumbent_loss[r]*0.95) {
+        s->gate_reject[r][8]++;
+        return;
+    }
+    s->gate_pass[r]++;
 }
 
 static double replay_one(STATE *s, uint64_t arrival, int selector,
