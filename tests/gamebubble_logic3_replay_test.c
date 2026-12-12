@@ -409,8 +409,20 @@ static void score_previous(STATE *s, double interval,
         candidate=WdnpGameBubbleL3ClassifyRegime((uint64_t)interval,
             c->burst_threshold,s->burst_count,deviation,threshold,cv,
             (double)c->change_point_relative/1000.0);
-        s->regime=WdnpGameBubbleL3AdvanceRegime(s->regime,candidate,
-                                                &s->regime_streak);
+        {
+            uint8_t previous=s->regime;
+            uint8_t next=WdnpGameBubbleL3AdvanceRegime(s->regime,candidate,&s->regime_streak);
+            double alpha=(next==1u || next==2u)?0.25:0.12;
+            if(previous<4u && next<4u && s->regime_transitions[previous][next]<0xFFFFFFFFu)
+                s->regime_transitions[previous][next]++;
+            if(next<4u) {
+                s->regime_mean[next]=(s->regime_mean_n[next]==0u)?interval:
+                    (1.0-alpha)*s->regime_mean[next]+alpha*interval;
+                if(!isfinite(s->regime_mean[next]))s->regime_mean[next]=interval;
+                if(s->regime_mean_n[next]<0xFFFFFFFFu)s->regime_mean_n[next]++;
+            }
+            s->regime=next;
+        }
     }
 }
 
@@ -441,6 +453,19 @@ static void score_holt_fast_and_calibration(STATE *s,double interval,
     }
     s->pending_shadow=0.0;
     s->pending_incumbent=0.0;
+}
+
+static double replay_markov_predict(const STATE *s,const CONFIG *c)
+{
+    uint32_t j; uint64_t total=0u; double weighted=0.0,weight=0.0;
+    if(s->regime>=4u)return 0.0;
+    for(j=0u;j<4u;j++) {
+        uint32_t n=s->regime_transitions[s->regime][j];
+        if(n==0u || s->regime_mean_n[j]<3u || s->regime_mean[j]<=0.0)continue;
+        total+=n;weighted+=(double)n*s->regime_mean[j];weight+=(double)n;
+    }
+    if(total<4u || weight<=0.0)return 0.0;
+    return clamp_interval(weighted/weight,c);
 }
 
 static double replay_one(STATE *s, uint64_t arrival, int selector,
@@ -562,6 +587,7 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
         candidates[0]=holt;candidates[1]=fast;
         for(i=2;i<6;i++)candidates[i]=0.0;
         if(c->l3_long_enabled && s->regime==3u)candidates[2]=s->long_level;
+        candidates[5]=replay_markov_predict(s,c);
         candidates[6]=incumbent;
         published=WdnpGameBubbleL3SelectPrediction(candidates,
             s->expert_error,s->expert_n,&s->regime_error[0][0],
