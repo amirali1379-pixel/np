@@ -79,7 +79,22 @@ jobs:
       - name: Compile production NP config loader with strict validator
         shell: pwsh
         run: |
+          @"
+          #pragma once
+          typedef struct _WINDIVERT_CONFIG {
+              struct {
+                  const void *GamingUdpPortRanges;
+                  unsigned int GamingUdpPortRangeCount;
+                  const void *GamingTcpPortRanges;
+                  unsigned int GamingTcpPortRangeCount;
+              } Mt;
+          } WINDIVERT_CONFIG;
+          BOOL WinDivertConfigLoad(WINDIVERT_CONFIG *config);
+          BOOL WinDivertPortInRanges(unsigned short port, const void *ranges, unsigned int count);
+          "@ | Set-Content -Encoding ascii (Join-Path $env:GITHUB_WORKSPACE "windivert_config.h")
           cl.exe /nologo /W4 /TC /c "/I$env:GITHUB_WORKSPACE\np-c" "/I$env:GITHUB_WORKSPACE\include" "$env:GITHUB_WORKSPACE\np-c\windivert_np_config.c" "/Fo$env:TEMP\windivert_np_config.obj"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Remove-Item (Join-Path $env:GITHUB_WORKSPACE "windivert_config.h")
       - name: Compile production GameBubble translation unit (logger-only shim)
         shell: pwsh
         run: |
