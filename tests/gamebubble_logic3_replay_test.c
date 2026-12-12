@@ -90,6 +90,7 @@ typedef struct {
     double expert_mae[EXPERTS];
     uint32_t expert_samples[EXPERTS];
     uint32_t cycle_obs[4],cycle_pos[4],cycle_neg[4];
+    double cycle_regime_mae[4]; uint32_t cycle_regime_samples[4];
 } METRICS;
 
 static int iequals(const char *a,const char *b)
@@ -756,7 +757,7 @@ static METRICS run_intervals(const char *name, const uint64_t *intervals,
     m.override_wrong=s.override_wrong;m.latch_promotions=s.latch_promotions;
     m.latch_demotions=s.latch_demotions;
     m.using_incumbent=s.using_incumbent;
-    for(i=0u;i<4u;i++){m.cycle_obs[i]=s.cycle[i].observations;m.cycle_pos[i]=s.cycle[i].positive_samples;m.cycle_neg[i]=s.cycle[i].negative_samples;}
+    for(i=0u;i<4u;i++){m.cycle_obs[i]=s.cycle[i].observations;m.cycle_pos[i]=s.cycle[i].positive_samples;m.cycle_neg[i]=s.cycle[i].negative_samples;m.cycle_regime_mae[i]=s.regime_n[i][5]?s.regime_error[i][5]:0.0;m.cycle_regime_samples[i]=s.regime_n[i][5];}
     for(i=0u;i<EXPERTS;i++) {
         m.expert_mae[i]=s.expert_n[i]?s.expert_error[i]:0.0;
         m.expert_samples[i]=s.expert_n[i];
@@ -970,6 +971,9 @@ static int run_quality_assertions(const char *config_path)
     for (i = 0u; i < 1024u; ++i)
         intervals[i] = synthetic_interval("burst-entry-exit", i);
     burst_l3 = run_intervals("burst-entry-exit", intervals, 1024u, 3, &cfg);
+    printf("QUALITY cycle-regime idle=[%.2f(%u),%.2f(%u),%.2f(%u),%.2f(%u)] burst=[%.2f(%u),%.2f(%u),%.2f(%u),%.2f(%u)]\\n",
+        idle_l3.cycle_regime_mae[0],idle_l3.cycle_regime_samples[0],idle_l3.cycle_regime_mae[1],idle_l3.cycle_regime_samples[1],idle_l3.cycle_regime_mae[2],idle_l3.cycle_regime_samples[2],idle_l3.cycle_regime_mae[3],idle_l3.cycle_regime_samples[3],
+        burst_l3.cycle_regime_mae[0],burst_l3.cycle_regime_samples[0],burst_l3.cycle_regime_mae[1],burst_l3.cycle_regime_samples[1],burst_l3.cycle_regime_mae[2],burst_l3.cycle_regime_samples[2],burst_l3.cycle_regime_mae[3],burst_l3.cycle_regime_samples[3]);
     printf("QUALITY cycle-experts idle MAE=%.2f n=%u shadow=%.2f incumbent=%.2f published=%llu; burst MAE=%.2f n=%u shadow=%.2f incumbent=%.2f published=%llu\\n",
         idle_l3.expert_mae[5],idle_l3.expert_samples[5],idle_l3.shadow_mae,idle_l3.incumbent_mae,(unsigned long long)idle_l3.blend_published_count,
         burst_l3.expert_mae[5],burst_l3.expert_samples[5],burst_l3.shadow_mae,burst_l3.incumbent_mae,(unsigned long long)burst_l3.blend_published_count);
