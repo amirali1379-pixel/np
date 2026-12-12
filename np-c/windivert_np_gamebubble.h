@@ -156,6 +156,11 @@ typedef struct {
     UINT8         TxL3Regime, RxL3Regime;
     UINT8         TxL3PendingRegime, RxL3PendingRegime;
     UINT32        TxL3RegimeStreak, RxL3RegimeStreak;
+    /* L3-only online residual AR(1) learner; isolated per direction. */
+    double        TxL3ResidualPreviousUs, RxL3ResidualPreviousUs;
+    double        TxL3ResidualCovariance, RxL3ResidualCovariance;
+    double        TxL3ResidualVariance, RxL3ResidualVariance;
+    UINT32        TxL3ResidualSamples, RxL3ResidualSamples;
 
     /* Optional Bayesian hit/trial counters, isolated by model and direction. */
     UINT32        TxBayesHoltHits, TxBayesHoltTrials;
