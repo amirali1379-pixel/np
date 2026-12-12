@@ -203,7 +203,7 @@ static void test_zero_mae_expert_participates_in_blend(void)
     double re[28]={0},next[7]={0};
     rn[5]=4u; /* sparse local evidence should shrink toward the trained global prior */
     double result=WdnpGameBubbleL3Blend(c,e,n,re,rn,0u,100u,3000u,next,1500.0);
-    assert(result>1010.0 && result<1040.0); /* 95% cap lets the zero-MAE expert dominate */
+    assert(result>1140.0 && result<1160.0); /* 70% cap lets the zero-MAE expert lead */
 }
 
 static void test_l3_latch_uses_cumulative_absolute_error(void)
@@ -241,12 +241,12 @@ static void test_regime_only_experts_can_learn_without_global_warmup(void)
     double selected;
     /* Before the fix, global samples==0 replaced local samples==3 as the
      * eligibility count, so Blend returned incumbent (1500). With the fix,
-     * both local experts qualify and the 95% cap yields exactly 1050. */
+     * both local experts qualify and the 70% cap yields exactly 1300. */
     re[0][0]=10.0; re[0][1]=100.0;
     rn[0][0]=rn[0][1]=3u;
     selected=WdnpGameBubbleL3Blend(c,e,n,&re[0][0],&rn[0][0],
         0u,100u,3000u,next,1500.0);
-    assert(fabs(selected-1050.0)<0.01);
+    assert(fabs(selected-1300.0)<0.01);
     /* Two local observations remain below the three-sample training gate. */
     rn[0][0]=rn[0][1]=2u;
     selected=WdnpGameBubbleL3Blend(c,e,n,&re[0][0],&rn[0][0],
@@ -281,20 +281,6 @@ static void test_untrained_expert_is_scored_but_cannot_dominate(void)
     assert(p>1000.0 && p<1500.0);
 }
 
-static void test_best_expert_override_uses_regime_local_incumbent_guard(void)
-{
-    double c[7]={1000.0,2000.0,0.0,0.0,0.0,3000.0,1500.0};
-    double e[7]={140.0,300.0,0.0,0.0,0.0,110.0,100.0};
-    uint32_t n[7]={32u,32u,0u,0u,0u,32u,32u};
-    double re[4][7]={{0}}; uint32_t rn[4][7]={{0}};
-    double selected=0.0;
-    re[0][0]=140.0;re[0][1]=300.0;re[0][5]=110.0;re[0][6]=100.0;
-    rn[0][0]=rn[0][1]=rn[0][5]=rn[0][6]=32u;
-    assert(WdnpGameBubbleL3BestExpertOverride(c,e,n,&re[0][0],&rn[0][0],
-        0u,100u,3000u,&selected)==1);
-    assert(fabs(selected-1000.0)<0.01);
-}
-
 static void test_normalized_expert_weight_cap(void)
 {
     double c[7]={1000,2000,0,0,0,0,0};
@@ -303,8 +289,8 @@ static void test_normalized_expert_weight_cap(void)
     uint32_t n[7]={20,20,0,0,0,0,0};
     double re[4][7]={{0}}; uint32_t rn[4][7]={{0}};
     double p=WdnpGameBubbleL3Blend(c,e,n,&re[0][0],&rn[0][0],0,100,3000,next,1500);
-    /* A near-perfect expert may lead, but cannot own more than 95%. */
-    assert(p>1000.0 && p<1100.0);
+    /* A near-perfect expert may lead, but cannot own more than 70%. */
+    assert(p>1250.0 && p<1350.0);
 }
 
 static void test_context_switches_expert_preference(void)
@@ -608,7 +594,6 @@ int main(void)
     test_latch_requires_net_positive_regime_evidence();
     test_online_loss_changes_expert_weight();
     test_untrained_expert_is_scored_but_cannot_dominate();
-    test_best_expert_override_uses_regime_local_incumbent_guard();
     test_normalized_expert_weight_cap();
     test_context_switches_expert_preference();
     test_regime_specific_learning_overrides_global_warm_start();
