@@ -455,39 +455,21 @@ static __inline int WdnpGameBubbleL3ShouldUseIncumbent(
 /* Hysteretic incumbent latch. Both candidate losses must keep being scored
  * while fallback is active, so the blend can recover without a blind period. */
 static __inline int WdnpGameBubbleL3UpdateIncumbentLatch(
-    double blend_loss, double incumbent_loss,
-    uint32_t blend_samples, uint32_t incumbent_samples,
-    int using_incumbent, uint32_t *better_streak, uint32_t *worse_streak)
+    double shadow_loss, double incumbent_loss,
+    uint32_t shadow_samples, uint32_t incumbent_samples,
+    int using_incumbent, const uint32_t *better_streak,
+    const uint32_t *worse_streak)
 {
     if (!better_streak || !worse_streak ||
-        blend_loss != blend_loss || incumbent_loss != incumbent_loss ||
-        blend_loss < 0.0 || incumbent_loss <= 0.0) {
-        if (better_streak) *better_streak = 0u;
-        if (worse_streak) *worse_streak = 0u;
+        shadow_samples < 16u || incumbent_samples < 16u ||
+        shadow_loss != shadow_loss || incumbent_loss != incumbent_loss ||
+        shadow_loss < 0.0 || incumbent_loss <= 0.0)
         return using_incumbent;
-    }
-    if (blend_loss <= incumbent_loss * 0.97) {
-        if (*better_streak < 16u) (*better_streak)++;
-    } else *better_streak = 0u;
-    if (blend_loss >= incumbent_loss * 1.03) {
-        if (*worse_streak < 16u) (*worse_streak)++;
-    } else *worse_streak = 0u;
-    if (blend_samples < 16u || incumbent_samples < 16u)
-        return using_incumbent;
-    if (using_incumbent) {
-        if (*better_streak >= 16u) {
-            *better_streak = 0u;
-            *worse_streak = 0u;
-            return 0;
-        }
-        return 1;
-    }
-    if (*worse_streak >= 16u) {
-        *better_streak = 0u;
-        *worse_streak = 0u;
-        return 1;
-    }
-    return 0;
+    if (using_incumbent)
+        return (*better_streak >= 16u &&
+                shadow_loss <= incumbent_loss * 0.97) ? 0 : 1;
+    return (*worse_streak >= 16u &&
+            shadow_loss >= incumbent_loss * 1.03) ? 1 : 0;
 }
 
 static __inline void WdnpGameBubbleL3ClearPending(
@@ -658,8 +640,8 @@ static __inline double WdnpGameBubbleL3SelectPrediction(
     double next[WDNP_GB_L3_EXPERT_COUNT], double incumbent,
     double blend_loss, double incumbent_loss,
     uint32_t blend_samples, uint32_t incumbent_samples,
-    int *using_incumbent, uint32_t *better_streak,
-    uint32_t *worse_streak, double *shadow_blend)
+    int *using_incumbent, const uint32_t *better_streak,
+    const uint32_t *worse_streak, double *shadow_blend)
 {
     double blend;
     int latch;
