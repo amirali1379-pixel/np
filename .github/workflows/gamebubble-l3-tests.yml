@@ -6,6 +6,10 @@ on:
       - "include/np/windivert_np_gamebubble_math.h"
       - "np-c/windivert_np_gamebubble.c"
       - "np-c/windivert_np_gamebubble.h"
+      - "np-c/windivert_np_config.c"
+      - "np-c/windivert_np_config_validation.h"
+      - "np_config.ini"
+      - "np_config_cs2_low_latency.ini"
       - "tests/**"
       - ".github/workflows/gamebubble-l3-tests.yml"
   push:
@@ -15,6 +19,10 @@ on:
       - "include/np/windivert_np_gamebubble_math.h"
       - "np-c/windivert_np_gamebubble.c"
       - "np-c/windivert_np_gamebubble.h"
+      - "np-c/windivert_np_config.c"
+      - "np-c/windivert_np_config_validation.h"
+      - "np_config.ini"
+      - "np_config_cs2_low_latency.ini"
       - "tests/**"
       - ".github/workflows/gamebubble-l3-tests.yml"
 
@@ -31,6 +39,10 @@ jobs:
         run: gcc -std=c11 -O2 -Wall -Wextra -Werror -pedantic tests/gamebubble_logic3_online_expert_test.c -o gamebubble_logic3_online_expert_test
       - name: Run Logic 3 tests
         run: ./gamebubble_logic3_online_expert_test
+      - name: Compile strict GameBubble config validation tests
+        run: gcc -std=c11 -O2 -Wall -Wextra -Werror -pedantic tests/gamebubble_config_validation_test.c -o gamebubble_config_validation_test
+      - name: Reject invalid GameBubble INI values
+        run: ./gamebubble_config_validation_test
       - name: Compile production-helper replay harness
         run: gcc -std=c11 -O2 -Wall -Wextra -Werror -pedantic tests/gamebubble_logic3_replay_test.c -lm -o gamebubble_logic3_replay_test
       - name: Assert checked-in profile ranges and quality
