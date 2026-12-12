@@ -501,12 +501,14 @@ static double replay_cycle_predict(const STATE *s,const CONFIG *c)
 {
     if(!s || s->regime>=4u)return 0.0;
     {
-        double local=WdnpGameBubbleL3CyclePredict(&s->cycle[s->regime],
-            c->min_interval,c->max_interval);
-        if(local>0.0)return local;
+        const WDNP_GB_L3_CYCLE_STATE *local_state=&s->cycle[s->regime];
+        double local=WdnpGameBubbleL3CyclePredict(local_state,c->min_interval,c->max_interval);
+        double pooled=WdnpGameBubbleL3CyclePredict(&s->cycle_global,c->min_interval,c->max_interval);
+        if(local<=0.0)return pooled;
+        if(pooled>0.0 && s->cycle_global.observations>local_state->observations)
+            return pooled;
+        return local;
     }
-    return WdnpGameBubbleL3CyclePredict(&s->cycle_global,
-        c->min_interval,c->max_interval);
 }
 
 static double replay_one(STATE *s, uint64_t arrival, int selector,
