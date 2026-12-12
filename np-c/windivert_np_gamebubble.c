@@ -525,14 +525,14 @@ static VOID npgb_l3_score(WDNP_GB_FLOW *f, BOOL outbound,
             outbound?&f->TxL3BetterStreak:&f->RxL3BetterStreak,
             outbound?&f->TxL3WorseStreak:&f->RxL3WorseStreak);
         if(outbound) {
-            WdnpGameBubbleL3ScoreRegimeLoss(base_forecast,(double)actual_us,alpha,
+            WdnpGameBubbleL3ScoreMeanLoss(base_forecast,(double)actual_us,
                 &f->TxL3ShadowLossEwmaUs,&f->TxL3ShadowLossSamples);
-            WdnpGameBubbleL3ScoreRegimeLoss(incumbent_forecast,(double)actual_us,alpha,
+            WdnpGameBubbleL3ScoreMeanLoss(incumbent_forecast,(double)actual_us,
                 &f->TxL3IncumbentLossEwmaUs,&f->TxL3IncumbentLossSamples);
         } else {
-            WdnpGameBubbleL3ScoreRegimeLoss(base_forecast,(double)actual_us,alpha,
+            WdnpGameBubbleL3ScoreMeanLoss(base_forecast,(double)actual_us,
                 &f->RxL3ShadowLossEwmaUs,&f->RxL3ShadowLossSamples);
-            WdnpGameBubbleL3ScoreRegimeLoss(incumbent_forecast,(double)actual_us,alpha,
+            WdnpGameBubbleL3ScoreMeanLoss(incumbent_forecast,(double)actual_us,
                 &f->RxL3IncumbentLossEwmaUs,&f->RxL3IncumbentLossSamples);
         }
     } else {
