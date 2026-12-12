@@ -508,6 +508,11 @@ static METRICS run_timestamps(const char *name,const uint64_t *timestamps,
         replay_one(&s,timestamps[i],selector,c,&m);
     }
     m.mae=mae_n?mae_sum/(double)mae_n:0.0;
+    m.fallback_count=s.fallback_packets;
+    m.final_loss=s.final_loss;m.incumbent_loss=s.incumbent_loss;
+    m.final_samples=s.final_n;m.incumbent_samples=s.incumbent_n;
+    m.incumbent_mae=s.incumbent_mae_samples?
+        s.incumbent_mae_sum/(double)s.incumbent_mae_samples:0.0;
     if(m.packets) {
         m.coverage=100.0*m.coverage/(double)m.packets;
         m.no_deadline=100.0*m.no_deadline/(double)m.packets;
