@@ -48,6 +48,18 @@ try {
         throw "GameBubble config validation tests failed with exit code $LASTEXITCODE"
     }
 
+    # Exercise the real production entry point, not only the portable validator.
+    $loaderSource = Join-Path $PSScriptRoot "gamebubble_production_loader_test.c"
+    $loaderExe = Join-Path $buildDir "gamebubble_production_loader_test.exe"
+    & cl.exe /nologo /TC /Gy /D_CRT_SECURE_NO_WARNINGS "/I$repoRoot\\np-c" "$repoRoot\\np-c\\windivert_np_config.c" "$loaderSource" "/Fe$loaderExe" /link /OPT:REF
+    if ($LASTEXITCODE -ne 0) {
+        throw "Production config loader integration test compilation failed with exit code $LASTEXITCODE"
+    }
+    & $loaderExe
+    if ($LASTEXITCODE -ne 0) {
+        throw "Production config loader integration tests failed with exit code $LASTEXITCODE"
+    }
+
     $l3Source = Join-Path $PSScriptRoot "gamebubble_logic3_online_expert_test.c"
     $l3Exe = Join-Path $buildDir "gamebubble_logic3_online_expert_test.exe"
     $l3Obj = Join-Path $buildDir "gamebubble_logic3_online_expert_test.obj"
@@ -75,6 +87,38 @@ try {
         $defaultConfigIsFixture = $true
         Write-Warning "np_config.ini not found; using bundled Logic 3 sample fixture."
     }
+    # The replay harness uses the same production validation routine. Make a
+    # disposable copy with all six directional tuning values out of range.
+    $badConfig = Join-Path $buildDir "np_config_bad_permille.ini"
+    $badText = [System.IO.File]::ReadAllText($defaultConfig)
+    $badKeys = @(
+        "InboundPredictionAlphaPermille",
+        "OutboundPredictionAlphaPermille",
+        "InboundTrendBetaPermille",
+        "OutboundTrendBetaPermille",
+        "InboundVarianceEwmaAlphaPermille",
+        "OutboundVarianceEwmaAlphaPermille"
+    )
+    foreach ($key in $badKeys) {
+        $pattern = "(?m)^(\\s*$([regex]::Escape($key))\\s*=\\s*)\\d+(\\s*(?:[;#].*)?)$"
+        $matches = [regex]::Matches($badText, $pattern)
+        if ($matches.Count -ne 1) {
+            throw "Expected exactly one $key in $defaultConfig; found $($matches.Count)"
+        }
+        $badText = [regex]::Replace($badText, $pattern, '11500$2')
+    }
+    [System.IO.File]::WriteAllText($badConfig, $badText)
+    $badOutput = & $replayExe --config $badConfig 2>&1
+    $badExit = $LASTEXITCODE
+    $badOutput | ForEach-Object { Write-Host $_ }
+    if ($badExit -eq 0) {
+        throw "Replay unexpectedly accepted six 1500-permille values"
+    }
+    if (($badOutput -join "`n") -notmatch "CONFIG VALIDATION FAILED:.*outside allowed range 1\\.\\.1000") {
+        throw "Replay failed, but not with the expected GameBubble validation diagnostic"
+    }
+    Write-Host "PASS: replay rejects temporary six-key 1500-permille profile (exit=$badExit)"
+
     $cs2Config = Resolve-GameBubbleProfile "np_config_cs2_low_latency.ini"
     $cs2ConfigIsFixture = $false
     if (-not $cs2Config) {
