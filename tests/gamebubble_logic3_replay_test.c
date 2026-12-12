@@ -850,7 +850,7 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
             s->regime_residual_variance[active_regime],
             s->regime_residual_samples[active_regime],
             c->min_interval,c->max_interval);
-        if(s->regime_shadow_compare_samples[active_regime]>=32u &&
+        if(s->regime_shadow_compare_samples[active_regime]<32u ||
            s->regime_corrected_shadow_mae[active_regime]<=
                s->regime_raw_shadow_mae[active_regime]*0.99)
             shadow=shadow_corrected;
