@@ -3472,6 +3472,7 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
         f->RxLastArrivalUs = now_us;
         delta = now_us - prev;
         model_delta = delta;
+        f->RxLastIntervalUs = delta;
         idle_gap = WdnpGameBubbleIsIdleGap(
             delta, now_us, f->RxNextArrivalUs, idle_limit_us);
         /* Inbound idle gaps are scored against the pending prediction too. */
