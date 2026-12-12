@@ -2171,43 +2171,25 @@ static UINT32 npgb_apply_disagreement_guard(UINT32 confidence,
                                              BOOL outbound,
                                              BOOL enabled)
 {
-    double values[4], min_v = DBL_MAX, max_v = 0.0, mean = 0.0, spread;
-    UINT32 n = 0, i, penalty;
-    if (!gc || !f || !enabled || confidence == 0)
-        return confidence;
-#define NPGB_ADD_MODEL(v, ok) do { \
-    if ((ok) && npgb_double_valid(v) && (v) > 0.0) values[n++] = (v); \
-} while (0)
-    if (outbound) {
-        NPGB_ADD_MODEL(f->TxHoltPredIntervalUs, f->TxHoltErrSamples >= gc->EnsembleDisagreementMinModelSamples);
-        NPGB_ADD_MODEL(f->TxFastPredIntervalUs, f->TxFastErrSamples >= gc->EnsembleDisagreementMinModelSamples);
-        NPGB_ADD_MODEL(f->TxLongPredIntervalUs, f->TxLongErrSamples >= gc->EnsembleDisagreementMinModelSamples);
-        NPGB_ADD_MODEL(f->TxPllPredIntervalUs, f->TxPllErrSamples >= gc->EnsembleDisagreementMinModelSamples);
+    double values[4];
+    UINT32 samples[4];
+    if(!gc||!f||!enabled||confidence==0u)return confidence;
+    if(outbound) {
+        values[0]=f->TxHoltPredIntervalUs;values[1]=f->TxFastPredIntervalUs;
+        values[2]=f->TxLongPredIntervalUs;values[3]=f->TxPllPredIntervalUs;
+        samples[0]=f->TxHoltErrSamples;samples[1]=f->TxFastErrSamples;
+        samples[2]=f->TxLongErrSamples;samples[3]=f->TxPllErrSamples;
     } else {
-        NPGB_ADD_MODEL(f->RxHoltPredIntervalUs, f->RxHoltErrSamples >= gc->EnsembleDisagreementMinModelSamples);
-        NPGB_ADD_MODEL(f->RxFastPredIntervalUs, f->RxFastErrSamples >= gc->EnsembleDisagreementMinModelSamples);
-        NPGB_ADD_MODEL(f->RxLongPredIntervalUs, f->RxLongErrSamples >= gc->EnsembleDisagreementMinModelSamples);
-        NPGB_ADD_MODEL(f->RxPllPredIntervalUs, f->RxPllErrSamples >= gc->EnsembleDisagreementMinModelSamples);
+        values[0]=f->RxHoltPredIntervalUs;values[1]=f->RxFastPredIntervalUs;
+        values[2]=f->RxLongPredIntervalUs;values[3]=f->RxPllPredIntervalUs;
+        samples[0]=f->RxHoltErrSamples;samples[1]=f->RxFastErrSamples;
+        samples[2]=f->RxLongErrSamples;samples[3]=f->RxPllErrSamples;
     }
-#undef NPGB_ADD_MODEL
-    if (n < 2u) return confidence;
-    for (i = 0; i < n; i++) {
-        if (values[i] < min_v) min_v = values[i];
-        if (values[i] > max_v) max_v = values[i];
-        mean += values[i];
-    }
-    mean /= (double)n;
-    if (mean <= 0.0 || !npgb_double_valid(mean)) return confidence;
-    spread = (max_v - min_v) / mean * 1000.0;
-    if (!npgb_double_valid(spread) ||
-        spread < (double)gc->EnsembleDisagreementMinSpreadPermille)
-        return confidence;
-    penalty = (UINT32)(spread *
-        (double)gc->EnsembleDisagreementPenaltyScalePermille / 1000.0);
-    if (penalty > gc->EnsembleDisagreementMaxPenaltyPermille)
-        penalty = gc->EnsembleDisagreementMaxPenaltyPermille;
-    if (penalty > 1000u) penalty = 1000u;
-    return (confidence * (1000u - penalty)) / 1000u;
+    return WdnpGameBubbleApplyDisagreementGuard(confidence,values,samples,
+        gc->EnsembleDisagreementMinModelSamples,
+        gc->EnsembleDisagreementMinSpreadPermille,
+        gc->EnsembleDisagreementPenaltyScalePermille,
+        gc->EnsembleDisagreementMaxPenaltyPermille);
 }
 
 static VOID npgb_update_flow_schedule_locked(WDNP_GAMEBUBBLE *gb,
