@@ -683,7 +683,8 @@ static double npgb_l3_markov_predict(const WDNP_GB_FLOW *f, BOOL outbound,
                                       UINT8 regime, UINT32 min_us, UINT32 max_us)
 {
     const double *means; const UINT32 *mean_samples,*transitions,*transitions2;
-    UINT8 previous; UINT64 total=0u; double weighted=0.0,weight=0.0,result; UINT32 j;
+    UINT8 previous; UINT32 counts[4],total=0u,j,k;
+    double values[4],tmp; UINT32 weights[4],tmpw,cumulative=0u; double result=0.0;
     if(!f || regime>=4u)return 0.0;
     means=outbound?f->TxL3RegimeMeanUs:f->RxL3RegimeMeanUs;
     mean_samples=outbound?f->TxL3RegimeMeanSamples:f->RxL3RegimeMeanSamples;
@@ -691,13 +692,36 @@ static double npgb_l3_markov_predict(const WDNP_GB_FLOW *f, BOOL outbound,
     transitions2=outbound?&f->TxL3RegimeTransitions2[0][0][0]:&f->RxL3RegimeTransitions2[0][0][0];
     previous=outbound?f->TxL3PreviousRegime:f->RxL3PreviousRegime;
     for(j=0u;j<4u;j++) {
-        UINT32 n=(previous<4u)?transitions2[((UINT32)previous*4u+(UINT32)regime)*4u+j]:0u;
-        if(n==0u)n=transitions[(UINT32)regime*4u+j];
-        if(n==0u || mean_samples[j]<3u || !npgb_double_valid(means[j]) || means[j]<=0.0)continue;
-        total+=(UINT64)n;weighted+=(double)n*means[j];weight+=(double)n;
+        counts[j]=(previous<4u)?transitions2[((UINT32)previous*4u+(UINT32)regime)*4u+j]:0u;
+        total+=counts[j];
     }
-    if(total<4u || weight<=0.0)return 0.0;
-    result=weighted/weight;
+    if(total<4u) {
+        total=0u;
+        for(j=0u;j<4u;j++) { counts[j]=transitions[(UINT32)regime*4u+j]; total+=counts[j]; }
+    }
+    if(total<4u)return 0.0;
+    for(j=0u;j<4u;j++) {
+        if(counts[j]==0u || mean_samples[j]<3u ||
+           !npgb_double_valid(means[j]) || means[j]<=0.0)continue;
+        values[j]=means[j];weights[j]=counts[j];
+    }
+    /* Sort the small regime mixture by forecast value; its weighted median
+     * minimizes expected absolute error, unlike a mean that may sit between
+     * two distinct cadence modes. */
+    for(j=0u;j<4u;j++) {
+        if(weights[j]==0u)continue;
+        for(k=j+1u;k<4u;k++) {
+            if(weights[k]!=0u && values[k]<values[j]) {
+                tmp=values[j];values[j]=values[k];values[k]=tmp;
+                tmpw=weights[j];weights[j]=weights[k];weights[k]=tmpw;
+            }
+        }
+    }
+    for(j=0u;j<4u;j++) {
+        if(weights[j]==0u)continue;
+        cumulative+=weights[j];result=values[j];
+        if((UINT64)cumulative*2u >= (UINT64)total)break;
+    }
     if(!npgb_double_valid(result) || result<=0.0)return 0.0;
     if(result<(double)min_us)result=(double)min_us;
     if(result>(double)max_us)result=(double)max_us;
