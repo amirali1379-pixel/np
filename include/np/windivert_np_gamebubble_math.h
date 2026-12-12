@@ -18,12 +18,13 @@ typedef struct _WDNP_GB_L3_CYCLE_STATE {
     uint32_t observations;
     uint32_t positive_samples;
     uint32_t negative_samples;
+    uint32_t zero_streak;
 } WDNP_GB_L3_CYCLE_STATE;
 
 static __inline void WdnpGameBubbleL3CycleBreak(WDNP_GB_L3_CYCLE_STATE *s)
 {
     /* An idle gap destroys phase continuity, not the learned cadence law. */
-    if (s) s->last_value=0.0;
+    if (s) { s->last_value=0.0; s->zero_streak=2u; }
 }
 
 static __inline void WdnpGameBubbleL3CycleReset(WDNP_GB_L3_CYCLE_STATE *s)
@@ -33,6 +34,7 @@ static __inline void WdnpGameBubbleL3CycleReset(WDNP_GB_L3_CYCLE_STATE *s)
         s->positive_mean=0.0; s->negative_mean=0.0;
         s->positive_m2=0.0; s->negative_m2=0.0;
         s->observations=0u; s->positive_samples=0u; s->negative_samples=0u;
+        s->zero_streak=0u;
     }
 }
 
@@ -46,6 +48,14 @@ static __inline void WdnpGameBubbleL3CycleObserve(
         actual > (double)max_us || actual <= 0.0) return;
     if (s->last_value > 0.0) {
         delta=actual-s->last_value;
+        if (delta==0.0) {
+            if(s->zero_streak<0xFFFFFFFFu)s->zero_streak++;
+            s->last_value=actual;
+            if(s->minimum_value<=0.0 || actual<s->minimum_value)s->minimum_value=actual;
+            if(s->observations<0xFFFFFFFFu)s->observations++;
+            return;
+        }
+        s->zero_streak=0u;
         limit=s->positive_mean>0.0?s->positive_mean*4.0:actual*0.25;
         if (limit<1000.0) limit=1000.0;
         if (delta>0.0 && delta<=limit) {
@@ -54,12 +64,11 @@ static __inline void WdnpGameBubbleL3CycleObserve(
                    s->positive_samples>=1u) {
             n=&s->negative_samples; mean=s->negative_mean; m2=&s->negative_m2;
         } else {
-            /* A discontinuity invalidates the learned cycle; seed a fresh
-             * context rather than extrapolating through a regime boundary. */
-            WdnpGameBubbleL3CycleReset(s);
+            /* Preserve the learned step law but invalidate phase continuity. */
+            WdnpGameBubbleL3CycleBreak(s);
             s->last_value=actual;
-            s->minimum_value=actual;
-            s->observations=1u;
+            if(s->minimum_value<=0.0 || actual<s->minimum_value)s->minimum_value=actual;
+            if(s->observations<0xFFFFFFFFu)s->observations++;
             return;
         }
         if (*n<0xFFFFFFFFu) {
@@ -81,7 +90,7 @@ static __inline double WdnpGameBubbleL3CyclePredict(
 {
     double range, boundary, prediction;
     double positive_tol, negative_tol;
-    if (!s || s->observations<12u || s->positive_samples<8u ||
+    if (!s || s->zero_streak>0u || s->observations<12u || s->positive_samples<8u ||
         s->negative_samples<2u || s->positive_mean<=0.0 ||
         s->negative_mean>=0.0 || s->minimum_value<=0.0)
         return 0.0;
