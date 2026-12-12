@@ -6,6 +6,91 @@ The harness reports deadline coverage, no-deadline, early-miss, late-miss and fi
 
 **Still unverified:** recorded CS2 capture replay; equivalence of the pure helper harness to every production scheduler gate and per-flow publication detail; full `windivert.vcxproj` build/link; real logger integration; and in-game selector 1 vs 3 A/B. CI syntax-compiles the production GameBubble translation unit with the logger-only shim, but this is not a full project build. No in-game result is claimed.
 
+## Replay harness: checked-in profile diagnosis (2026-12-12)
+
+The replay now requires an explicit INI path. A missing file, missing [GameBubble]
+section, or missing/invalid key is a fatal error that prints the resolved absolute
+path and key. Each direction prints the resolved path and each loaded value with
+its source marker ([FILE]); no silent fallback profile is accepted. The PowerShell
+runner passes absolute paths rooted at the repository, and CI asserts:
+- np_config.ini: OutboundPredictionAlphaPermille=1500 and OutboundSpinLeadUs=800.
+- np_config_cs2_low_latency.ini: OutboundPredictionAlphaPermille=800 and OutboundSpinLeadUs=800.
+
+### Why stable 64 Hz coverage differs
+
+The corrected harness confirms the earlier Windows output was caused by the
+relative-path fallback. With the actual checked-in profiles, stable-jitter results
+are:
+
+| Profile | Alpha / beta / variance alpha | Min interval | L1/L3 coverage | No deadline |
+|---|---:|---:|---:|---:|
+| np_config.ini | 1.500 / 1.500 / 1.500 | 1500 us | 4.79% / 4.79% | 95.21% |
+| np_config_cs2_low_latency.ini | 0.800 / 0.250 / 0.200 | 500 us | 98.73% / 98.73% | 1.27% |
+
+The no-deadline reasons for stable-jitter (1023 evaluated packet arrivals) were
+identical for L1 and L3:
+
+| Reason | np_config.ini | cs2_low_latency |
+|---|---:|---:|
+| ConfidenceMinSamples not met | 59 | 3 |
+| PredictionErrorMinSamples / confidence error warm-up not met | 3 | 3 |
+| Confidence below MinConfidencePct | 628 | 7 |
+| Disagreement-guard penalty moved confidence below threshold | 228 | 0 |
+| Forecast interval outside min/max | 0 | 0 |
+| Idle/change-point reset | 56 | 0 |
+| Other | 0 | 0 |
+
+Thus the 95.21% no-deadline rate is not caused by the INI being unreadable or
+by Logic 3. It is caused by the confidence/deadline gates: most no-deadline
+arrivals are classified as low confidence (628), with another 228 attributable
+to the disagreement guard; the remaining 118 are warm-up/reset cases.
+
+### Permille values above 1000
+
+The shared production Holt helper does not clamp these coefficients to 1.0.
+It accepts alpha up to 1.5; beta is limited to alpha; variance alpha is accepted
+up to 1.5. Therefore the np profile's 1500 values are used at 1.5 (the helper's
+upper bound), not reduced to 1.0. Values above 1500 are clamped to 1.5. This is
+production-shared math, not a replay-only interpretation.
+
+### Honest L1 versus L3 comparison
+
+The table reports OUT/TX and IN/RX separately. “L3 blend packets” counts packets
+where the selector actually published its own blend (not merely packets where
+the incumbent latch was active). Each trace has 1023 scored arrivals.
+
+| Profile / direction | Trace | L1 → L3 MAE (us) | L1 → L3 coverage | L1 → L3 early miss | L1 → L3 late miss | L3 blend packets |
+|---|---|---:|---:|---:|---:|---:|
+| np / OUT | stable-jitter | 106.93 → 106.93 | 4.79 → 4.79% | 0 → 0% | 0 → 0% | 0 |
+| np / OUT | burst-entry-exit | 489.75 → 489.75 | 6.84 → 6.84% | 0.29 → 0.29% | 0 → 0% | 0 |
+| np / OUT | idle-to-burst | 7165.18 → 7165.18 | 7.53 → 7.53% | 0.88 → 0.88% | 0.49 → 0.49% | 0 |
+| np / OUT | noisy | 5917.18 → 5917.18 | 0 → 0% | 0 → 0% | 0 → 0% | 0 |
+| np / IN | stable-jitter | 106.93 → 106.93 | 4.79 → 4.79% | 0 → 0% | 0 → 0% | 0 |
+| np / IN | burst-entry-exit | 489.75 → 489.75 | 6.84 → 6.84% | 0.29 → 0.29% | 0 → 0% | 0 |
+| np / IN | idle-to-burst | 7165.18 → 7165.18 | 7.53 → 7.53% | 0.88 → 0.88% | 0.49 → 0.49% | 0 |
+| np / IN | noisy | 5917.18 → 5917.18 | 0 → 0% | 0 → 0% | 0 → 0% | 0 |
+| cs2 / OUT | stable-jitter | 73.82 → 73.82 | 98.73 → 98.73% | 0 → 0% | 0 → 0% | 0 |
+| cs2 / OUT | burst-entry-exit | 403.66 → 400.28 | 76.25 → 75.95% | 3.81 → 4.11% | 0 → 0% | 940 |
+| cs2 / OUT | idle-to-burst | 5796.14 → 5796.14 | 78.10 → 78.10% | 0 → 0% | 0.78 → 0.78% | 0 |
+| cs2 / OUT | noisy | 1485.56 → 1485.56 | 65.00 → 65.00% | 33.72 → 33.72% | 0 → 0% | 0 |
+| cs2 / IN | stable-jitter | 73.82 → 73.82 | 98.73 → 98.73% | 0 → 0% | 0 → 0% | 0 |
+| cs2 / IN | burst-entry-exit | 403.66 → 400.28 | 76.93 → 76.74% | 3.13 → 3.32% | 0 → 0% | 940 |
+| cs2 / IN | idle-to-burst | 5796.14 → 5796.14 | 78.10 → 78.10% | 0 → 0% | 0.78 → 0.78% | 0 |
+| cs2 / IN | noisy | 1485.56 → 1485.56 | 65.88 → 65.88% | 32.84 → 32.84% | 0 → 0% | 0 |
+
+**Conclusion:** under np_config.ini, Logic 3 never publishes its own blend on these
+traces and is numerically identical to Logic 1. Under cs2_low_latency, it publishes
+its blend only in burst-entry-exit (940/1023 packets); MAE improves by about 0.84%,
+but coverage falls slightly (0.19–0.30 percentage points) and early misses rise
+by 0.19–0.30 points. In the other three traces it remains on the incumbent, so
+there is no L1/L3 output difference. This is synthetic replay evidence only.
+
+**Separate config experiment suggestion — not applied:** if investigating the
+low np_config.ini coverage, test the three smoothing coefficients independently
+against the current 1500/1500/1500 values, starting with the cs2 values
+800/250/200. Keep this as an isolated offline profile experiment; no INI defaults
+or production behavior were changed in this task.
+
 ## Selector contract
 
 The IN/RX and OUT/TX selectors remain independent.
