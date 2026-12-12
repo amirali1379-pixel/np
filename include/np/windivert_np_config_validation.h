@@ -137,6 +137,7 @@ static int NpConfigValidateGameBubbleIni(const char *path,
         value_text = npcfgv_trim(value_text);
 
         if (!(npcfgv_iequals(key, "L3EnableLongTimescaleExpert") ||
+              npcfgv_iequals(key, "L3EnableRobustStatistics") ||
               npcfgv_ends_with(key, "AlphaPermille") ||
               npcfgv_ends_with(key, "BetaPermille") ||
               npcfgv_ends_with(key, "FloorPermille") ||
@@ -154,7 +155,8 @@ static int NpConfigValidateGameBubbleIni(const char *path,
             return 0;
         }
 
-        if (npcfgv_iequals(key, "L3EnableLongTimescaleExpert")) {
+        if (npcfgv_iequals(key, "L3EnableLongTimescaleExpert") ||
+            npcfgv_iequals(key, "L3EnableRobustStatistics")) {
             minimum = 0;
             maximum = 1;
             range = "0..1";
