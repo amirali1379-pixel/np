@@ -30,7 +30,7 @@ typedef struct {
     uint32_t disagreement_enabled, disagreement_min_samples;
     uint32_t disagreement_min_spread, disagreement_penalty_scale;
     uint32_t disagreement_max_penalty, l3_long_enabled;
-    uint32_t l3_robust_enabled, robust_window, robust_mad_pm;
+    uint32_t l3_robust_enabled, robust_window, robust_mad_pm, l3_best_override;
 } CONFIG;
 
 typedef struct {
@@ -223,6 +223,7 @@ static void load_config(const char *path, int outbound, CONFIG *c)
     c->l3_long_enabled=GET_GLOBAL("L3EnableLongTimescaleExpert",0u); printf("%u [FILE]\n",c->l3_long_enabled);
     c->long_alpha=(double)GET_GLOBAL("LongTimescaleAlphaPermille",25u)/1000.0; printf("%.3f [FILE]\n",c->long_alpha);
     c->l3_robust_enabled=GET_GLOBAL("L3EnableRobustStatistics",0u); printf("%u [FILE]\n",c->l3_robust_enabled);
+    c->l3_best_override=GET_GLOBAL("L3EnableBestExpertOverride",0u); printf("%u [FILE]\n",c->l3_best_override);
     c->robust_window=GET_GLOBAL("RobustStatisticsWindowSamples",9u); printf("%u [FILE]\n",c->robust_window);
     c->robust_mad_pm=GET_GLOBAL("RobustOutlierMadMultiplierPermille",3500u); printf("%u [FILE]\n",c->robust_mad_pm);
 #undef GET_GLOBAL
@@ -544,7 +545,8 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
             s->incumbent_n,&s->using_incumbent,&s->better_streak,
             &s->worse_streak,&shadow,
             s->regime_shadow_better[s->regime<4u?s->regime:0u],
-            s->regime_shadow_worse[s->regime<4u?s->regime:0u]);
+            s->regime_shadow_worse[s->regime<4u?s->regime:0u],
+            c->l3_best_override ? 1 : 0);
         if(was_using_incumbent && !s->using_incumbent)s->latch_promotions++;
         if(!was_using_incumbent && s->using_incumbent)s->latch_demotions++;
         for(i=0;i<EXPERTS;i++)s->pending[i]=next[i];
