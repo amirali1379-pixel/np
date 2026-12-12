@@ -623,7 +623,12 @@ static void replay_count_promotion_gate(STATE *s, const CONFIG *c,
                                         uint32_t r, int was_incumbent)
 {
     int invalid, fail[9], any=0;
+    double paired_stderr=0.0;
+    uint32_t min_samples=r==2u?8u:32u;
     if(!s || !c || r>=4u || !c->l3_best_override)return;
+    if(s->paired_d_n[r]>1u)
+        paired_stderr=sqrt((s->paired_d_m2[r]/(double)(s->paired_d_n[r]-1u))/
+                           (double)s->paired_d_n[r]);
     invalid=!WdnpGameBubbleMathValid(s->regime_final_loss[r]) ||
         !WdnpGameBubbleMathValid(s->regime_incumbent_loss[r]) ||
         !WdnpGameBubbleMathValid(s->shadow_early[r]) ||
@@ -635,11 +640,11 @@ static void replay_count_promotion_gate(STATE *s, const CONFIG *c,
     fail[1]=s->regime_final_n[r]<(r==2u?8u:32u);
     fail[2]=s->regime_incumbent_n[r]<(r==2u?8u:32u);
     fail[3]=s->safety_n[r]<(r==2u?8u:32u);
-    fail[4]=s->regime_shadow_better[r]<(r==2u?4u:16u);
-    fail[5]=s->regime_shadow_better[r]<=s->regime_shadow_worse[r];
+    fail[4]=s->paired_d_n[r]<min_samples;
+    fail[5]=s->paired_d_mean[r]<=1.25*paired_stderr;
     fail[6]=!invalid && s->shadow_early[r]>s->incumbent_early[r]+(r==2u?0.005:0.002);
     fail[7]=!invalid && s->shadow_late[r]>s->incumbent_late[r]+(r==2u?0.005:0.002);
-    fail[8]=!invalid && s->regime_final_loss[r]>s->regime_incumbent_loss[r]*(r==2u?1.0:0.95);
+    fail[8]=!invalid && s->regime_final_loss[r]>s->regime_incumbent_loss[r]*0.90;
     s->gate_checks[r]++;
     if(was_incumbent)s->gate_was_incumbent[r]++;
     else s->gate_was_blend[r]++;
@@ -654,9 +659,9 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
 {
     uint64_t delta, model_delta;
     int idle=0, change_point=0;
-    double holt,fast,incumbent,published,shadow=0.0;
+    double holt,fast,incumbent,published,shadow=0.0,paired_stderr=0.0;
     double candidates[EXPERTS],next[EXPERTS];
-    uint32_t i,confidence,confidence_before_guard;
+    uint32_t i,confidence,confidence_before_guard,paired_samples;
     uint64_t old_deadline=s->TxEligibleDeadlineUs;
     if(s->last_arrival==0u) {
         s->last_arrival=arrival;
@@ -792,6 +797,10 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
         candidates[4]=replay_ar2_expert(s,c);
         candidates[5]=replay_cycle_predict(s,c);
         candidates[6]=incumbent;
+        paired_samples=s->paired_d_n[active_regime];
+        if(paired_samples>1u)
+            paired_stderr=sqrt((s->paired_d_m2[active_regime]/(double)(paired_samples-1u))/
+                               (double)paired_samples);
         published=WdnpGameBubbleL3SelectPrediction(candidates,
             s->expert_error,s->expert_n,&s->regime_error[0][0],
             &s->regime_n[0][0],s->regime,c->min_interval,c->max_interval,
@@ -808,6 +817,7 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
             s->shadow_late[active_regime],
             s->incumbent_late[active_regime],
             s->safety_n[active_regime],
+            s->paired_d_mean[active_regime],paired_stderr,paired_samples,
             c->l3_best_override ? 1 : 0);
         if(c->l3_best_override) {
             double best=0.0;
@@ -1116,9 +1126,9 @@ static void print_promotion_gate(const char *trace, const char *direction,
                                   const METRICS *m)
 {
     static const char *names[9]={
-        "invalid","blend_samples<32","incumbent_samples<32",
-        "safety_samples<32","better_packets<16","better<=worse",
-        "early_risk","late_risk","blend_MAE>incumbent*0.95"
+        "invalid","blend_samples<min","incumbent_samples<min",
+        "safety_samples<min","paired_samples<min","paired_mean<=1.25*stderr",
+        "early_risk","late_risk","blend_MAE>incumbent*0.90"
     };
     uint32_t r,i;
     if(!m)return;
