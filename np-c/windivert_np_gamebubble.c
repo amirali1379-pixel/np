@@ -427,6 +427,10 @@ static VOID npgb_l3_reset(WDNP_GB_FLOW *f, BOOL outbound)
         f->TxL3FinalEarlyMissRateEwma=f->TxL3FinalLateMissRateEwma=0.0;
         f->TxL3FinalMissSamples=0;
         f->TxL3Regime=0; f->TxL3RegimeStreak=0; f->TxL3PendingRegime=0;
+        f->TxL3ResidualPreviousUs=0.0;
+        f->TxL3ResidualCovariance=0.0;
+        f->TxL3ResidualVariance=0.0;
+        f->TxL3ResidualSamples=0u;
     } else {
         f->RxL3QuantileOffsetUs=0.0; f->RxL3QuantileSamples=0;
         f->RxL3LastFinalForecastUs=0.0; f->RxL3LastBaseForecastUs=0.0;
@@ -440,6 +444,10 @@ static VOID npgb_l3_reset(WDNP_GB_FLOW *f, BOOL outbound)
         f->RxL3FinalEarlyMissRateEwma=f->RxL3FinalLateMissRateEwma=0.0;
         f->RxL3FinalMissSamples=0;
         f->RxL3Regime=0; f->RxL3RegimeStreak=0; f->RxL3PendingRegime=0;
+        f->RxL3ResidualPreviousUs=0.0;
+        f->RxL3ResidualCovariance=0.0;
+        f->RxL3ResidualVariance=0.0;
+        f->RxL3ResidualSamples=0u;
     }
 }
 
@@ -568,6 +576,46 @@ static VOID npgb_l3_score(WDNP_GB_FLOW *f, BOOL outbound,
         if(outbound)f->TxL3BetterStreak=f->TxL3WorseStreak=0u;
         else f->RxL3BetterStreak=f->RxL3WorseStreak=0u;
     }
+    /* Learn serial dependence in L3 shadow residuals only. A positive
+     * covariance predicts persistence; a negative covariance predicts
+     * reversal. The estimate is updated only after the forecast is scored. */
+    if(npgb_double_valid(base_forecast) && base_forecast>0.0) {
+        double residual=(double)actual_us-base_forecast;
+        double previous=outbound?f->TxL3ResidualPreviousUs:
+                                  f->RxL3ResidualPreviousUs;
+        double covariance=outbound?f->TxL3ResidualCovariance:
+                                    f->RxL3ResidualCovariance;
+        double variance=outbound?f->TxL3ResidualVariance:
+                                  f->RxL3ResidualVariance;
+        UINT32 count=outbound?f->TxL3ResidualSamples:f->RxL3ResidualSamples;
+        const double residual_alpha=0.20;
+        if(count==0u) {
+            covariance=0.0;
+            variance=previous*previous;
+        } else {
+            covariance=(1.0-residual_alpha)*covariance+
+                       residual_alpha*previous*residual;
+            variance=(1.0-residual_alpha)*variance+
+                     residual_alpha*previous*previous;
+        }
+        if(!npgb_double_valid(covariance) || !npgb_double_valid(variance) ||
+           variance<0.0) {
+            covariance=variance=0.0;
+            count=0u;
+        }
+        if(count<0xFFFFFFFFu)count++;
+        if(outbound) {
+            f->TxL3ResidualPreviousUs=residual;
+            f->TxL3ResidualCovariance=covariance;
+            f->TxL3ResidualVariance=variance;
+            f->TxL3ResidualSamples=count;
+        } else {
+            f->RxL3ResidualPreviousUs=residual;
+            f->RxL3ResidualCovariance=covariance;
+            f->RxL3ResidualVariance=variance;
+            f->RxL3ResidualSamples=count;
+        }
+    }
     if(npgb_double_valid(final_forecast) && final_forecast>0.0) {
         if(outbound)
             WdnpGameBubbleL3ScoreMissDirection(final_forecast,(double)actual_us,alpha,
@@ -631,6 +679,20 @@ static double npgb_l3_predict(WDNP_GAMEBUBBLE *gb, WDNP_GB_FLOW *f,
         outbound?f->TxL3RegimeShadowBetterPackets[regime]:f->RxL3RegimeShadowBetterPackets[regime],
         outbound?f->TxL3RegimeShadowWorsePackets[regime]:f->RxL3RegimeShadowWorsePackets[regime],
         (gb && gb->Cfg && gb->Cfg->GameBubble.L3EnableBestExpertOverride) ? 1 : 0);
+    /* Apply the online residual-autocorrelation correction to the L3
+     * shadow. It can be published only after the existing L3 promotion gate
+     * has selected the blend; the incumbent fallback remains untouched. */
+    if(npgb_double_valid(shadow) && shadow>0.0) {
+        double corrected=WdnpGameBubbleL3ResidualCorrection(
+            shadow,
+            outbound?f->TxL3ResidualPreviousUs:f->RxL3ResidualPreviousUs,
+            outbound?f->TxL3ResidualCovariance:f->RxL3ResidualCovariance,
+            outbound?f->TxL3ResidualVariance:f->RxL3ResidualVariance,
+            outbound?f->TxL3ResidualSamples:f->RxL3ResidualSamples,
+            min_us,max_us);
+        shadow=corrected;
+        if(!using_incumbent)result=corrected;
+    }
     /* Quantile offset is intentionally disabled: the published interval is
      * the unshifted production blend (or incumbent fallback). */
     if(!was_using_incumbent && using_incumbent && gb && udp) {
