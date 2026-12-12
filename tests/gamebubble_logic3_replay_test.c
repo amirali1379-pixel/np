@@ -664,7 +664,52 @@ static void print_pair(const char *trace,METRICS a,METRICS b)
     assert(b.mae<=1.02*a.mae || (a.mae==0.0 && b.mae==0.0));
 }
 
-static int run_config(const char *config_path,const char *csv_path)
+static int run_quality_assertions(const char *config_path)
+{
+    CONFIG cfg;
+    uint64_t intervals[1024];
+    METRICS stable_l3, burst_l3;
+    uint32_t i;
+    int failed = 0;
+
+    load_config(config_path, 1, &cfg);
+    for (i = 0u; i < 1024u; ++i)
+        intervals[i] = synthetic_interval("stable-jitter", i);
+    stable_l3 = run_intervals("stable-jitter", intervals, 1024u, 3, &cfg);
+
+    for (i = 0u; i < 1024u; ++i)
+        intervals[i] = synthetic_interval("burst-entry-exit", i);
+    burst_l3 = run_intervals("burst-entry-exit", intervals, 1024u, 3, &cfg);
+
+    printf("QUALITY stable-jitter OUT L3_cov=%.2f%% L3_no_deadline=%.2f%% "
+           "L3_early=%.2f%% L3_late=%.2f%% L3_MAE=%.2f\n",
+           stable_l3.coverage, stable_l3.no_deadline, stable_l3.early_miss,
+           stable_l3.late_miss, stable_l3.mae);
+    printf("QUALITY burst-entry-exit OUT L3_own_blend_packets=%llu "
+           "L3_cov=%.2f%% L3_no_deadline=%.2f%% L3_early=%.2f%% "
+           "L3_late=%.2f%% L3_MAE=%.2f\n",
+           (unsigned long long)burst_l3.blend_published_count,
+           burst_l3.coverage, burst_l3.no_deadline, burst_l3.early_miss,
+           burst_l3.late_miss, burst_l3.mae);
+
+    if (stable_l3.coverage < 90.0 || stable_l3.no_deadline > 10.0) {
+        fprintf(stderr,
+                "QUALITY ASSERTION FAILED: stable-jitter requires L3 coverage >= 90%% "
+                "and no_deadline <= 10%%\n");
+        failed = 1;
+    }
+    if (burst_l3.blend_published_count == 0u) {
+        fprintf(stderr,
+                "QUALITY ASSERTION FAILED: burst-entry-exit requires "
+                "L3_own_blend_packets > 0\n");
+        failed = 1;
+    }
+    if (!failed)
+        printf("QUALITY ASSERTIONS PASS: %s\n", config_path);
+    return failed ? 1 : 0;
+}
+
+static int run_config(const char *config_path,const char *csv_path, int csv_is_synthetic)
 {
     const char *names[]={"stable-jitter","burst-entry-exit","idle-to-burst","noisy"};
     uint32_t i,j;
@@ -687,9 +732,11 @@ static int run_config(const char *config_path,const char *csv_path)
         if(csv_path) {
             uint64_t *ts=j?rx:tx;uint32_t n=j?nrx:ntx;
             if(n) {
-                METRICS a=run_timestamps("recorded-csv",ts,n,1,&cfg);
-                METRICS b=run_timestamps("recorded-csv",ts,n,3,&cfg);
-                print_pair(j?"recorded-csv-IN":"recorded-csv-OUT",a,b);
+                const char *input_name = csv_is_synthetic ? "synthetic-csv" : "user-csv";
+                METRICS a=run_timestamps(input_name,ts,n,1,&cfg);
+                METRICS b=run_timestamps(input_name,ts,n,3,&cfg);
+                print_pair(j?(csv_is_synthetic?"synthetic-csv-IN":"user-csv-IN"):
+                             (csv_is_synthetic?"synthetic-csv-OUT":"user-csv-OUT"),a,b);
             }
         } else {
             for(i=0;i<4;i++) {
@@ -711,7 +758,8 @@ int main(int argc,char **argv)
 {
     const char *config=NULL,*csv=NULL;
     uint32_t expected_alpha=0u, expected_lead=0u;
-    int i, verify=0;
+    uint32_t min_alpha=0u, max_alpha=0u, range_lead=0u;
+    int i, verify=0, verify_range=0, assert_quality=0, csv_is_synthetic=0;
     for(i=1;i<argc;i++) {
         if(strcmp(argv[i],"--csv")==0 && i+1<argc)csv=argv[++i];
         else if(strcmp(argv[i],"--config")==0 && i+1<argc)config=argv[++i];
@@ -720,14 +768,44 @@ int main(int argc,char **argv)
             expected_lead=(uint32_t)strtoul(argv[++i],NULL,10);
             verify=1;
         }
+        else if(strcmp(argv[i],"--assert-outbound-range")==0 && i+3<argc) {
+            min_alpha=(uint32_t)strtoul(argv[++i],NULL,10);
+            max_alpha=(uint32_t)strtoul(argv[++i],NULL,10);
+            range_lead=(uint32_t)strtoul(argv[++i],NULL,10);
+            verify_range=1;
+        }
+        else if(strcmp(argv[i],"--assert-inbound-range")==0 && i+3<argc) {
+            min_alpha=(uint32_t)strtoul(argv[++i],NULL,10);
+            max_alpha=(uint32_t)strtoul(argv[++i],NULL,10);
+            range_lead=(uint32_t)strtoul(argv[++i],NULL,10);
+            verify_range=2;
+        }
+        else if(strcmp(argv[i],"--assert-quality")==0) assert_quality=1;
+        else if(strcmp(argv[i],"--synthetic-input")==0) csv_is_synthetic=1;
         else {
-            fprintf(stderr,"Usage: %s --config <absolute-ini-path> [--csv trace.csv] [--assert-outbound alpha_permille spin_lead_us]\n",argv[0]);
+            fprintf(stderr,"Usage: %s --config <absolute-ini-path> [--csv trace.csv] [--synthetic-input] [--assert-quality] [--assert-outbound-range min max lead] [--assert-inbound-range min max lead]\n",argv[0]);
             return 2;
         }
     }
     if(!config) {
         fprintf(stderr,"FATAL: --config with an absolute INI path is required\n");
         return 2;
+    }
+    if(assert_quality)
+        return run_quality_assertions(config);
+    if(verify_range) {
+        CONFIG cfg;
+        uint32_t actual_alpha;
+        load_config(config,verify_range==1,&cfg);
+        actual_alpha=(uint32_t)(cfg.alpha*1000.0);
+        if(actual_alpha<min_alpha || actual_alpha>max_alpha || cfg.spin_lead!=range_lead) {
+            fprintf(stderr,"PROFILE RANGE ASSERTION FAILED: %s expected alpha=%u..%u lead=%u, got alpha=%u lead=%u\n",
+                config,min_alpha,max_alpha,range_lead,actual_alpha,cfg.spin_lead);
+            return 3;
+        }
+        printf("PROFILE RANGE ASSERTION PASS: %s alpha=%u..%u lead=%u actual_alpha=%u\n",
+            config,min_alpha,max_alpha,range_lead,actual_alpha);
+        return 0;
     }
     if(verify) {
         CONFIG cfg;
@@ -740,5 +818,5 @@ int main(int argc,char **argv)
         printf("PROFILE ASSERTION PASS: %s alpha=%u lead=%u\n",config,expected_alpha,expected_lead);
         return 0;
     }
-    return run_config(config,csv)!=0 ? 1 : 0;
+    return run_config(config,csv,csv_is_synthetic)!=0 ? 1 : 0;
 }
