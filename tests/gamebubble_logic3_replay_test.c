@@ -41,8 +41,9 @@ typedef struct {
     uint32_t final_n, incumbent_n;
     int using_incumbent;
     uint32_t better_streak, worse_streak;
-    uint64_t last_arrival, deadline;
-    double last_forecast, incumbent_mae_sum;
+    uint64_t last_arrival, TxNextArrivalUs, TxEligibleDeadlineUs;
+    uint32_t TxConfidencePct;
+    double last_forecast_interval, incumbent_mae_sum;
     uint32_t incumbent_mae_samples;
     uint64_t fallback_packets;
     uint32_t last_confidence;
@@ -180,8 +181,8 @@ static void score_previous(STATE *s, uint64_t actual, double interval,
         s->incumbent_mae_sum+=fabs(interval-s->pending_incumbent);
         if(s->incumbent_mae_samples<0xFFFFFFFFu)s->incumbent_mae_samples++;
     }
-    if(s->last_forecast>0.0 && s->samples>=c->prediction_error_min) {
-        ae=fabs(interval-s->last_forecast);
+    if(s->last_forecast_interval>0.0 && s->samples>=c->prediction_error_min) {
+        ae=fabs(interval-s->last_forecast_interval);
         if(s->prediction_errors==0u)s->prediction_error=ae;
         else s->prediction_error=(1.0-c->error_alpha)*s->prediction_error+
                                   c->error_alpha*ae;
@@ -214,8 +215,8 @@ static void score_previous(STATE *s, uint64_t actual, double interval,
             &s->regime_error[s->pending_regime][6],
             &s->regime_n[s->pending_regime][6]);
     }
-    if(s->last_forecast>0.0)
-        WdnpGameBubbleCalibrationUpdate(s->last_forecast,interval,
+    if(s->last_forecast_interval>0.0)
+        WdnpGameBubbleCalibrationUpdate(s->last_forecast_interval,interval,
             c->calibration_floor,c->calibration_tolerance_pm,
             c->calibration_alpha_pm,&s->ensemble_hit_rate,&s->ensemble_hit_n);
     if(s->pending[0]>0.0)
@@ -255,14 +256,14 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
     double holt,fast,incumbent,published,shadow=0.0;
     double candidates[EXPERTS],next[EXPERTS];
     uint32_t i,confidence;
-    uint64_t old_deadline=s->deadline;
+    uint64_t old_deadline=s->TxEligibleDeadlineUs;
     if(s->last_arrival==0u) {
         s->last_arrival=arrival;
         return 0.0;
     }
     if(arrival<=s->last_arrival)return 0.0;
     delta=arrival-s->last_arrival;
-    idle=WdnpGameBubbleIsIdleGap(delta,arrival,s->deadline,
+    idle=WdnpGameBubbleIsIdleGap(delta,arrival,s->TxEligibleDeadlineUs,
                                   (uint64_t)c->idle_reset_ms*1000ULL);
     if(m) {
         m->packets++;
@@ -361,13 +362,15 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
             min_confidence=15u;
         else if(s->prediction_error>2000.0 && min_confidence>30u)
             min_confidence=30u;
-        s->deadline=(s->samples>=c->confidence_samples &&
+        s->TxNextArrivalUs=WdnpGameBubblePredictionDeadline(arrival,published);
+        s->TxConfidencePct=confidence;
+        s->TxEligibleDeadlineUs=(s->samples>=c->confidence_samples &&
                      confidence!=0u && confidence>=min_confidence)?
-            WdnpGameBubblePredictionDeadline(arrival,published):0u;
+            s->TxNextArrivalUs:0u;
     }
-    s->last_forecast=published;
+    s->last_forecast_interval=published;
     s->last_arrival=arrival;
-    if(m && s->last_forecast>0.0) {
+    if(m && s->last_forecast_interval>0.0) {
         /* MAE is scored at the next arrival from the prior published forecast. */
     }
     return published;
