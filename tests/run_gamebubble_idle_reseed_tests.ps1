@@ -42,6 +42,10 @@ try {
     if ($LASTEXITCODE -ne 0) {
         throw "GameBubble Logic 3 replay tests failed with exit code $LASTEXITCODE"
     }
+
+    # The replay executable consumes the same production math primitives and
+    # supports optional recorded captures: --csv trace.csv --config profile.ini.
+
 }
 finally {
     Pop-Location
