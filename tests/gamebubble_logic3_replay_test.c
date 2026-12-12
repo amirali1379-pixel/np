@@ -172,7 +172,7 @@ static double incumbent_forecast(STATE *s, const CONFIG *c,
     return clamp_interval(WdnpGameBubbleWeightedBlend(holt,fast,wh,wf),c);
 }
 
-static void score_previous(STATE *s, uint64_t actual, double interval,
+static void score_previous(STATE *s, double interval,
                            int selector, int idle, const CONFIG *c)
 {
     uint32_t i;
@@ -181,6 +181,8 @@ static void score_previous(STATE *s, uint64_t actual, double interval,
         s->incumbent_mae_sum+=fabs(interval-s->pending_incumbent);
         if(s->incumbent_mae_samples<0xFFFFFFFFu)s->incumbent_mae_samples++;
     }
+    /* General forecast error is observed before the change-point reset, just
+     * as in WdnpGameBubbleOnPacket. */
     if(s->last_forecast_interval>0.0 && s->samples>=c->prediction_error_min) {
         ae=fabs(interval-s->last_forecast_interval);
         if(s->prediction_errors==0u)s->prediction_error=ae;
@@ -188,12 +190,6 @@ static void score_previous(STATE *s, uint64_t actual, double interval,
                                   c->error_alpha*ae;
         if(s->prediction_errors<0xFFFFFFFFu)s->prediction_errors++;
     }
-    if(s->pending[0]>0.0)
-        WdnpGameBubbleL3ScoreRegimeLoss(s->pending[0],interval,c->error_alpha,
-            &s->holt_error,&s->holt_error_n);
-    if(s->pending[1]>0.0)
-        WdnpGameBubbleL3ScoreRegimeLoss(s->pending[1],interval,c->error_alpha,
-            &s->fast_error,&s->fast_error_n);
     if(s->pending_shadow>0.0 && selector==3 && !idle) {
         double score_alpha=(s->pending_regime==1u || s->pending_regime==2u)?
                            0.35:(s->pending_regime==3u?0.25:0.15);
@@ -215,18 +211,6 @@ static void score_previous(STATE *s, uint64_t actual, double interval,
             &s->regime_error[s->pending_regime][6],
             &s->regime_n[s->pending_regime][6]);
     }
-    if(s->last_forecast_interval>0.0)
-        WdnpGameBubbleCalibrationUpdate(s->last_forecast_interval,interval,
-            c->calibration_floor,c->calibration_tolerance_pm,
-            c->calibration_alpha_pm,&s->ensemble_hit_rate,&s->ensemble_hit_n);
-    if(s->pending[0]>0.0)
-        WdnpGameBubbleCalibrationUpdate(s->pending[0],interval,
-            c->calibration_floor,c->calibration_tolerance_pm,
-            c->calibration_alpha_pm,&s->holt_hit_rate,&s->holt_hit_n);
-    if(s->pending[1]>0.0)
-        WdnpGameBubbleCalibrationUpdate(s->pending[1],interval,
-            c->calibration_floor,c->calibration_tolerance_pm,
-            c->calibration_alpha_pm,&s->fast_hit_rate,&s->fast_hit_n);
     if(selector==3 && !idle) {
         double sigma=s->variance>0.0?sqrt(s->variance):0.0;
         double cv=s->level>1.0?sigma/s->level:0.0;
@@ -243,9 +227,35 @@ static void score_previous(STATE *s, uint64_t actual, double interval,
         s->regime=WdnpGameBubbleL3AdvanceRegime(s->regime,candidate,
                                                 &s->regime_streak);
     }
-    for(i=0;i<EXPERTS;i++)s->pending[i]=0.0;
+}
+
+static void score_holt_fast_and_calibration(STATE *s,double interval,
+                                             const CONFIG *c)
+{
+    if(s->pending[0]>0.0)
+        WdnpGameBubbleL3ScoreRegimeLoss(s->pending[0],interval,c->error_alpha,
+            &s->holt_error,&s->holt_error_n);
+    if(s->pending[1]>0.0)
+        WdnpGameBubbleL3ScoreRegimeLoss(s->pending[1],interval,c->error_alpha,
+            &s->fast_error,&s->fast_error_n);
+    if(s->last_forecast_interval>0.0)
+        WdnpGameBubbleCalibrationUpdate(s->last_forecast_interval,interval,
+            c->calibration_floor,c->calibration_tolerance_pm,
+            c->calibration_alpha_pm,&s->ensemble_hit_rate,&s->ensemble_hit_n);
+    if(s->pending[0]>0.0)
+        WdnpGameBubbleCalibrationUpdate(s->pending[0],interval,
+            c->calibration_floor,c->calibration_tolerance_pm,
+            c->calibration_alpha_pm,&s->holt_hit_rate,&s->holt_hit_n);
+    if(s->pending[1]>0.0)
+        WdnpGameBubbleCalibrationUpdate(s->pending[1],interval,
+            c->calibration_floor,c->calibration_tolerance_pm,
+            c->calibration_alpha_pm,&s->fast_hit_rate,&s->fast_hit_n);
+    {
+        uint32_t i;
+        for(i=0u;i<EXPERTS;i++)s->pending[i]=0.0;
+    }
     s->pending_shadow=0.0;
-    (void)actual;
+    s->pending_incumbent=0.0;
 }
 
 static double replay_one(STATE *s, uint64_t arrival, int selector,
@@ -277,11 +287,10 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
             else m->late_miss++;
         }
     }
-    score_previous(s,delta,(double)delta,selector,idle,c);
+    score_previous(s,(double)delta,selector,idle,c);
     if(idle) {
-        for(i=0;i<EXPERTS;i++)s->pending[i]=0.0;
+        for(i=2u;i<EXPERTS;i++)s->pending[i]=0.0;
         s->pending_shadow=0.0;
-        s->pending_incumbent=0.0;
     }
     if(delta<c->burst_threshold) {
         if(s->burst_count<c->burst_min)s->burst_count++;
@@ -310,6 +319,7 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
         s->shift_up=s->shift_down=0u;
     }
     if(idle)s->regime_streak=0u;
+    score_holt_fast_and_calibration(s,(double)delta,c);
     {
         double fast_alpha=c->fast_floor;
         if(fast_alpha<c->alpha)fast_alpha=c->alpha;
