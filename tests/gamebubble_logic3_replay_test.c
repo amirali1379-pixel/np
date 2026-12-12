@@ -453,7 +453,9 @@ static void score_previous(STATE *s, double interval,
         }
     }
     if(selector==3) {
-        if(idle || interval>(double)c->max_interval) {
+        if(idle) {
+            for(i=0u;i<4u;i++)WdnpGameBubbleL3CycleBreak(&s->cycle[i]);
+        } else if(interval>(double)c->max_interval) {
             for(i=0u;i<4u;i++)WdnpGameBubbleL3CycleReset(&s->cycle[i]);
         } else if(s->regime<4u) {
             WdnpGameBubbleL3CycleObserve(&s->cycle[s->regime],interval,
