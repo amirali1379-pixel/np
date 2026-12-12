@@ -138,6 +138,12 @@ typedef struct {
     UINT32        TxL3RegimeExpertSamples[4][7], RxL3RegimeExpertSamples[4][7];
     double        TxL3QuantileOffsetUs, RxL3QuantileOffsetUs;
     double        TxL3LastBaseForecastUs, RxL3LastBaseForecastUs;
+    double        TxL3LastRawBaseForecastUs, RxL3LastRawBaseForecastUs;
+    double        TxL3LastCorrectedBaseForecastUs, RxL3LastCorrectedBaseForecastUs;
+    /* Per-regime prequential comparison of raw and residual-corrected shadow MAE. */
+    double        TxL3RegimeRawShadowMaeUs[4], RxL3RegimeRawShadowMaeUs[4];
+    double        TxL3RegimeCorrectedShadowMaeUs[4], RxL3RegimeCorrectedShadowMaeUs[4];
+    UINT32        TxL3RegimeShadowCompareSamples[4], RxL3RegimeShadowCompareSamples[4];
     /* Incumbent interval is retained separately for legacy confidence scoring. */
     double        TxL3LastIncumbentForecastUs, RxL3LastIncumbentForecastUs;
     double        TxL3LastFinalForecastUs, RxL3LastFinalForecastUs;
