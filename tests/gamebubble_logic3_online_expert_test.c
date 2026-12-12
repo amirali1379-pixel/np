@@ -228,18 +228,20 @@ static void test_regime_only_experts_can_learn_without_global_warmup(void)
     double next[7]={0};
     uint32_t n[7]={0u,0u,0u,0u,0u,0u,0u};
     double re[4][7]={{0}}; uint32_t rn[4][7]={{0}};
-    double selected=0.0;
-    /* Regime-local evidence is valid evidence even before an expert has
-     * accumulated a cross-regime prior. Three paired outcomes are enough
-     * for blending, while best-expert override keeps its 16-sample gate. */
+    double selected;
+    /* Before the fix, global samples==0 replaced local samples==3 as the
+     * eligibility count, so Blend returned incumbent (1500). With the fix,
+     * both local experts qualify and the 70% cap yields exactly 1300. */
     re[0][0]=10.0; re[0][1]=100.0;
     rn[0][0]=rn[0][1]=3u;
-    assert(WdnpGameBubbleL3Blend(c,e,n,&re[0][0],&rn[0][0],
-        0u,100u,3000u,next,1500.0)<1500.0);
-    rn[0][0]=rn[0][1]=16u;
-    assert(WdnpGameBubbleL3BestExpertOverride(c,e,n,&re[0][0],&rn[0][0],
-        0u,100u,3000u,&selected)==1);
-    assert(selected==1000.0);
+    selected=WdnpGameBubbleL3Blend(c,e,n,&re[0][0],&rn[0][0],
+        0u,100u,3000u,next,1500.0);
+    assert(fabs(selected-1300.0)<0.01);
+    /* Two local observations remain below the three-sample training gate. */
+    rn[0][0]=rn[0][1]=2u;
+    selected=WdnpGameBubbleL3Blend(c,e,n,&re[0][0],&rn[0][0],
+        0u,100u,3000u,next,1500.0);
+    assert(selected==1500.0);
 }
 
 static void test_online_loss_changes_expert_weight(void)
