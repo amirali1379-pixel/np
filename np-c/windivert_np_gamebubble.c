@@ -417,19 +417,6 @@ static VOID npgb_l3_reset(WDNP_GB_FLOW *f, BOOL outbound)
     samples=outbound?f->TxL3ExpertSamples:f->RxL3ExpertSamples;
     regime_error=outbound?f->TxL3RegimeErrorEwmaUs:f->RxL3RegimeErrorEwmaUs;
     regime_samples=outbound?f->TxL3RegimeExpertSamples:f->RxL3RegimeExpertSamples;
-    if(npgb_double_valid(raw_base_forecast) && raw_base_forecast>0.0 &&
-       npgb_double_valid(corrected_base_forecast) && corrected_base_forecast>0.0 &&
-       *shadow_compare_samples<0xFFFFFFFFu) {
-        double raw_error=fabs((double)actual_us-raw_base_forecast);
-        double corrected_error=fabs((double)actual_us-corrected_base_forecast);
-        (*shadow_compare_samples)++;
-        *raw_shadow_mae+=(raw_error-*raw_shadow_mae)/(double)(*shadow_compare_samples);
-        *corrected_shadow_mae+=(corrected_error-*corrected_shadow_mae)/(double)(*shadow_compare_samples);
-        if(!npgb_double_valid(*raw_shadow_mae) || !npgb_double_valid(*corrected_shadow_mae)) {
-            *raw_shadow_mae=raw_error; *corrected_shadow_mae=corrected_error;
-            *shadow_compare_samples=1u;
-        }
-    }
     for(i=0;i<NPGB_L3_EXPERTS;i++) {
         forecast[i]=error[i]=0.0;
         samples[i]=0;
@@ -440,10 +427,6 @@ static VOID npgb_l3_reset(WDNP_GB_FLOW *f, BOOL outbound)
     if(outbound) {
         f->TxL3QuantileOffsetUs=0.0; f->TxL3QuantileSamples=0;
         f->TxL3LastFinalForecastUs=0.0; f->TxL3LastBaseForecastUs=0.0;
-        f->TxL3LastRawBaseForecastUs=0.0; f->TxL3LastCorrectedBaseForecastUs=0.0;
-        WdnpZero(f->TxL3RegimeRawShadowMaeUs,sizeof(f->TxL3RegimeRawShadowMaeUs));
-        WdnpZero(f->TxL3RegimeCorrectedShadowMaeUs,sizeof(f->TxL3RegimeCorrectedShadowMaeUs));
-        WdnpZero(f->TxL3RegimeShadowCompareSamples,sizeof(f->TxL3RegimeShadowCompareSamples));
         f->TxL3LastIncumbentForecastUs=0.0;
         f->TxL3ShadowLossEwmaUs=0.0; f->TxL3IncumbentLossEwmaUs=0.0;
         WdnpZero(f->TxL3RegimeShadowLossEwmaUs,sizeof(f->TxL3RegimeShadowLossEwmaUs));
@@ -494,10 +477,6 @@ static VOID npgb_l3_reset(WDNP_GB_FLOW *f, BOOL outbound)
     } else {
         f->RxL3QuantileOffsetUs=0.0; f->RxL3QuantileSamples=0;
         f->RxL3LastFinalForecastUs=0.0; f->RxL3LastBaseForecastUs=0.0;
-        f->RxL3LastRawBaseForecastUs=0.0; f->RxL3LastCorrectedBaseForecastUs=0.0;
-        WdnpZero(f->RxL3RegimeRawShadowMaeUs,sizeof(f->RxL3RegimeRawShadowMaeUs));
-        WdnpZero(f->RxL3RegimeCorrectedShadowMaeUs,sizeof(f->RxL3RegimeCorrectedShadowMaeUs));
-        WdnpZero(f->RxL3RegimeShadowCompareSamples,sizeof(f->RxL3RegimeShadowCompareSamples));
         f->RxL3LastIncumbentForecastUs=0.0;
         f->RxL3ShadowLossEwmaUs=0.0; f->RxL3IncumbentLossEwmaUs=0.0;
         WdnpZero(f->RxL3RegimeShadowLossEwmaUs,sizeof(f->RxL3RegimeShadowLossEwmaUs));
@@ -667,10 +646,7 @@ static VOID npgb_l3_score(WDNP_GB_FLOW *f, BOOL outbound,
                            UINT64 actual_us, const NPGB_DIRECTION_CFG *dc)
 {
     double *forecast, *error;
-    double final_forecast, base_forecast, raw_base_forecast, corrected_base_forecast;
-    double incumbent_forecast, *quantile_offset;
-    double *raw_shadow_mae, *corrected_shadow_mae;
-    UINT32 *shadow_compare_samples;
+    double final_forecast, base_forecast, incumbent_forecast, *quantile_offset;
     UINT32 *quantile_samples;
     double (*regime_error)[NPGB_L3_EXPERTS];
     UINT32 *samples, (*regime_samples)[NPGB_L3_EXPERTS];
@@ -688,11 +664,6 @@ static VOID npgb_l3_score(WDNP_GB_FLOW *f, BOOL outbound,
     samples=outbound?f->TxL3ExpertSamples:f->RxL3ExpertSamples;
     final_forecast=outbound?f->TxL3LastFinalForecastUs:f->RxL3LastFinalForecastUs;
     base_forecast=outbound?f->TxL3LastBaseForecastUs:f->RxL3LastBaseForecastUs;
-    raw_base_forecast=outbound?f->TxL3LastRawBaseForecastUs:f->RxL3LastRawBaseForecastUs;
-    corrected_base_forecast=outbound?f->TxL3LastCorrectedBaseForecastUs:f->RxL3LastCorrectedBaseForecastUs;
-    raw_shadow_mae=outbound?&f->TxL3RegimeRawShadowMaeUs[regime]:&f->RxL3RegimeRawShadowMaeUs[regime];
-    corrected_shadow_mae=outbound?&f->TxL3RegimeCorrectedShadowMaeUs[regime]:&f->RxL3RegimeCorrectedShadowMaeUs[regime];
-    shadow_compare_samples=outbound?&f->TxL3RegimeShadowCompareSamples[regime]:&f->RxL3RegimeShadowCompareSamples[regime];
     incumbent_forecast=forecast[6];
     quantile_offset=outbound?&f->TxL3QuantileOffsetUs:&f->RxL3QuantileOffsetUs;
     quantile_samples=outbound?&f->TxL3QuantileSamples:&f->RxL3QuantileSamples;
@@ -808,8 +779,8 @@ static VOID npgb_l3_score(WDNP_GB_FLOW *f, BOOL outbound,
     /* Learn serial dependence in L3 shadow residuals only. A positive
      * covariance predicts persistence; a negative covariance predicts
      * reversal. The estimate is updated only after the forecast is scored. */
-    if(regime<4u && npgb_double_valid(corrected_base_forecast) && corrected_base_forecast>0.0) {
-        double residual=(double)actual_us-corrected_base_forecast;
+    if(regime<4u && npgb_double_valid(base_forecast) && base_forecast>0.0) {
+        double residual=(double)actual_us-base_forecast;
         double previous=outbound?f->TxL3RegimeResidualPreviousUs[regime]:
                                   f->RxL3RegimeResidualPreviousUs[regime];
         double covariance=outbound?f->TxL3RegimeResidualCovariance[regime]:
@@ -912,10 +883,9 @@ static double npgb_l3_predict(WDNP_GAMEBUBBLE *gb, WDNP_GB_FLOW *f,
     double candidates[NPGB_L3_EXPERTS], *forecast, *error;
     double (*regime_error)[NPGB_L3_EXPERTS];
     UINT32 *samples, (*regime_samples)[NPGB_L3_EXPERTS];
-    double result, shadow = incumbent, raw_shadow=incumbent, corrected_shadow=incumbent;
+    double result, shadow = incumbent;
     double paired_mean, paired_stderr=0.0, paired_m2;
-    double raw_shadow_mae, corrected_shadow_mae;
-    UINT32 paired_samples, shadow_compare_samples;
+    UINT32 paired_samples;
     int using_incumbent, was_using_incumbent;
     UINT32 *better_streak, *worse_streak;
     if (!f) return incumbent;
@@ -963,20 +933,20 @@ static double npgb_l3_predict(WDNP_GAMEBUBBLE *gb, WDNP_GB_FLOW *f,
         outbound?f->TxL3RegimeSafetySamples[regime]:f->RxL3RegimeSafetySamples[regime],
         paired_mean,paired_stderr,paired_samples,
         (gb && gb->Cfg && gb->Cfg->GameBubble.L3EnableBestExpertOverride) ? 1 : 0);
-    raw_shadow=shadow;
-    corrected_shadow=WdnpGameBubbleL3ResidualCorrection(
-        raw_shadow,
-        outbound?f->TxL3RegimeResidualPreviousUs[regime]:f->RxL3RegimeResidualPreviousUs[regime],
-        outbound?f->TxL3RegimeResidualCovariance[regime]:f->RxL3RegimeResidualCovariance[regime],
-        outbound?f->TxL3RegimeResidualVariance[regime]:f->RxL3RegimeResidualVariance[regime],
-        outbound?f->TxL3RegimeResidualSamples[regime]:f->RxL3RegimeResidualSamples[regime],
-        min_us,max_us);
-    raw_shadow_mae=outbound?f->TxL3RegimeRawShadowMaeUs[regime]:f->RxL3RegimeRawShadowMaeUs[regime];
-    corrected_shadow_mae=outbound?f->TxL3RegimeCorrectedShadowMaeUs[regime]:f->RxL3RegimeCorrectedShadowMaeUs[regime];
-    shadow_compare_samples=outbound?f->TxL3RegimeShadowCompareSamples[regime]:f->RxL3RegimeShadowCompareSamples[regime];
-    shadow=(shadow_compare_samples<32u || corrected_shadow_mae<=raw_shadow_mae*0.99)?
-        corrected_shadow:raw_shadow;
-    if(!using_incumbent)result=shadow;
+    /* Apply the online residual-autocorrelation correction to the L3
+     * shadow. It can be published only after the existing L3 promotion gate
+     * has selected the blend; the incumbent fallback remains untouched. */
+    if(npgb_double_valid(shadow) && shadow>0.0) {
+        double corrected=WdnpGameBubbleL3ResidualCorrection(
+            shadow,
+            outbound?f->TxL3RegimeResidualPreviousUs[regime]:f->RxL3RegimeResidualPreviousUs[regime],
+            outbound?f->TxL3RegimeResidualCovariance[regime]:f->RxL3RegimeResidualCovariance[regime],
+            outbound?f->TxL3RegimeResidualVariance[regime]:f->RxL3RegimeResidualVariance[regime],
+            outbound?f->TxL3RegimeResidualSamples[regime]:f->RxL3RegimeResidualSamples[regime],
+            min_us,max_us);
+        shadow=corrected;
+        if(!using_incumbent)result=corrected;
+    }
     /* Quantile offset is intentionally disabled: the published interval is
      * the unshifted production blend (or incumbent fallback). */
     if(!was_using_incumbent && using_incumbent && gb && udp) {
@@ -985,8 +955,6 @@ static double npgb_l3_predict(WDNP_GAMEBUBBLE *gb, WDNP_GB_FLOW *f,
     }
     if(outbound) {
         f->TxL3LastBaseForecastUs=shadow;
-        f->TxL3LastRawBaseForecastUs=raw_shadow;
-        f->TxL3LastCorrectedBaseForecastUs=corrected_shadow;
         f->TxL3LastFinalForecastUs=shadow;
         f->TxL3PendingRegime=regime;
         f->TxL3RegimeUsingIncumbent[regime]=(BOOL)using_incumbent;
@@ -995,8 +963,6 @@ static double npgb_l3_predict(WDNP_GAMEBUBBLE *gb, WDNP_GB_FLOW *f,
         f->TxL3WorseStreak=f->TxL3RegimeWorseStreak[regime];
     } else {
         f->RxL3LastBaseForecastUs=shadow;
-        f->RxL3LastRawBaseForecastUs=raw_shadow;
-        f->RxL3LastCorrectedBaseForecastUs=corrected_shadow;
         f->RxL3LastFinalForecastUs=shadow;
         f->RxL3PendingRegime=regime;
         f->RxL3RegimeUsingIncumbent[regime]=(BOOL)using_incumbent;
