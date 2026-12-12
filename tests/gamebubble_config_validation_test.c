@@ -91,6 +91,24 @@ static void test_numeric_ranges(void)
     expect_rejected("alpha above maximum",
         "[GameBubble]\nOutboundPredictionAlphaPermille=1001\n",
         "OutboundPredictionAlphaPermille", "1..1000");
+    expect_rejected("outbound prediction alpha 1500",
+        "[GameBubble]\nOutboundPredictionAlphaPermille=1500\n",
+        "OutboundPredictionAlphaPermille", "1..1000");
+    expect_rejected("inbound prediction alpha 1500",
+        "[GameBubble]\nInboundPredictionAlphaPermille=1500\n",
+        "InboundPredictionAlphaPermille", "1..1000");
+    expect_rejected("outbound trend beta 1500",
+        "[GameBubble]\nOutboundTrendBetaPermille=1500\n",
+        "OutboundTrendBetaPermille", "1..1000");
+    expect_rejected("inbound trend beta 1500",
+        "[GameBubble]\nInboundTrendBetaPermille=1500\n",
+        "InboundTrendBetaPermille", "1..1000");
+    expect_rejected("outbound variance alpha 1500",
+        "[GameBubble]\nOutboundVarianceEwmaAlphaPermille=1500\n",
+        "OutboundVarianceEwmaAlphaPermille", "1..1000");
+    expect_rejected("inbound variance alpha 1500",
+        "[GameBubble]\nInboundVarianceEwmaAlphaPermille=1500\n",
+        "InboundVarianceEwmaAlphaPermille", "1..1000");
     expect_rejected("beta above maximum",
         "[GameBubble]\nInboundTrendBetaPermille=1001\n",
         "InboundTrendBetaPermille", "1..1000");
