@@ -158,7 +158,9 @@ static void test_noisy_best_expert_override_requires_clear_gap(void)
         3u,100u,3000u,&selected)==0);
     e[1]=300.0;
     assert(WdnpGameBubbleL3BestExpertOverride(c,e,n,&re[0][0],&rn[0][0],
-        0u,100u,3000u,&selected)==0);
+        0u,100u,3000u,&selected)==1);
+    assert(WdnpGameBubbleL3BestExpertOverride(c,e,n,&re[0][0],&rn[0][0],
+        4u,100u,3000u,&selected)==0);
 }
 
 static void test_l3_latch_uses_cumulative_absolute_error(void)
