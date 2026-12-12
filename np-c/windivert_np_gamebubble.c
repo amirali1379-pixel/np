@@ -453,6 +453,10 @@ static VOID npgb_l3_reset(WDNP_GB_FLOW *f, BOOL outbound)
         f->TxL3ResidualCovariance=0.0;
         f->TxL3ResidualVariance=0.0;
         f->TxL3ResidualSamples=0u;
+        WdnpZero(f->TxL3RegimeResidualPreviousUs,sizeof(f->TxL3RegimeResidualPreviousUs));
+        WdnpZero(f->TxL3RegimeResidualCovariance,sizeof(f->TxL3RegimeResidualCovariance));
+        WdnpZero(f->TxL3RegimeResidualVariance,sizeof(f->TxL3RegimeResidualVariance));
+        WdnpZero(f->TxL3RegimeResidualSamples,sizeof(f->TxL3RegimeResidualSamples));
         WdnpZero(f->TxL3Cycle,sizeof(f->TxL3Cycle));
         WdnpZero(&f->TxL3CycleGlobal,sizeof(f->TxL3CycleGlobal));
         WdnpZero(f->TxL3RegimeMeanUs,sizeof(f->TxL3RegimeMeanUs));
@@ -495,6 +499,10 @@ static VOID npgb_l3_reset(WDNP_GB_FLOW *f, BOOL outbound)
         f->RxL3ResidualCovariance=0.0;
         f->RxL3ResidualVariance=0.0;
         f->RxL3ResidualSamples=0u;
+        WdnpZero(f->RxL3RegimeResidualPreviousUs,sizeof(f->RxL3RegimeResidualPreviousUs));
+        WdnpZero(f->RxL3RegimeResidualCovariance,sizeof(f->RxL3RegimeResidualCovariance));
+        WdnpZero(f->RxL3RegimeResidualVariance,sizeof(f->RxL3RegimeResidualVariance));
+        WdnpZero(f->RxL3RegimeResidualSamples,sizeof(f->RxL3RegimeResidualSamples));
         WdnpZero(f->RxL3Cycle,sizeof(f->RxL3Cycle));
         WdnpZero(&f->RxL3CycleGlobal,sizeof(f->RxL3CycleGlobal));
         WdnpZero(f->RxL3RegimeMeanUs,sizeof(f->RxL3RegimeMeanUs));
@@ -745,15 +753,16 @@ static VOID npgb_l3_score(WDNP_GB_FLOW *f, BOOL outbound,
     /* Learn serial dependence in L3 shadow residuals only. A positive
      * covariance predicts persistence; a negative covariance predicts
      * reversal. The estimate is updated only after the forecast is scored. */
-    if(npgb_double_valid(base_forecast) && base_forecast>0.0) {
+    if(regime<4u && npgb_double_valid(base_forecast) && base_forecast>0.0) {
         double residual=(double)actual_us-base_forecast;
-        double previous=outbound?f->TxL3ResidualPreviousUs:
-                                  f->RxL3ResidualPreviousUs;
-        double covariance=outbound?f->TxL3ResidualCovariance:
-                                    f->RxL3ResidualCovariance;
-        double variance=outbound?f->TxL3ResidualVariance:
-                                  f->RxL3ResidualVariance;
-        UINT32 count=outbound?f->TxL3ResidualSamples:f->RxL3ResidualSamples;
+        double previous=outbound?f->TxL3RegimeResidualPreviousUs[regime]:
+                                  f->RxL3RegimeResidualPreviousUs[regime];
+        double covariance=outbound?f->TxL3RegimeResidualCovariance[regime]:
+                                    f->RxL3RegimeResidualCovariance[regime];
+        double variance=outbound?f->TxL3RegimeResidualVariance[regime]:
+                                  f->RxL3RegimeResidualVariance[regime];
+        UINT32 count=outbound?f->TxL3RegimeResidualSamples[regime]:
+                               f->RxL3RegimeResidualSamples[regime];
         const double residual_alpha=0.20;
         if(count==0u) {
             covariance=0.0;
@@ -771,11 +780,19 @@ static VOID npgb_l3_score(WDNP_GB_FLOW *f, BOOL outbound,
         }
         if(count<0xFFFFFFFFu)count++;
         if(outbound) {
+            f->TxL3RegimeResidualPreviousUs[regime]=residual;
+            f->TxL3RegimeResidualCovariance[regime]=covariance;
+            f->TxL3RegimeResidualVariance[regime]=variance;
+            f->TxL3RegimeResidualSamples[regime]=count;
             f->TxL3ResidualPreviousUs=residual;
             f->TxL3ResidualCovariance=covariance;
             f->TxL3ResidualVariance=variance;
             f->TxL3ResidualSamples=count;
         } else {
+            f->RxL3RegimeResidualPreviousUs[regime]=residual;
+            f->RxL3RegimeResidualCovariance[regime]=covariance;
+            f->RxL3RegimeResidualVariance[regime]=variance;
+            f->RxL3RegimeResidualSamples[regime]=count;
             f->RxL3ResidualPreviousUs=residual;
             f->RxL3ResidualCovariance=covariance;
             f->RxL3ResidualVariance=variance;
@@ -881,10 +898,10 @@ static double npgb_l3_predict(WDNP_GAMEBUBBLE *gb, WDNP_GB_FLOW *f,
     if(npgb_double_valid(shadow) && shadow>0.0) {
         double corrected=WdnpGameBubbleL3ResidualCorrection(
             shadow,
-            outbound?f->TxL3ResidualPreviousUs:f->RxL3ResidualPreviousUs,
-            outbound?f->TxL3ResidualCovariance:f->RxL3ResidualCovariance,
-            outbound?f->TxL3ResidualVariance:f->RxL3ResidualVariance,
-            outbound?f->TxL3ResidualSamples:f->RxL3ResidualSamples,
+            outbound?f->TxL3RegimeResidualPreviousUs[regime]:f->RxL3RegimeResidualPreviousUs[regime],
+            outbound?f->TxL3RegimeResidualCovariance[regime]:f->RxL3RegimeResidualCovariance[regime],
+            outbound?f->TxL3RegimeResidualVariance[regime]:f->RxL3RegimeResidualVariance[regime],
+            outbound?f->TxL3RegimeResidualSamples[regime]:f->RxL3RegimeResidualSamples[regime],
             min_us,max_us);
         shadow=corrected;
         if(!using_incumbent)result=corrected;
