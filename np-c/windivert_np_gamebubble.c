@@ -2899,7 +2899,7 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
                             (base_weight + pll_weight);
                     }
                 } else
-                    p = WdnpGameBubbleWeightedBlend(holt_p,fast_p,1.0/he,1.0/fe);
+                    p = WdnpGameBubbleHoltFastFallback(holt_p,fast_p,he,fe);
             } else {
                 p = holt_p;
             }
@@ -3371,7 +3371,7 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
                             (base_weight + pll_weight);
                     }
                 } else
-                    p = WdnpGameBubbleWeightedBlend(holt_p,fast_p,1.0/he,1.0/fe);
+                    p = WdnpGameBubbleHoltFastFallback(holt_p,fast_p,he,fe);
             } else {
                 p = holt_p;
             }
@@ -3932,7 +3932,7 @@ static VOID WdnpGameBubbleOnPacketPre64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *cor
                             (base_weight + pll_weight);
                     }
                 } else
-                    p = WdnpGameBubbleWeightedBlend(holt_p,fast_p,1.0/he,1.0/fe);
+                    p = WdnpGameBubbleHoltFastFallback(holt_p,fast_p,he,fe);
             } else {
                 p = holt_p;
             }
@@ -4348,7 +4348,7 @@ static VOID WdnpGameBubbleOnPacketPre64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *cor
                             (base_weight + pll_weight);
                     }
                 } else
-                    p = WdnpGameBubbleWeightedBlend(holt_p,fast_p,1.0/he,1.0/fe);
+                    p = WdnpGameBubbleHoltFastFallback(holt_p,fast_p,he,fe);
             } else {
                 p = holt_p;
             }
