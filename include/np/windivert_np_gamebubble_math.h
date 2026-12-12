@@ -45,7 +45,7 @@ static __inline void WdnpGameBubbleL3CycleObserve(
         if (delta>0.0 && delta<=limit) {
             n=&s->positive_samples; mean=s->positive_mean; m2=&s->positive_m2;
         } else if (delta<0.0 && -delta<=limit &&
-                   s->positive_samples>=2u) {
+                   s->positive_samples>=1u) {
             n=&s->negative_samples; mean=s->negative_mean; m2=&s->negative_m2;
         } else {
             /* A discontinuity invalidates the learned cycle; seed a fresh
