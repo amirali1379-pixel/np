@@ -421,6 +421,7 @@ static VOID npgb_l3_reset(WDNP_GB_FLOW *f, BOOL outbound)
         f->TxL3ShadowLossSamples=0; f->TxL3IncumbentLossSamples=0;
         f->TxL3UsingIncumbent=TRUE;
         f->TxL3BetterStreak=f->TxL3WorseStreak=0u;
+        f->TxL3ShadowBetterPackets=f->TxL3ShadowWorsePackets=0u;
         f->TxL3FinalEarlyMissRateEwma=f->TxL3FinalLateMissRateEwma=0.0;
         f->TxL3FinalMissSamples=0;
         f->TxL3Regime=0; f->TxL3RegimeStreak=0; f->TxL3PendingRegime=0;
@@ -431,6 +432,7 @@ static VOID npgb_l3_reset(WDNP_GB_FLOW *f, BOOL outbound)
         f->RxL3ShadowLossSamples=0; f->RxL3IncumbentLossSamples=0;
         f->RxL3UsingIncumbent=TRUE;
         f->RxL3BetterStreak=f->RxL3WorseStreak=0u;
+        f->RxL3ShadowBetterPackets=f->RxL3ShadowWorsePackets=0u;
         f->RxL3FinalEarlyMissRateEwma=f->RxL3FinalLateMissRateEwma=0.0;
         f->RxL3FinalMissSamples=0;
         f->RxL3Regime=0; f->RxL3RegimeStreak=0; f->RxL3PendingRegime=0;
