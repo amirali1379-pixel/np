@@ -78,6 +78,125 @@ static __inline int WdnpGameBubbleShouldUseDisagreementGuard(
 }
 
 
+
+/* Platform-independent production predictor primitives. These are shared by
+ * windivert_np_gamebubble.c and the offline replay so the test does not carry
+ * a second Holt/Fast implementation. */
+static __inline int WdnpGameBubbleMathValid(double x)
+{
+    return x == x && x <= 1.7976931348623157e308 &&
+           x >= -1.7976931348623157e308;
+}
+
+static __inline void WdnpGameBubbleHoltStep(
+    double *level, double *trend, double *variance, uint32_t *samples,
+    double alpha, double beta, double variance_alpha, uint64_t dt_us)
+{
+    double sample, previous, forecast, residual, sigma, limit, error;
+    if (!level || !trend || !variance || !samples || dt_us == 0u) return;
+    if (!WdnpGameBubbleMathValid(alpha) || alpha < 0.0) alpha = 0.0;
+    if (alpha > 1.5) alpha = 1.5;
+    if (!WdnpGameBubbleMathValid(beta) || beta < 0.0) beta = 0.0;
+    if (beta > alpha) beta = alpha;
+    if (!WdnpGameBubbleMathValid(variance_alpha) || variance_alpha < 0.0)
+        variance_alpha = 0.0;
+    if (variance_alpha > 1.5) variance_alpha = 1.5;
+    sample = (double)dt_us;
+    if (*samples == 0u || !WdnpGameBubbleMathValid(*level) ||
+        !WdnpGameBubbleMathValid(*trend) || !WdnpGameBubbleMathValid(*variance) ||
+        *level <= 0.0 || *variance < 0.0) {
+        *level = sample; *trend = 0.0; *variance = 0.0;
+        if (*samples < 0xFFFFFFFFu) (*samples)++;
+        return;
+    }
+    previous = *level;
+    forecast = previous + *trend;
+    if (!WdnpGameBubbleMathValid(forecast) || forecast <= 0.0)
+        forecast = previous;
+    residual = sample - forecast;
+    if (*samples >= 4u) {
+        double residual_sq = residual * residual;
+        double limit_sq = *variance * 9.0;
+        double floor_sq = previous * previous * 0.0001;
+        if (limit_sq < floor_sq) limit_sq = floor_sq;
+        if (limit_sq < 10000.0) limit_sq = 10000.0;
+        if (WdnpGameBubbleMathValid(residual_sq) && residual_sq > limit_sq) {
+            sigma = *variance > 0.0 ? sqrt(*variance) : 0.0;
+            if (!WdnpGameBubbleMathValid(sigma) || sigma < 0.0) sigma = 0.0;
+            limit = sigma * 3.0;
+            if (limit < previous * 0.01) limit = previous * 0.01;
+            if (limit < 100.0) limit = 100.0;
+            sample = residual > 0.0 ? forecast + limit : forecast - limit;
+        }
+    }
+    *level = alpha * sample + (1.0 - alpha) * forecast;
+    if (!WdnpGameBubbleMathValid(*level) || *level <= 0.0) {
+        *level = previous; *trend = 0.0; return;
+    }
+    *trend = beta * (*level - previous) + (1.0 - beta) * (*trend);
+    if (!WdnpGameBubbleMathValid(*trend)) *trend = 0.0;
+    if (*trend > *level) *trend = *level;
+    if (*trend < -*level) *trend = -*level;
+    error = sample - *level;
+    *variance = variance_alpha * (error * error) +
+                (1.0 - variance_alpha) * (*variance);
+    if (!WdnpGameBubbleMathValid(*variance) || *variance < 0.0)
+        *variance = 0.0;
+    if (*samples < 0xFFFFFFFFu) (*samples)++;
+}
+
+static __inline void WdnpGameBubbleFastStep(
+    double *level, uint32_t *samples, double alpha, uint64_t dt_us)
+{
+    if (!level || !samples || dt_us == 0u) return;
+    if (!WdnpGameBubbleMathValid(alpha) || alpha < 0.0) alpha = 0.0;
+    if (alpha > 1.0) alpha = 1.0;
+    if (*samples == 0u || !WdnpGameBubbleMathValid(*level) || *level <= 0.0)
+        *level = (double)dt_us;
+    else
+        *level = alpha * (double)dt_us + (1.0 - alpha) * (*level);
+    if (!WdnpGameBubbleMathValid(*level) || *level <= 0.0)
+        *level = (double)dt_us;
+    if (*samples < 0xFFFFFFFFu) (*samples)++;
+}
+
+static __inline uint32_t WdnpGameBubbleConfidence(
+    double level_us, double variance_us2, double prediction_error_ewma_us,
+    uint32_t prediction_errors, uint32_t minimum_prediction_errors)
+{
+    double cv, error_ratio, uncertainty, confidence;
+    if (!WdnpGameBubbleMathValid(level_us) ||
+        !WdnpGameBubbleMathValid(variance_us2) ||
+        !WdnpGameBubbleMathValid(prediction_error_ewma_us) ||
+        level_us <= 0.0 || variance_us2 < 0.0 ||
+        prediction_error_ewma_us < 0.0 ||
+        prediction_errors < minimum_prediction_errors)
+        return 0u;
+    cv = sqrt(variance_us2) / level_us;
+    error_ratio = prediction_error_ewma_us / level_us;
+    if (!WdnpGameBubbleMathValid(cv) || cv < 0.0) cv = 1.0;
+    if (!WdnpGameBubbleMathValid(error_ratio) || error_ratio < 0.0)
+        error_ratio = 1.0;
+    uncertainty = cv > error_ratio ? cv : error_ratio;
+    if (uncertainty >= 1.0) return 0u;
+    confidence = (1.0 - uncertainty) * 100.0;
+    if (!WdnpGameBubbleMathValid(confidence) || confidence <= 0.0) return 0u;
+    if (confidence >= 100.0) return 100u;
+    return (uint32_t)confidence;
+}
+
+static __inline uint64_t WdnpGameBubblePredictionDeadline(
+    uint64_t now_us, double interval_us)
+{
+    uint64_t interval;
+    if (!WdnpGameBubbleMathValid(interval_us) || interval_us <= 0.0)
+        return now_us;
+    if (interval_us >= 18446744073709551615.0 - (double)now_us)
+        return 0xFFFFFFFFFFFFFFFFULL;
+    interval = (uint64_t)(interval_us + 0.5);
+    return now_us + interval;
+}
+
 #define WDNP_GB_L3_EXPERT_COUNT 7u
 
 static __inline uint8_t WdnpGameBubbleL3ClassifyRegime(
