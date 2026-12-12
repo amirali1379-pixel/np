@@ -20,6 +20,9 @@ typedef struct {
     uint32_t burst_threshold, burst_min;
     uint32_t change_point_enabled, change_point_min;
     uint32_t change_point_relative, change_point_sigma, change_point_absolute;
+    uint32_t disagreement_enabled, disagreement_min_samples;
+    uint32_t disagreement_min_spread, disagreement_penalty_scale;
+    uint32_t disagreement_max_penalty;
 } CONFIG;
 
 typedef struct {
@@ -135,6 +138,11 @@ static void load_config(const char *path, int outbound, CONFIG *c)
     c->change_point_relative=GET("ChangePointRelativeThresholdPermille",250u);
     c->change_point_sigma=GET("ChangePointSigmaMultiplierPermille",3000u);
     c->change_point_absolute=GET("ChangePointAbsoluteThresholdUs",1000u);
+    c->disagreement_enabled=ini_value(path,"EnableEnsembleDisagreementGuard",1u);
+    c->disagreement_min_samples=ini_value(path,"EnsembleDisagreementMinModelSamples",8u);
+    c->disagreement_min_spread=ini_value(path,"EnsembleDisagreementMinSpreadPermille",150u);
+    c->disagreement_penalty_scale=ini_value(path,"EnsembleDisagreementPenaltyScalePermille",100u);
+    c->disagreement_max_penalty=ini_value(path,"EnsembleDisagreementMaxPenaltyPermille",500u);
 #undef GET
     if(c->max_interval<c->min_interval)c->max_interval=c->min_interval;
     if(c->fast_floor<c->alpha)c->fast_floor=c->alpha;
@@ -339,10 +347,24 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
             s->ensemble_hit_rate,s->ensemble_hit_n,c->calibration_min,
             (int)c->wilson_enabled,c->wilson_min_samples,
             c->wilson_z_permille,c->calibration_alpha_pm);
+    if(c->disagreement_enabled) {
+        double values[4]={holt,fast,0.0,0.0};
+        uint32_t samples[4]={s->holt_error_n,s->fast_error_n,0u,0u};
+        confidence=WdnpGameBubbleApplyDisagreementGuard(confidence,values,
+            samples,c->disagreement_min_samples,c->disagreement_min_spread,
+            c->disagreement_penalty_scale,c->disagreement_max_penalty);
+    }
     s->last_confidence=confidence;
-    s->deadline=(s->samples>=c->confidence_samples &&
-                 confidence>=c->min_confidence)?
-        WdnpGameBubblePredictionDeadline(arrival,published):0u;
+    {
+        uint32_t min_confidence=c->min_confidence;
+        if(s->prediction_error>5000.0 && min_confidence>15u)
+            min_confidence=15u;
+        else if(s->prediction_error>2000.0 && min_confidence>30u)
+            min_confidence=30u;
+        s->deadline=(s->samples>=c->confidence_samples &&
+                     confidence!=0u && confidence>=min_confidence)?
+            WdnpGameBubblePredictionDeadline(arrival,published):0u;
+    }
     s->last_forecast=published;
     s->last_arrival=arrival;
     if(m && s->last_forecast>0.0) {
