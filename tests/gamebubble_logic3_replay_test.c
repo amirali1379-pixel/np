@@ -64,6 +64,8 @@ typedef struct {
     uint32_t last_confidence;
     uint8_t regime;
     uint32_t regime_streak, burst_count, shift_up, shift_down;
+    double residual_previous, residual_covariance, residual_variance;
+    uint32_t residual_samples;
 } STATE;
 
 typedef struct {
@@ -354,6 +356,26 @@ static void score_previous(STATE *s, double interval,
         } else s->better_streak=s->worse_streak=0u;
     }
     if(s->pending_shadow>0.0 && selector==3 && !idle) {
+        double residual=interval-s->pending_shadow;
+        const double residual_alpha=0.20;
+        if(s->residual_samples==0u) {
+            s->residual_covariance=0.0;
+            s->residual_variance=s->residual_previous*s->residual_previous;
+        } else {
+            s->residual_covariance=(1.0-residual_alpha)*s->residual_covariance+
+                residual_alpha*s->residual_previous*residual;
+            s->residual_variance=(1.0-residual_alpha)*s->residual_variance+
+                residual_alpha*s->residual_previous*s->residual_previous;
+        }
+        if(!isfinite(s->residual_covariance) ||
+           !isfinite(s->residual_variance) || s->residual_variance<0.0) {
+            s->residual_covariance=s->residual_variance=0.0;
+            s->residual_samples=0u;
+        }
+        s->residual_previous=residual;
+        if(s->residual_samples<0xFFFFFFFFu)s->residual_samples++;
+    }
+    if(s->pending_shadow>0.0 && selector==3 && !idle) {
         /* Match production npgb_l3_score(): expert weights use prequential
          * regime-specific EWMA absolute error, while the incumbent latch
          * alone uses cumulative mean absolute error. */
@@ -490,6 +512,8 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
     model_delta=idle?WdnpGameBubbleBoundIdleReseedInterval(delta,
         c->min_interval,c->max_interval):delta;
     if(change_point) {
+        s->residual_previous=s->residual_covariance=s->residual_variance=0.0;
+        s->residual_samples=0u;
         s->level=(double)model_delta;s->trend=0.0;s->variance=0.0;s->samples=0u;
         s->fast_level=(double)model_delta;s->fast_samples=0u;
         s->robust_count=0u;s->robust_next=0u;
@@ -547,6 +571,14 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
             s->regime_shadow_better[s->regime<4u?s->regime:0u],
             s->regime_shadow_worse[s->regime<4u?s->regime:0u],
             c->l3_best_override ? 1 : 0);
+        if(shadow>0.0) {
+            double corrected=WdnpGameBubbleL3ResidualCorrection(
+                shadow,s->residual_previous,s->residual_covariance,
+                s->residual_variance,s->residual_samples,
+                c->min_interval,c->max_interval);
+            shadow=corrected;
+            if(!s->using_incumbent)published=corrected;
+        }
         if(was_using_incumbent && !s->using_incumbent)s->latch_promotions++;
         if(!was_using_incumbent && s->using_incumbent)s->latch_demotions++;
         for(i=0;i<EXPERTS;i++)s->pending[i]=next[i];
