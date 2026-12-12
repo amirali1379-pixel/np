@@ -71,20 +71,19 @@ try {
         Write-Warning "np_config_cs2_low_latency.ini not found; using bundled CS2 sample fixture."
     }
 
-    # Fixed-value assertions validate only our bundled fixtures. Real user profiles
-    # are intentionally allowed to use different tuning values; replay validates
-    # their required keys and behavior without imposing fixture-specific settings.
-    if ($defaultConfigIsFixture) {
-        & $replayExe --config $defaultConfig --assert-outbound 1500 800
-        if ($LASTEXITCODE -ne 0) {
-            throw "Bundled np_config.ini fixture assertion failed with exit code $LASTEXITCODE"
-        }
+    # Validate the actual selected profile, whether it is the repository root
+    # config, a historical PacketConfig copy, or an explicit bundled fixture.
+    & $replayExe --config $defaultConfig --assert-outbound-range 1 1000 800
+    if ($LASTEXITCODE -ne 0) {
+        throw "np_config.ini outbound alpha range assertion failed with exit code $LASTEXITCODE"
     }
-    if ($cs2ConfigIsFixture) {
-        & $replayExe --config $cs2Config --assert-outbound 800 800
-        if ($LASTEXITCODE -ne 0) {
-            throw "Bundled CS2 fixture assertion failed with exit code $LASTEXITCODE"
-        }
+    & $replayExe --config $defaultConfig --assert-inbound-range 1 1000 1000
+    if ($LASTEXITCODE -ne 0) {
+        throw "np_config.ini inbound alpha range assertion failed with exit code $LASTEXITCODE"
+    }
+    & $replayExe --config $defaultConfig --assert-quality
+    if ($LASTEXITCODE -ne 0) {
+        throw "np_config.ini Logic 3 quality assertions failed with exit code $LASTEXITCODE"
     }
     & $replayExe --config $defaultConfig
     if ($LASTEXITCODE -ne 0) {
@@ -96,13 +95,15 @@ try {
     }
 
     $csvFixture = Join-Path $PSScriptRoot "gamebubble_trace_sample.csv"
-    & $replayExe --csv $csvFixture --config $defaultConfig
+    Write-Warning "gamebubble_trace_sample.csv is a bundled synthetic periodic trace; it is not a real IN/OUT capture."
+    & $replayExe --csv $csvFixture --config $defaultConfig --synthetic-input
     if ($LASTEXITCODE -ne 0) {
         throw "GameBubble Logic 3 CSV replay tests failed with exit code $LASTEXITCODE"
     }
 
     $traceLogFixture = Join-Path $PSScriptRoot "gamebubble_trace_sample.log"
-    & $replayExe --csv $traceLogFixture --config $defaultConfig
+    Write-Warning "gamebubble_trace_sample.log is a bundled synthetic GB_TRACE fixture; it is not a real IN/OUT capture."
+    & $replayExe --csv $traceLogFixture --config $defaultConfig --synthetic-input
     if ($LASTEXITCODE -ne 0) {
         throw "GameBubble Logic 3 GB_TRACE replay tests failed with exit code $LASTEXITCODE"
     }
