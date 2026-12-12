@@ -726,7 +726,7 @@ static __inline double WdnpGameBubbleL3Blend(
             /* Shrink sparse local evidence toward the cross-regime prior. */
             if (samples[i] >= 3u && WdnpGameBubbleMathValid(error[i]) &&
                 error[i] >= 1.0 && WdnpGameBubbleMathValid(local_error) &&
-                local_error >= 1.0) {
+                local_error >= 0.0) {
                 const double prior_samples = 8.0;
                 double local_weight = (double)local_samples /
                     ((double)local_samples + prior_samples);
@@ -746,7 +746,7 @@ static __inline double WdnpGameBubbleL3Blend(
         /* Keep valid forecasts queued for prequential scoring. */
         next[i] = candidate[i];
         if (evidence < 3u || !WdnpGameBubbleMathValid(e) ||
-            e < 1.0 || e > 1.0e300)
+            e < 0.0 || e > 1.0e300)
             continue;
         losses[i] = e;
         if (e < minimum_loss) minimum_loss = e;
@@ -836,15 +836,15 @@ static __inline int WdnpGameBubbleL3BestExpertOverride(
                 regime_samples[regime * WDNP_GB_L3_EXPERT_COUNT + i];
             double local_e =
                 regime_error[regime * WDNP_GB_L3_EXPERT_COUNT + i];
-            if (evidence >= 3u && WdnpGameBubbleMathValid(e) && e >= 1.0 &&
-                WdnpGameBubbleMathValid(local_e) && local_e >= 1.0) {
+            if (evidence >= 3u && WdnpGameBubbleMathValid(e) && e >= 0.0 &&
+                WdnpGameBubbleMathValid(local_e) && local_e >= 0.0) {
                 double local_weight = (double)local_n /
                     ((double)local_n + 8.0);
                 e = local_weight * local_e + (1.0 - local_weight) * e;
             } else e = local_e;
             evidence = local_n;
         }
-        if (evidence < 16u || !WdnpGameBubbleMathValid(e) || e < 1.0)
+        if (evidence < 16u || !WdnpGameBubbleMathValid(e) || e < 0.0)
             continue;
         trained++;
         if (e < best_loss) {
@@ -853,10 +853,14 @@ static __inline int WdnpGameBubbleL3BestExpertOverride(
             best_index = i;
         } else if (e < second_loss) second_loss = e;
     }
-    /* Require two trained independent experts and a 25% loss gap. */
-    if (trained < 2u || best_index >= WDNP_GB_L3_EXPERT_COUNT ||
-        second_loss < best_loss * 1.25)
+    /* Require two trained independent experts and a real separation. A
+     * zero-MAE expert is valid; multiplicative gap tests otherwise collapse
+     * to 0<0 and silently reject the most accurate possible predictor. */
+    if (trained < 2u || best_index >= WDNP_GB_L3_EXPERT_COUNT)
         return 0;
+    if (best_loss <= 1.0) {
+        if (second_loss < best_loss + 5.0) return 0;
+    } else if (second_loss < best_loss * 1.25) return 0;
     *selected = candidate[best_index];
     return 1;
 }
@@ -872,7 +876,7 @@ static __inline int WdnpGameBubbleL3ShouldPromoteBestExpert(
     if (!WdnpGameBubbleMathValid(blend_loss) || !WdnpGameBubbleMathValid(incumbent_loss) ||
         !WdnpGameBubbleMathValid(shadow_early) || !WdnpGameBubbleMathValid(incumbent_early) ||
         !WdnpGameBubbleMathValid(shadow_late) || !WdnpGameBubbleMathValid(incumbent_late) ||
-        blend_loss<=0.0 || incumbent_loss<=0.0 || blend_samples<32u || incumbent_samples<32u ||
+        blend_loss<0.0 || incumbent_loss<=0.0 || blend_samples<32u || incumbent_samples<32u ||
         safety_samples<32u || shadow_better_packets<16u || shadow_better_packets<=shadow_worse_packets)
         return 0;
     if(shadow_early>incumbent_early+miss_tolerance || shadow_late>incumbent_late+miss_tolerance)return 0;
