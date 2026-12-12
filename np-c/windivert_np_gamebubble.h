@@ -161,6 +161,7 @@ typedef struct {
     double        TxL3ResidualCovariance, RxL3ResidualCovariance;
     double        TxL3ResidualVariance, RxL3ResidualVariance;
     UINT32        TxL3ResidualSamples, RxL3ResidualSamples;
+    WDNP_GB_L3_CYCLE_STATE TxL3Cycle[4], RxL3Cycle[4];
     double        TxL3RegimeMeanUs[4], RxL3RegimeMeanUs[4];
     UINT32        TxL3RegimeMeanSamples[4], RxL3RegimeMeanSamples[4];
     double        TxL3RegimeShadowEarly[4], RxL3RegimeShadowEarly[4];
