@@ -860,7 +860,9 @@ static __inline double WdnpGameBubbleL3ResidualCorrection(
     if (rho < -0.75) rho = -0.75;
     /* A coefficient must clear a conservative 2.5-sigma sampling-noise
      * threshold before it is treated as predictive rather than coincidence. */
-    if (fabs(rho) <= 2.5 / WdnpGameBubbleL3SqrtPositive((double)samples)) return base;
+    if (fabs(rho) <= 2.5 / WdnpGameBubbleL3SqrtPositive((double)samples) ||
+        fabs(rho) < 0.30)
+        return base;
     confidence = (double)samples / ((double)samples + 24.0);
     correction = rho * confidence * previous_residual;
     limit = base * 0.10;
