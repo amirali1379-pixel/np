@@ -143,6 +143,8 @@ typedef struct {
     UINT32        TxL3FinalLossSamples, RxL3FinalLossSamples;
     UINT32        TxL3IncumbentLossSamples, RxL3IncumbentLossSamples;
     BOOL          TxL3UsingIncumbent, RxL3UsingIncumbent;
+    UINT32        TxL3BetterStreak, RxL3BetterStreak;
+    UINT32        TxL3WorseStreak, RxL3WorseStreak;
     double        TxL3FinalEarlyMissRateEwma, RxL3FinalEarlyMissRateEwma;
     double        TxL3FinalLateMissRateEwma, RxL3FinalLateMissRateEwma;
     UINT32        TxL3FinalMissSamples, RxL3FinalMissSamples;
