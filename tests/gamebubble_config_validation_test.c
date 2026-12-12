@@ -85,6 +85,11 @@ static void test_empty_and_missing_paths(void)
 
 static void test_numeric_ranges(void)
 {
+    expect_rejected("L3 best-expert override above boolean range",
+        "[GameBubble]\nL3EnableBestExpertOverride=2\n",
+        "L3EnableBestExpertOverride", "0..1");
+    expect_accepted("L3 best-expert override enabled",
+        "[GameBubble]\nL3EnableBestExpertOverride=1\n");
     expect_rejected("L3 robust statistics flag above boolean range",
         "[GameBubble]\nL3EnableRobustStatistics=2\n",
         "L3EnableRobustStatistics", "0..1");
