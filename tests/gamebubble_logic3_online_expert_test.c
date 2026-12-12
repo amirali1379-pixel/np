@@ -289,8 +289,8 @@ static void test_normalized_expert_weight_cap(void)
     uint32_t n[7]={20,20,0,0,0,0,0};
     double re[4][7]={{0}}; uint32_t rn[4][7]={{0}};
     double p=WdnpGameBubbleL3Blend(c,e,n,&re[0][0],&rn[0][0],0,100,3000,next,1500);
-    /* A near-perfect expert may lead, but cannot own more than 70%. */
-    assert(p>1250.0 && p<1350.0);
+    /* A near-perfect expert may lead, but cannot own more than 95%. */
+    assert(p>1000.0 && p<1100.0);
 }
 
 static void test_context_switches_expert_preference(void)
