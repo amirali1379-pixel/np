@@ -1064,93 +1064,16 @@ static VOID npgb_holt(double *level, double *trend, double *var,
                        UINT32 *samples, double alpha, double beta,
                        double variance_alpha, UINT64 dt_us)
 {
-    double sample, prev, forecast, residual, sigma, limit, err;
-    if (!level || !trend || !var || !samples || dt_us == 0) return;
-    if (!npgb_double_valid(alpha) || alpha < 0.0) alpha = 0.0;
-    if (alpha > 1.5) alpha = 1.5;
-    if (!npgb_double_valid(beta) || beta < 0.0) beta = 0.0;
-    if (beta > alpha) beta = alpha;
-    if (!npgb_double_valid(variance_alpha) || variance_alpha < 0.0)
-        variance_alpha = 0.0;
-    if (variance_alpha > 1.5) variance_alpha = 1.5;
-
-    sample = (double)dt_us;
-    if (*samples == 0 || !npgb_double_valid(*level) ||
-        !npgb_double_valid(*trend) || !npgb_double_valid(*var) ||
-        *level <= 0.0 || *var < 0.0) {
-        *level = sample;
-        *trend = 0.0;
-        *var = 0.0;
-        if (*samples < 0xFFFFFFFFu) (*samples)++;
-        return;
-    }
-
-    prev = *level;
-    forecast = prev + *trend;
-    if (!npgb_double_valid(forecast) || forecast <= 0.0)
-        forecast = prev;
-
-    /* Huber-style clipping limits isolated early/late packet influence. */
-    residual = sample - forecast;
-    if (*samples >= 4) {
-        double residual_sq = residual * residual;
-        double limit_sq = (*var * NPGB_OUTLIER_SIGMA * NPGB_OUTLIER_SIGMA);
-        double floor_sq = prev * prev *
-                          NPGB_OUTLIER_FLOOR_RATIO * NPGB_OUTLIER_FLOOR_RATIO;
-        if (limit_sq < floor_sq) limit_sq = floor_sq;
-        if (limit_sq < NPGB_OUTLIER_FLOOR_US * NPGB_OUTLIER_FLOOR_US)
-            limit_sq = NPGB_OUTLIER_FLOOR_US * NPGB_OUTLIER_FLOOR_US;
-        if (npgb_double_valid(residual_sq) && residual_sq > limit_sq) {
-            sigma = (*var > 0.0) ? sqrt(*var) : 0.0;
-            if (!npgb_double_valid(sigma) || sigma < 0.0) sigma = 0.0;
-            limit = sigma * NPGB_OUTLIER_SIGMA;
-            if (limit < prev * NPGB_OUTLIER_FLOOR_RATIO)
-                limit = prev * NPGB_OUTLIER_FLOOR_RATIO;
-            if (limit < NPGB_OUTLIER_FLOOR_US)
-                limit = NPGB_OUTLIER_FLOOR_US;
-            sample = (residual > 0.0) ? (forecast + limit) : (forecast - limit);
-        }
-    }
-
-    *level = alpha * sample + (1.0 - alpha) * forecast;
-    if (!npgb_double_valid(*level) || *level <= 0.0) {
-        *level = prev;
-        *trend = 0.0;
-        return;
-    }
-    *trend = beta * (*level - prev) + (1.0 - beta) * (*trend);
-    if (!npgb_double_valid(*trend)) *trend = 0.0;
-    if (*trend > *level) *trend = *level;
-    if (*trend < -*level) *trend = -*level;
-    err = sample - *level;
-    *var = variance_alpha * (err * err) +
-           (1.0 - variance_alpha) * (*var);
-    if (!npgb_double_valid(*var) || *var < 0.0) *var = 0.0;
-    if (*samples < 0xFFFFFFFFu) (*samples)++;
+    WdnpGameBubbleHoltStep(level,trend,var,samples,alpha,beta,
+                          variance_alpha,dt_us);
 }
 
 static UINT32 npgb_conf(double level_us, double var_us,
                          double pred_err_ewma_us, UINT32 pred_errors,
                          UINT32 min_prediction_errors)
 {
-    double interval_cv, forecast_error_ratio, uncertainty, confidence;
-    if (!npgb_double_valid(level_us) || !npgb_double_valid(var_us) ||
-        !npgb_double_valid(pred_err_ewma_us) ||
-        level_us <= 0.0 || var_us < 0.0 || pred_err_ewma_us < 0.0 ||
-        pred_errors < min_prediction_errors)
-        return 0;
-    interval_cv = sqrt(var_us) / level_us;
-    forecast_error_ratio = pred_err_ewma_us / level_us;
-    if (!npgb_double_valid(interval_cv) || interval_cv < 0.0) interval_cv = 1.0;
-    if (!npgb_double_valid(forecast_error_ratio) || forecast_error_ratio < 0.0)
-        forecast_error_ratio = 1.0;
-    uncertainty = (interval_cv > forecast_error_ratio) ?
-                  interval_cv : forecast_error_ratio;
-    if (uncertainty >= 1.0) return 0;
-    confidence = (1.0 - uncertainty) * 100.0;
-    if (!npgb_double_valid(confidence) || confidence <= 0.0) return 0;
-    if (confidence >= 100.0) return 100;
-    return (UINT32)confidence;
+    return (UINT32)WdnpGameBubbleConfidence(level_us,var_us,
+        pred_err_ewma_us,pred_errors,min_prediction_errors);
 }
 
 /* Update one direction's confidence tier once per GameBubble Tick. Existing
@@ -2943,18 +2866,12 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
                 if (!npgb_double_valid(f->TxFastPredErrEwmaUs) || f->TxFastPredErrEwmaUs < 0.0) f->TxFastPredErrEwmaUs = 0.0;
             if (f->TxFastErrSamples < 0xFFFFFFFFu) f->TxFastErrSamples++;
         }
-        if (f->TxFastSamples == 0 || !npgb_double_valid(f->TxFastLevelUs) ||
-            f->TxFastLevelUs <= 0.0)
-            f->TxFastLevelUs = (double)model_delta;
-        else
-            {
-                double fast_alpha = (double)dc->FastEwmaAlphaFloorPermille / 1000.0;
-                if (fast_alpha < alpha) fast_alpha = alpha;
-                f->TxFastLevelUs = fast_alpha * (double)model_delta +
-                                   (1.0 - fast_alpha) * f->TxFastLevelUs;
-                if (!npgb_double_valid(f->TxFastLevelUs) || f->TxFastLevelUs <= 0.0) f->TxFastLevelUs = (double)model_delta;
-            }
-        if (f->TxFastSamples < 0xFFFFFFFFu) f->TxFastSamples++;
+        {
+            double fast_alpha = (double)dc->FastEwmaAlphaFloorPermille / 1000.0;
+            if (fast_alpha < alpha) fast_alpha = alpha;
+            WdnpGameBubbleFastStep(&f->TxFastLevelUs,&f->TxFastSamples,
+                                  fast_alpha,model_delta);
+        }
         }
 
         npgb_holt(&f->TxLevelUs, &f->TxTrendUs, &f->TxVarUs,
@@ -3404,18 +3321,12 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
                 if (!npgb_double_valid(f->RxFastPredErrEwmaUs) || f->RxFastPredErrEwmaUs < 0.0) f->RxFastPredErrEwmaUs = 0.0;
             if (f->RxFastErrSamples < 0xFFFFFFFFu) f->RxFastErrSamples++;
         }
-        if (f->RxFastSamples == 0 || !npgb_double_valid(f->RxFastLevelUs) ||
-            f->RxFastLevelUs <= 0.0)
-            f->RxFastLevelUs = (double)model_delta;
-        else
-            {
-                double fast_alpha = (double)dc->FastEwmaAlphaFloorPermille / 1000.0;
-                if (fast_alpha < alpha) fast_alpha = alpha;
-                f->RxFastLevelUs = fast_alpha * (double)model_delta +
-                                   (1.0 - fast_alpha) * f->RxFastLevelUs;
-                if (!npgb_double_valid(f->RxFastLevelUs) || f->RxFastLevelUs <= 0.0) f->RxFastLevelUs = (double)model_delta;
-            }
-        if (f->RxFastSamples < 0xFFFFFFFFu) f->RxFastSamples++;
+        {
+            double fast_alpha = (double)dc->FastEwmaAlphaFloorPermille / 1000.0;
+            if (fast_alpha < alpha) fast_alpha = alpha;
+            WdnpGameBubbleFastStep(&f->RxFastLevelUs,&f->RxFastSamples,
+                                  fast_alpha,model_delta);
+        }
         }
 
         npgb_holt(&f->RxLevelUs, &f->RxTrendUs, &f->RxVarUs,
