@@ -64,6 +64,7 @@ typedef struct {
     uint32_t last_confidence;
     uint8_t regime;
     uint32_t regime_streak, burst_count, shift_up, shift_down;
+    WDNP_GB_L3_CYCLE_STATE cycle[4];
     double regime_mean[4]; uint32_t regime_mean_n[4];
     uint32_t regime_transitions[4][4];
     uint32_t regime_transitions2[4][4][4]; uint32_t duration_transitions[4][5][4];
@@ -450,6 +451,14 @@ static void score_previous(STATE *s, double interval,
             s->regime=next;
         }
     }
+    if(selector==3) {
+        if(idle || interval>(double)c->max_interval) {
+            for(i=0u;i<4u;i++)WdnpGameBubbleL3CycleReset(&s->cycle[i]);
+        } else if(s->regime<4u) {
+            WdnpGameBubbleL3CycleObserve(&s->cycle[s->regime],interval,
+                c->min_interval,c->max_interval);
+        }
+    }
 }
 
 static void score_holt_fast_and_calibration(STATE *s,double interval,
@@ -481,27 +490,11 @@ static void score_holt_fast_and_calibration(STATE *s,double interval,
     s->pending_incumbent=0.0;
 }
 
-static double replay_markov_predict(const STATE *s,const CONFIG *c)
+static double replay_cycle_predict(const STATE *s,const CONFIG *c)
 {
-    uint32_t counts[4],total=0u,valid_total=0u,j,k,weights[4],tmpw,cumulative=0u,bucket;
-    double values[4],tmp,result=0.0;
-    bucket=(s->regime_age<=1u)?0u:(s->regime_age<=3u)?1u:(s->regime_age<=7u)?2u:(s->regime_age<=15u)?3u:4u;
-    if(s->regime>=4u)return 0.0;
-    for(j=0u;j<4u;j++){counts[j]=s->duration_transitions[s->regime][bucket][j];total+=counts[j];}
-    if(total<4u){total=0u;for(j=0u;j<4u;j++){counts[j]=(s->previous_regime<4u)?s->regime_transitions2[s->previous_regime][s->regime][j]:0u;total+=counts[j];}}
-    if(total<4u){total=0u;for(j=0u;j<4u;j++){counts[j]=s->regime_transitions[s->regime][j];total+=counts[j];}}
-    if(total<4u)return 0.0;
-    for(j=0u;j<4u;j++){
-        weights[j]=0u;values[j]=0.0;
-        if(counts[j]==0u||s->regime_mean_n[j]<3u||s->regime_mean[j]<=0.0)continue;
-        values[j]=s->regime_mean[j];weights[j]=counts[j];valid_total+=counts[j];
-    }
-    if(valid_total<4u)return 0.0;
-    for(j=0u;j<4u;j++)if(weights[j])for(k=j+1u;k<4u;k++)if(weights[k]&&values[k]<values[j]){
-        tmp=values[j];values[j]=values[k];values[k]=tmp;tmpw=weights[j];weights[j]=weights[k];weights[k]=tmpw;
-    }
-    for(j=0u;j<4u;j++){if(!weights[j])continue;cumulative+=weights[j];result=values[j];if((uint64_t)cumulative*2u>=(uint64_t)valid_total)break;}
-    return result>0.0?clamp_interval(result,c):0.0;
+    if(!s || s->regime>=4u)return 0.0;
+    return WdnpGameBubbleL3CyclePredict(&s->cycle[s->regime],
+        c->min_interval,c->max_interval);
 }
 
 static double replay_one(STATE *s, uint64_t arrival, int selector,
@@ -623,7 +616,7 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
         candidates[0]=holt;candidates[1]=fast;
         for(i=2;i<6;i++)candidates[i]=0.0;
         if(c->l3_long_enabled && s->regime==3u)candidates[2]=s->long_level;
-        candidates[5]=replay_markov_predict(s,c);
+        candidates[5]=replay_cycle_predict(s,c);
         candidates[6]=incumbent;
         published=WdnpGameBubbleL3SelectPrediction(candidates,
             s->expert_error,s->expert_n,&s->regime_error[0][0],
