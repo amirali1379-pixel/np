@@ -524,6 +524,21 @@ static VOID npgb_l3_score(WDNP_GB_FLOW *f, BOOL outbound,
             incumbent_forecast,(double)actual_us,
             outbound?&f->TxL3BetterStreak:&f->RxL3BetterStreak,
             outbound?&f->TxL3WorseStreak:&f->RxL3WorseStreak);
+        if(fabs((double)actual_us-base_forecast) <
+           fabs((double)actual_us-incumbent_forecast)) {
+            if(outbound) {
+                if(f->TxL3ShadowBetterPackets<UINT64_MAX)f->TxL3ShadowBetterPackets++;
+            } else {
+                if(f->RxL3ShadowBetterPackets<UINT64_MAX)f->RxL3ShadowBetterPackets++;
+            }
+        } else if(fabs((double)actual_us-base_forecast) >
+                  fabs((double)actual_us-incumbent_forecast)) {
+            if(outbound) {
+                if(f->TxL3ShadowWorsePackets<UINT64_MAX)f->TxL3ShadowWorsePackets++;
+            } else {
+                if(f->RxL3ShadowWorsePackets<UINT64_MAX)f->RxL3ShadowWorsePackets++;
+            }
+        }
         if(outbound) {
             WdnpGameBubbleL3ScoreMeanLoss(base_forecast,(double)actual_us,
                 &f->TxL3ShadowLossEwmaUs,&f->TxL3ShadowLossSamples);
@@ -598,7 +613,9 @@ static double npgb_l3_predict(WDNP_GAMEBUBBLE *gb, WDNP_GB_FLOW *f,
         outbound?f->TxL3IncumbentLossEwmaUs:f->RxL3IncumbentLossEwmaUs,
         outbound?f->TxL3ShadowLossSamples:f->RxL3ShadowLossSamples,
         outbound?f->TxL3IncumbentLossSamples:f->RxL3IncumbentLossSamples,
-        &using_incumbent,better_streak,worse_streak,&shadow);
+        &using_incumbent,better_streak,worse_streak,&shadow,
+        outbound?f->TxL3ShadowBetterPackets:f->RxL3ShadowBetterPackets,
+        outbound?f->TxL3ShadowWorsePackets:f->RxL3ShadowWorsePackets);
     /* Quantile offset is intentionally disabled: the published interval is
      * the unshifted production blend (or incumbent fallback). */
     if(!was_using_incumbent && using_incumbent && gb && udp) {
