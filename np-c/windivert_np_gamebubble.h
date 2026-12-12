@@ -165,6 +165,8 @@ typedef struct {
     UINT32        TxL3RegimeMeanSamples[4], RxL3RegimeMeanSamples[4];
     UINT32        TxL3RegimeTransitions[4][4], RxL3RegimeTransitions[4][4];
     UINT32        TxL3RegimeTransitions2[4][4][4], RxL3RegimeTransitions2[4][4][4];
+    UINT32        TxL3DurationTransitions[4][5][4], RxL3DurationTransitions[4][5][4];
+    UINT32        TxL3RegimeAge, RxL3RegimeAge;
     UINT8         TxL3PreviousRegime, RxL3PreviousRegime;
 
     /* Optional Bayesian hit/trial counters, isolated by model and direction. */
