@@ -15,8 +15,9 @@ The runner compiles and executes:
   pending forecasts, and the incumbent fallback's shadow-scoring recovery and
   3% / 16-sample hysteresis.
 
-The Logic 3 tests call the same platform-independent math helpers used by the
-production GameBubble path. GitHub Actions runs these tests with strict GCC
+The Logic 3 unit tests call the same platform-independent math helpers used by
+the production GameBubble path. The quantile-offset helper is unit-tested as a
+math primitive but remains disabled in the production prediction path. GitHub Actions runs these tests with strict GCC
 warnings and runs the same regression runner under MSVC on Windows. The Windows job also syntax-compiles the production GameBubble translation unit
 using a CI-only no-op shim for `config/windivert_control_center.h`, which is
 referenced by the source but absent from this repository. This validates the
@@ -24,11 +25,12 @@ translation unit's C syntax, not the missing logger integration. The complete
 WinDivert project and live packet path still require a separate Windows build
 and replay validation.
 
-- The deterministic synthetic Logic 1 vs Logic 3 math replay across stable jitter,
-  burst entry/exit, idle-to-burst and noisy traces. It still uses a test-local
-  Holt/Fast simulation and an error-threshold eligibility proxy; it does not
-  drive WdnpGameBubbleOnPacket or measure real spin-window coverage. Treat it
-  only as a math-level regression test, not production-path evidence.
+- The deterministic selector 1 vs selector 3 replay. It uses shared
+  production pure helpers for Holt/Fast updates, Holt/Fast ensemble weights,
+  confidence, calibration, disagreement protection, change-point detection,
+  Logic 3 expert blending/latching and deadline arithmetic. It does not carry
+  its own Holt/Fast implementation. It reports spin-window coverage and
+  deadline miss categories, but does not invoke WdnpGameBubbleOnPacket.
 
 
 ## Logic 3 production-helper replay and recorded CSV
@@ -36,7 +38,9 @@ and replay validation.
 The replay no longer contains a private Holt/Fast implementation. Production and
 replay share the same platform-independent helpers for robust Holt updates,
 Fast EWMA updates, prediction confidence, calibration EWMA, weighted Holt/Fast
-forecasting, Logic 3 expert blending, and the incumbent hysteresis selector.
+forecasting, disagreement confidence protection, change-point detection,
+Logic 3 expert blending, deadline arithmetic, and the incumbent-first
+16-consecutive-sample hysteresis selector.
 The Windows CI job also syntax-compiles the complete GameBubble translation
 unit with the logger-only shim. Linking and invoking `WdnpGameBubbleOnPacket`
 itself still requires the Windows runtime/dependency graph; this replay is the
