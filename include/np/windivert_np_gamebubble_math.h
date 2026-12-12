@@ -208,7 +208,7 @@ static __inline void WdnpGameBubbleL3UpdateQuantileOffset(
     if (target > 0.65) target = 0.65;
     residual = actual - base_forecast;
     warmup = *samples < 4u ? ((double)(*samples + 1u) / 4.0) : 1.0;
-    step = base_forecast * alpha * 0.02 * warmup;
+    /* Keep online calibration slow enough that finite-window noise in the\n     * miss-rate estimates cannot push a stationary forecast away from its\n     * median. Directional bias still accumulates over repeated observations. */\n    step = base_forecast * alpha * 0.001 * warmup;
     bound = base_forecast * 0.03;
     *offset += step * (target - (residual <= 0.0 ? 1.0 : 0.0));
     if (*offset > bound) *offset = bound;
