@@ -967,7 +967,7 @@ static int run_quality_assertions(const char *config_path)
            (unsigned long long)noisy_l3.shadow_tie_packets,
            noisy_l3.max_better_streak, noisy_l3.max_worse_streak);
     printf("QUALITY noisy expert_EWMA_MAE(samples) Holt=%.2f(%u) Fast=%.2f(%u) "
-           "Long=%.2f(%u) PLL=%.2f(%u) AR2=%.2f(%u) Markov=%.2f(%u) Incumbent=%.2f(%u)\\n",
+           "Long=%.2f(%u) PLL=%.2f(%u) AR2=%.2f(%u) Cycle=%.2f(%u) Incumbent=%.2f(%u)\\n",
            noisy_l3.expert_mae[0],noisy_l3.expert_samples[0],
            noisy_l3.expert_mae[1],noisy_l3.expert_samples[1],
            noisy_l3.expert_mae[2],noisy_l3.expert_samples[2],
