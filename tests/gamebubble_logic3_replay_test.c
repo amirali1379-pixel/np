@@ -387,7 +387,7 @@ static METRICS run_intervals(const char *name, const uint64_t *intervals,
     memset(&s,0,sizeof(s));memset(&m,0,sizeof(m));m.name=name;
     s.using_incumbent=(selector==3)?1:0;
     for(i=0;i<n;i++) {
-        double prior=s.last_forecast;
+        double prior=s.last_forecast_interval;
         now+=intervals[i];
         replay_one(&s,now,selector,c,&m);
         if(prior>0.0 && i>0u) {
@@ -467,7 +467,7 @@ static METRICS run_timestamps(const char *name,const uint64_t *timestamps,
     memset(&s,0,sizeof(s));memset(&m,0,sizeof(m));m.name=name;
     s.using_incumbent=(selector==3)?1:0;
     for(i=0;i<n;i++) {
-        double prior=s.last_forecast;
+        double prior=s.last_forecast_interval;
         if(s.last_arrival && timestamps[i]>s.last_arrival && prior>0.0) {
             mae_sum+=fabs((double)(timestamps[i]-s.last_arrival)-prior);
             mae_n++;
