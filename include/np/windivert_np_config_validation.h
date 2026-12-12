@@ -139,9 +139,6 @@ static int NpConfigValidateGameBubbleIni(const char *path,
         if (!(npcfgv_iequals(key, "L3EnableLongTimescaleExpert") ||
               npcfgv_iequals(key, "L3EnableRobustStatistics") ||
               npcfgv_iequals(key, "L3EnableBestExpertOverride") ||
-              npcfgv_iequals(key, "L3EnableIdleWarmStart") ||
-              npcfgv_iequals(key, "L3EnableIdleFastAdapt") ||
-              npcfgv_iequals(key, "L3IdleWarmStartMinSamples") ||
               npcfgv_ends_with(key, "AlphaPermille") ||
               npcfgv_ends_with(key, "BetaPermille") ||
               npcfgv_ends_with(key, "FloorPermille") ||
@@ -161,16 +158,10 @@ static int NpConfigValidateGameBubbleIni(const char *path,
 
         if (npcfgv_iequals(key, "L3EnableLongTimescaleExpert") ||
             npcfgv_iequals(key, "L3EnableRobustStatistics") ||
-            npcfgv_iequals(key, "L3EnableBestExpertOverride") ||
-            npcfgv_iequals(key, "L3EnableIdleWarmStart") ||
-            npcfgv_iequals(key, "L3EnableIdleFastAdapt")) {
+            npcfgv_iequals(key, "L3EnableBestExpertOverride")) {
             minimum = 0;
             maximum = 1;
             range = "0..1";
-        } else if (npcfgv_iequals(key, "L3IdleWarmStartMinSamples")) {
-            minimum = 1;
-            maximum = 200000;
-            range = "1..200000";
         } else if (npcfgv_ends_with(key, "AlphaPermille") ||
             npcfgv_ends_with(key, "BetaPermille") ||
             npcfgv_ends_with(key, "FloorPermille")) {
