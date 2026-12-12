@@ -999,7 +999,7 @@ static __inline int WdnpGameBubbleL3ShouldPromoteBestExpert(
 {
     const uint32_t min_samples = regime==2u ? 8u : 32u;
     const double miss_tolerance = regime==2u ? 0.005 : 0.002;
-    const double loss_limit = regime==0u ? 0.95 : 0.90;
+    const double loss_limit = 0.90;
     (void)shadow_better_packets;
     (void)shadow_worse_packets;
     if (!WdnpGameBubbleMathValid(blend_loss) || !WdnpGameBubbleMathValid(incumbent_loss) ||
