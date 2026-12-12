@@ -852,7 +852,9 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
         s->using_incumbent=s->regime_using_incumbent[active_regime];
         s->better_streak=s->regime_better_streak[active_regime];
         s->worse_streak=s->regime_worse_streak[active_regime];
-        if(shadow>0.0) {
+        /* Do not apply stationary residual correction while the cadence is
+         * changing in transition regime 2. */
+        if(active_regime!=2u && shadow>0.0) {
             double corrected=WdnpGameBubbleL3ResidualCorrection(
                 shadow,s->regime_residual_previous[active_regime],
                 s->regime_residual_covariance[active_regime],
