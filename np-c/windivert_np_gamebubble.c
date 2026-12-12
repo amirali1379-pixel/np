@@ -431,6 +431,9 @@ static VOID npgb_l3_reset(WDNP_GB_FLOW *f, BOOL outbound)
         f->TxL3ResidualCovariance=0.0;
         f->TxL3ResidualVariance=0.0;
         f->TxL3ResidualSamples=0u;
+        WdnpZero(f->TxL3RegimeMeanUs,sizeof(f->TxL3RegimeMeanUs));
+        WdnpZero(f->TxL3RegimeMeanSamples,sizeof(f->TxL3RegimeMeanSamples));
+        WdnpZero(f->TxL3RegimeTransitions,sizeof(f->TxL3RegimeTransitions));
     } else {
         f->RxL3QuantileOffsetUs=0.0; f->RxL3QuantileSamples=0;
         f->RxL3LastFinalForecastUs=0.0; f->RxL3LastBaseForecastUs=0.0;
@@ -448,6 +451,9 @@ static VOID npgb_l3_reset(WDNP_GB_FLOW *f, BOOL outbound)
         f->RxL3ResidualCovariance=0.0;
         f->RxL3ResidualVariance=0.0;
         f->RxL3ResidualSamples=0u;
+        WdnpZero(f->RxL3RegimeMeanUs,sizeof(f->RxL3RegimeMeanUs));
+        WdnpZero(f->RxL3RegimeMeanSamples,sizeof(f->RxL3RegimeMeanSamples));
+        WdnpZero(f->RxL3RegimeTransitions,sizeof(f->RxL3RegimeTransitions));
     }
 }
 
@@ -479,7 +485,26 @@ static UINT8 npgb_l3_regime(WDNP_GB_FLOW *f, BOOL outbound,
     candidate=WdnpGameBubbleL3ClassifyRegime(
         actual_us,dc->BurstIntervalThresholdUs,burst_count,
         deviation,threshold,cv,noisy_threshold);
-    old_regime=WdnpGameBubbleL3AdvanceRegime(old_regime,candidate,&streak);
+    {
+        UINT8 previous=old_regime;
+        UINT8 next=WdnpGameBubbleL3AdvanceRegime(old_regime,candidate,&streak);
+        UINT32 *transitions=outbound?&f->TxL3RegimeTransitions[0][0]:&f->RxL3RegimeTransitions[0][0];
+        double *means=outbound?f->TxL3RegimeMeanUs:f->RxL3RegimeMeanUs;
+        UINT32 *counts=outbound?f->TxL3RegimeMeanSamples:f->RxL3RegimeMeanSamples;
+        UINT32 *edge;
+        double alpha=(next==1u || next==2u)?0.25:0.12;
+        if(previous<4u && next<4u) {
+            edge=&transitions[(UINT32)previous*4u+(UINT32)next];
+            if(*edge<0xFFFFFFFFu)(*edge)++;
+        }
+        if(next<4u && actual_us>0u) {
+            means[next]=(counts[next]==0u)?(double)actual_us:
+                (1.0-alpha)*means[next]+alpha*(double)actual_us;
+            if(!npgb_double_valid(means[next]))means[next]=(double)actual_us;
+            if(counts[next]<0xFFFFFFFFu)counts[next]++;
+        }
+        old_regime=next;
+    }
     if(outbound) { f->TxL3Regime=old_regime; f->TxL3RegimeStreak=streak; }
     else { f->RxL3Regime=old_regime; f->RxL3RegimeStreak=streak; }
     return old_regime;
@@ -642,6 +667,29 @@ static VOID npgb_l3_score(WDNP_GB_FLOW *f, BOOL outbound,
 /* Contextual inverse-loss weighting with a loss floor and a per-expert cap.
  * It remains useful with only two available predictors and degrades safely
  * to the incumbent ensemble when the online evidence is still sparse. */
+
+static double npgb_l3_markov_predict(const WDNP_GB_FLOW *f, BOOL outbound,
+                                      UINT8 regime, UINT32 min_us, UINT32 max_us)
+{
+    const double *means; const UINT32 *mean_samples,*transitions;
+    UINT64 total=0u; double weighted=0.0,weight=0.0,result; UINT32 j;
+    if(!f || regime>=4u)return 0.0;
+    means=outbound?f->TxL3RegimeMeanUs:f->RxL3RegimeMeanUs;
+    mean_samples=outbound?f->TxL3RegimeMeanSamples:f->RxL3RegimeMeanSamples;
+    transitions=outbound?&f->TxL3RegimeTransitions[0][0]:&f->RxL3RegimeTransitions[0][0];
+    for(j=0u;j<4u;j++) {
+        UINT32 n=transitions[(UINT32)regime*4u+j];
+        if(n==0u || mean_samples[j]<3u || !npgb_double_valid(means[j]) || means[j]<=0.0)continue;
+        total+=(UINT64)n;weighted+=(double)n*means[j];weight+=(double)n;
+    }
+    if(total<4u || weight<=0.0)return 0.0;
+    result=weighted/weight;
+    if(!npgb_double_valid(result) || result<=0.0)return 0.0;
+    if(result<(double)min_us)result=(double)min_us;
+    if(result>(double)max_us)result=(double)max_us;
+    return result;
+}
+
 static double npgb_l3_predict(WDNP_GAMEBUBBLE *gb, WDNP_GB_FLOW *f,
                                 BOOL outbound, BOOL udp,
                                 double incumbent, double holt, double fast,
@@ -657,7 +705,7 @@ static double npgb_l3_predict(WDNP_GAMEBUBBLE *gb, WDNP_GB_FLOW *f,
     UINT32 *better_streak, *worse_streak;
     if (!f) return incumbent;
     candidates[0]=holt; candidates[1]=fast; candidates[2]=long_pred;
-    candidates[3]=pll; candidates[4]=ar2; candidates[5]=lag;
+    candidates[3]=pll; candidates[4]=ar2; candidates[5]=markov;
     candidates[6]=incumbent;
     forecast=outbound?f->TxL3ForecastUs:f->RxL3ForecastUs;
     error=outbound?f->TxL3ErrorEwmaUs:f->RxL3ErrorEwmaUs;
@@ -3075,7 +3123,7 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
                     (do_long_state && regime == 3u) ? f->TxLongPredIntervalUs : 0.0,
                     do_pll ? f->TxPllPredIntervalUs : 0.0,
                     gc->EnableAr2Prediction ? f->TxAr2PredIntervalUs : 0.0,
-                    0.0, regime, dc->PredictionMinIntervalUs,
+                    npgb_l3_markov_predict(f,TRUE,regime,dc->PredictionMinIntervalUs,dc->PredictionMaxIntervalUs), regime, dc->PredictionMinIntervalUs,
                     dc->PredictionMaxIntervalUs);
             }
             f->TxEnsemblePredIntervalUs = p;
@@ -3558,7 +3606,7 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
                     (do_long_state && regime == 3u) ? f->RxLongPredIntervalUs : 0.0,
                     do_pll ? f->RxPllPredIntervalUs : 0.0,
                     gc->EnableAr2Prediction ? f->RxAr2PredIntervalUs : 0.0,
-                    gc->EnableLagPatternCorrelation ? f->LagPatternPredIntervalUs : 0.0,
+                    npgb_l3_markov_predict(f,FALSE,regime,dc->PredictionMinIntervalUs,dc->PredictionMaxIntervalUs),
                     regime, dc->PredictionMinIntervalUs,
                     dc->PredictionMaxIntervalUs);
             }
