@@ -47,7 +47,9 @@ typedef struct {
 typedef struct {
     const char *name;
     double mae, coverage, no_deadline, early_miss, late_miss;
-    uint64_t packets;
+    uint64_t packets, fallback_count;
+    double final_loss, incumbent_loss;
+    uint32_t final_samples, incumbent_samples;
 } METRICS;
 
 static int iequals(const char *a,const char *b)
@@ -365,6 +367,9 @@ static METRICS run_intervals(const char *name, const uint64_t *intervals,
         }
     }
     m.mae=mae_n?mae_sum/(double)mae_n:0.0;
+    m.fallback_count=s.using_incumbent?1u:0u;
+    m.final_loss=s.final_loss;m.incumbent_loss=s.incumbent_loss;
+    m.final_samples=s.final_n;m.incumbent_samples=s.incumbent_n;
     if(m.packets) {
         m.coverage=100.0*m.coverage/(double)m.packets;
         m.no_deadline=100.0*m.no_deadline/(double)m.packets;
@@ -451,9 +456,11 @@ static void print_pair(const char *trace,METRICS a,METRICS b)
 {
     printf("%-20s L1_MAE=%9.2f L3_MAE=%9.2f L1_cov=%6.2f%% L3_cov=%6.2f%% "
            "L1_no_deadline=%6.2f%% L3_no_deadline=%6.2f%% "
-           "L3_early=%6.2f%% L3_late=%6.2f%%\n",
+           "L3_early=%6.2f%% L3_late=%6.2f%% fallback=%llu "
+           "loss=%.2f/%.2f samples=%u/%u\\n",
         trace,a.mae,b.mae,a.coverage,b.coverage,a.no_deadline,b.no_deadline,
-        b.early_miss,b.late_miss);
+        b.early_miss,b.late_miss,(unsigned long long)b.fallback_count,
+        b.final_loss,b.incumbent_loss,b.final_samples,b.incumbent_samples);
     fflush(stdout);
     assert(b.coverage+0.5>=a.coverage);
     assert(b.mae<=1.02*a.mae || a.mae==0.0);
