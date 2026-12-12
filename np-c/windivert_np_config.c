@@ -2818,7 +2818,8 @@ BOOL WinDivertNpConfigLoad(WDNP_CONFIG *out, const char *path)
 
     if (!out) return FALSE;
 
-    WinDivertNpConfigDefaults(out);
+    /* Never leave defaults behind when a supplied INI fails validation. */
+    memset(out, 0, sizeof(*out));
 
     if (path && path[0] != '\0') {
         npcfg_strcpy(full, sizeof(full), path);
@@ -2840,8 +2841,12 @@ BOOL WinDivertNpConfigLoad(WDNP_CONFIG *out, const char *path)
         return FALSE;
     }
 
+    WinDivertNpConfigDefaults(out);
     ok = npcfg_load_file(full, out);
-    if (!ok) return FALSE;
+    if (!ok) {
+        memset(out, 0, sizeof(*out));
+        return FALSE;
+    }
     WinDivertNpConfigValidate(out);
     return TRUE;
 }
