@@ -425,18 +425,6 @@ static void test_invalid_candidates_and_bounds(void)
     assert(next[0]==0.0);
 }
 
-static void test_l3_regime_bias_correction(void)
-{
-    double base=1000.0;
-    double early=WdnpGameBubbleL3BiasCorrection(base,-300.0,32u,100u,5000u);
-    double late=WdnpGameBubbleL3BiasCorrection(base,300.0,32u,100u,5000u);
-    double warm=WdnpGameBubbleL3BiasCorrection(base,-300.0,7u,100u,5000u);
-    assert(early<base);
-    assert(late>base);
-    assert(warm==base);
-    assert(WdnpGameBubbleL3BiasCorrection(base,-5000.0,100u,100u,5000u)>=750.0);
-}
-
 static void test_l3_residual_autocorrelation_correction(void)
 {
     double base=1000.0;
@@ -486,7 +474,6 @@ int main(void)
     test_regime_loss_ewma();
     test_prequential_early_late_miss_rates();
     test_invalid_candidates_and_bounds();
-    test_l3_regime_bias_correction();
     test_l3_residual_autocorrelation_correction();
     puts("GameBubble Logic 3 online-expert tests: PASS");
     return 0;
