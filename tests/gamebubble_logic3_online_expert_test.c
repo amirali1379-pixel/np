@@ -49,8 +49,6 @@ static void test_incumbent_fallback_latch_recovers_from_shadow_scoring(void)
             blend_loss,incumbent_loss,blend_n,incumbent_n,
             using_incumbent,&better,&worse);
     }
-    printf("latch-debug using=%d better=%u worse=%u samples=%u/%u loss=%.2f/%.2f\\n",
-        using_incumbent,better,worse,blend_n,incumbent_n,blend_loss,incumbent_loss);
     assert(using_incumbent==1);
     /* The shadow improves while fallback is active; keep scoring it. */
     for(i=0u;i<48u;i++) {
