@@ -166,6 +166,7 @@ static void test_noisy_best_expert_override_requires_clear_gap(void)
     uint32_t n[7]={32u,32u,0u,0u,0u,32u,32u};
     double re[4][7]={{0}}; uint32_t rn[4][7]={{0}};
     double selected=0.0;
+    rn[3][5]=4u; /* sparse local evidence must not erase a trained global expert */
     assert(WdnpGameBubbleL3BestExpertOverride(c,e,n,&re[0][0],&rn[0][0],
         3u,100u,3000u,&selected)==1);
     assert(selected==1000.0); /* zero-MAE expert is a valid winner */
