@@ -64,6 +64,8 @@ typedef struct {
     uint32_t last_confidence;
     uint8_t regime;
     uint32_t regime_streak, burst_count, shift_up, shift_down;
+    double regime_mean[4]; uint32_t regime_mean_n[4];
+    uint32_t regime_transitions[4][4];
     double residual_previous, residual_covariance, residual_variance;
     uint32_t residual_samples;
 } STATE;
