@@ -604,7 +604,7 @@ int main(void)
     test_best_expert_promotion_uses_paired_magnitude_evidence();
     test_noisy_best_expert_override_requires_clear_gap();
     test_zero_mae_expert_participates_in_blend();
-    test_l3_latch_uses_recent_ewma_absolute_error();
+    test_l3_latch_uses_cumulative_absolute_error();
     test_latch_requires_net_positive_regime_evidence();
     test_online_loss_changes_expert_weight();
     test_untrained_expert_is_scored_but_cannot_dominate();
