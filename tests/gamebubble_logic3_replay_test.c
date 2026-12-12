@@ -664,6 +664,7 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
     uint64_t delta, model_delta;
     int idle=0, change_point=0;
     double holt,fast,incumbent,published,shadow=0.0,paired_stderr=0.0;
+    double alpha=c->alpha,beta=c->beta;
     double candidates[EXPERTS],next[EXPERTS];
     uint32_t i,confidence,confidence_before_guard,paired_samples;
     uint64_t old_deadline=s->TxEligibleDeadlineUs;
@@ -765,14 +766,19 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
         model_delta=replay_robust_clip(s,model_delta,c,reset_robust);
     }
     score_holt_fast_and_calibration(s,(double)delta,c);
+    if(selector==3 && s->regime==2u && s->regime_age<=8u) {
+        if(alpha<0.95)alpha=0.95;
+        if(beta<0.35)beta=0.35;
+        if(beta>alpha)beta=alpha;
+    }
     {
         double fast_alpha=c->fast_floor;
-        if(fast_alpha<c->alpha)fast_alpha=c->alpha;
+        if(fast_alpha<alpha)fast_alpha=alpha;
         WdnpGameBubbleFastStep(&s->fast_level,&s->fast_samples,
                                fast_alpha,model_delta);
     }
     WdnpGameBubbleHoltStep(&s->level,&s->trend,&s->variance,&s->samples,
-        c->alpha,c->beta,c->variance_alpha,model_delta);
+        alpha,beta,c->variance_alpha,model_delta);
     if(selector==3 && c->l3_long_enabled) {
         if(s->burst_count>=c->burst_min) {
             s->long_level=0.0;s->long_samples=0u;
