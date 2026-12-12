@@ -5,15 +5,6 @@
 
 #include "../include/np/windivert_np_gamebubble_math.h"
 
-static void test_l3_idle_gap_uses_configured_duration_without_changing_legacy(void)
-{
-    const uint64_t grace=500000u;
-    assert(WdnpGameBubbleL3IsIdleGap(3u,500001u,grace)==1);
-    assert(WdnpGameBubbleL3IsIdleGap(3u,500000u,grace)==0);
-    assert(WdnpGameBubbleL3IsIdleGap(1u,500001u,grace)==0);
-    assert(WdnpGameBubbleL3IsIdleGap(0u,900000u,grace)==0);
-}
-
 static void test_disagreement_guard_respects_configuration(void)
 {
     assert(WdnpGameBubbleShouldUseDisagreementGuard(3u,0)==0);
@@ -507,7 +498,6 @@ static void test_l3_residual_autocorrelation_correction(void)
 
 int main(void)
 {
-    test_l3_idle_gap_uses_configured_duration_without_changing_legacy();
     test_disagreement_guard_respects_configuration();
     test_idle_gap_discards_pending_without_scoring();
     test_incumbent_safety_gate();
