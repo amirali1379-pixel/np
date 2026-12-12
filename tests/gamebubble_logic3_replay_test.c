@@ -456,12 +456,12 @@ static void score_previous(STATE *s, double interval,
         }
     }
     if(selector==3) {
-        if(interval>(double)c->idle_reset_ms*1000.0) {
-            for(i=0u;i<4u;i++)WdnpGameBubbleL3CycleBreak(&s->cycle[i]);
-            WdnpGameBubbleL3CycleBreak(&s->cycle_global);
-        } else if(interval>(double)c->max_interval) {
+        if(interval>(double)c->max_interval) {
             for(i=0u;i<4u;i++)WdnpGameBubbleL3CycleReset(&s->cycle[i]);
             WdnpGameBubbleL3CycleReset(&s->cycle_global);
+        } else if(interval>(double)c->idle_reset_ms*1000.0) {
+            for(i=0u;i<4u;i++)WdnpGameBubbleL3CycleBreak(&s->cycle[i]);
+            WdnpGameBubbleL3CycleObserveGap(&s->cycle_global,interval);
         } else {
             if(s->regime<4u)WdnpGameBubbleL3CycleObserve(&s->cycle[s->regime],interval,
                 c->min_interval,c->max_interval);
@@ -505,8 +505,12 @@ static double replay_cycle_predict(const STATE *s,const CONFIG *c)
     if(!s || s->regime>=4u)return 0.0;
     {
         const WDNP_GB_L3_CYCLE_STATE *local_state=&s->cycle[s->regime];
-        double local=WdnpGameBubbleL3CyclePredict(local_state,c->min_interval,c->max_interval);
-        double pooled=WdnpGameBubbleL3CyclePredict(&s->cycle_global,c->min_interval,c->max_interval);
+        double gap=WdnpGameBubbleL3CycleGapPredict(&s->cycle_global,
+            c->min_interval,c->max_interval);
+        double local,pooled;
+        if(gap>0.0)return gap;
+        local=WdnpGameBubbleL3CyclePredict(local_state,c->min_interval,c->max_interval);
+        pooled=WdnpGameBubbleL3CyclePredict(&s->cycle_global,c->min_interval,c->max_interval);
         if(local<=0.0)return pooled;
         if(pooled>0.0 && s->cycle_global.observations>local_state->observations)
             return pooled;
