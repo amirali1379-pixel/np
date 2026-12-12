@@ -422,6 +422,8 @@ static VOID npgb_l3_reset(WDNP_GB_FLOW *f, BOOL outbound)
         f->TxL3UsingIncumbent=TRUE;
         f->TxL3BetterStreak=f->TxL3WorseStreak=0u;
         f->TxL3ShadowBetterPackets=f->TxL3ShadowWorsePackets=0u;
+        WdnpZero(f->TxL3RegimeShadowBetterPackets,sizeof(f->TxL3RegimeShadowBetterPackets));
+        WdnpZero(f->TxL3RegimeShadowWorsePackets,sizeof(f->TxL3RegimeShadowWorsePackets));
         f->TxL3FinalEarlyMissRateEwma=f->TxL3FinalLateMissRateEwma=0.0;
         f->TxL3FinalMissSamples=0;
         f->TxL3Regime=0; f->TxL3RegimeStreak=0; f->TxL3PendingRegime=0;
@@ -433,6 +435,8 @@ static VOID npgb_l3_reset(WDNP_GB_FLOW *f, BOOL outbound)
         f->RxL3UsingIncumbent=TRUE;
         f->RxL3BetterStreak=f->RxL3WorseStreak=0u;
         f->RxL3ShadowBetterPackets=f->RxL3ShadowWorsePackets=0u;
+        WdnpZero(f->RxL3RegimeShadowBetterPackets,sizeof(f->RxL3RegimeShadowBetterPackets));
+        WdnpZero(f->RxL3RegimeShadowWorsePackets,sizeof(f->RxL3RegimeShadowWorsePackets));
         f->RxL3FinalEarlyMissRateEwma=f->RxL3FinalLateMissRateEwma=0.0;
         f->RxL3FinalMissSamples=0;
         f->RxL3Regime=0; f->RxL3RegimeStreak=0; f->RxL3PendingRegime=0;
@@ -530,15 +534,23 @@ static VOID npgb_l3_score(WDNP_GB_FLOW *f, BOOL outbound,
            fabs((double)actual_us-incumbent_forecast)) {
             if(outbound) {
                 if(f->TxL3ShadowBetterPackets<UINT64_MAX)f->TxL3ShadowBetterPackets++;
+                if(regime<4u && f->TxL3RegimeShadowBetterPackets[regime]<UINT64_MAX)
+                    f->TxL3RegimeShadowBetterPackets[regime]++;
             } else {
                 if(f->RxL3ShadowBetterPackets<UINT64_MAX)f->RxL3ShadowBetterPackets++;
+                if(regime<4u && f->RxL3RegimeShadowBetterPackets[regime]<UINT64_MAX)
+                    f->RxL3RegimeShadowBetterPackets[regime]++;
             }
         } else if(fabs((double)actual_us-base_forecast) >
                   fabs((double)actual_us-incumbent_forecast)) {
             if(outbound) {
                 if(f->TxL3ShadowWorsePackets<UINT64_MAX)f->TxL3ShadowWorsePackets++;
+                if(regime<4u && f->TxL3RegimeShadowWorsePackets[regime]<UINT64_MAX)
+                    f->TxL3RegimeShadowWorsePackets[regime]++;
             } else {
                 if(f->RxL3ShadowWorsePackets<UINT64_MAX)f->RxL3ShadowWorsePackets++;
+                if(regime<4u && f->RxL3RegimeShadowWorsePackets[regime]<UINT64_MAX)
+                    f->RxL3RegimeShadowWorsePackets[regime]++;
             }
         }
         if(outbound) {
@@ -616,8 +628,8 @@ static double npgb_l3_predict(WDNP_GAMEBUBBLE *gb, WDNP_GB_FLOW *f,
         outbound?f->TxL3ShadowLossSamples:f->RxL3ShadowLossSamples,
         outbound?f->TxL3IncumbentLossSamples:f->RxL3IncumbentLossSamples,
         &using_incumbent,better_streak,worse_streak,&shadow,
-        outbound?f->TxL3ShadowBetterPackets:f->RxL3ShadowBetterPackets,
-        outbound?f->TxL3ShadowWorsePackets:f->RxL3ShadowWorsePackets);
+        outbound?f->TxL3RegimeShadowBetterPackets[regime]:f->RxL3RegimeShadowBetterPackets[regime],
+        outbound?f->TxL3RegimeShadowWorsePackets[regime]:f->RxL3RegimeShadowWorsePackets[regime]);
     /* Quantile offset is intentionally disabled: the published interval is
      * the unshifted production blend (or incumbent fallback). */
     if(!was_using_incumbent && using_incumbent && gb && udp) {
