@@ -161,9 +161,6 @@ typedef struct {
     double        TxL3ResidualCovariance, RxL3ResidualCovariance;
     double        TxL3ResidualVariance, RxL3ResidualVariance;
     UINT32        TxL3ResidualSamples, RxL3ResidualSamples;
-    /* Regime-local signed forecast bias; isolated by direction. */
-    double        TxL3BiasMeanUs[4], RxL3BiasMeanUs[4];
-    UINT32        TxL3BiasSamples[4], RxL3BiasSamples[4];
 
     /* Optional Bayesian hit/trial counters, isolated by model and direction. */
     UINT32        TxBayesHoltHits, TxBayesHoltTrials;
