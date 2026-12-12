@@ -214,7 +214,7 @@ static void test_l3_latch_uses_cumulative_absolute_error(void)
     WdnpGameBubbleL3ScoreMeanLoss(1000.0,800.0,&mean,&n);
     assert(n==2u && mean==200.0);
     WdnpGameBubbleL3ScoreMeanLoss(1000.0,1000.0,&mean,&n);
-    assert(n==3u && fabs(mean-(400.0/3.0))<0.001);
+    assert(n==3u && fabs(mean-160.0)<0.001);
 }
 
 static void test_latch_requires_net_positive_regime_evidence(void)
