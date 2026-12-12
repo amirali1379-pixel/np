@@ -533,7 +533,8 @@ static void score_previous(STATE *s, double interval,
         {
             uint8_t previous=s->regime;
             uint8_t next;
-            if(previous==0u && candidate==2u && deviation>2.5*threshold) {
+            if(previous==0u && candidate==2u &&
+               interval>(double)c->idle_reset_ms*1000.0) {
                 next=candidate;
                 s->regime_streak=0u;
             } else next=WdnpGameBubbleL3AdvanceRegime(s->regime,candidate,&s->regime_streak);
