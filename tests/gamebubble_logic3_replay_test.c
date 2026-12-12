@@ -397,21 +397,24 @@ static int load_csv(const char *path,uint64_t *tx,uint32_t *ntx,
 {
     FILE *fp=fopen(path,"r");
     char line[512],direction[32],*p;
-    unsigned long long ts;
     if(!fp)return 0;
     while(fgets(line,sizeof(line),fp)) {
+        char *comma,*endptr,*dir_text;
+        unsigned long long parsed;
         p=trim(line);
         if(!*p || *p=='#' || strstr(p,"timestamp_us")==p)continue;
-        if(sscanf(p,"%llu,%31[^,]",&ts,direction)!=2) {
-            fclose(fp);return 0;
-        }
-        p=trim(direction);
-        if(iequals(p,"outbound") || iequals(p,"tx")) {
+        comma=strchr(p,',');
+        if(!comma){fclose(fp);return 0;}
+        *comma=0;
+        parsed=strtoull(trim(p),&endptr,10);
+        if(endptr==trim(p) || *trim(endptr)!=0){fclose(fp);return 0;}
+        dir_text=trim(comma+1);
+        if(iequals(dir_text,"outbound") || iequals(dir_text,"tx")) {
             if(*ntx>=MAX_TRACE){fclose(fp);return 0;}
-            tx[(*ntx)++]=(uint64_t)ts;
-        } else if(iequals(p,"inbound") || iequals(p,"rx")) {
+            tx[(*ntx)++]=(uint64_t)parsed;
+        } else if(iequals(dir_text,"inbound") || iequals(dir_text,"rx")) {
             if(*nrx>=MAX_TRACE){fclose(fp);return 0;}
-            rx[(*nrx)++]=(uint64_t)ts;
+            rx[(*nrx)++]=(uint64_t)parsed;
         } else { fclose(fp);return 0; }
     }
     fclose(fp);
