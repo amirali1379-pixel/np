@@ -555,7 +555,7 @@ static VOID npgb_l3_score(WDNP_GB_FLOW *f, BOOL outbound,
 /* Contextual inverse-loss weighting with a loss floor and a per-expert cap.
  * It remains useful with only two available predictors and degrades safely
  * to the incumbent ensemble when the online evidence is still sparse. */
-static double npgb_l3_predict(WDNP_GB_FLOW *f, BOOL outbound,
+static double npgb_l3_predict(WDNP_GAMEBUBBLE *gb, WDNP_GB_FLOW *f, BOOL outbound,
                                 double incumbent, double holt, double fast,
                                 double long_pred, double pll, double ar2,
                                 double lag, UINT8 regime,
@@ -565,7 +565,7 @@ static double npgb_l3_predict(WDNP_GB_FLOW *f, BOOL outbound,
     double (*regime_error)[NPGB_L3_EXPERTS];
     UINT32 *samples, (*regime_samples)[NPGB_L3_EXPERTS];
     double result, shadow = incumbent;
-    int using_incumbent;
+    int using_incumbent, was_using_incumbent;
     UINT32 *better_streak, *worse_streak;
     if (!f) return incumbent;
     candidates[0]=holt; candidates[1]=fast; candidates[2]=long_pred;
@@ -577,6 +577,7 @@ static double npgb_l3_predict(WDNP_GB_FLOW *f, BOOL outbound,
     regime_error=outbound?f->TxL3RegimeErrorEwmaUs:f->RxL3RegimeErrorEwmaUs;
     regime_samples=outbound?f->TxL3RegimeExpertSamples:f->RxL3RegimeExpertSamples;
     using_incumbent=outbound?f->TxL3UsingIncumbent:f->RxL3UsingIncumbent;
+    was_using_incumbent=using_incumbent;
     better_streak=outbound?&f->TxL3BetterStreak:&f->RxL3BetterStreak;
     worse_streak=outbound?&f->TxL3WorseStreak:&f->RxL3WorseStreak;
     result=WdnpGameBubbleL3SelectPrediction(candidates,error,samples,
@@ -589,6 +590,10 @@ static double npgb_l3_predict(WDNP_GB_FLOW *f, BOOL outbound,
         &using_incumbent,better_streak,worse_streak,&shadow);
     /* Quantile offset is intentionally disabled: the published interval is
      * the unshifted production blend (or incumbent fallback). */
+    if(!was_using_incumbent && using_incumbent && gb) {
+        WDNP_GB_AB_COUNTERS *ab=outbound?&gb->TxAB[1]:&gb->RxAB[1];
+        InterlockedIncrement64(&ab->L3FallbackToIncumbent);
+    }
     if(outbound) {
         f->TxL3LastBaseForecastUs=shadow;
         f->TxL3LastFinalForecastUs=shadow;
@@ -2533,8 +2538,6 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
                 if (ab->FinalForecastMaeSamples < 0xFFFFFFFFFFFFFFFFULL)
                     ab->FinalForecastMaeSamples++;
             }
-            if (model_logic == 3u && f->TxL3UsingIncumbent)
-                InterlockedIncrement64(&ab->L3FallbackToIncumbent);
         }
         if (prev == 0) {
             f->TxLastArrivalUs = now_us;
@@ -2977,7 +2980,7 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
             f->TxFastPredIntervalUs = f->TxFastLevelUs;
             if (model_logic == 3u) {
                 UINT8 regime = f->TxL3Regime;
-                p = npgb_l3_predict(f, TRUE, p,
+                p = npgb_l3_predict(gb, f, TRUE, p,
                     f->TxHoltPredIntervalUs, f->TxFastPredIntervalUs,
                     do_long ? f->TxLongPredIntervalUs : 0.0,
                     do_pll ? f->TxPllPredIntervalUs : 0.0,
@@ -3026,8 +3029,6 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
                 if (ab->FinalForecastMaeSamples < 0xFFFFFFFFFFFFFFFFULL)
                     ab->FinalForecastMaeSamples++;
             }
-            if (model_logic == 3u && f->RxL3UsingIncumbent)
-                InterlockedIncrement64(&ab->L3FallbackToIncumbent);
         }
         if (prev == 0) {
             f->RxLastArrivalUs = now_us;
@@ -3459,7 +3460,7 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
             f->RxFastPredIntervalUs = f->RxFastLevelUs;
             if (model_logic == 3u) {
                 UINT8 regime = f->RxL3Regime;
-                p = npgb_l3_predict(f, FALSE, p,
+                p = npgb_l3_predict(gb, f, FALSE, p,
                     f->RxHoltPredIntervalUs, f->RxFastPredIntervalUs,
                     do_long ? f->RxLongPredIntervalUs : 0.0,
                     do_pll ? f->RxPllPredIntervalUs : 0.0,
