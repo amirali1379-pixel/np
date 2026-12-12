@@ -2,7 +2,7 @@
 
 **Status:** The shared pure prediction helpers used by production are now also used by the offline replay: robust Holt update, Fast EWMA update, prediction confidence, calibration EWMA and confidence gate, weighted Holt/Fast blend, Logic 3 expert blend and the incumbent-first 16-consecutive-sample / 3% latch. The harness runs identical synthetic traces through selector 1 and selector 3 with fresh state and reads the resulting forecast/deadline/confidence values from that pure prediction step. This is the explicit fallback allowed when linking the full Win32 `WdnpGameBubbleOnPacket` dependency graph would require large stubs: the harness does **not** invoke `WdnpGameBubbleOnPacket` and does not validate the full per-flow publication/scheduler path.
 
-The harness reports deadline coverage, no-deadline, early-miss, late-miss and final-forecast MAE using direction-specific values read from `np_config.ini` and `np_config_cs2_low_latency.ini`. It accepts recorded CSV traces; no user-recorded trace has yet been supplied or replayed, so the current evidence is synthetic-only. A compile-time `WDNP_GB_TRACE_ARRIVALS` option emits real UDP arrival timestamps for later capture. Runtime selector 1/3 A/B counters are exposed in GameBubble stats JSON.
+The harness reports deadline coverage, no-deadline, early-miss, late-miss and final-forecast MAE using direction-specific values read from `np_config.ini` and `np_config_cs2_low_latency.ini`. It accepts recorded CSV traces; no user-recorded trace has yet been supplied or replayed, so the current evidence is synthetic-only. A compile-time `WDNP_GB_TRACE_ARRIVALS` option emits real UDP arrival timestamps; the replay parser can consume those `GB_TRACE` lines directly from a mixed logger file. Runtime selector 1/3 A/B counters are exposed in GameBubble stats JSON.
 
 **Still unverified:** recorded CS2 capture replay; equivalence of the pure helper harness to every production scheduler gate and per-flow publication detail; full `windivert.vcxproj` build/link; real logger integration; and in-game selector 1 vs 3 A/B. CI syntax-compiles the production GameBubble translation unit with the logger-only shim, but this is not a full project build. No in-game result is claimed.
 
@@ -87,7 +87,7 @@ Completed in this branch:
 - GCC strict tests and the MSVC regression runner pass in CI.
 - The Windows CI job syntax-compiles `np-c/windivert_np_gamebubble.c` using a CI-only no-op shim for the source's missing `config/windivert_control_center.h` logger dependency. This validates C syntax but not real logger integration.
 - Synthetic TX and RX replay covers stable 64 Hz jitter, burst entry/exit, a 500 ms idle-to-burst gap and noisy intervals under both checked-in INI profiles. It enforces Logic 3 coverage >= Logic 1 coverage - 0.5 percentage points and Logic 3 MAE <= 1.02 * Logic 1 MAE.
-- CSV input and optional UDP arrival logging are implemented; no user-recorded CS2 capture has yet been supplied or replayed.
+- CSV input and direct `GB_TRACE` mixed-log replay are implemented and covered by GCC/MSVC fixtures; no user-recorded CS2 capture has yet been supplied or replayed.
 
 Still unverified:
 - The replay uses shared production pure prediction helpers (Holt, Fast, weights, confidence, calibration, disagreement guard, change-point, L3 blend/latch and deadline arithmetic), but it does not call `WdnpGameBubbleOnPacket`. Full per-flow scheduler and spin-poll publication remain untested by this harness.
