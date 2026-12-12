@@ -37,6 +37,8 @@ jobs:
         run: ./gamebubble_logic3_replay_test
       - name: Replay CSV fixture with CS2 low-latency config
         run: ./gamebubble_logic3_replay_test --csv tests/gamebubble_trace_sample.csv --config np_config_cs2_low_latency.ini
+      - name: Replay mixed GB_TRACE logger fixture
+        run: ./gamebubble_logic3_replay_test --csv tests/gamebubble_trace_sample.log --config np_config_cs2_low_latency.ini
 
   msvc-regressions:
     name: GameBubble regressions (MSVC)
