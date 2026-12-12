@@ -2504,7 +2504,8 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
         /* ─── C2S (TX) ─── */
         prev = f->TxLastArrivalUs;
         InterlockedIncrement64(&gb->TotalPktsTx);
-        if (model_logic == 1u || model_logic == 3u) {
+        if (key->Protocol == WDNP_IPPROTO_UDP &&
+            (model_logic == 1u || model_logic == 3u)) {
             ab_slot = model_logic == 3u ? 1u : 0u;
             ab = &gb->TxAB[ab_slot];
             ab_deadline = f->TxEligibleDeadlineUs;
@@ -4485,7 +4486,8 @@ VOID WdnpGameBubbleOnPacket(WDNP_GAMEBUBBLE *gb, WDNP_CORE *core,
         gc->OutboundUseResetBasedModelLogic :
         gc->InboundUseResetBasedModelLogic;
     use_post_64641ad = (model_logic != 0u);
-    if ((model_logic == 1u || model_logic == 3u) &&
+    if (key && key->Protocol == WDNP_IPPROTO_UDP &&
+        (model_logic == 1u || model_logic == 3u) &&
         ((dir == 0 && gc->EnableOutbound) || (dir != 0 && gc->EnableInbound))) {
         WDNP_GB_AB_COUNTERS *ab = dir == 0 ?
             &gb->TxAB[model_logic == 3u ? 1 : 0] :
