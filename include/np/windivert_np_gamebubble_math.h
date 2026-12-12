@@ -48,10 +48,12 @@ static __inline void WdnpGameBubbleL3CycleObserve(
                    s->positive_samples>=2u) {
             n=&s->negative_samples; mean=s->negative_mean; m2=&s->negative_m2;
         } else {
+            /* A discontinuity invalidates the learned cycle; seed a fresh
+             * context rather than extrapolating through a regime boundary. */
+            WdnpGameBubbleL3CycleReset(s);
             s->last_value=actual;
-            if (s->minimum_value<=0.0 || actual<s->minimum_value)
-                s->minimum_value=actual;
-            if (s->observations<0xFFFFFFFFu)s->observations++;
+            s->minimum_value=actual;
+            s->observations=1u;
             return;
         }
         if (*n<0xFFFFFFFFu) {
@@ -73,8 +75,8 @@ static __inline double WdnpGameBubbleL3CyclePredict(
 {
     double positive_sd, negative_sd, range, boundary, prediction;
     double positive_tol, negative_tol;
-    if (!s || s->observations<16u || s->positive_samples<8u ||
-        s->negative_samples<3u || s->positive_mean<=0.0 ||
+    if (!s || s->observations<12u || s->positive_samples<8u ||
+        s->negative_samples<2u || s->positive_mean<=0.0 ||
         s->negative_mean>=0.0 || s->minimum_value<=0.0)
         return 0.0;
     positive_sd=s->positive_samples>1u?
