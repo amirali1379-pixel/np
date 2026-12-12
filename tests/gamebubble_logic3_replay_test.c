@@ -407,6 +407,7 @@ static void score_previous(STATE *s, double interval,
         double confidence_forecast=(selector==3 && s->pending_incumbent>0.0)?
             s->pending_incumbent:s->last_forecast_interval;
         if(confidence_forecast>0.0 && s->samples>=c->prediction_error_min) {
+        ae=fabs(interval-confidence_forecast);
         if(s->prediction_errors==0u)s->prediction_error=ae;
         else s->prediction_error=(1.0-c->error_alpha)*s->prediction_error+
                                   c->error_alpha*ae;
