@@ -417,6 +417,7 @@ static VOID npgb_l3_reset(WDNP_GB_FLOW *f, BOOL outbound)
         f->TxL3FinalLossEwmaUs=0.0; f->TxL3IncumbentLossEwmaUs=0.0;
         f->TxL3FinalLossSamples=0; f->TxL3IncumbentLossSamples=0;
         f->TxL3UsingIncumbent=TRUE;
+        f->TxL3BetterStreak=f->TxL3WorseStreak=0u;
         f->TxL3FinalEarlyMissRateEwma=f->TxL3FinalLateMissRateEwma=0.0;
         f->TxL3FinalMissSamples=0;
         f->TxL3Regime=0; f->TxL3RegimeStreak=0; f->TxL3PendingRegime=0;
@@ -426,6 +427,7 @@ static VOID npgb_l3_reset(WDNP_GB_FLOW *f, BOOL outbound)
         f->RxL3FinalLossEwmaUs=0.0; f->RxL3IncumbentLossEwmaUs=0.0;
         f->RxL3FinalLossSamples=0; f->RxL3IncumbentLossSamples=0;
         f->RxL3UsingIncumbent=TRUE;
+        f->RxL3BetterStreak=f->RxL3WorseStreak=0u;
         f->RxL3FinalEarlyMissRateEwma=f->RxL3FinalLateMissRateEwma=0.0;
         f->RxL3FinalMissSamples=0;
         f->RxL3Regime=0; f->RxL3RegimeStreak=0; f->RxL3PendingRegime=0;
@@ -564,6 +566,7 @@ static double npgb_l3_predict(WDNP_GB_FLOW *f, BOOL outbound,
     UINT32 *samples, (*regime_samples)[NPGB_L3_EXPERTS];
     double result, shadow = incumbent;
     int using_incumbent;
+    UINT32 *better_streak, *worse_streak;
     if (!f) return incumbent;
     candidates[0]=holt; candidates[1]=fast; candidates[2]=long_pred;
     candidates[3]=pll; candidates[4]=ar2; candidates[5]=lag;
@@ -574,6 +577,8 @@ static double npgb_l3_predict(WDNP_GB_FLOW *f, BOOL outbound,
     regime_error=outbound?f->TxL3RegimeErrorEwmaUs:f->RxL3RegimeErrorEwmaUs;
     regime_samples=outbound?f->TxL3RegimeExpertSamples:f->RxL3RegimeExpertSamples;
     using_incumbent=outbound?f->TxL3UsingIncumbent:f->RxL3UsingIncumbent;
+    better_streak=outbound?&f->TxL3BetterStreak:&f->RxL3BetterStreak;
+    worse_streak=outbound?&f->TxL3WorseStreak:&f->RxL3WorseStreak;
     result=WdnpGameBubbleL3SelectPrediction(candidates,error,samples,
         &regime_error[0][0],&regime_samples[0][0],regime,min_us,max_us,
         forecast,incumbent,
@@ -581,7 +586,7 @@ static double npgb_l3_predict(WDNP_GB_FLOW *f, BOOL outbound,
         outbound?f->TxL3IncumbentLossEwmaUs:f->RxL3IncumbentLossEwmaUs,
         outbound?f->TxL3FinalLossSamples:f->RxL3FinalLossSamples,
         outbound?f->TxL3IncumbentLossSamples:f->RxL3IncumbentLossSamples,
-        &using_incumbent,&shadow);
+        &using_incumbent,better_streak,worse_streak,&shadow);
     /* Quantile offset is intentionally disabled: the published interval is
      * the unshifted production blend (or incumbent fallback). */
     if(outbound) {
