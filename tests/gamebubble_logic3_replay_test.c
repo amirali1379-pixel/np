@@ -400,12 +400,18 @@ static void score_previous(STATE *s, double interval,
         s->incumbent_mae_sum+=fabs(interval-s->pending_incumbent);
         if(s->incumbent_mae_samples<0xFFFFFFFFu)s->incumbent_mae_samples++;
     }
-    if(s->last_forecast_interval>0.0 && s->samples>=c->prediction_error_min) {
-        ae=fabs(interval-s->last_forecast_interval);
+    {
+        /* Logic 3's legacy confidence gate is scored against the incumbent,
+         * not its own published candidate. Keep MAE/deadline scoring on the
+         * actual published forecast. */
+        double confidence_forecast=(selector==3 && s->pending_incumbent>0.0)?
+            s->pending_incumbent:s->last_forecast_interval;
+        if(confidence_forecast>0.0 && s->samples>=c->prediction_error_min) {
         if(s->prediction_errors==0u)s->prediction_error=ae;
         else s->prediction_error=(1.0-c->error_alpha)*s->prediction_error+
                                   c->error_alpha*ae;
         if(s->prediction_errors<0xFFFFFFFFu)s->prediction_errors++;
+        }
     }
 
     /* Match production npgb_l3_score(): score the pending forecast in its
