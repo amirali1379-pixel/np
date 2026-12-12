@@ -33,10 +33,12 @@ jobs:
         run: ./gamebubble_logic3_online_expert_test
       - name: Compile production-helper replay harness
         run: gcc -std=c11 -O2 -Wall -Wextra -Werror -pedantic tests/gamebubble_logic3_replay_test.c -lm -o gamebubble_logic3_replay_test
-      - name: Assert checked-in profile values
+      - name: Assert checked-in profile ranges and quality
         run: |
-          ./gamebubble_logic3_replay_test --config "$GITHUB_WORKSPACE/np_config.ini" --assert-outbound 1500 800
-          ./gamebubble_logic3_replay_test --config "$GITHUB_WORKSPACE/np_config_cs2_low_latency.ini" --assert-outbound 800 800
+          ./gamebubble_logic3_replay_test --config "$GITHUB_WORKSPACE/np_config.ini" --assert-outbound-range 1 1000 800
+          ./gamebubble_logic3_replay_test --config "$GITHUB_WORKSPACE/np_config.ini" --assert-inbound-range 1 1000 1000
+          ./gamebubble_logic3_replay_test --config "$GITHUB_WORKSPACE/np_config.ini" --assert-quality
+          ./gamebubble_logic3_replay_test --config "$GITHUB_WORKSPACE/np_config_cs2_low_latency.ini" --assert-outbound-range 1 1000 800
       - name: Replay synthetic traces with both checked-in configs
         run: |
           ./gamebubble_logic3_replay_test --config "$GITHUB_WORKSPACE/np_config.ini"
