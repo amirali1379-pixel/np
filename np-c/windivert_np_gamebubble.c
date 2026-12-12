@@ -959,7 +959,9 @@ static double npgb_l3_predict(WDNP_GAMEBUBBLE *gb, WDNP_GB_FLOW *f,
     /* Apply the online residual-autocorrelation correction to the L3
      * shadow. It can be published only after the existing L3 promotion gate
      * has selected the blend; the incumbent fallback remains untouched. */
-    if(npgb_double_valid(shadow) && shadow>0.0) {
+    /* Residual autocorrelation is not stationary during transition regime 2;
+     * use the raw online blend there and retain correction for other regimes. */
+    if(regime!=2u && npgb_double_valid(shadow) && shadow>0.0) {
         double corrected=WdnpGameBubbleL3ResidualCorrection(
             shadow,
             outbound?f->TxL3RegimeResidualPreviousUs[regime]:f->RxL3RegimeResidualPreviousUs[regime],
