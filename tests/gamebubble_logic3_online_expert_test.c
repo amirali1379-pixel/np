@@ -85,13 +85,16 @@ static void test_logic3_starts_on_incumbent_until_blend_proves_better(void)
     int using_incumbent = 1;
     uint32_t better=0u,worse=0u,i;
     for(i=1u;i<16u;i++) {
+        better=i;worse=0u;
         using_incumbent = WdnpGameBubbleL3UpdateIncumbentLatch(
             80.0,100.0,i,i,using_incumbent,&better,&worse);
         assert(using_incumbent == 1);
     }
+    better=16u;worse=0u;
     using_incumbent = WdnpGameBubbleL3UpdateIncumbentLatch(
         80.0,100.0,16u,16u,using_incumbent,&better,&worse);
     assert(using_incumbent == 0);
+    better=0u;worse=1u;
     using_incumbent = WdnpGameBubbleL3UpdateIncumbentLatch(
         110.0,100.0,17u,17u,using_incumbent,&better,&worse);
     assert(using_incumbent == 0);
