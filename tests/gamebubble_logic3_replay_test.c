@@ -224,7 +224,7 @@ static void load_config(const char *path, int outbound, CONFIG *c)
     c->disagreement_max_penalty=GET_GLOBAL("EnsembleDisagreementMaxPenaltyPermille",500u); printf("%u [FILE]\n",c->disagreement_max_penalty);
     c->l3_long_enabled=GET_GLOBAL("L3EnableLongTimescaleExpert",0u); printf("%u [FILE]\n",c->l3_long_enabled);
     c->long_alpha=(double)GET_GLOBAL("LongTimescaleAlphaPermille",25u)/1000.0; printf("%.3f [FILE]\n",c->long_alpha);
-    c->l3_robust_enabled=GET_GLOBAL("L3EnableRobustStatistics",0u); printf("%u [FILE]\n",c->l3_robust_enabled);
+    c->l3_robust_enabled=GET_GLOBAL("EnableRobustStatistics",0u); printf("%u [FILE]\n",c->l3_robust_enabled);
     c->l3_best_override=GET_GLOBAL("L3EnableBestExpertOverride",0u); printf("%u [FILE]\n",c->l3_best_override);
     c->robust_window=GET_GLOBAL("RobustStatisticsWindowSamples",9u); printf("%u [FILE]\n",c->robust_window);
     c->robust_mad_pm=GET_GLOBAL("RobustOutlierMadMultiplierPermille",3500u); printf("%u [FILE]\n",c->robust_mad_pm);
@@ -878,7 +878,7 @@ static int run_quality_assertions(const char *config_path)
 
     load_config(config_path, 1, &cfg);
     if (cfg.l3_robust_enabled) {
-        fprintf(stderr, "QUALITY ASSERTION FAILED: L3 robust input filter must remain off until its fallback is isolated from L1\\n");
+        fprintf(stderr, "QUALITY ASSERTION FAILED: legacy robust input filter must remain off for this quality profile\\n");
         return 1;
     }
     for (i = 0u; i < 1024u; ++i)
