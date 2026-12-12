@@ -91,9 +91,9 @@ static void test_asymmetric_deadline_quantile_calibration(void)
     uint32_t late_samples=0u, early_samples=0u;
     uint32_t i;
     for(i=0u;i<10u;i++) {
-        WdnpGameBubbleL3UpdateQuantileOffset(1000.0,800.0,0.0,200.0,0.25,
+        WdnpGameBubbleL3UpdateQuantileOffset(1000.0,800.0,0.0,1.0,0.25,
             &late_offset,&late_samples);
-        WdnpGameBubbleL3UpdateQuantileOffset(1000.0,1200.0,200.0,0.0,0.25,
+        WdnpGameBubbleL3UpdateQuantileOffset(1000.0,1200.0,1.0,0.0,0.25,
             &early_offset,&early_samples);
     }
     assert(late_samples==10u && early_samples==10u);
