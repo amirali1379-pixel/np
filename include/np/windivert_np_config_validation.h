@@ -136,7 +136,8 @@ static int NpConfigValidateGameBubbleIni(const char *path,
         if (comment) *comment = '\0';
         value_text = npcfgv_trim(value_text);
 
-        if (!(npcfgv_ends_with(key, "AlphaPermille") ||
+        if (!(npcfgv_iequals(key, "L3EnableLongTimescaleExpert") ||
+              npcfgv_ends_with(key, "AlphaPermille") ||
               npcfgv_ends_with(key, "BetaPermille") ||
               npcfgv_ends_with(key, "FloorPermille") ||
               npcfgv_ends_with(key, "Pct") ||
@@ -153,7 +154,11 @@ static int NpConfigValidateGameBubbleIni(const char *path,
             return 0;
         }
 
-        if (npcfgv_ends_with(key, "AlphaPermille") ||
+        if (npcfgv_iequals(key, "L3EnableLongTimescaleExpert")) {
+            minimum = 0;
+            maximum = 1;
+            range = "0..1";
+        } else if (npcfgv_ends_with(key, "AlphaPermille") ||
             npcfgv_ends_with(key, "BetaPermille") ||
             npcfgv_ends_with(key, "FloorPermille")) {
             minimum = 1;
