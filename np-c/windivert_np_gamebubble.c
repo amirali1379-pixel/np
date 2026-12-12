@@ -893,7 +893,26 @@ static double npgb_l3_predict(WDNP_GAMEBUBBLE *gb, WDNP_GB_FLOW *f,
      * be trained by the candidate whose publication it controls. */
     if(outbound) f->TxL3LastIncumbentForecastUs=incumbent;
     else f->RxL3LastIncumbentForecastUs=incumbent;
-    candidates[0]=holt; candidates[1]=fast; candidates[2]=long_pred;
+    {
+        double l3_holt=holt, prior_mean;
+        UINT32 prior_samples, regime_age;
+        prior_mean=outbound?f->TxL3RegimeMeanUs[0]:f->RxL3RegimeMeanUs[0];
+        prior_samples=outbound?f->TxL3RegimeMeanSamples[0]:f->RxL3RegimeMeanSamples[0];
+        regime_age=outbound?f->TxL3RegimeAge:f->RxL3RegimeAge;
+        /* For the first eight transition samples, extrapolate the existing
+         * Holt expert away from the previous stable-cadence mean. This is an
+         * L3-only candidate adjustment; the incumbent forecast is untouched. */
+        if(regime==2u && regime_age<=8u && prior_samples>=8u &&
+           npgb_double_valid(prior_mean) && prior_mean>0.0 &&
+           npgb_double_valid(l3_holt) && l3_holt>0.0) {
+            double gain=0.50*(double)(9u-regime_age)/8.0;
+            l3_holt+=gain*(l3_holt-prior_mean);
+            if(l3_holt<(double)min_us)l3_holt=(double)min_us;
+            if(l3_holt>(double)max_us)l3_holt=(double)max_us;
+        }
+        candidates[0]=l3_holt;
+    }
+    candidates[1]=fast; candidates[2]=long_pred;
     candidates[3]=pll; candidates[4]=ar2; candidates[5]=markov;
     candidates[6]=incumbent;
     forecast=outbound?f->TxL3ForecastUs:f->RxL3ForecastUs;
@@ -2942,13 +2961,6 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
          * the recurrence expert from learning whether its gap forecast was right. */
         if (model_logic == 3u) npgb_l3_score(f, TRUE, delta, dc);
         else npgb_l3_discard_pending(f, TRUE, delta, dc, FALSE);
-        /* A newly entered transition regime gets a short high-gain recovery
-         * window; Logic 0/1/2 and established regimes retain configured alpha. */
-        if (model_logic == 3u && f->TxL3Regime == 2u && f->TxL3RegimeAge <= 8u) {
-            if (alpha < 0.95) alpha = 0.95;
-            if (beta < 0.35) beta = 0.35;
-            if (beta > alpha) beta = alpha;
-        }
         if (model_logic == 3u && idle_gap)
             npgb_ar2_reset(f, TRUE);
         else
@@ -3459,12 +3471,6 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
         /* Inbound idle gaps are scored against the pending prediction too. */
         if (model_logic == 3u) npgb_l3_score(f, FALSE, delta, dc);
         else npgb_l3_discard_pending(f, FALSE, delta, dc, FALSE);
-        /* Mirror the OUT transition warm-gain window for inbound UDP. */
-        if (model_logic == 3u && f->RxL3Regime == 2u && f->RxL3RegimeAge <= 8u) {
-            if (alpha < 0.95) alpha = 0.95;
-            if (beta < 0.35) beta = 0.35;
-            if (beta > alpha) beta = alpha;
-        }
         if (model_logic == 3u && idle_gap)
             npgb_ar2_reset(f, FALSE);
         else
