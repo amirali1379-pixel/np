@@ -2856,20 +2856,14 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
             } else if (f->TxHoltErrSamples >= 2 && f->TxFastErrSamples >= 2 &&
                        npgb_double_valid(holt_p) && holt_p > 0.0 &&
                        npgb_double_valid(fast_p) && fast_p > 0.0) {
-                double he = f->TxHoltPredErrEwmaUs;
-                double fe = f->TxFastPredErrEwmaUs;
-                double holt_weight, fast_weight, denom;
-                if (!npgb_double_valid(he) || he < 1.0) he = 1.0;
-                if (!npgb_double_valid(fe) || fe < 1.0) fe = 1.0;
-                holt_weight = 1.0 / he;
-                fast_weight = 1.0 / fe;
-                if (dc->EnablePredictionCalibration &&
-                    f->TxHoltCalSamples >= dc->CalibrationMinSamples &&
-                    f->TxFastCalSamples >= dc->CalibrationMinSamples) {
-                    holt_weight *= f->TxHoltCalHitRatePct / 100.0;
-                    fast_weight *= f->TxFastCalHitRatePct / 100.0;
-                }
-                denom = holt_weight + fast_weight;
+                double he, fe, holt_weight, fast_weight, denom;
+                (void)WdnpGameBubbleHoltFastWeights(
+                    f->TxHoltPredErrEwmaUs,f->TxFastPredErrEwmaUs,
+                    f->TxHoltErrSamples,f->TxFastErrSamples,
+                    f->TxHoltCalHitRatePct,f->TxFastCalHitRatePct,
+                    f->TxHoltCalSamples,f->TxFastCalSamples,
+                    dc->EnablePredictionCalibration,dc->CalibrationMinSamples,
+                    &he,&fe,&holt_weight,&fast_weight,&denom);
                 if (npgb_double_valid(denom) && denom > DBL_MIN) {
                     if (do_long &&
                         f->TxLongSamples >= gc->LongTimescaleMinSamples &&
@@ -3333,20 +3327,14 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
             } else if (f->RxHoltErrSamples >= 2 && f->RxFastErrSamples >= 2 &&
                        npgb_double_valid(holt_p) && holt_p > 0.0 &&
                        npgb_double_valid(fast_p) && fast_p > 0.0) {
-                double he = f->RxHoltPredErrEwmaUs;
-                double fe = f->RxFastPredErrEwmaUs;
-                double holt_weight, fast_weight, denom;
-                if (!npgb_double_valid(he) || he < 1.0) he = 1.0;
-                if (!npgb_double_valid(fe) || fe < 1.0) fe = 1.0;
-                holt_weight = 1.0 / he;
-                fast_weight = 1.0 / fe;
-                if (dc->EnablePredictionCalibration &&
-                    f->RxHoltCalSamples >= dc->CalibrationMinSamples &&
-                    f->RxFastCalSamples >= dc->CalibrationMinSamples) {
-                    holt_weight *= f->RxHoltCalHitRatePct / 100.0;
-                    fast_weight *= f->RxFastCalHitRatePct / 100.0;
-                }
-                denom = holt_weight + fast_weight;
+                double he, fe, holt_weight, fast_weight, denom;
+                (void)WdnpGameBubbleHoltFastWeights(
+                    f->RxHoltPredErrEwmaUs,f->RxFastPredErrEwmaUs,
+                    f->RxHoltErrSamples,f->RxFastErrSamples,
+                    f->RxHoltCalHitRatePct,f->RxFastCalHitRatePct,
+                    f->RxHoltCalSamples,f->RxFastCalSamples,
+                    dc->EnablePredictionCalibration,dc->CalibrationMinSamples,
+                    &he,&fe,&holt_weight,&fast_weight,&denom);
                 if (npgb_double_valid(denom) && denom > DBL_MIN) {
                     if (do_long &&
                         f->RxLongSamples >= gc->LongTimescaleMinSamples &&
