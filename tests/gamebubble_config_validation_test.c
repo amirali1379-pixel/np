@@ -95,6 +95,8 @@ static void test_numeric_ranges(void)
         "L3EnableIdleWarmStart", "0..1");
     expect_accepted("L3 idle warm-start disabled by default",
         "[GameBubble]\nL3EnableIdleWarmStart=0\nL3IdleWarmStartMinSamples=16\n");
+    expect_accepted("L3 idle warm-start enabled with valid sample floor",
+        "[GameBubble]\nL3EnableIdleWarmStart=1\nL3IdleWarmStartMinSamples=16\n");
     expect_rejected("L3 idle warm-start sample count zero",
         "[GameBubble]\nL3IdleWarmStartMinSamples=0\n",
         "L3IdleWarmStartMinSamples", "1..200000");
