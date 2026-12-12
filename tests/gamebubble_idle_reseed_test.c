@@ -71,13 +71,14 @@ static void test_hybrid_logic3_policy(void)
     assert(!WdnpGameBubbleHybridPreservesTimestampRollback(3u, 0));
 
     /* Logic 3 uses its own online mixture, leaving the legacy adaptive
-     * selector state untouched; disagreement protection remains enabled. */
+     * selector state untouched; disagreement protection follows its explicit configuration. */
     assert(!WdnpGameBubbleShouldUseAdaptiveModelSelection(1u, 0));
     assert(!WdnpGameBubbleShouldUseAdaptiveModelSelection(3u, 0));
     assert(WdnpGameBubbleShouldUseAdaptiveModelSelection(1u, 1));
     assert(!WdnpGameBubbleShouldUseDisagreementGuard(1u, 0));
-    assert(WdnpGameBubbleShouldUseDisagreementGuard(3u, 0));
+    assert(!WdnpGameBubbleShouldUseDisagreementGuard(3u, 0));
     assert(WdnpGameBubbleShouldUseDisagreementGuard(1u, 1));
+    assert(WdnpGameBubbleShouldUseDisagreementGuard(3u, 1));
 }
 
 int main(void)
