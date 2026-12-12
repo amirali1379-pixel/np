@@ -151,22 +151,15 @@ static double clamp_interval(double x, const CONFIG *c)
 static double incumbent_forecast(STATE *s, const CONFIG *c,
                                  double holt, double fast)
 {
-    double he=s->holt_error, fe=s->fast_error, wh, wf, denom;
-    if(s->holt_error_n<2u || s->fast_error_n<2u ||
-       !WdnpGameBubbleMathValid(holt) || holt<=0.0 ||
-       !WdnpGameBubbleMathValid(fast) || fast<=0.0)
+    double he,fe,wh,wf,denom;
+    if(!WdnpGameBubbleHoltFastWeights(s->holt_error,s->fast_error,
+        s->holt_error_n,s->fast_error_n,s->holt_hit_rate,s->fast_hit_rate,
+        s->holt_hit_n,s->fast_hit_n,c->calibration_enabled,c->calibration_min,
+        &he,&fe,&wh,&wf,&denom))
         return clamp_interval(holt,c);
-    if(!WdnpGameBubbleMathValid(he)||he<1.0)he=1.0;
-    if(!WdnpGameBubbleMathValid(fe)||fe<1.0)fe=1.0;
-    wh=1.0/he; wf=1.0/fe;
-    if(c->calibration_enabled &&
-       s->holt_hit_n>=c->calibration_min && s->fast_hit_n>=c->calibration_min) {
-        wh*=s->holt_hit_rate/100.0;
-        wf*=s->fast_hit_rate/100.0;
-    }
-    denom=wh+wf;
     if(!WdnpGameBubbleMathValid(denom)||denom<=1.0e-300)
-        return WdnpGameBubbleWeightedBlend(holt,fast,1.0/he,1.0/fe);
+        return clamp_interval(WdnpGameBubbleWeightedBlend(
+            holt,fast,1.0/he,1.0/fe),c);
     return clamp_interval(WdnpGameBubbleWeightedBlend(holt,fast,wh,wf),c);
 }
 
