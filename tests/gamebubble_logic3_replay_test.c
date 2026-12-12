@@ -226,7 +226,8 @@ static void load_config(const char *path, int outbound, CONFIG *c)
     c->disagreement_penalty_scale=GET_GLOBAL("EnsembleDisagreementPenaltyScalePermille",100u); printf("%u [FILE]\n",c->disagreement_penalty_scale);
     c->disagreement_max_penalty=GET_GLOBAL("EnsembleDisagreementMaxPenaltyPermille",500u); printf("%u [FILE]\n",c->disagreement_max_penalty);
     c->l3_long_enabled=GET_GLOBAL("L3EnableLongTimescaleExpert",0u); printf("%u [FILE]\n",c->l3_long_enabled);
-    c->long_alpha=(double)GET_GLOBAL("LongTimescaleAlphaPermille",25u)/1000.0; printf("%.3f [FILE]\n",c->long_alpha);\n     c->ar2_alpha=(double)GET_GLOBAL("Ar2AlphaPermille",100u)/1000.0; printf("%.3f [FILE]\n",c->ar2_alpha);
+    c->long_alpha=(double)GET_GLOBAL("LongTimescaleAlphaPermille",25u)/1000.0; printf("%.3f [FILE]\n",c->long_alpha);
+     c->ar2_alpha=(double)GET_GLOBAL("Ar2AlphaPermille",100u)/1000.0; printf("%.3f [FILE]\n",c->ar2_alpha);
     c->l3_robust_enabled=GET_GLOBAL("EnableRobustStatistics",0u); printf("%u [FILE]\n",c->l3_robust_enabled);
     c->l3_best_override=GET_GLOBAL("L3EnableBestExpertOverride",0u); printf("%u [FILE]\n",c->l3_best_override);
     c->robust_window=GET_GLOBAL("RobustStatisticsWindowSamples",9u); printf("%u [FILE]\n",c->robust_window);
