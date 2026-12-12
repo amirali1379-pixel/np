@@ -81,7 +81,7 @@ static char *trim(char *s)
 #if defined(_WIN32)
 #include <direct.h>
 #define GB_GETCWD _getcwd
-#define GB_PATH_SEP '\\\\'
+#define GB_PATH_SEP '\\'
 #else
 #include <unistd.h>
 #define GB_GETCWD getcwd
@@ -177,9 +177,10 @@ static void load_config(const char *path, int outbound, CONFIG *c)
     c->prediction_error_min=GET("PredictionErrorMinSamples",2u); printf("%u [FILE]\n",c->prediction_error_min);
     c->confidence_error_min=GET("ConfidenceMinPredictionErrors",4u); printf("%u [FILE]\n",c->confidence_error_min);
     c->calibration_enabled=GET("EnablePredictionCalibration",1u); printf("%u [FILE]\n",c->calibration_enabled);
-    c->wilson_enabled=ini_value(path,"EnableWilsonConfidenceCalibration",0u);
-    c->wilson_min_samples=ini_value(path,"CalibrationWilsonMinEffectiveSamples",8u);
-    c->wilson_z_permille=ini_value(path,"CalibrationWilsonZPermille",1960u);
+#define GET_GLOBAL(k,def) (printf("    %-48s = ",(k)), ini_value(path,(k),(def)))
+    c->wilson_enabled=GET_GLOBAL("EnableWilsonConfidenceCalibration",0u); printf("%u [FILE]\\n",c->wilson_enabled);
+    c->wilson_min_samples=GET_GLOBAL("CalibrationWilsonMinEffectiveSamples",8u); printf("%u [FILE]\\n",c->wilson_min_samples);
+    c->wilson_z_permille=GET_GLOBAL("CalibrationWilsonZPermille",1960u); printf("%u [FILE]\\n",c->wilson_z_permille);
     c->calibration_min=GET("CalibrationMinSamples",3u); printf("%u [FILE]\n",c->calibration_min);
     c->calibration_floor=GET("CalibrationToleranceFloorUs",500u); printf("%u [FILE]\n",c->calibration_floor);
     c->calibration_tolerance_pm=GET("CalibrationTolerancePermille",50u); printf("%u [FILE]\n",c->calibration_tolerance_pm);
@@ -191,11 +192,12 @@ static void load_config(const char *path, int outbound, CONFIG *c)
     c->change_point_relative=GET("ChangePointRelativeThresholdPermille",250u); printf("%u [FILE]\n",c->change_point_relative);
     c->change_point_sigma=GET("ChangePointSigmaMultiplierPermille",3000u); printf("%u [FILE]\n",c->change_point_sigma);
     c->change_point_absolute=GET("ChangePointAbsoluteThresholdUs",1000u); printf("%u [FILE]\n",c->change_point_absolute);
-    c->disagreement_enabled=ini_value(path,"EnableEnsembleDisagreementGuard",1u);
-    c->disagreement_min_samples=ini_value(path,"EnsembleDisagreementMinModelSamples",8u);
-    c->disagreement_min_spread=ini_value(path,"EnsembleDisagreementMinSpreadPermille",150u);
-    c->disagreement_penalty_scale=ini_value(path,"EnsembleDisagreementPenaltyScalePermille",100u);
-    c->disagreement_max_penalty=ini_value(path,"EnsembleDisagreementMaxPenaltyPermille",500u);
+    c->disagreement_enabled=GET_GLOBAL("EnableEnsembleDisagreementGuard",1u); printf("%u [FILE]\\n",c->disagreement_enabled);
+    c->disagreement_min_samples=GET_GLOBAL("EnsembleDisagreementMinModelSamples",8u); printf("%u [FILE]\\n",c->disagreement_min_samples);
+    c->disagreement_min_spread=GET_GLOBAL("EnsembleDisagreementMinSpreadPermille",150u); printf("%u [FILE]\\n",c->disagreement_min_spread);
+    c->disagreement_penalty_scale=GET_GLOBAL("EnsembleDisagreementPenaltyScalePermille",100u); printf("%u [FILE]\\n",c->disagreement_penalty_scale);
+    c->disagreement_max_penalty=GET_GLOBAL("EnsembleDisagreementMaxPenaltyPermille",500u); printf("%u [FILE]\\n",c->disagreement_max_penalty);
+#undef GET_GLOBAL
 #undef GET
     if(c->max_interval<c->min_interval)c->max_interval=c->min_interval;
     if(c->fast_floor<c->alpha)c->fast_floor=c->alpha;
