@@ -472,7 +472,7 @@ static int load_csv(const char *path,uint64_t *tx,uint32_t *ntx,
             if(!comma)continue; /* Ignore unrelated logger lines in a capture. */
             *comma=0;
             parsed=strtoull(trim(p),&endptr,10);
-            if(endptr==trim(p) || *trim(endptr)!=0){fclose(fp);return 0;}
+            if(endptr==trim(p) || *trim(endptr)!=0)continue;
             dir_text=trim(comma+1);
             comma=strchr(dir_text,',');
             if(comma)*comma=0;
@@ -483,7 +483,8 @@ static int load_csv(const char *path,uint64_t *tx,uint32_t *ntx,
         } else if(iequals(dir_text,"inbound") || iequals(dir_text,"rx")) {
             if(*nrx>=MAX_TRACE){fclose(fp);return 0;}
             rx[(*nrx)++]=(uint64_t)parsed;
-        } else { fclose(fp);return 0; }
+        } else if(trace) { fclose(fp);return 0; }
+        /* Ignore non-CSV log records while scanning a mixed capture log. */
     }
     fclose(fp);
     return 1;
