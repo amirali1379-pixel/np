@@ -942,7 +942,12 @@ static __inline int WdnpGameBubbleL3BestExpertOverride(
     /* Require two trained independent experts and a real separation. A
      * zero-MAE expert is valid; multiplicative gap tests otherwise collapse
      * to 0<0 and silently reject the most accurate possible predictor. */
-    if (trained < 2u || best_index >= WDNP_GB_L3_EXPERT_COUNT)
+    /* Transition regime often has only one viable short-horizon expert:
+     * the fast EWMA. Permit it only when its measured loss is at least 30%
+     * below the incumbent; promotion still passes the paired-risk gate. */
+    if (best_index >= WDNP_GB_L3_EXPERT_COUNT ||
+        (trained < 2u && !(regime==2u && trained==1u &&
+          best_loss <= incumbent_loss*0.70)))
         return 0;
     if (best_loss <= 1.0) {
         if (second_loss < best_loss + 5.0) return 0;
