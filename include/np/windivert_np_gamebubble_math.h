@@ -235,6 +235,13 @@ static __inline double WdnpGameBubbleWeightedBlend(
     return (first_weight * first + second_weight * second) / total;
 }
 
+static __inline double WdnpGameBubbleHoltFastFallback(
+    double holt, double fast, double holt_error, double fast_error)
+{
+    double total=holt_error+fast_error;
+    return ((fast_error/total)*holt)+((holt_error/total)*fast);
+}
+
 static __inline int WdnpGameBubbleHoltFastWeights(
     double holt_error, double fast_error,
     uint32_t holt_error_samples, uint32_t fast_error_samples,
