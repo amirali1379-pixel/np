@@ -465,16 +465,35 @@ static void score_holt_fast_and_calibration(STATE *s,double interval,
 
 static double replay_markov_predict(const STATE *s,const CONFIG *c)
 {
-    uint32_t j; uint64_t total=0u; double weighted=0.0,weight=0.0;
+    uint32_t counts[4],total=0u,j,k,weights[4],tmpw,cumulative=0u;
+    double values[4],tmp,result=0.0;
     if(s->regime>=4u)return 0.0;
     for(j=0u;j<4u;j++) {
-        uint32_t n=(s->previous_regime<4u)?s->regime_transitions2[s->previous_regime][s->regime][j]:0u;
-        if(n==0u)n=s->regime_transitions[s->regime][j];
-        if(n==0u || s->regime_mean_n[j]<3u || s->regime_mean[j]<=0.0)continue;
-        total+=n;weighted+=(double)n*s->regime_mean[j];weight+=(double)n;
+        counts[j]=(s->previous_regime<4u)?s->regime_transitions2[s->previous_regime][s->regime][j]:0u;
+        total+=counts[j];
     }
-    if(total<4u || weight<=0.0)return 0.0;
-    return clamp_interval(weighted/weight,c);
+    if(total<4u) {
+        total=0u;
+        for(j=0u;j<4u;j++){counts[j]=s->regime_transitions[s->regime][j];total+=counts[j];}
+    }
+    if(total<4u)return 0.0;
+    for(j=0u;j<4u;j++) {
+        if(counts[j]==0u || s->regime_mean_n[j]<3u || s->regime_mean[j]<=0.0)continue;
+        values[j]=s->regime_mean[j];weights[j]=counts[j];
+    }
+    for(j=0u;j<4u;j++) {
+        if(weights[j]==0u)continue;
+        for(k=j+1u;k<4u;k++)if(weights[k]!=0u && values[k]<values[j]) {
+            tmp=values[j];values[j]=values[k];values[k]=tmp;
+            tmpw=weights[j];weights[j]=weights[k];weights[k]=tmpw;
+        }
+    }
+    for(j=0u;j<4u;j++) {
+        if(weights[j]==0u)continue;
+        cumulative+=weights[j];result=values[j];
+        if((uint64_t)cumulative*2u >= (uint64_t)total)break;
+    }
+    return result>0.0?clamp_interval(result,c):0.0;
 }
 
 static double replay_one(STATE *s, uint64_t arrival, int selector,
