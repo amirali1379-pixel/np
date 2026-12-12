@@ -138,6 +138,8 @@ typedef struct {
     UINT32        TxL3RegimeExpertSamples[4][7], RxL3RegimeExpertSamples[4][7];
     double        TxL3QuantileOffsetUs, RxL3QuantileOffsetUs;
     double        TxL3LastBaseForecastUs, RxL3LastBaseForecastUs;
+    /* Incumbent interval is retained separately for legacy confidence scoring. */
+    double        TxL3LastIncumbentForecastUs, RxL3LastIncumbentForecastUs;
     double        TxL3LastFinalForecastUs, RxL3LastFinalForecastUs;
     double        TxL3ShadowLossEwmaUs, RxL3ShadowLossEwmaUs;
     double        TxL3IncumbentLossEwmaUs, RxL3IncumbentLossEwmaUs;
