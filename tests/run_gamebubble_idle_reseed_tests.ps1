@@ -38,24 +38,30 @@ try {
     if ($LASTEXITCODE -ne 0) {
         throw "GameBubble Logic 3 replay test compilation failed with exit code $LASTEXITCODE"
     }
-    & $replayExe
+    $defaultConfig = Join-Path $repoRoot "np_config.ini"
+    $cs2Config = Join-Path $repoRoot "np_config_cs2_low_latency.ini"
+    & $replayExe --config $defaultConfig
     if ($LASTEXITCODE -ne 0) {
-        throw "GameBubble Logic 3 replay tests failed with exit code $LASTEXITCODE"
+        throw "GameBubble Logic 3 np_config.ini replay failed with exit code $LASTEXITCODE"
+    }
+    & $replayExe --config $cs2Config
+    if ($LASTEXITCODE -ne 0) {
+        throw "GameBubble Logic 3 CS2 profile replay failed with exit code $LASTEXITCODE"
     }
 
     $csvFixture = Join-Path $PSScriptRoot "gamebubble_trace_sample.csv"
-    & $replayExe --csv $csvFixture
+    & $replayExe --csv $csvFixture --config $defaultConfig
     if ($LASTEXITCODE -ne 0) {
         throw "GameBubble Logic 3 CSV replay tests failed with exit code $LASTEXITCODE"
     }
 
     $traceLogFixture = Join-Path $PSScriptRoot "gamebubble_trace_sample.log"
-    & $replayExe --csv $traceLogFixture
+    & $replayExe --csv $traceLogFixture --config $defaultConfig
     if ($LASTEXITCODE -ne 0) {
         throw "GameBubble Logic 3 GB_TRACE replay tests failed with exit code $LASTEXITCODE"
     }
 
-    # The replay executable also accepts user captures: --csv trace.csv --config profile.ini.
+    # User captures: --csv trace.csv --config <absolute-profile.ini>.
 
 }
 finally {
