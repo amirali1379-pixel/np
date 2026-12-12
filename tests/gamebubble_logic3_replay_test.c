@@ -166,7 +166,7 @@ static double incumbent_forecast(STATE *s, const CONFIG *c,
         s->holt_hit_n,s->fast_hit_n,c->calibration_enabled,c->calibration_min,
         &he,&fe,&wh,&wf,&denom))
         return clamp_interval(holt,c);
-    if(!WdnpGameBubbleMathValid(denom)||denom<=1.0e-300)
+    if(!WdnpGameBubbleMathValid(denom)||denom<=2.2250738585072014e-308)
         return clamp_interval(WdnpGameBubbleWeightedBlend(
             holt,fast,1.0/he,1.0/fe),c);
     return clamp_interval(WdnpGameBubbleWeightedBlend(holt,fast,wh,wf),c);
