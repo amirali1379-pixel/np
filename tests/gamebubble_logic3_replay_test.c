@@ -71,6 +71,7 @@ typedef struct {
     uint32_t regime_age; uint8_t previous_regime;
     double shadow_early[4],shadow_late[4],incumbent_early[4],incumbent_late[4];
     uint32_t safety_n[4];
+    uint64_t best_override_count,cycle_best_override_count;
     double residual_previous, residual_covariance, residual_variance;
     uint32_t residual_samples;
 } STATE;
@@ -90,6 +91,7 @@ typedef struct {
     double expert_mae[EXPERTS];
     uint32_t expert_samples[EXPERTS];
     uint32_t cycle_obs[4],cycle_pos[4],cycle_neg[4];
+    uint64_t best_override_count,cycle_best_override_count;
     double cycle_regime_mae[4]; uint32_t cycle_regime_samples[4];
 } METRICS;
 
@@ -647,6 +649,16 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
             s->incumbent_late[s->regime<4u?s->regime:0u],
             s->safety_n[s->regime<4u?s->regime:0u],
             c->l3_best_override ? 1 : 0);
+        if(c->l3_best_override) {
+            double best=0.0;
+            if(WdnpGameBubbleL3BestExpertOverride(candidates,s->expert_error,
+                s->expert_n,&s->regime_error[0][0],&s->regime_n[0][0],
+                s->regime,c->min_interval,c->max_interval,&best)) {
+                s->best_override_count++;
+                if(candidates[5]>0.0 && fabs(best-candidates[5])<0.01)
+                    s->cycle_best_override_count++;
+            }
+        }
         if(shadow>0.0) {
             double corrected=WdnpGameBubbleL3ResidualCorrection(
                 shadow,s->residual_previous,s->residual_covariance,
@@ -757,6 +769,7 @@ static METRICS run_intervals(const char *name, const uint64_t *intervals,
     m.override_wrong=s.override_wrong;m.latch_promotions=s.latch_promotions;
     m.latch_demotions=s.latch_demotions;
     m.using_incumbent=s.using_incumbent;
+    m.best_override_count=s.best_override_count;m.cycle_best_override_count=s.cycle_best_override_count;
     for(i=0u;i<4u;i++){m.cycle_obs[i]=s.cycle[i].observations;m.cycle_pos[i]=s.cycle[i].positive_samples;m.cycle_neg[i]=s.cycle[i].negative_samples;m.cycle_regime_mae[i]=s.regime_n[i][5]?s.regime_error[i][5]:0.0;m.cycle_regime_samples[i]=s.regime_n[i][5];}
     for(i=0u;i<EXPERTS;i++) {
         m.expert_mae[i]=s.expert_n[i]?s.expert_error[i]:0.0;
@@ -971,6 +984,8 @@ static int run_quality_assertions(const char *config_path)
     for (i = 0u; i < 1024u; ++i)
         intervals[i] = synthetic_interval("burst-entry-exit", i);
     burst_l3 = run_intervals("burst-entry-exit", intervals, 1024u, 3, &cfg);
+    printf("QUALITY idle-best-override total=%llu cycle=%llu\\n",
+        (unsigned long long)idle_l3.best_override_count,(unsigned long long)idle_l3.cycle_best_override_count);
     printf("QUALITY idle-experts Holt=%.2f(%u) Fast=%.2f(%u) Long=%.2f(%u) PLL=%.2f(%u) AR2=%.2f(%u) Cycle=%.2f(%u) Inc=%.2f(%u) best_override=%u\\n",
         idle_l3.expert_mae[0],idle_l3.expert_samples[0],idle_l3.expert_mae[1],idle_l3.expert_samples[1],idle_l3.expert_mae[2],idle_l3.expert_samples[2],idle_l3.expert_mae[3],idle_l3.expert_samples[3],idle_l3.expert_mae[4],idle_l3.expert_samples[4],idle_l3.expert_mae[5],idle_l3.expert_samples[5],idle_l3.expert_mae[6],idle_l3.expert_samples[6],cfg.l3_best_override);
     printf("QUALITY cycle-regime idle=[%.2f(%u),%.2f(%u),%.2f(%u),%.2f(%u)] burst=[%.2f(%u),%.2f(%u),%.2f(%u),%.2f(%u)]\\n",
