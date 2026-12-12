@@ -378,6 +378,13 @@ static WDNP_GB_FLOW *npgb_find(WDNP_GAMEBUBBLE *gb,
     /* New flows begin on the incumbent until the shadow blend proves itself. */
     free_slot->TxL3UsingIncumbent = TRUE;
     free_slot->RxL3UsingIncumbent = TRUE;
+    {
+        UINT32 r;
+        for (r = 0; r < 4u; ++r) {
+            free_slot->TxL3RegimeUsingIncumbent[r] = TRUE;
+            free_slot->RxL3RegimeUsingIncumbent[r] = TRUE;
+        }
+    }
     free_slot->InUse = TRUE;
     free_slot->Key = *k;
     free_slot->LastSeenMs = WdnpNowMs();
@@ -428,6 +435,14 @@ static VOID npgb_l3_reset(WDNP_GB_FLOW *f, BOOL outbound)
         f->TxL3ShadowLossSamples=0; f->TxL3IncumbentLossSamples=0;
         f->TxL3UsingIncumbent=TRUE;
         f->TxL3BetterStreak=f->TxL3WorseStreak=0u;
+        {
+            UINT32 r;
+            for (r = 0; r < 4u; ++r) {
+                f->TxL3RegimeUsingIncumbent[r] = TRUE;
+                f->TxL3RegimeBetterStreak[r] = 0u;
+                f->TxL3RegimeWorseStreak[r] = 0u;
+            }
+        }
         f->TxL3ShadowBetterPackets=f->TxL3ShadowWorsePackets=0u;
         WdnpZero(f->TxL3RegimeShadowBetterPackets,sizeof(f->TxL3RegimeShadowBetterPackets));
         WdnpZero(f->TxL3RegimeShadowWorsePackets,sizeof(f->TxL3RegimeShadowWorsePackets));
@@ -462,6 +477,14 @@ static VOID npgb_l3_reset(WDNP_GB_FLOW *f, BOOL outbound)
         f->RxL3ShadowLossSamples=0; f->RxL3IncumbentLossSamples=0;
         f->RxL3UsingIncumbent=TRUE;
         f->RxL3BetterStreak=f->RxL3WorseStreak=0u;
+        {
+            UINT32 r;
+            for (r = 0; r < 4u; ++r) {
+                f->RxL3RegimeUsingIncumbent[r] = TRUE;
+                f->RxL3RegimeBetterStreak[r] = 0u;
+                f->RxL3RegimeWorseStreak[r] = 0u;
+            }
+        }
         f->RxL3ShadowBetterPackets=f->RxL3ShadowWorsePackets=0u;
         WdnpZero(f->RxL3RegimeShadowBetterPackets,sizeof(f->RxL3RegimeShadowBetterPackets));
         WdnpZero(f->RxL3RegimeShadowWorsePackets,sizeof(f->RxL3RegimeShadowWorsePackets));
@@ -642,8 +665,8 @@ static VOID npgb_l3_score(WDNP_GB_FLOW *f, BOOL outbound,
        npgb_double_valid(incumbent_forecast) && incumbent_forecast>0.0) {
         WdnpGameBubbleL3UpdateEvidenceStreaks(base_forecast,
             incumbent_forecast,(double)actual_us,
-            outbound?&f->TxL3BetterStreak:&f->RxL3BetterStreak,
-            outbound?&f->TxL3WorseStreak:&f->RxL3WorseStreak);
+            outbound?&f->TxL3RegimeBetterStreak[regime]:&f->RxL3RegimeBetterStreak[regime],
+            outbound?&f->TxL3RegimeWorseStreak[regime]:&f->RxL3RegimeWorseStreak[regime]);
         if(fabs((double)actual_us-base_forecast) <
            fabs((double)actual_us-incumbent_forecast)) {
             if(outbound) {
@@ -692,8 +715,15 @@ static VOID npgb_l3_score(WDNP_GB_FLOW *f, BOOL outbound,
             }
         }
     } else {
-        if(outbound)f->TxL3BetterStreak=f->TxL3WorseStreak=0u;
-        else f->RxL3BetterStreak=f->RxL3WorseStreak=0u;
+        if (regime < 4u) {
+            if (outbound) {
+                f->TxL3RegimeBetterStreak[regime] = 0u;
+                f->TxL3RegimeWorseStreak[regime] = 0u;
+            } else {
+                f->RxL3RegimeBetterStreak[regime] = 0u;
+                f->RxL3RegimeWorseStreak[regime] = 0u;
+            }
+        }
     }
     if(regime<4u && npgb_double_valid(base_forecast) && base_forecast>0.0 &&
        npgb_double_valid(incumbent_forecast) && incumbent_forecast>0.0) {
@@ -822,10 +852,13 @@ static double npgb_l3_predict(WDNP_GAMEBUBBLE *gb, WDNP_GB_FLOW *f,
     samples=outbound?f->TxL3ExpertSamples:f->RxL3ExpertSamples;
     regime_error=outbound?f->TxL3RegimeErrorEwmaUs:f->RxL3RegimeErrorEwmaUs;
     regime_samples=outbound?f->TxL3RegimeExpertSamples:f->RxL3RegimeExpertSamples;
-    using_incumbent=outbound?f->TxL3UsingIncumbent:f->RxL3UsingIncumbent;
+    using_incumbent=outbound?f->TxL3RegimeUsingIncumbent[regime]:
+                                f->RxL3RegimeUsingIncumbent[regime];
     was_using_incumbent=using_incumbent;
-    better_streak=outbound?&f->TxL3BetterStreak:&f->RxL3BetterStreak;
-    worse_streak=outbound?&f->TxL3WorseStreak:&f->RxL3WorseStreak;
+    better_streak=outbound?&f->TxL3RegimeBetterStreak[regime]:
+                           &f->RxL3RegimeBetterStreak[regime];
+    worse_streak=outbound?&f->TxL3RegimeWorseStreak[regime]:
+                          &f->RxL3RegimeWorseStreak[regime];
     result=WdnpGameBubbleL3SelectPrediction(candidates,error,samples,
         &regime_error[0][0],&regime_samples[0][0],regime,min_us,max_us,
         forecast,incumbent,
@@ -866,12 +899,18 @@ static double npgb_l3_predict(WDNP_GAMEBUBBLE *gb, WDNP_GB_FLOW *f,
         f->TxL3LastBaseForecastUs=shadow;
         f->TxL3LastFinalForecastUs=shadow;
         f->TxL3PendingRegime=regime;
+        f->TxL3RegimeUsingIncumbent[regime]=(BOOL)using_incumbent;
         f->TxL3UsingIncumbent=(BOOL)using_incumbent;
+        f->TxL3BetterStreak=f->TxL3RegimeBetterStreak[regime];
+        f->TxL3WorseStreak=f->TxL3RegimeWorseStreak[regime];
     } else {
         f->RxL3LastBaseForecastUs=shadow;
         f->RxL3LastFinalForecastUs=shadow;
         f->RxL3PendingRegime=regime;
+        f->RxL3RegimeUsingIncumbent[regime]=(BOOL)using_incumbent;
         f->RxL3UsingIncumbent=(BOOL)using_incumbent;
+        f->RxL3BetterStreak=f->RxL3RegimeBetterStreak[regime];
+        f->RxL3WorseStreak=f->RxL3RegimeWorseStreak[regime];
     }
     return result;
 }
