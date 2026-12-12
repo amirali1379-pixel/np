@@ -294,8 +294,6 @@ static void score_previous(STATE *s, double interval,
         } else s->better_streak=s->worse_streak=0u;
     }
     if(s->pending_shadow>0.0 && selector==3 && !idle) {
-        double score_alpha=(s->pending_regime==1u || s->pending_regime==2u)?
-                           0.35:(s->pending_regime==3u?0.25:0.15);
         for(i=0;i<EXPERTS;i++)
             if(s->pending[i]>0.0)
                 WdnpGameBubbleL3ScoreMeanLoss(s->pending[i],interval,
