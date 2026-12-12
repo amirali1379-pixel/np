@@ -555,7 +555,8 @@ static VOID npgb_l3_score(WDNP_GB_FLOW *f, BOOL outbound,
 /* Contextual inverse-loss weighting with a loss floor and a per-expert cap.
  * It remains useful with only two available predictors and degrades safely
  * to the incumbent ensemble when the online evidence is still sparse. */
-static double npgb_l3_predict(WDNP_GAMEBUBBLE *gb, WDNP_GB_FLOW *f, BOOL outbound,
+static double npgb_l3_predict(WDNP_GAMEBUBBLE *gb, WDNP_GB_FLOW *f,
+                                BOOL outbound, BOOL udp,
                                 double incumbent, double holt, double fast,
                                 double long_pred, double pll, double ar2,
                                 double lag, UINT8 regime,
@@ -590,7 +591,7 @@ static double npgb_l3_predict(WDNP_GAMEBUBBLE *gb, WDNP_GB_FLOW *f, BOOL outboun
         &using_incumbent,better_streak,worse_streak,&shadow);
     /* Quantile offset is intentionally disabled: the published interval is
      * the unshifted production blend (or incumbent fallback). */
-    if(!was_using_incumbent && using_incumbent && gb) {
+    if(!was_using_incumbent && using_incumbent && gb && udp) {
         WDNP_GB_AB_COUNTERS *ab=outbound?&gb->TxAB[1]:&gb->RxAB[1];
         InterlockedIncrement64(&ab->L3FallbackToIncumbent);
     }
@@ -2950,7 +2951,8 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
             f->TxFastPredIntervalUs = f->TxFastLevelUs;
             if (model_logic == 3u) {
                 UINT8 regime = f->TxL3Regime;
-                p = npgb_l3_predict(gb, f, TRUE, p,
+                p = npgb_l3_predict(gb, f, TRUE,
+                    key->Protocol == WDNP_IPPROTO_UDP, p,
                     f->TxHoltPredIntervalUs, f->TxFastPredIntervalUs,
                     do_long ? f->TxLongPredIntervalUs : 0.0,
                     do_pll ? f->TxPllPredIntervalUs : 0.0,
@@ -3424,7 +3426,8 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
             f->RxFastPredIntervalUs = f->RxFastLevelUs;
             if (model_logic == 3u) {
                 UINT8 regime = f->RxL3Regime;
-                p = npgb_l3_predict(gb, f, FALSE, p,
+                p = npgb_l3_predict(gb, f, FALSE,
+                    key->Protocol == WDNP_IPPROTO_UDP, p,
                     f->RxHoltPredIntervalUs, f->RxFastPredIntervalUs,
                     do_long ? f->RxLongPredIntervalUs : 0.0,
                     do_pll ? f->RxPllPredIntervalUs : 0.0,
