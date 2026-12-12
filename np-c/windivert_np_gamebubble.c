@@ -417,8 +417,8 @@ static VOID npgb_l3_reset(WDNP_GB_FLOW *f, BOOL outbound)
     if(outbound) {
         f->TxL3QuantileOffsetUs=0.0; f->TxL3QuantileSamples=0;
         f->TxL3LastFinalForecastUs=0.0; f->TxL3LastBaseForecastUs=0.0;
-        f->TxL3FinalLossEwmaUs=0.0; f->TxL3IncumbentLossEwmaUs=0.0;
-        f->TxL3FinalLossSamples=0; f->TxL3IncumbentLossSamples=0;
+        f->TxL3ShadowLossEwmaUs=0.0; f->TxL3IncumbentLossEwmaUs=0.0;
+        f->TxL3ShadowLossSamples=0; f->TxL3IncumbentLossSamples=0;
         f->TxL3UsingIncumbent=TRUE;
         f->TxL3BetterStreak=f->TxL3WorseStreak=0u;
         f->TxL3FinalEarlyMissRateEwma=f->TxL3FinalLateMissRateEwma=0.0;
@@ -427,8 +427,8 @@ static VOID npgb_l3_reset(WDNP_GB_FLOW *f, BOOL outbound)
     } else {
         f->RxL3QuantileOffsetUs=0.0; f->RxL3QuantileSamples=0;
         f->RxL3LastFinalForecastUs=0.0; f->RxL3LastBaseForecastUs=0.0;
-        f->RxL3FinalLossEwmaUs=0.0; f->RxL3IncumbentLossEwmaUs=0.0;
-        f->RxL3FinalLossSamples=0; f->RxL3IncumbentLossSamples=0;
+        f->RxL3ShadowLossEwmaUs=0.0; f->RxL3IncumbentLossEwmaUs=0.0;
+        f->RxL3ShadowLossSamples=0; f->RxL3IncumbentLossSamples=0;
         f->RxL3UsingIncumbent=TRUE;
         f->RxL3BetterStreak=f->RxL3WorseStreak=0u;
         f->RxL3FinalEarlyMissRateEwma=f->RxL3FinalLateMissRateEwma=0.0;
@@ -518,19 +518,36 @@ static VOID npgb_l3_score(WDNP_GB_FLOW *f, BOOL outbound,
             &regime_error[regime][i],&regime_samples[regime][i]);
         forecast[i]=0.0;
     }
-    if(npgb_double_valid(final_forecast) && final_forecast>0.0 &&
+    if(npgb_double_valid(base_forecast) && base_forecast>0.0 &&
        npgb_double_valid(incumbent_forecast) && incumbent_forecast>0.0) {
+        double shadow_error=fabs((double)actual_us-base_forecast);
+        double incumbent_error=fabs((double)actual_us-incumbent_forecast);
+        UINT32 *better=outbound?&f->TxL3BetterStreak:&f->RxL3BetterStreak;
+        UINT32 *worse=outbound?&f->TxL3WorseStreak:&f->RxL3WorseStreak;
+        if(incumbent_error>0.0) {
+            if(shadow_error<=incumbent_error*0.97) {
+                if(*better<16u)(*better)++;
+            } else *better=0u;
+            if(shadow_error>=incumbent_error*1.03) {
+                if(*worse<16u)(*worse)++;
+            } else *worse=0u;
+        } else {
+            *better=0u;*worse=0u;
+        }
         if(outbound) {
-            WdnpGameBubbleL3ScoreRegimeLoss(final_forecast,(double)actual_us,alpha,
-                &f->TxL3FinalLossEwmaUs,&f->TxL3FinalLossSamples);
+            WdnpGameBubbleL3ScoreRegimeLoss(base_forecast,(double)actual_us,alpha,
+                &f->TxL3ShadowLossEwmaUs,&f->TxL3ShadowLossSamples);
             WdnpGameBubbleL3ScoreRegimeLoss(incumbent_forecast,(double)actual_us,alpha,
                 &f->TxL3IncumbentLossEwmaUs,&f->TxL3IncumbentLossSamples);
         } else {
-            WdnpGameBubbleL3ScoreRegimeLoss(final_forecast,(double)actual_us,alpha,
-                &f->RxL3FinalLossEwmaUs,&f->RxL3FinalLossSamples);
+            WdnpGameBubbleL3ScoreRegimeLoss(base_forecast,(double)actual_us,alpha,
+                &f->RxL3ShadowLossEwmaUs,&f->RxL3ShadowLossSamples);
             WdnpGameBubbleL3ScoreRegimeLoss(incumbent_forecast,(double)actual_us,alpha,
                 &f->RxL3IncumbentLossEwmaUs,&f->RxL3IncumbentLossSamples);
         }
+    } else {
+        if(outbound)f->TxL3BetterStreak=f->TxL3WorseStreak=0u;
+        else f->RxL3BetterStreak=f->RxL3WorseStreak=0u;
     }
     if(npgb_double_valid(final_forecast) && final_forecast>0.0) {
         if(outbound)
@@ -587,9 +604,9 @@ static double npgb_l3_predict(WDNP_GAMEBUBBLE *gb, WDNP_GB_FLOW *f,
     result=WdnpGameBubbleL3SelectPrediction(candidates,error,samples,
         &regime_error[0][0],&regime_samples[0][0],regime,min_us,max_us,
         forecast,incumbent,
-        outbound?f->TxL3FinalLossEwmaUs:f->RxL3FinalLossEwmaUs,
+        outbound?f->TxL3ShadowLossEwmaUs:f->RxL3ShadowLossEwmaUs,
         outbound?f->TxL3IncumbentLossEwmaUs:f->RxL3IncumbentLossEwmaUs,
-        outbound?f->TxL3FinalLossSamples:f->RxL3FinalLossSamples,
+        outbound?f->TxL3ShadowLossSamples:f->RxL3ShadowLossSamples,
         outbound?f->TxL3IncumbentLossSamples:f->RxL3IncumbentLossSamples,
         &using_incumbent,better_streak,worse_streak,&shadow);
     /* Quantile offset is intentionally disabled: the published interval is
