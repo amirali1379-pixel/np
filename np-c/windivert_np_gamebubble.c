@@ -2447,7 +2447,7 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
     NPGB_DIRECTION_CFG direction_cfg;
     const WDNP_CFG_GAME_BUBBLE *gc;
     const NPGB_DIRECTION_CFG *dc;
-    BOOL do_bayes, do_pll, do_long, do_long_state, do_robust;
+    BOOL do_bayes, do_pll, do_long, do_long_state, do_robust, do_robust_state;
     WDNP_GB_AB_COUNTERS *ab = NULL;
     UINT32 ab_slot = 0u, ab_lead = 0u;
     UINT64 ab_deadline = 0u, ab_upper = 0u;
@@ -2463,6 +2463,8 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
     do_long_state = do_long || (gc->L3EnableLongTimescaleExpert &&
         model_logic == 3u && key->Protocol == WDNP_IPPROTO_UDP);
     do_robust = gc->EnableRobustStatistics && key->Protocol == WDNP_IPPROTO_UDP;
+    do_robust_state = do_robust || (gc->L3EnableRobustStatistics &&
+        model_logic == 3u && key->Protocol == WDNP_IPPROTO_UDP);
     if ((dir == 0 && !gc->EnableOutbound) ||
         (dir != 0 && !gc->EnableInbound))
         return;
@@ -2596,7 +2598,7 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
                     f->TxLongLevelUs = f->TxLongPredIntervalUs = f->TxLongPredErrEwmaUs = 0.0;
                     f->TxLongSamples = f->TxLongErrSamples = 0;
                 }
-                if (do_robust) npgb_robust_reset(TRUE, f, TRUE);
+                if (do_robust_state) npgb_robust_reset(TRUE, f, TRUE);
                 f->TxArmed = FALSE;
             }
             npgb_recompute_deadline_caches_locked(gb);
@@ -2634,7 +2636,7 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
 
         if (idle_gap) {
             if (!dc->IdleContinuity) {
-                npgb_reset_direction_models(f, TRUE, do_bayes, do_pll, do_long_state, do_robust);
+                npgb_reset_direction_models(f, TRUE, do_bayes, do_pll, do_long_state, do_robust_state);
                 npgb_recompute_deadline_caches_locked(gb);
                 npgb_update_error_contribution_locked(gb, f, TRUE);
                 npgb_update_compensation_from_cached_errors_locked(gb, f->LastSeenMs);
@@ -2762,7 +2764,7 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
                         &f->TxBayesPllHits, &f->TxBayesPllTrials);
                 }
             }
-            if (do_robust) {
+            if (do_robust_state) {
                 if (tx_change_point || (!dc->RobustBurstLearning && f->TxBurstCount >= dc->BurstMinConsecutiveIntervals))
                     npgb_robust_reset(TRUE, f, TRUE);
                 else
@@ -3083,7 +3085,7 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
                     f->RxLongLevelUs = f->RxLongPredIntervalUs = f->RxLongPredErrEwmaUs = 0.0;
                     f->RxLongSamples = f->RxLongErrSamples = 0;
                 }
-                if (do_robust) npgb_robust_reset(TRUE, f, FALSE);
+                if (do_robust_state) npgb_robust_reset(TRUE, f, FALSE);
                 f->RxArmed = FALSE;
             }
             npgb_recompute_deadline_caches_locked(gb);
@@ -3122,7 +3124,7 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
 
         if (idle_gap) {
             if (!dc->IdleContinuity) {
-                npgb_reset_direction_models(f, FALSE, do_bayes, do_pll, do_long_state, do_robust);
+                npgb_reset_direction_models(f, FALSE, do_bayes, do_pll, do_long_state, do_robust_state);
                 npgb_recompute_deadline_caches_locked(gb);
                 npgb_update_error_contribution_locked(gb, f, FALSE);
                 npgb_update_rx_lead_error_for_flow_locked(gb, f);
@@ -3235,7 +3237,7 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
                         &f->RxBayesPllHits, &f->RxBayesPllTrials);
                 }
             }
-            if (do_robust) {
+            if (do_robust_state) {
                 if (rx_change_point || (!dc->RobustBurstLearning && f->RxBurstCount >= dc->BurstMinConsecutiveIntervals))
                     npgb_robust_reset(TRUE, f, FALSE);
                 else
