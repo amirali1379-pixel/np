@@ -49,8 +49,12 @@ typedef struct {
     uint32_t pending_regime;
     double final_loss, incumbent_loss;
     uint32_t final_n, incumbent_n;
+    double regime_final_loss[4], regime_incumbent_loss[4];
+    uint32_t regime_final_n[4], regime_incumbent_n[4];
     int using_incumbent;
+    int regime_using_incumbent[4];
     uint32_t better_streak, worse_streak;
+    uint32_t regime_better_streak[4], regime_worse_streak[4];
     uint32_t max_better_streak, max_worse_streak;
     uint64_t shadow_better_packets, shadow_worse_packets, shadow_tie_packets;
     uint64_t regime_shadow_better[4], regime_shadow_worse[4];
@@ -75,6 +79,9 @@ typedef struct {
     uint64_t best_override_count,cycle_best_override_count;
     double residual_previous, residual_covariance, residual_variance;
     uint32_t residual_samples;
+    double regime_residual_previous[4], regime_residual_covariance[4];
+    double regime_residual_variance[4];
+    uint32_t regime_residual_samples[4];
     double ar2_prev1, ar2_prev2, ar2_xx11, ar2_xx22, ar2_xx12;
     double ar2_xy1, ar2_xy2, ar2_prediction, ar2_error;
     uint32_t ar2_samples, ar2_error_samples;
@@ -382,8 +389,6 @@ static void score_previous(STATE *s, double interval,
         s->incumbent_mae_sum+=fabs(interval-s->pending_incumbent);
         if(s->incumbent_mae_samples<0xFFFFFFFFu)s->incumbent_mae_samples++;
     }
-    /* General forecast error is observed before the change-point reset, just
-     * as in WdnpGameBubbleOnPacket. */
     if(s->last_forecast_interval>0.0 && s->samples>=c->prediction_error_min) {
         ae=fabs(interval-s->last_forecast_interval);
         if(s->prediction_errors==0u)s->prediction_error=ae;
@@ -391,86 +396,106 @@ static void score_previous(STATE *s, double interval,
                                   c->error_alpha*ae;
         if(s->prediction_errors<0xFFFFFFFFu)s->prediction_errors++;
     }
-    if(selector==3 && !idle) {
+
+    /* Match production npgb_l3_score(): score the pending forecast in its
+     * issuing regime on every arrival, including idle-gap outcomes. */
+    if(selector==3) {
+        uint32_t sr=s->pending_regime<4u?s->pending_regime:0u;
+        double score_alpha=(sr==1u || sr==2u)?0.35:(sr==3u?0.25:0.15);
         if(s->pending_shadow>0.0 && s->pending_incumbent>0.0) {
             double shadow_error=fabs(interval-s->pending_shadow);
             double incumbent_error=fabs(interval-s->pending_incumbent);
             if(incumbent_error>0.0) {
-                if(shadow_error < incumbent_error) {
+                if(shadow_error<incumbent_error) {
                     s->shadow_better_packets++;
-                    if(s->pending_regime<4u)s->regime_shadow_better[s->pending_regime]++;
-                } else if(shadow_error > incumbent_error) {
+                    s->regime_shadow_better[sr]++;
+                } else if(shadow_error>incumbent_error) {
                     s->shadow_worse_packets++;
-                    if(s->pending_regime<4u)s->regime_shadow_worse[s->pending_regime]++;
-                }
-                else s->shadow_tie_packets++;
-                if(shadow_error<=incumbent_error*0.97) {
-                    if(s->better_streak<16u)s->better_streak++;
-                } else s->better_streak=0u;
-                if(shadow_error>=incumbent_error*1.03) {
-                    if(s->worse_streak<16u)s->worse_streak++;
-                } else s->worse_streak=0u;
+                    s->regime_shadow_worse[sr]++;
+                } else s->shadow_tie_packets++;
+                WdnpGameBubbleL3UpdateEvidenceStreaks(
+                    s->pending_shadow,s->pending_incumbent,interval,
+                    &s->regime_better_streak[sr],
+                    &s->regime_worse_streak[sr]);
+                s->better_streak=s->regime_better_streak[sr];
+                s->worse_streak=s->regime_worse_streak[sr];
                 if(s->better_streak>s->max_better_streak)s->max_better_streak=s->better_streak;
                 if(s->worse_streak>s->max_worse_streak)s->max_worse_streak=s->worse_streak;
-                if(!s->using_incumbent) {
+                if(!s->regime_using_incumbent[sr]) {
                     if(shadow_error<incumbent_error)s->override_correct++;
                     else if(shadow_error>incumbent_error)s->override_wrong++;
                 }
-            } else s->better_streak=s->worse_streak=0u;
-        } else s->better_streak=s->worse_streak=0u;
-    }
-    if(s->pending_shadow>0.0 && selector==3 && !idle) {
-        double residual=interval-s->pending_shadow;
-        const double residual_alpha=0.20;
-        if(s->residual_samples==0u) {
-            s->residual_covariance=0.0;
-            s->residual_variance=s->residual_previous*s->residual_previous;
+            } else {
+                s->regime_better_streak[sr]=s->regime_worse_streak[sr]=0u;
+                s->better_streak=s->worse_streak=0u;
+            }
+            WdnpGameBubbleL3ScoreMeanLoss(s->pending_shadow,interval,
+                &s->final_loss,&s->final_n);
+            WdnpGameBubbleL3ScoreMeanLoss(s->pending_incumbent,interval,
+                &s->incumbent_loss,&s->incumbent_n);
+            WdnpGameBubbleL3ScoreMeanLoss(s->pending_shadow,interval,
+                &s->regime_final_loss[sr],&s->regime_final_n[sr]);
+            WdnpGameBubbleL3ScoreMeanLoss(s->pending_incumbent,interval,
+                &s->regime_incumbent_loss[sr],&s->regime_incumbent_n[sr]);
+
+            {
+                double se=((double)interval+(double)c->spin_lead<s->pending_shadow)?1.0:0.0;
+                double sl=((double)interval>s->pending_shadow+(double)c->miss_timeout)?1.0:0.0;
+                double ie=((double)interval+(double)c->spin_lead<s->pending_incumbent)?1.0:0.0;
+                double il=((double)interval>s->pending_incumbent+(double)c->miss_timeout)?1.0:0.0;
+                if(s->safety_n[sr]==0u) {
+                    s->shadow_early[sr]=se;s->shadow_late[sr]=sl;
+                    s->incumbent_early[sr]=ie;s->incumbent_late[sr]=il;
+                } else {
+                    s->shadow_early[sr]=(1.0-score_alpha)*s->shadow_early[sr]+score_alpha*se;
+                    s->shadow_late[sr]=(1.0-score_alpha)*s->shadow_late[sr]+score_alpha*sl;
+                    s->incumbent_early[sr]=(1.0-score_alpha)*s->incumbent_early[sr]+score_alpha*ie;
+                    s->incumbent_late[sr]=(1.0-score_alpha)*s->incumbent_late[sr]+score_alpha*il;
+                }
+                if(s->safety_n[sr]<0xFFFFFFFFu)s->safety_n[sr]++;
+            }
+            {
+                double residual=interval-s->pending_shadow;
+                const double residual_alpha=0.20;
+                if(s->regime_residual_samples[sr]==0u) {
+                    s->regime_residual_covariance[sr]=0.0;
+                    s->regime_residual_variance[sr]=
+                        s->regime_residual_previous[sr]*s->regime_residual_previous[sr];
+                } else {
+                    s->regime_residual_covariance[sr]=
+                        (1.0-residual_alpha)*s->regime_residual_covariance[sr]+
+                        residual_alpha*s->regime_residual_previous[sr]*residual;
+                    s->regime_residual_variance[sr]=
+                        (1.0-residual_alpha)*s->regime_residual_variance[sr]+
+                        residual_alpha*s->regime_residual_previous[sr]*
+                        s->regime_residual_previous[sr];
+                }
+                if(!isfinite(s->regime_residual_covariance[sr]) ||
+                   !isfinite(s->regime_residual_variance[sr]) ||
+                   s->regime_residual_variance[sr]<0.0) {
+                    s->regime_residual_covariance[sr]=0.0;
+                    s->regime_residual_variance[sr]=0.0;
+                    s->regime_residual_samples[sr]=0u;
+                }
+                s->regime_residual_previous[sr]=residual;
+                if(s->regime_residual_samples[sr]<0xFFFFFFFFu)
+                    s->regime_residual_samples[sr]++;
+            }
         } else {
-            s->residual_covariance=(1.0-residual_alpha)*s->residual_covariance+
-                residual_alpha*s->residual_previous*residual;
-            s->residual_variance=(1.0-residual_alpha)*s->residual_variance+
-                residual_alpha*s->residual_previous*s->residual_previous;
+            s->regime_better_streak[sr]=s->regime_worse_streak[sr]=0u;
+            s->better_streak=s->worse_streak=0u;
         }
-        if(!isfinite(s->residual_covariance) ||
-           !isfinite(s->residual_variance) || s->residual_variance<0.0) {
-            s->residual_covariance=s->residual_variance=0.0;
-            s->residual_samples=0u;
+        for(i=0u;i<EXPERTS;i++) {
+            if(s->pending[i]<=0.0)continue;
+            WdnpGameBubbleL3ScoreRegimeLoss(s->pending[i],interval,score_alpha,
+                &s->expert_error[i],&s->expert_n[i]);
+            WdnpGameBubbleL3ScoreRegimeLoss(s->pending[i],interval,score_alpha,
+                &s->regime_error[sr][i],&s->regime_n[sr][i]);
         }
-        s->residual_previous=residual;
-        if(s->residual_samples<0xFFFFFFFFu)s->residual_samples++;
     }
-    if(s->pending_shadow>0.0 && s->pending_incumbent>0.0 && selector==3 && !idle && s->pending_regime<4u) {
-        uint32_t sr=s->pending_regime;
-        double se=((double)interval+(double)c->spin_lead<s->pending_shadow)?1.0:0.0;
-        double sl=((double)interval>s->pending_shadow+(double)c->miss_timeout)?1.0:0.0;
-        double ie=((double)interval+(double)c->spin_lead<s->pending_incumbent)?1.0:0.0;
-        double il=((double)interval>s->pending_incumbent+(double)c->miss_timeout)?1.0:0.0;
-        double a=(sr==1u||sr==2u)?0.35:(sr==3u?0.25:0.15);
-        if(s->safety_n[sr]==0u){s->shadow_early[sr]=se;s->shadow_late[sr]=sl;s->incumbent_early[sr]=ie;s->incumbent_late[sr]=il;}
-        else {s->shadow_early[sr]=(1.0-a)*s->shadow_early[sr]+a*se;s->shadow_late[sr]=(1.0-a)*s->shadow_late[sr]+a*sl;
-              s->incumbent_early[sr]=(1.0-a)*s->incumbent_early[sr]+a*ie;s->incumbent_late[sr]=(1.0-a)*s->incumbent_late[sr]+a*il;}
-        if(s->safety_n[sr]<0xFFFFFFFFu)s->safety_n[sr]++;
-    }
-    if(s->pending_shadow>0.0 && selector==3 && !idle) {
-        /* Match production npgb_l3_score(): expert weights use prequential
-         * regime-specific EWMA absolute error, while the incumbent latch
-         * alone uses cumulative mean absolute error. */
-        double score_alpha=(s->pending_regime==1u || s->pending_regime==2u)?
-                           0.35:(s->pending_regime==3u?0.25:0.15);
-        for(i=0;i<EXPERTS;i++)
-            if(s->pending[i]>0.0)
-                WdnpGameBubbleL3ScoreRegimeLoss(s->pending[i],interval,
-                    score_alpha,&s->expert_error[i],&s->expert_n[i]);
-        WdnpGameBubbleL3ScoreMeanLoss(s->pending_shadow,interval,
-            &s->final_loss,&s->final_n);
-        WdnpGameBubbleL3ScoreMeanLoss(s->pending_incumbent,interval,
-            &s->incumbent_loss,&s->incumbent_n);
-        for(i=0u;i<EXPERTS;i++)
-            if(s->pending[i]>0.0)
-                WdnpGameBubbleL3ScoreRegimeLoss(s->pending[i],interval,
-                    score_alpha,&s->regime_error[s->pending_regime][i],
-                    &s->regime_n[s->pending_regime][i]);
-    }
+
+    /* Classify only after scoring, so the outcome is charged to the
+     * forecast's pending regime rather than the new arrival's regime. */
     if(selector==3 && !idle) {
         double sigma=s->variance>0.0?sqrt(s->variance):0.0;
         double cv=s->level>1.0?sigma/s->level:0.0;
@@ -479,8 +504,7 @@ static void score_previous(STATE *s, double interval,
         double deviation=fabs(interval-s->level);
         uint8_t candidate;
         if(sigma_threshold>threshold)threshold=sigma_threshold;
-        if((double)c->change_point_absolute>threshold)
-            threshold=(double)c->change_point_absolute;
+        if((double)c->change_point_absolute>threshold)threshold=(double)c->change_point_absolute;
         candidate=WdnpGameBubbleL3ClassifyRegime((uint64_t)interval,
             c->burst_threshold,s->burst_count,deviation,threshold,cv,
             (double)c->change_point_relative/1000.0);
@@ -690,7 +714,9 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
     incumbent=incumbent_forecast(s,c,holt,fast);
     published=incumbent;
     if(selector==3) {
-        int was_using_incumbent=s->using_incumbent;
+        uint32_t active_regime=s->regime<4u?s->regime:0u;
+        int was_using_incumbent=s->regime_using_incumbent[active_regime];
+        s->using_incumbent=was_using_incumbent;
         candidates[0]=holt;candidates[1]=fast;
         for(i=2;i<6;i++)candidates[i]=0.0;
         if(c->l3_long_enabled && s->regime==3u)candidates[2]=s->long_level;
@@ -700,16 +726,19 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
         published=WdnpGameBubbleL3SelectPrediction(candidates,
             s->expert_error,s->expert_n,&s->regime_error[0][0],
             &s->regime_n[0][0],s->regime,c->min_interval,c->max_interval,
-            next,incumbent,s->final_loss,s->incumbent_loss,s->final_n,
-            s->incumbent_n,&s->using_incumbent,&s->better_streak,
-            &s->worse_streak,&shadow,
-            s->regime_shadow_better[s->regime<4u?s->regime:0u],
-            s->regime_shadow_worse[s->regime<4u?s->regime:0u],
-            s->shadow_early[s->regime<4u?s->regime:0u],
-            s->incumbent_early[s->regime<4u?s->regime:0u],
-            s->shadow_late[s->regime<4u?s->regime:0u],
-            s->incumbent_late[s->regime<4u?s->regime:0u],
-            s->safety_n[s->regime<4u?s->regime:0u],
+            next,incumbent,s->regime_final_loss[active_regime],
+            s->regime_incumbent_loss[active_regime],
+            s->regime_final_n[active_regime],s->regime_incumbent_n[active_regime],
+            &s->regime_using_incumbent[active_regime],
+            &s->regime_better_streak[active_regime],
+            &s->regime_worse_streak[active_regime],&shadow,
+            s->regime_shadow_better[active_regime],
+            s->regime_shadow_worse[active_regime],
+            s->shadow_early[active_regime],
+            s->incumbent_early[active_regime],
+            s->shadow_late[active_regime],
+            s->incumbent_late[active_regime],
+            s->safety_n[active_regime],
             c->l3_best_override ? 1 : 0);
         if(c->l3_best_override) {
             double best=0.0;
@@ -721,10 +750,15 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
                     s->cycle_best_override_count++;
             }
         }
+        s->using_incumbent=s->regime_using_incumbent[active_regime];
+        s->better_streak=s->regime_better_streak[active_regime];
+        s->worse_streak=s->regime_worse_streak[active_regime];
         if(shadow>0.0) {
             double corrected=WdnpGameBubbleL3ResidualCorrection(
-                shadow,s->residual_previous,s->residual_covariance,
-                s->residual_variance,s->residual_samples,
+                shadow,s->regime_residual_previous[active_regime],
+                s->regime_residual_covariance[active_regime],
+                s->regime_residual_variance[active_regime],
+                s->regime_residual_samples[active_regime],
                 c->min_interval,c->max_interval);
             shadow=corrected;
             if(!s->using_incumbent)published=corrected;
@@ -807,7 +841,7 @@ static METRICS run_intervals(const char *name, const uint64_t *intervals,
     double mae_sum=0.0;
     uint32_t mae_n=0u,i;
     memset(&s,0,sizeof(s));memset(&m,0,sizeof(m));s.previous_regime=0xFFu;m.name=name;
-    s.using_incumbent=(selector==3)?1:0;
+    s.using_incumbent=(selector==3)?1:0;for(i=0u;i<4u;i++)s.regime_using_incumbent[i]=(selector==3)?1:0;
     for(i=0;i<n;i++) {
         uint64_t prior_arrival=s.last_arrival;
         uint64_t prior_next=s.TxNextArrivalUs;
@@ -937,7 +971,7 @@ static METRICS run_timestamps(const char *name,const uint64_t *timestamps,
     double mae_sum=0.0;
     uint32_t mae_n=0u,i;
     memset(&s,0,sizeof(s));memset(&m,0,sizeof(m));m.name=name;
-    s.using_incumbent=(selector==3)?1:0;
+    s.using_incumbent=(selector==3)?1:0;for(i=0u;i<4u;i++)s.regime_using_incumbent[i]=(selector==3)?1:0;
     for(i=0;i<n;i++) {
         uint64_t prior_arrival=s.last_arrival;
         uint64_t prior_next=s.TxNextArrivalUs;
