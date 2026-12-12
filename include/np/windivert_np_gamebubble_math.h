@@ -400,12 +400,11 @@ static __inline int WdnpGameBubbleL3UpdateIncumbentLatch(
     uint32_t blend_samples, uint32_t incumbent_samples,
     int using_incumbent, uint32_t *better_streak, uint32_t *worse_streak)
 {
-    if (!better_streak || !worse_streak) return using_incumbent;
-    if (blend_samples < 16u || incumbent_samples < 16u ||
+    if (!better_streak || !worse_streak ||
         blend_loss != blend_loss || incumbent_loss != incumbent_loss ||
         blend_loss < 0.0 || incumbent_loss <= 0.0) {
-        *better_streak = 0u;
-        *worse_streak = 0u;
+        if (better_streak) *better_streak = 0u;
+        if (worse_streak) *worse_streak = 0u;
         return using_incumbent;
     }
     if (blend_loss <= incumbent_loss * 0.97) {
@@ -414,6 +413,8 @@ static __inline int WdnpGameBubbleL3UpdateIncumbentLatch(
     if (blend_loss >= incumbent_loss * 1.03) {
         if (*worse_streak < 16u) (*worse_streak)++;
     } else *worse_streak = 0u;
+    if (blend_samples < 16u || incumbent_samples < 16u)
+        return using_incumbent;
     if (using_incumbent) {
         if (*better_streak >= 16u) {
             *better_streak = 0u;
