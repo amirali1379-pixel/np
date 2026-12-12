@@ -613,7 +613,8 @@ static __inline double WdnpGameBubbleL3Blend(
     double minimum_loss = 1.7976931348623157e308;
     double largest_weight = 0.0;
     double other_total = 0.0, excess, scale;
-    uint32_t i, valid = 0u, largest_index = WDNP_GB_L3_EXPERT_COUNT;
+    uint32_t i, valid = 0u, independent_valid = 0u;
+    uint32_t largest_index = WDNP_GB_L3_EXPERT_COUNT;
     if (min_us == 0u) min_us = 1u;
     if (max_us < min_us) max_us = min_us;
     for (i = 0u; i < WDNP_GB_L3_EXPERT_COUNT; ++i) {
@@ -645,19 +646,23 @@ static __inline double WdnpGameBubbleL3Blend(
             candidate[i] > (double)max_us ||
             candidate[i] > 1.0e300 || candidate[i] < -1.0e300)
             continue;
-        /* Keep the incumbent as a stabilizing anchor, while retaining
-         * its separate paired score for the fallback latch. */
+        /* Keep valid forecasts queued for prequential scoring. */
         next[i] = candidate[i];
-        /* Keep valid forecasts queued for prequential scoring, but do not let
-         * an untrained component affect the published mixture. */
         if (evidence < 3u || !WdnpGameBubbleMathValid(e) ||
             e < 1.0 || e > 1.0e300)
             continue;
-        /* The incumbent remains an anchor expert once it has scored enough
-         * observations; the shared 70% cap still limits its influence. */
         losses[i] = e;
         if (e < minimum_loss) minimum_loss = e;
         valid++;
+        if (i + 1u < WDNP_GB_L3_EXPERT_COUNT) independent_valid++;
+    }
+    /* Candidate 6 is a composite of the component forecasts. Use it as a
+     * warm-up anchor only until at least two independent experts are trained;
+     * otherwise it would be double-counted in its own ensemble. */
+    if (independent_valid >= 2u &&
+        losses[WDNP_GB_L3_EXPERT_COUNT - 1u] < 1.0e300) {
+        losses[WDNP_GB_L3_EXPERT_COUNT - 1u] = 1.7976931348623157e308;
+        valid--;
     }
     if (valid < 2u || minimum_loss >= 1.0e300) return incumbent;
 
