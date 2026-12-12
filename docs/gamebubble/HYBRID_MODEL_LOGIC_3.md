@@ -49,14 +49,14 @@ Logic 3 combines all available forecasts rather than choosing one model by a sta
 
 The online mixture uses the existing model outputs as read-only candidates. It does not run the Pre and Post handlers twice, does not mutate the Legacy adaptive-model selector state, and does not add another packet-processing queue or model allocation.
 
-### 4. Asymmetric deadline calibration
+### 4. Quantile offset intentionally disabled
 
-Logic 3 tracks residual direction separately:
-- early: actual arrival was later than predicted (deadline was early).
-- late: actual arrival was earlier than predicted (deadline was late).
-
-A Robbins–Monro online quantile estimator tracks residuals of the final Logic 3 forecast itself (not the incumbent expert). It tracks early/late miss frequency (not raw error magnitude), gradually warms up over the first four observations, and adapts its target quantile within 0.35–0.65 from the observed directional miss balance: late forecasts move the target below the median and shift the prediction earlier; early forecasts move it above the median and shift it later. The learned offset uses the pre-offset blended forecast as its residual baseline, has an 8-percentage-point miss-imbalance deadband, and is bounded to 3% of the blended interval and then clamped to the configured prediction bounds. This affects only GameBubble's predicted arrival/deadline, not packet timing, forwarding, pacing or contents.
-
+The miss-direction counters remain available for diagnostics and online scoring,
+but the Robbins–Monro quantile-offset updater is not called by the production
+Logic 3 prediction path. The published interval is the unshifted expert blend
+(or incumbent forecast while the latch is active). The offset remains disabled
+by design; no quantile correction is applied to `TxNextArrivalUs`,
+`RxNextArrivalUs`, or the eligible deadlines.
 ## Isolation and compatibility
 
 - Logic 3's online expert state is stored separately for TX and RX inside each flow.
@@ -83,14 +83,17 @@ Run both the existing idle/reseed tests and the new Logic 3 tests from a Visual 
 
     .\tests\run_gamebubble_idle_reseed_tests.ps1
 
-Still required before claiming full validation:
-- Run the PowerShell test runner with MSVC (covered by the added CI workflow).
-- The Windows CI syntax-compiles `np-c/windivert_np_gamebubble.c` using a CI-only no-op shim for the source's missing `config/windivert_control_center.h` logger dependency. This validates C syntax but not the real logger integration.
-- Build the complete `windivert.vcxproj` target in the target Windows toolchain.
+Completed in this branch:
+- GCC strict tests and the MSVC regression runner pass in CI.
+- The Windows CI job syntax-compiles `np-c/windivert_np_gamebubble.c` using a CI-only no-op shim for the source's missing `config/windivert_control_center.h` logger dependency. This validates C syntax but not real logger integration.
+- Synthetic TX and RX replay covers stable 64 Hz jitter, burst entry/exit, a 500 ms idle-to-burst gap and noisy intervals under both checked-in INI profiles. It enforces Logic 3 coverage >= Logic 1 coverage - 0.5 percentage points and Logic 3 MAE <= 1.02 * Logic 1 MAE.
+- CSV input and optional UDP arrival logging are implemented; no user-recorded CS2 capture has yet been supplied or replayed.
+
+Still unverified:
+- The replay uses shared production pure prediction helpers (Holt, Fast, weights, confidence, calibration, disagreement guard, change-point, L3 blend/latch and deadline arithmetic), but it does not call `WdnpGameBubbleOnPacket`. Full per-flow scheduler and spin-poll publication remain untested by this harness.
+- Build/link the complete `windivert.vcxproj` target in the target Windows toolchain and verify the real logger integration.
 - Verify IN/OUT selector values 0, 1, 2 and 3 load correctly from old and new INI files.
-- Run deterministic TX and RX replay traces for stable cadence, burst entry/exit, transition, noisy intervals, idle reseed and timestamp rollback.
-- `tests/gamebubble_logic3_replay_test.c` uses the shared production pure prediction helpers rather than carrying its own Holt/Fast implementation. It runs selector 1 and selector 3 with independent fresh state over stable jitter, burst entry/exit, idle-to-burst and noisy traces, plus optional recorded CSV input. It reports final-forecast MAE and spin-window coverage/no-deadline/early/late outcomes using the configured directional lead and miss timeout. The test explicitly does not call `WdnpGameBubbleOnPacket`; see the status caveat above.
-- Compare Logic 0, 1 and 3 on identical captures, measuring absolute prediction error, late-deadline error, early-deadline error, confidence, and deadline eligibility.
-- Perform controlled in-game A/B testing only after those checks.
+- Replay a user-recorded CS2 CSV trace and compare selectors on identical captures.
+- Perform controlled in-game A/B testing. No in-game result is claimed.
 
 The implementation is not yet runtime-verified. It does not guarantee server-side hit registration, remove RTT, or guarantee a gameplay advantage.
