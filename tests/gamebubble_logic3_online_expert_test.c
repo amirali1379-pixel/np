@@ -47,7 +47,7 @@ static void test_incumbent_fallback_latch_recovers_from_shadow_scoring(void)
             &better,&worse);
         using_incumbent=WdnpGameBubbleL3UpdateIncumbentLatch(
             blend_loss,incumbent_loss,blend_n,incumbent_n,
-            using_incumbent,&better,&worse);
+            using_incumbent,&better,&worse,(uint64_t)better,(uint64_t)worse);
     }
     assert(using_incumbent==1);
     /* The shadow improves while fallback is active; keep scoring it. */
@@ -60,7 +60,7 @@ static void test_incumbent_fallback_latch_recovers_from_shadow_scoring(void)
             &better,&worse);
         using_incumbent=WdnpGameBubbleL3UpdateIncumbentLatch(
             blend_loss,incumbent_loss,blend_n,incumbent_n,
-            using_incumbent,&better,&worse);
+            using_incumbent,&better,&worse,(uint64_t)better,(uint64_t)worse);
     }
     assert(using_incumbent==0);
 }
@@ -79,7 +79,7 @@ static void test_incumbent_fallback_stays_when_blend_remains_worse(void)
             &better,&worse);
         using_incumbent=WdnpGameBubbleL3UpdateIncumbentLatch(
             blend_loss,incumbent_loss,blend_n,incumbent_n,
-            using_incumbent,&better,&worse);
+            using_incumbent,&better,&worse,(uint64_t)better,(uint64_t)worse);
         if(i<15u)assert(using_incumbent==0);
         else assert(using_incumbent==1);
     }
@@ -99,7 +99,7 @@ static void test_logic3_starts_on_incumbent_until_blend_proves_better(void)
             &better,&worse);
         using_incumbent=WdnpGameBubbleL3UpdateIncumbentLatch(
             blend_loss,incumbent_loss,blend_n,incumbent_n,
-            using_incumbent,&better,&worse);
+            using_incumbent,&better,&worse,(uint64_t)better,(uint64_t)worse);
         if(i<15u)assert(using_incumbent==1);
         else assert(using_incumbent==0);
     }
@@ -112,7 +112,7 @@ static void test_logic3_starts_on_incumbent_until_blend_proves_better(void)
         &better,&worse);
     using_incumbent=WdnpGameBubbleL3UpdateIncumbentLatch(
         blend_loss,incumbent_loss,blend_n,incumbent_n,
-        using_incumbent,&better,&worse);
+        using_incumbent,&better,&worse,(uint64_t)better,(uint64_t)worse);
     assert(using_incumbent==0);
 }
 
