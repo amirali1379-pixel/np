@@ -764,6 +764,24 @@ static __inline int WdnpGameBubbleL3BestExpertOverride(
     return 1;
 }
 
+static __inline int WdnpGameBubbleL3ShouldPromoteBestExpert(
+    double blend_loss, double incumbent_loss,
+    uint32_t blend_samples, uint32_t incumbent_samples,
+    uint64_t shadow_better_packets, uint64_t shadow_worse_packets)
+{
+    if (!WdnpGameBubbleMathValid(blend_loss) ||
+        !WdnpGameBubbleMathValid(incumbent_loss) ||
+        blend_loss <= 0.0 || incumbent_loss <= 0.0 ||
+        blend_samples < 32u || incumbent_samples < 32u ||
+        shadow_better_packets < 16u)
+        return 0;
+    /* Independent, stricter aggregate gate: at least 80% paired wins and
+     * at least 5% lower cumulative MAE. This does not relax the normal latch. */
+    if (shadow_better_packets / 4u < shadow_worse_packets)
+        return 0;
+    return blend_loss <= incumbent_loss * 0.95;
+}
+
 static __inline double WdnpGameBubbleL3SelectPrediction(
     const double candidate[WDNP_GB_L3_EXPERT_COUNT],
     const double error[WDNP_GB_L3_EXPERT_COUNT],
@@ -791,6 +809,16 @@ static __inline double WdnpGameBubbleL3SelectPrediction(
     latch = WdnpGameBubbleL3UpdateIncumbentLatch(blend_loss,incumbent_loss,
         blend_samples,incumbent_samples,*using_incumbent,
         better_streak,worse_streak,shadow_better_packets,shadow_worse_packets);
+    /* Volatile burst/transition contexts remain on the incumbent until
+     * separately validated. Stable/noisy contexts may promote only through
+     * the stricter aggregate best-expert evidence gate. */
+    if (regime == 1u || regime == 2u)
+        latch = 1;
+    else if (allow_best_expert_override &&
+        WdnpGameBubbleL3ShouldPromoteBestExpert(blend_loss,incumbent_loss,
+            blend_samples,incumbent_samples,
+            shadow_better_packets,shadow_worse_packets))
+        latch = 0;
     *using_incumbent = latch;
     return latch ? incumbent : blend;
 }
