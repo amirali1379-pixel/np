@@ -76,6 +76,8 @@ typedef struct {
     uint64_t shadow_better_packets, shadow_worse_packets, shadow_tie_packets;
     uint64_t override_correct, override_wrong, latch_promotions, latch_demotions;
     int using_incumbent;
+    double expert_mae[EXPERTS];
+    uint32_t expert_samples[EXPERTS];
 } METRICS;
 
 static int iequals(const char *a,const char *b)
@@ -583,6 +585,10 @@ static METRICS run_intervals(const char *name, const uint64_t *intervals,
     m.override_wrong=s.override_wrong;m.latch_promotions=s.latch_promotions;
     m.latch_demotions=s.latch_demotions;
     m.using_incumbent=s.using_incumbent;
+    for(i=0u;i<EXPERTS;i++) {
+        m.expert_mae[i]=s.expert_n[i]?s.expert_error[i]:0.0;
+        m.expert_samples[i]=s.expert_n[i];
+    }
     m.incumbent_mae=s.incumbent_mae_samples?
         s.incumbent_mae_sum/(double)s.incumbent_mae_samples:0.0;
     m.shadow_mae=s.shadow_mae_samples?
@@ -795,6 +801,15 @@ static int run_quality_assertions(const char *config_path)
            (unsigned long long)noisy_l3.shadow_worse_packets,
            (unsigned long long)noisy_l3.shadow_tie_packets,
            noisy_l3.max_better_streak, noisy_l3.max_worse_streak);
+    printf("QUALITY noisy expert_EWMA_MAE(samples) Holt=%.2f(%u) Fast=%.2f(%u) "
+           "Long=%.2f(%u) PLL=%.2f(%u) AR2=%.2f(%u) Lag=%.2f(%u) Incumbent=%.2f(%u)\\n",
+           noisy_l3.expert_mae[0],noisy_l3.expert_samples[0],
+           noisy_l3.expert_mae[1],noisy_l3.expert_samples[1],
+           noisy_l3.expert_mae[2],noisy_l3.expert_samples[2],
+           noisy_l3.expert_mae[3],noisy_l3.expert_samples[3],
+           noisy_l3.expert_mae[4],noisy_l3.expert_samples[4],
+           noisy_l3.expert_mae[5],noisy_l3.expert_samples[5],
+           noisy_l3.expert_mae[6],noisy_l3.expert_samples[6]);
 
     if (stable_l3.coverage < 90.0 || stable_l3.no_deadline > 10.0) {
         fprintf(stderr,
