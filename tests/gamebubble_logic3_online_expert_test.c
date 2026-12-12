@@ -172,7 +172,7 @@ static void test_noisy_best_expert_override_requires_clear_gap(void)
     e[0]=0.0; /* two exact experts have no evidence-based separation */
     assert(WdnpGameBubbleL3BestExpertOverride(c,e,n,&re[0][0],&rn[0][0],
         3u,100u,3000u,&selected)==0);
-    e[0]=100.0;e[1]=120.0; /* less than a 25% loss gap */
+    e[0]=100.0;e[5]=100.0;e[1]=120.0; /* less than a 25% loss gap */
     assert(WdnpGameBubbleL3BestExpertOverride(c,e,n,&re[0][0],&rn[0][0],
         3u,100u,3000u,&selected)==0);
     e[1]=300.0;
