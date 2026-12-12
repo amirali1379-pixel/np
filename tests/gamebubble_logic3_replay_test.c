@@ -45,7 +45,7 @@ typedef struct {
     uint32_t TxConfidencePct;
     double last_forecast_interval, incumbent_mae_sum;
     uint32_t incumbent_mae_samples;
-    uint64_t fallback_packets;
+    uint64_t fallback_packets, blend_published_packets;
     uint32_t last_confidence;
     uint8_t regime;
     uint32_t regime_streak, burst_count, shift_up, shift_down;
@@ -54,7 +54,7 @@ typedef struct {
 typedef struct {
     const char *name;
     double mae, coverage, no_deadline, early_miss, late_miss;
-    uint64_t packets, fallback_count;
+    uint64_t packets, fallback_count, blend_published_count;
     double final_loss, incumbent_loss, incumbent_mae;
     uint32_t final_samples, incumbent_samples;
 } METRICS;
@@ -78,36 +78,88 @@ static char *trim(char *s)
     return s;
 }
 
+#if defined(_WIN32)
+#include <direct.h>
+#define GB_GETCWD _getcwd
+#define GB_PATH_SEP '\\\\'
+#else
+#include <unistd.h>
+#define GB_GETCWD getcwd
+#define GB_PATH_SEP '/'
+#endif
+
+static void resolved_path(const char *path, char *out, size_t out_size)
+{
+    if (!path || !*path) path = ".";
+#if defined(_WIN32)
+    if (_fullpath(out, path, out_size) == NULL) {
+        fprintf(stderr, "cannot resolve config path '%s'\\n", path);
+        exit(2);
+    }
+#else
+    if (path[0] == '/') {
+        if (strlen(path) >= out_size) exit(2);
+        strcpy(out, path);
+    } else {
+        char cwd[4096];
+        if (!GB_GETCWD(cwd, sizeof(cwd))) {
+            fprintf(stderr, "cannot resolve config path '%s'\\n", path);
+            exit(2);
+        }
+        if (snprintf(out, out_size, "%s%c%s", cwd, GB_PATH_SEP, path) >= (int)out_size)
+            exit(2);
+    }
+#endif
+}
+
 static uint32_t ini_value(const char *path, const char *key, uint32_t fallback)
 {
     FILE *fp=fopen(path,"r");
-    char line[1024];
-    int in_gamebubble=0;
-    if(!fp) return fallback;
+    char line[1024], absolute[4096];
+    int in_gamebubble=0, saw_section=0;
+    resolved_path(path, absolute, sizeof(absolute));
+    if(!fp) {
+        fprintf(stderr,"FATAL: cannot open INI '%s' while reading key '%s'\\n",absolute,key);
+        exit(2);
+    }
     while(fgets(line,sizeof(line),fp)) {
-        char *p=trim(line), *eq, *end;
+        char *p=trim(line), *eq, *end, *value_text;
         unsigned long value;
         if(*p==';' || *p=='#' || !*p) continue;
         if(*p=='[') {
-            in_gamebubble=(strncmp(p,"[GameBubble]",12)==0);
+            in_gamebubble=(iequals(p,"[GameBubble]")!=0);
+            if(in_gamebubble) saw_section=1;
             continue;
         }
         if(!in_gamebubble || !(eq=strchr(p,'='))) continue;
         *eq=0;
         if(strcmp(trim(p),key)!=0) continue;
-        value=strtoul(trim(eq+1),&end,10);
-        if(end==trim(eq+1)) break;
+        value_text=trim(eq+1);
+        value=strtoul(value_text,&end,10);
+        if(end==value_text || *trim(end)!=0 || value>0xFFFFFFFFul) {
+            fclose(fp);
+            fprintf(stderr,"FATAL: invalid value in INI '%s' for key '%s'\\n",absolute,key);
+            exit(2);
+        }
         fclose(fp);
-        return value>0xFFFFFFFFul?fallback:(uint32_t)value;
+        return (uint32_t)value;
     }
     fclose(fp);
-    return fallback;
+    if(!saw_section)
+        fprintf(stderr,"FATAL: [GameBubble] section missing in INI '%s' while reading key '%s'\\n",absolute,key);
+    else
+        fprintf(stderr,"FATAL: key '%s' missing in INI '%s'\\n",key,absolute);
+    (void)fallback;
+    exit(2);
 }
 
 static void load_config(const char *path, int outbound, CONFIG *c)
 {
     char key[96];
     const char *prefix=outbound?"Outbound":"Inbound";
+    char absolute[4096];
+    resolved_path(path, absolute, sizeof(absolute));
+    printf("  INI %s: all required values source=FILE\\n", absolute);
 #define GET(suffix,def) (snprintf(key,sizeof(key),"%s%s",prefix,suffix),ini_value(path,key,(def)))
     memset(c,0,sizeof(*c));
     c->alpha=(double)GET("PredictionAlphaPermille",200u)/1000.0;
@@ -364,7 +416,10 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
         s->pending[0]=holt;s->pending[1]=fast;s->pending[6]=incumbent;
     }
     s->pending_incumbent=incumbent;
-    if(selector==3 && s->using_incumbent)s->fallback_packets++;
+    if(selector==3) {
+        if(s->using_incumbent)s->fallback_packets++;
+        else if(fabs(published-incumbent)>0.000001)s->blend_published_packets++;
+    }
     confidence=WdnpGameBubbleConfidence(s->level,s->variance,
         s->prediction_error,s->prediction_errors,c->confidence_error_min);
     if(c->calibration_enabled)
@@ -424,6 +479,7 @@ static METRICS run_intervals(const char *name, const uint64_t *intervals,
     }
     m.mae=mae_n?mae_sum/(double)mae_n:0.0;
     m.fallback_count=s.fallback_packets;
+    m.blend_published_count=s.blend_published_packets;
     m.final_loss=s.final_loss;m.incumbent_loss=s.incumbent_loss;
     m.final_samples=s.final_n;m.incumbent_samples=s.incumbent_n;
     m.incumbent_mae=s.incumbent_mae_samples?
@@ -550,7 +606,7 @@ static void print_pair(const char *trace,METRICS a,METRICS b)
            "incumbent_packets=%llu loss=%.2f/%.2f samples=%u/%u incumbent_MAE=%.2f\n",
         trace,a.mae,b.mae,a.coverage,b.coverage,a.no_deadline,b.no_deadline,
         a.early_miss,a.late_miss,b.early_miss,b.late_miss,
-        (unsigned long long)b.fallback_count,b.final_loss,b.incumbent_loss,
+        (unsigned long long)b.fallback_count,(unsigned long long)b.blend_published_count,b.final_loss,b.incumbent_loss,
         b.final_samples,b.incumbent_samples,b.incumbent_mae);
     fflush(stdout);
     assert(b.coverage+0.5>=a.coverage);
