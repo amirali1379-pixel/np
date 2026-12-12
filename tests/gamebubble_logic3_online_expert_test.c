@@ -190,7 +190,7 @@ static void test_zero_mae_expert_participates_in_blend(void)
     uint32_t rn[28]={0};
     double re[28]={0},next[7]={0};
     double result=WdnpGameBubbleL3Blend(c,e,n,re,rn,0u,100u,3000u,next,1500.0);
-    assert(result>999.0 && result<1010.0);
+    assert(result>1140.0 && result<1160.0); /* 70% cap still favors the zero-MAE expert */
 }
 
 static void test_l3_latch_uses_cumulative_absolute_error(void)
