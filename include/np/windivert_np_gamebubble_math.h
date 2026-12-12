@@ -932,7 +932,10 @@ static __inline int WdnpGameBubbleL3BestExpertOverride(
             } else e = local_e;
             evidence = local_n >= 16u ? local_n : samples[i];
         }
-        if (evidence < 16u || !WdnpGameBubbleMathValid(e) || e < 0.0)
+        /* Regime 0 can start using an expert after 8 observations; the
+         * separate regime promotion gate still requires 32 paired samples. */
+        if (evidence < (regime==0u ? 8u : 16u) ||
+            !WdnpGameBubbleMathValid(e) || e < 0.0)
             continue;
         /* The cyclic expert is useful for repeated cadence, but must not
          * override the incumbent when its regime-local loss is worse. */
