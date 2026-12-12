@@ -60,6 +60,23 @@ static void test_incumbent_fallback_stays_when_blend_remains_worse(void)
     }
 }
 
+static void test_logic3_starts_on_incumbent_until_blend_proves_better(void)
+{
+    int using_incumbent = 1;
+    uint32_t i;
+    for(i=1u;i<16u;i++) {
+        using_incumbent = WdnpGameBubbleL3UpdateIncumbentLatch(
+            80.0,100.0,i,i,using_incumbent);
+        assert(using_incumbent == 1);
+    }
+    using_incumbent = WdnpGameBubbleL3UpdateIncumbentLatch(
+        80.0,100.0,16u,16u,using_incumbent);
+    assert(using_incumbent == 0);
+    using_incumbent = WdnpGameBubbleL3UpdateIncumbentLatch(
+        110.0,100.0,17u,17u,using_incumbent);
+    assert(using_incumbent == 1);
+}
+
 static void test_online_loss_changes_expert_weight(void)
 {
     double c[7]={1000,2000,0,0,0,0,1500};
@@ -261,6 +278,7 @@ int main(void)
     test_incumbent_safety_gate();
     test_incumbent_fallback_latch_recovers_from_shadow_scoring();
     test_incumbent_fallback_stays_when_blend_remains_worse();
+    test_logic3_starts_on_incumbent_until_blend_proves_better();
     test_online_loss_changes_expert_weight();
     test_normalized_expert_weight_cap();
     test_context_switches_expert_preference();
