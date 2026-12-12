@@ -147,6 +147,8 @@ typedef struct {
     UINT32        TxL3WorseStreak, RxL3WorseStreak;
     UINT64        TxL3ShadowBetterPackets, RxL3ShadowBetterPackets;
     UINT64        TxL3ShadowWorsePackets, RxL3ShadowWorsePackets;
+    UINT64        TxL3RegimeShadowBetterPackets[4], RxL3RegimeShadowBetterPackets[4];
+    UINT64        TxL3RegimeShadowWorsePackets[4], RxL3RegimeShadowWorsePackets[4];
     double        TxL3FinalEarlyMissRateEwma, RxL3FinalEarlyMissRateEwma;
     double        TxL3FinalLateMissRateEwma, RxL3FinalLateMissRateEwma;
     UINT32        TxL3FinalMissSamples, RxL3FinalMissSamples;
