@@ -2942,6 +2942,13 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
          * the recurrence expert from learning whether its gap forecast was right. */
         if (model_logic == 3u) npgb_l3_score(f, TRUE, delta, dc);
         else npgb_l3_discard_pending(f, TRUE, delta, dc, FALSE);
+        /* A newly entered transition regime gets a short high-gain recovery
+         * window; Logic 0/1/2 and established regimes retain configured alpha. */
+        if (model_logic == 3u && f->TxL3Regime == 2u && f->TxL3RegimeAge <= 8u) {
+            if (alpha < 0.95) alpha = 0.95;
+            if (beta < 0.35) beta = 0.35;
+            if (beta > alpha) beta = alpha;
+        }
         if (model_logic == 3u && idle_gap)
             npgb_ar2_reset(f, TRUE);
         else
@@ -3452,6 +3459,12 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
         /* Inbound idle gaps are scored against the pending prediction too. */
         if (model_logic == 3u) npgb_l3_score(f, FALSE, delta, dc);
         else npgb_l3_discard_pending(f, FALSE, delta, dc, FALSE);
+        /* Mirror the OUT transition warm-gain window for inbound UDP. */
+        if (model_logic == 3u && f->RxL3Regime == 2u && f->RxL3RegimeAge <= 8u) {
+            if (alpha < 0.95) alpha = 0.95;
+            if (beta < 0.35) beta = 0.35;
+            if (beta > alpha) beta = alpha;
+        }
         if (model_logic == 3u && idle_gap)
             npgb_ar2_reset(f, FALSE);
         else
