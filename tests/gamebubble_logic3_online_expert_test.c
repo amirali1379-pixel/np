@@ -436,8 +436,8 @@ static void test_l3_residual_autocorrelation_correction(void)
         base,200.0,-40000.0,40000.0,64u,100u,2000u)<base);
     /* Sparse evidence must not move the forecast. */
     assert(WdnpGameBubbleL3ResidualCorrection(
-        base,200.0,40000.0,40000.0,40000.0,11u,100u,2000u)==base);
-    /* The correction is bounded to 25% and then interval-clamped. */
+        base,200.0,40000.0,40000.0,11u,100u,2000u)==base);
+    /* The correction is bounded to 10% and then interval-clamped. */
     assert(WdnpGameBubbleL3ResidualCorrection(
         base,5000.0,40000.0,40000.0,100u,100u,2000u)==1100.0);
     assert(WdnpGameBubbleL3ResidualCorrection(
