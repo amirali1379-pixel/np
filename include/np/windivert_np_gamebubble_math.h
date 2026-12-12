@@ -4,6 +4,104 @@
 #include <stdint.h>
 #include <math.h>
 
+/* L3-only modular-cadence expert. It learns a repeated positive step and
+ * the corresponding negative wrap step from online first differences. Large
+ * regime-boundary jumps are ignored; the predictor is enabled only when both
+ * modes are stable, so ordinary noisy traffic falls back to the other experts. */
+typedef struct _WDNP_GB_L3_CYCLE_STATE {
+    double last_value;
+    double minimum_value;
+    double positive_mean;
+    double negative_mean;
+    double positive_m2;
+    double negative_m2;
+    uint32_t observations;
+    uint32_t positive_samples;
+    uint32_t negative_samples;
+} WDNP_GB_L3_CYCLE_STATE;
+
+static __inline void WdnpGameBubbleL3CycleReset(WDNP_GB_L3_CYCLE_STATE *s)
+{
+    if (s) {
+        s->last_value=0.0; s->minimum_value=0.0;
+        s->positive_mean=0.0; s->negative_mean=0.0;
+        s->positive_m2=0.0; s->negative_m2=0.0;
+        s->observations=0u; s->positive_samples=0u; s->negative_samples=0u;
+    }
+}
+
+static __inline void WdnpGameBubbleL3CycleObserve(
+    WDNP_GB_L3_CYCLE_STATE *s, double actual,
+    uint32_t min_us, uint32_t max_us)
+{
+    double delta, limit, mean, *m2;
+    uint32_t *n;
+    if (!s || !isfinite(actual) || actual < (double)min_us ||
+        actual > (double)max_us || actual <= 0.0) return;
+    if (s->last_value > 0.0) {
+        delta=actual-s->last_value;
+        limit=s->positive_mean>0.0?s->positive_mean*4.0:actual*0.25;
+        if (limit<1000.0) limit=1000.0;
+        if (delta>0.0 && delta<=limit) {
+            n=&s->positive_samples; mean=s->positive_mean; m2=&s->positive_m2;
+        } else if (delta<0.0 && -delta<=limit &&
+                   s->positive_samples>=2u) {
+            n=&s->negative_samples; mean=s->negative_mean; m2=&s->negative_m2;
+        } else {
+            s->last_value=actual;
+            if (s->minimum_value<=0.0 || actual<s->minimum_value)
+                s->minimum_value=actual;
+            if (s->observations<0xFFFFFFFFu)s->observations++;
+            return;
+        }
+        if (*n<0xFFFFFFFFu) {
+            double next_mean=mean+(delta-mean)/(double)(*n+1u);
+            *m2+=(delta-mean)*(delta-next_mean);
+            if (n==&s->positive_samples) s->positive_mean=next_mean;
+            else s->negative_mean=next_mean;
+            (*n)++;
+        }
+    }
+    s->last_value=actual;
+    if (s->minimum_value<=0.0 || actual<s->minimum_value)
+        s->minimum_value=actual;
+    if (s->observations<0xFFFFFFFFu)s->observations++;
+}
+
+static __inline double WdnpGameBubbleL3CyclePredict(
+    const WDNP_GB_L3_CYCLE_STATE *s, uint32_t min_us, uint32_t max_us)
+{
+    double positive_sd, negative_sd, range, boundary, prediction;
+    double positive_tol, negative_tol;
+    if (!s || s->observations<16u || s->positive_samples<8u ||
+        s->negative_samples<3u || s->positive_mean<=0.0 ||
+        s->negative_mean>=0.0 || s->minimum_value<=0.0)
+        return 0.0;
+    positive_sd=s->positive_samples>1u?
+        sqrt(s->positive_m2/(double)(s->positive_samples-1u)):1.0e300;
+    negative_sd=s->negative_samples>1u?
+        sqrt(s->negative_m2/(double)(s->negative_samples-1u)):1.0e300;
+    positive_tol=s->positive_mean*0.02;
+    negative_tol=-s->negative_mean*0.02;
+    if (positive_tol<2.0)positive_tol=2.0;
+    if (negative_tol<2.0)negative_tol=2.0;
+    if (!isfinite(positive_sd) || !isfinite(negative_sd) ||
+        positive_sd>positive_tol || negative_sd>negative_tol)
+        return 0.0;
+    range=s->positive_mean-s->negative_mean;
+    if (!isfinite(range) || range<=s->positive_mean*1.20 ||
+        range>(double)max_us-(double)min_us)
+        return 0.0;
+    boundary=s->minimum_value+range;
+    prediction=s->last_value+s->positive_mean;
+    if (prediction>=boundary) prediction-=range;
+    if (!isfinite(prediction) || prediction<(double)min_us ||
+        prediction>(double)max_us)
+        return 0.0;
+    return prediction;
+}
+
+
 /* A fixed idle threshold must not reset a flow whose own forecast says
  * that the observed packet arrived on time. Treat a gap as idle only when it
  * exceeds the configured grace period AND is later than the previous forecast
