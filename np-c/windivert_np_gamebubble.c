@@ -765,11 +765,15 @@ static double npgb_l3_cycle_predict(const WDNP_GB_FLOW *f, BOOL outbound,
     if(!f || regime>=4u)return 0.0;
     cycle=outbound?f->TxL3Cycle:f->RxL3Cycle;
     {
+        const WDNP_GB_L3_CYCLE_STATE *global=
+            outbound?&f->TxL3CycleGlobal:&f->RxL3CycleGlobal;
         double local=WdnpGameBubbleL3CyclePredict(&cycle[regime],min_us,max_us);
-        if(local>0.0)return local;
+        double pooled=WdnpGameBubbleL3CyclePredict(global,min_us,max_us);
+        if(local<=0.0)return pooled;
+        if(pooled>0.0 && global->observations>cycle[regime].observations)
+            return pooled;
+        return local;
     }
-    return WdnpGameBubbleL3CyclePredict(
-        outbound?&f->TxL3CycleGlobal:&f->RxL3CycleGlobal,min_us,max_us);
 }
 
 static double npgb_l3_predict(WDNP_GAMEBUBBLE *gb, WDNP_GB_FLOW *f,
