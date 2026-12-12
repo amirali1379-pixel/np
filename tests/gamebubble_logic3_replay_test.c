@@ -91,7 +91,6 @@ typedef struct {
     double paired_d_mean[4], paired_d_m2[4];
     uint32_t paired_d_n[4];
     uint64_t best_expert_choice[4][EXPERTS];
-    uint64_t long_gap_warm_start_count;
 } STATE;
 
 typedef struct {
@@ -119,7 +118,6 @@ typedef struct {
     uint32_t paired_d_n[4];
     uint64_t best_expert_choice[4][EXPERTS];
     uint64_t long_gap_warm_start_count;
-    double regime_mean[4]; uint32_t regime_mean_n[4], regime_age;
     double regime_expert_mae[4][EXPERTS];
     uint32_t regime_expert_samples[4][EXPERTS];
 } METRICS;
@@ -803,15 +801,7 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
         int was_using_incumbent=s->regime_using_incumbent[active_regime];
         s->using_incumbent=was_using_incumbent;
         replay_count_promotion_gate(s,c,active_regime,was_using_incumbent);
-        candidates[0]=holt;
-        if(s->regime==0u && s->regime_age<=8u &&
-           s->regime_mean_n[0]>=8u && s->regime_mean_n[2]>0u &&
-           s->regime_mean[0]>0.0 && s->regime_mean[2]>s->regime_mean[0]*4.0 &&
-           delta>=(uint64_t)c->min_interval && delta<=(uint64_t)c->max_interval) {
-            candidates[0]=(double)delta;
-            s->long_gap_warm_start_count++;
-        }
-        candidates[1]=fast;
+        candidates[0]=holt;candidates[1]=fast;
         for(i=2;i<6;i++)candidates[i]=0.0;
         if(c->l3_long_enabled && s->regime==3u)candidates[2]=s->long_level;
         candidates[4]=replay_ar2_expert(s,c);
@@ -989,8 +979,6 @@ static METRICS run_intervals(const char *name, const uint64_t *intervals,
     m.latch_demotions=s.latch_demotions;
     m.using_incumbent=s.using_incumbent;
     m.best_override_count=s.best_override_count;m.cycle_best_override_count=s.cycle_best_override_count;
-    m.long_gap_warm_start_count=s.long_gap_warm_start_count;
-    m.regime_age=s.regime_age;
     memcpy(m.gate_checks,s.gate_checks,sizeof(m.gate_checks));
     memcpy(m.gate_pass,s.gate_pass,sizeof(m.gate_pass));
     memcpy(m.gate_was_incumbent,s.gate_was_incumbent,sizeof(m.gate_was_incumbent));
@@ -998,7 +986,6 @@ static METRICS run_intervals(const char *name, const uint64_t *intervals,
     memcpy(m.gate_reject,s.gate_reject,sizeof(m.gate_reject));
     for(i=0u;i<4u;i++){
         uint32_t e;
-        m.regime_mean[i]=s.regime_mean[i];m.regime_mean_n[i]=s.regime_mean_n[i];
         m.cycle_obs[i]=s.cycle[i].observations;m.cycle_pos[i]=s.cycle[i].positive_samples;m.cycle_neg[i]=s.cycle[i].negative_samples;
         m.cycle_regime_mae[i]=s.regime_n[i][5]?s.regime_error[i][5]:0.0;m.cycle_regime_samples[i]=s.regime_n[i][5];
         for(e=0u;e<EXPERTS;e++) {
@@ -1370,10 +1357,6 @@ static int run_quality_assertions(const char *config_path)
     printf("QUALITY cycle-regime idle=[%.2f(%u),%.2f(%u),%.2f(%u),%.2f(%u)] burst=[%.2f(%u),%.2f(%u),%.2f(%u),%.2f(%u)]\\n",
         idle_l3.cycle_regime_mae[0],idle_l3.cycle_regime_samples[0],idle_l3.cycle_regime_mae[1],idle_l3.cycle_regime_samples[1],idle_l3.cycle_regime_mae[2],idle_l3.cycle_regime_samples[2],idle_l3.cycle_regime_mae[3],idle_l3.cycle_regime_samples[3],
         burst_l3.cycle_regime_mae[0],burst_l3.cycle_regime_samples[0],burst_l3.cycle_regime_mae[1],burst_l3.cycle_regime_samples[1],burst_l3.cycle_regime_mae[2],burst_l3.cycle_regime_samples[2],burst_l3.cycle_regime_mae[3],burst_l3.cycle_regime_samples[3]);
-    printf("QUALITY idle-regime-state age=%u mean0=%.2f(%u) mean2=%.2f(%u) warm=%llu\\n",
-        idle_l3.regime_age,idle_l3.regime_mean[0],idle_l3.regime_mean_n[0],
-        idle_l3.regime_mean[2],idle_l3.regime_mean_n[2],
-        (unsigned long long)idle_l3.long_gap_warm_start_count);
     printf("QUALITY idle-regime0 experts Holt=%.2f(%u)/%llu Fast=%.2f(%u)/%llu Long=%.2f(%u)/%llu PLL=%.2f(%u)/%llu AR2=%.2f(%u)/%llu Cycle=%.2f(%u)/%llu Inc=%.2f(%u)/%llu\\n",
         idle_l3.regime_expert_mae[0][0],idle_l3.regime_expert_samples[0][0],(unsigned long long)idle_l3.best_expert_choice[0][0],
         idle_l3.regime_expert_mae[0][1],idle_l3.regime_expert_samples[0][1],(unsigned long long)idle_l3.best_expert_choice[0][1],
