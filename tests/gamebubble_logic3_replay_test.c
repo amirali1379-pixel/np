@@ -802,6 +802,10 @@ static uint64_t synthetic_interval(const char *name,uint32_t i)
     uint32_t p=i%128u;
     if(strcmp(name,"stable-jitter")==0)
         return (uint64_t)(15625+(int)((i*37u)%301u)-150);
+    if(strcmp(name,"random-jitter")==0) {
+        uint32_t x=i*1664525u+1013904223u;
+        return 13000u+(uint64_t)(x%5001u);
+    }
     if(strcmp(name,"burst-entry-exit")==0) {
         if(p>=32u&&p<64u)return 8500u+(uint64_t)((i*53u)%700u);
         if(p>=64u&&p<96u)return 19000u+(uint64_t)((i*29u)%900u);
@@ -966,7 +970,7 @@ static int run_quality_assertions(const char *config_path)
 {
     CONFIG cfg;
     uint64_t intervals[1024];
-    METRICS stable_l3, noisy_l3, idle_l3, burst_l3;
+    METRICS stable_l3, noisy_l3, idle_l3, burst_l3, random_l1, random_l3;
     uint32_t i;
     int failed = 0;
 
@@ -988,6 +992,13 @@ static int run_quality_assertions(const char *config_path)
     for (i = 0u; i < 1024u; ++i)
         intervals[i] = synthetic_interval("burst-entry-exit", i);
     burst_l3 = run_intervals("burst-entry-exit", intervals, 1024u, 3, &cfg);
+    for (i = 0u; i < 1024u; ++i)
+        intervals[i] = synthetic_interval("random-jitter", i);
+    random_l1 = run_intervals("random-jitter", intervals, 1024u, 1, &cfg);
+    random_l3 = run_intervals("random-jitter", intervals, 1024u, 3, &cfg);
+    printf("QUALITY random-jitter L1_MAE=%.2f L3_MAE=%.2f L1_cov=%.2f%% L3_cov=%.2f%% L1_early=%.2f%% L3_early=%.2f%% cycle_MAE=%.2f(%u)\\n",
+        random_l1.mae,random_l3.mae,random_l1.coverage,random_l3.coverage,
+        random_l1.early_miss,random_l3.early_miss,random_l3.expert_mae[5],random_l3.expert_samples[5]);
     printf("QUALITY idle-best-override total=%llu cycle=%llu\\n",
         (unsigned long long)idle_l3.best_override_count,(unsigned long long)idle_l3.cycle_best_override_count);
     printf("QUALITY idle-experts Holt=%.2f(%u) Fast=%.2f(%u) Long=%.2f(%u) PLL=%.2f(%u) AR2=%.2f(%u) Cycle=%.2f(%u) Inc=%.2f(%u) best_override=%u\\n",
@@ -1043,6 +1054,13 @@ static int run_quality_assertions(const char *config_path)
                 noisy_l3.shadow_mae, noisy_l3.incumbent_mae);
         failed = 1;
     }
+    if (random_l3.mae > random_l1.mae * 1.02 ||
+        random_l3.coverage + 2.0 < random_l1.coverage ||
+        random_l3.early_miss > random_l1.early_miss + 0.2 ||
+        random_l3.late_miss > random_l1.late_miss + 0.2) {
+        fprintf(stderr,"QUALITY ASSERTION FAILED: random-jitter regressed L1 MAE/coverage/deadline safety\\n");
+        failed=1;
+    }
     if (!failed)
         printf("QUALITY ASSERTIONS PASS: %s\\n", config_path);
     return failed ? 1 : 0;
@@ -1050,7 +1068,7 @@ static int run_quality_assertions(const char *config_path)
 
 static int run_config(const char *config_path,const char *csv_path, int csv_is_synthetic)
 {
-    const char *names[]={"noisy","idle-to-burst","burst-entry-exit","stable-jitter"};
+    const char *names[]={"noisy","idle-to-burst","burst-entry-exit","stable-jitter","random-jitter"};
     uint32_t i,j;
     uint64_t *tx=(uint64_t*)calloc(MAX_TRACE,sizeof(uint64_t));
     uint64_t *rx=(uint64_t*)calloc(MAX_TRACE,sizeof(uint64_t));
@@ -1079,7 +1097,7 @@ static int run_config(const char *config_path,const char *csv_path, int csv_is_s
                              (csv_is_synthetic?"synthetic-input-OUT":"user-csv-OUT"),a,b);
             }
         } else {
-            for(i=0;i<4;i++) {
+            for(i=0;i<5;i++) {
                 uint64_t intervals[1024];
                 for(uint32_t k=0;k<1024;k++)intervals[k]=synthetic_interval(names[i],k);
                 {
