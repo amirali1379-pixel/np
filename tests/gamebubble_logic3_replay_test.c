@@ -665,6 +665,8 @@ static METRICS run_timestamps(const char *name,const uint64_t *timestamps,
     return m;
 }
 
+static int safety_failed;
+
 static void print_pair(const char *trace,METRICS a,METRICS b)
 {
     printf("%-20s L1_MAE=%9.2f L3_MAE=%9.2f L1_cov=%6.2f%% L3_cov=%6.2f%% "
@@ -698,10 +700,16 @@ static void print_pair(const char *trace,METRICS a,METRICS b)
         (unsigned long long)b.no_deadline_reason[NO_DL_IDLE_RESET],
         (unsigned long long)b.no_deadline_reason[NO_DL_OTHER]);
     fflush(stdout);
-    assert(b.coverage+0.5>=a.coverage);
-    assert(b.early_miss<=a.early_miss+0.2);
-    assert(b.late_miss<=a.late_miss+0.2);
-    assert(b.mae<=1.02*a.mae || (a.mae==0.0 && b.mae==0.0));
+    if (b.coverage + 0.5 < a.coverage ||
+        b.early_miss > a.early_miss + 0.2 ||
+        b.late_miss > a.late_miss + 0.2 ||
+        !(b.mae <= 1.02 * a.mae || (a.mae == 0.0 && b.mae == 0.0))) {
+        fprintf(stderr,
+            "SAFETY REGRESSION: %s coverage %.2f/%.2f early %.2f/%.2f late %.2f/%.2f MAE %.2f/%.2f (L1/L3)\\n",
+            trace, a.coverage, b.coverage, a.early_miss, b.early_miss,
+            a.late_miss, b.late_miss, a.mae, b.mae);
+        safety_failed = 1;
+    }
 }
 
 static int run_quality_assertions(const char *config_path)
@@ -756,6 +764,7 @@ static int run_config(const char *config_path,const char *csv_path, int csv_is_s
     uint64_t *tx=(uint64_t*)calloc(MAX_TRACE,sizeof(uint64_t));
     uint64_t *rx=(uint64_t*)calloc(MAX_TRACE,sizeof(uint64_t));
     uint32_t ntx=0u,nrx=0u;
+    safety_failed = 0;
     if(!tx||!rx){free(tx);free(rx);return 2;}
     if(csv_path && !load_csv(csv_path,tx,&ntx,rx,&nrx)) {
         fprintf(stderr,"Invalid CSV. Expected timestamp_us,direction with direction tx/rx or outbound/inbound.\n");
@@ -791,6 +800,11 @@ static int run_config(const char *config_path,const char *csv_path, int csv_is_s
         }
     }
     free(tx);free(rx);
+    if (safety_failed) {
+        fprintf(stderr, "LOGIC 3 SAFETY ASSERTIONS FAILED\\n");
+        return 1;
+    }
+    printf("LOGIC 3 SAFETY ASSERTIONS PASS: all replayed scenarios\\n");
     return 0;
 }
 
