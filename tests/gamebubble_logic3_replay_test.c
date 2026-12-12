@@ -854,7 +854,7 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
            s->regime_corrected_shadow_mae[active_regime]<=
                s->regime_raw_shadow_mae[active_regime]*0.99)
             shadow=shadow_corrected;
-        if(!s->using_incumbent)published=shadow;
+        if(!s->regime_using_incumbent[active_regime])published=shadow;
         if(c->l3_best_override) {
             double best=0.0;
             if(WdnpGameBubbleL3BestExpertOverride(candidates,s->expert_error,
