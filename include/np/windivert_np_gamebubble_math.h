@@ -398,15 +398,36 @@ static __inline int WdnpGameBubbleL3ShouldUseIncumbent(
 static __inline int WdnpGameBubbleL3UpdateIncumbentLatch(
     double blend_loss, double incumbent_loss,
     uint32_t blend_samples, uint32_t incumbent_samples,
-    int using_incumbent)
+    int using_incumbent, uint32_t *better_streak, uint32_t *worse_streak)
 {
+    if (!better_streak || !worse_streak) return using_incumbent;
     if (blend_samples < 16u || incumbent_samples < 16u ||
         blend_loss != blend_loss || incumbent_loss != incumbent_loss ||
-        blend_loss < 0.0 || incumbent_loss <= 0.0)
+        blend_loss < 0.0 || incumbent_loss <= 0.0) {
+        *better_streak = 0u;
+        *worse_streak = 0u;
         return using_incumbent;
-    if (!using_incumbent)
-        return blend_loss >= incumbent_loss * 1.03;
-    return blend_loss > incumbent_loss * 0.97;
+    }
+    if (blend_loss <= incumbent_loss * 0.97) {
+        if (*better_streak < 16u) (*better_streak)++;
+    } else *better_streak = 0u;
+    if (blend_loss >= incumbent_loss * 1.03) {
+        if (*worse_streak < 16u) (*worse_streak)++;
+    } else *worse_streak = 0u;
+    if (using_incumbent) {
+        if (*better_streak >= 16u) {
+            *better_streak = 0u;
+            *worse_streak = 0u;
+            return 0;
+        }
+        return 1;
+    }
+    if (*worse_streak >= 16u) {
+        *better_streak = 0u;
+        *worse_streak = 0u;
+        return 1;
+    }
+    return 0;
 }
 
 static __inline void WdnpGameBubbleL3ClearPending(
@@ -577,7 +598,8 @@ static __inline double WdnpGameBubbleL3SelectPrediction(
     double next[WDNP_GB_L3_EXPERT_COUNT], double incumbent,
     double blend_loss, double incumbent_loss,
     uint32_t blend_samples, uint32_t incumbent_samples,
-    int *using_incumbent, double *shadow_blend)
+    int *using_incumbent, uint32_t *better_streak,
+    uint32_t *worse_streak, double *shadow_blend)
 {
     double blend;
     int latch;
@@ -586,7 +608,8 @@ static __inline double WdnpGameBubbleL3SelectPrediction(
         regime_samples,regime,min_us,max_us,next,incumbent);
     if (shadow_blend) *shadow_blend = blend;
     latch = WdnpGameBubbleL3UpdateIncumbentLatch(blend_loss,incumbent_loss,
-        blend_samples,incumbent_samples,*using_incumbent);
+        blend_samples,incumbent_samples,*using_incumbent,
+        better_streak,worse_streak);
     *using_incumbent = latch;
     return latch ? incumbent : blend;
 }
