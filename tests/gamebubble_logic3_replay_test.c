@@ -614,14 +614,14 @@ static void replay_count_promotion_gate(STATE *s, const CONFIG *c,
         !WdnpGameBubbleMathValid(s->incumbent_late[r]) ||
         s->regime_final_loss[r]<0.0 || s->regime_incumbent_loss[r]<=0.0;
     fail[0]=invalid;
-    fail[1]=s->regime_final_n[r]<8u;
-    fail[2]=s->regime_incumbent_n[r]<8u;
-    fail[3]=s->safety_n[r]<8u;
-    fail[4]=s->regime_shadow_better[r]<4u;
+    fail[1]=s->regime_final_n[r]<(r==2u?8u:32u);
+    fail[2]=s->regime_incumbent_n[r]<(r==2u?8u:32u);
+    fail[3]=s->safety_n[r]<(r==2u?8u:32u);
+    fail[4]=s->regime_shadow_better[r]<(r==2u?4u:16u);
     fail[5]=s->regime_shadow_better[r]<=s->regime_shadow_worse[r];
-    fail[6]=!invalid && s->shadow_early[r]>s->incumbent_early[r]+0.005;
-    fail[7]=!invalid && s->shadow_late[r]>s->incumbent_late[r]+0.005;
-    fail[8]=!invalid && s->regime_final_loss[r]>s->regime_incumbent_loss[r];
+    fail[6]=!invalid && s->shadow_early[r]>s->incumbent_early[r]+(r==2u?0.005:0.002);
+    fail[7]=!invalid && s->shadow_late[r]>s->incumbent_late[r]+(r==2u?0.005:0.002);
+    fail[8]=!invalid && s->regime_final_loss[r]>s->regime_incumbent_loss[r]*(r==2u?1.0:0.95);
     s->gate_checks[r]++;
     if(was_incumbent)s->gate_was_incumbent[r]++;
     else s->gate_was_blend[r]++;
