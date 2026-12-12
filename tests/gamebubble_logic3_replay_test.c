@@ -1045,6 +1045,10 @@ static int run_quality_assertions(const char *config_path)
     for (i = 0u; i < 1024u; ++i)
         intervals[i] = synthetic_interval("stable-jitter", i);
     stable_l3 = run_intervals("stable-jitter", intervals, 1024u, 3, &cfg);
+    if (cfg.ar2_enabled && stable_l3.expert_samples[4] == 0u) {
+        fprintf(stderr, "QUALITY ASSERTION FAILED: enabled production AR2 expert never reached Logic 3 replay\\n");
+        failed = 1;
+    }
 
     for (i = 0u; i < 1024u; ++i)
         intervals[i] = synthetic_interval("noisy", i);
