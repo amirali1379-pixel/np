@@ -537,10 +537,13 @@ static VOID npgb_l3_score(WDNP_GB_FLOW *f, BOOL outbound,
             WdnpGameBubbleL3ScoreMissDirection(final_forecast,(double)actual_us,alpha,
                 &f->RxL3FinalEarlyMissRateEwma,&f->RxL3FinalLateMissRateEwma,
                 &f->RxL3FinalMissSamples);
-        WdnpGameBubbleL3UpdateQuantileOffset(base_forecast,(double)actual_us,
-            outbound?f->TxL3FinalEarlyMissRateEwma:f->RxL3FinalEarlyMissRateEwma,
-            outbound?f->TxL3FinalLateMissRateEwma:f->RxL3FinalLateMissRateEwma,
-            alpha,quantile_offset,quantile_samples);
+        /* Quantile calibration remains deliberately inactive by default.
+         * The corrected helper is covered by stationary-Gaussian tests, but
+         * it is not allowed to move production deadlines until replay proves
+         * a repeatable gain over the unshifted base forecast. */
+        (void)base_forecast;
+        (void)quantile_offset;
+        (void)quantile_samples;
     }
     if(outbound) { f->TxL3LastFinalForecastUs=0.0; f->TxL3LastBaseForecastUs=0.0; }
     else { f->RxL3LastFinalForecastUs=0.0; f->RxL3LastBaseForecastUs=0.0; }
