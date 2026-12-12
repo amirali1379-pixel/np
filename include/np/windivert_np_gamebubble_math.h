@@ -152,7 +152,6 @@ static __inline void WdnpGameBubbleFastStep(
 {
     if (!level || !samples || dt_us == 0u) return;
     if (!WdnpGameBubbleMathValid(alpha) || alpha < 0.0) alpha = 0.0;
-    if (alpha > 1.5) alpha = 1.5;
     if (*samples == 0u || !WdnpGameBubbleMathValid(*level) || *level <= 0.0)
         *level = (double)dt_us;
     else
