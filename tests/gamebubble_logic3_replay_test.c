@@ -971,6 +971,8 @@ static int run_quality_assertions(const char *config_path)
     for (i = 0u; i < 1024u; ++i)
         intervals[i] = synthetic_interval("burst-entry-exit", i);
     burst_l3 = run_intervals("burst-entry-exit", intervals, 1024u, 3, &cfg);
+    printf("QUALITY idle-experts Holt=%.2f(%u) Fast=%.2f(%u) Long=%.2f(%u) PLL=%.2f(%u) AR2=%.2f(%u) Cycle=%.2f(%u) Inc=%.2f(%u) best_override=%u\\n",
+        idle_l3.expert_mae[0],idle_l3.expert_samples[0],idle_l3.expert_mae[1],idle_l3.expert_samples[1],idle_l3.expert_mae[2],idle_l3.expert_samples[2],idle_l3.expert_mae[3],idle_l3.expert_samples[3],idle_l3.expert_mae[4],idle_l3.expert_samples[4],idle_l3.expert_mae[5],idle_l3.expert_samples[5],idle_l3.expert_mae[6],idle_l3.expert_samples[6],cfg.l3_best_override);
     printf("QUALITY cycle-regime idle=[%.2f(%u),%.2f(%u),%.2f(%u),%.2f(%u)] burst=[%.2f(%u),%.2f(%u),%.2f(%u),%.2f(%u)]\\n",
         idle_l3.cycle_regime_mae[0],idle_l3.cycle_regime_samples[0],idle_l3.cycle_regime_mae[1],idle_l3.cycle_regime_samples[1],idle_l3.cycle_regime_mae[2],idle_l3.cycle_regime_samples[2],idle_l3.cycle_regime_mae[3],idle_l3.cycle_regime_samples[3],
         burst_l3.cycle_regime_mae[0],burst_l3.cycle_regime_samples[0],burst_l3.cycle_regime_mae[1],burst_l3.cycle_regime_samples[1],burst_l3.cycle_regime_mae[2],burst_l3.cycle_regime_samples[2],burst_l3.cycle_regime_mae[3],burst_l3.cycle_regime_samples[3]);
