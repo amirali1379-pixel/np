@@ -203,7 +203,7 @@ static void test_zero_mae_expert_participates_in_blend(void)
     double re[28]={0},next[7]={0};
     rn[5]=4u; /* sparse local evidence should shrink toward the trained global prior */
     double result=WdnpGameBubbleL3Blend(c,e,n,re,rn,0u,100u,3000u,next,1500.0);
-    assert(result>1140.0 && result<1160.0); /* 70% cap still favors the zero-MAE expert */
+    assert(result>1010.0 && result<1040.0); /* 95% cap lets the zero-MAE expert dominate */
 }
 
 static void test_l3_latch_uses_cumulative_absolute_error(void)
