@@ -574,10 +574,14 @@ static void score_holt_fast_and_calibration(STATE *s,double interval,
     if(s->pending[1]>0.0)
         WdnpGameBubbleL3ScoreRegimeLoss(s->pending[1],interval,c->error_alpha,
             &s->fast_error,&s->fast_error_n);
-    if(s->last_forecast_interval>0.0)
-        WdnpGameBubbleCalibrationUpdate(s->last_forecast_interval,interval,
+    {
+        double calibration_forecast=s->pending_incumbent>0.0?
+            s->pending_incumbent:s->last_forecast_interval;
+        if(calibration_forecast>0.0)
+        WdnpGameBubbleCalibrationUpdate(calibration_forecast,interval,
             c->calibration_floor,c->calibration_tolerance_pm,
             c->calibration_alpha_pm,&s->ensemble_hit_rate,&s->ensemble_hit_n);
+    }
     if(s->pending[0]>0.0)
         WdnpGameBubbleCalibrationUpdate(s->pending[0],interval,
             c->calibration_floor,c->calibration_tolerance_pm,
