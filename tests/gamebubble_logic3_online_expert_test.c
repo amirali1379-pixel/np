@@ -598,6 +598,7 @@ int main(void)
     test_invalid_candidates_and_bounds();
     test_l3_recurrent_idle_gap_forecast();
     test_l3_modular_cadence_predictor();
+    test_regime_only_experts_can_learn_without_global_warmup();
     test_l3_residual_autocorrelation_correction();
     puts("GameBubble Logic 3 online-expert tests: PASS");
     return 0;
