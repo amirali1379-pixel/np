@@ -934,6 +934,28 @@ static __inline int WdnpGameBubbleL3BestExpertOverride(
         }
         if (evidence < 16u || !WdnpGameBubbleMathValid(e) || e < 0.0)
             continue;
+        /* Do not let an expert with materially worse regime-local error
+         * displace the incumbent merely because other experts are invalid. */
+        {
+            double incumbent_e=error[WDNP_GB_L3_EXPERT_COUNT-1u];
+            uint32_t incumbent_n=samples[WDNP_GB_L3_EXPERT_COUNT-1u];
+            if(regime_error && regime_samples) {
+                uint32_t local_n=regime_samples[regime*WDNP_GB_L3_EXPERT_COUNT+
+                    (WDNP_GB_L3_EXPERT_COUNT-1u)];
+                double local_e=regime_error[regime*WDNP_GB_L3_EXPERT_COUNT+
+                    (WDNP_GB_L3_EXPERT_COUNT-1u)];
+                if(local_n>=3u && WdnpGameBubbleMathValid(local_e) && local_e>=0.0) {
+                    if(incumbent_n>=3u && WdnpGameBubbleMathValid(incumbent_e) && incumbent_e>=0.0) {
+                        double local_weight=(double)local_n/((double)local_n+8.0);
+                        incumbent_e=local_weight*local_e+(1.0-local_weight)*incumbent_e;
+                    } else incumbent_e=local_e;
+                    incumbent_n=local_n;
+                }
+            }
+            if(incumbent_n>=16u && WdnpGameBubbleMathValid(incumbent_e) &&
+               incumbent_e>0.0 && e>incumbent_e*1.05)
+                continue;
+        }
         trained++;
         if (e < best_loss) {
             second_loss = best_loss;
