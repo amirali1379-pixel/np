@@ -508,7 +508,8 @@ static __inline int WdnpGameBubbleL3UpdateIncumbentLatch(
     double shadow_loss, double incumbent_loss,
     uint32_t shadow_samples, uint32_t incumbent_samples,
     int using_incumbent, const uint32_t *better_streak,
-    const uint32_t *worse_streak)
+    const uint32_t *worse_streak, uint64_t shadow_better_packets,
+    uint64_t shadow_worse_packets)
 {
     if (!better_streak || !worse_streak ||
         shadow_samples < 16u || incumbent_samples < 16u ||
@@ -517,6 +518,7 @@ static __inline int WdnpGameBubbleL3UpdateIncumbentLatch(
         return using_incumbent;
     if (using_incumbent)
         return (*better_streak >= 16u &&
+                shadow_better_packets > shadow_worse_packets &&
                 shadow_loss <= incumbent_loss * 0.97) ? 0 : 1;
     return (*worse_streak >= 16u &&
             shadow_loss >= incumbent_loss * 1.03) ? 1 : 0;
@@ -713,7 +715,8 @@ static __inline double WdnpGameBubbleL3SelectPrediction(
     double blend_loss, double incumbent_loss,
     uint32_t blend_samples, uint32_t incumbent_samples,
     int *using_incumbent, const uint32_t *better_streak,
-    const uint32_t *worse_streak, double *shadow_blend)
+    const uint32_t *worse_streak, double *shadow_blend,
+    uint64_t shadow_better_packets, uint64_t shadow_worse_packets)
 {
     double blend;
     int latch;
@@ -723,7 +726,7 @@ static __inline double WdnpGameBubbleL3SelectPrediction(
     if (shadow_blend) *shadow_blend = blend;
     latch = WdnpGameBubbleL3UpdateIncumbentLatch(blend_loss,incumbent_loss,
         blend_samples,incumbent_samples,*using_incumbent,
-        better_streak,worse_streak);
+        better_streak,worse_streak,shadow_better_packets,shadow_worse_packets);
     *using_incumbent = latch;
     return latch ? incumbent : blend;
 }
