@@ -839,15 +839,18 @@ static __inline double WdnpGameBubbleL3ResidualCorrection(
         !WdnpGameBubbleMathValid(previous_residual) ||
         !WdnpGameBubbleMathValid(covariance) ||
         !WdnpGameBubbleMathValid(previous_variance) ||
-        samples < 12u || previous_variance <= 1.0)
+        samples < 32u || previous_variance <= 1.0)
         return base;
     rho = covariance / previous_variance;
     if (!WdnpGameBubbleMathValid(rho)) return base;
     if (rho > 0.75) rho = 0.75;
     if (rho < -0.75) rho = -0.75;
-    confidence = (double)samples / ((double)samples + 12.0);
+    /* A coefficient must clear a conservative 2.5-sigma sampling-noise
+     * threshold before it is treated as predictive rather than coincidence. */
+    if (fabs(rho) <= 2.5 / sqrt((double)samples)) return base;
+    confidence = (double)samples / ((double)samples + 24.0);
     correction = rho * confidence * previous_residual;
-    limit = base * 0.25;
+    limit = base * 0.10;
     if (correction > limit) correction = limit;
     if (correction < -limit) correction = -limit;
     result = base + correction;
