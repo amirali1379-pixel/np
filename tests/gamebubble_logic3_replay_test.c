@@ -159,7 +159,7 @@ static double incumbent_forecast(STATE *s, const CONFIG *c,
 }
 
 static void score_previous(STATE *s, uint64_t actual, double interval,
-                           int selector, const CONFIG *c)
+                           int selector, int idle, const CONFIG *c)
 {
     uint32_t i;
     double ae;
@@ -171,27 +171,29 @@ static void score_previous(STATE *s, uint64_t actual, double interval,
         if(s->prediction_errors<0xFFFFFFFFu)s->prediction_errors++;
     }
     if(s->pending[0]>0.0)
-        WdnpGameBubbleL3ScoreRegimeLoss(s->pending[0],interval,0.15,
+        WdnpGameBubbleL3ScoreRegimeLoss(s->pending[0],interval,c->error_alpha,
             &s->holt_error,&s->holt_error_n);
     if(s->pending[1]>0.0)
-        WdnpGameBubbleL3ScoreRegimeLoss(s->pending[1],interval,0.15,
+        WdnpGameBubbleL3ScoreRegimeLoss(s->pending[1],interval,c->error_alpha,
             &s->fast_error,&s->fast_error_n);
-    if(s->pending_shadow>0.0 && selector==3) {
+    if(s->pending_shadow>0.0 && selector==3 && !idle) {
+        double score_alpha=(s->pending_regime==1u || s->pending_regime==2u)?
+                           0.35:(s->pending_regime==3u?0.25:0.15);
         for(i=0;i<EXPERTS;i++)
             if(s->pending[i]>0.0)
-                WdnpGameBubbleL3ScoreRegimeLoss(s->pending[i],interval,0.15,
+                WdnpGameBubbleL3ScoreRegimeLoss(s->pending[i],interval,score_alpha,
                     &s->expert_error[i],&s->expert_n[i]);
-        WdnpGameBubbleL3ScoreRegimeLoss(s->pending_shadow,interval,0.15,
+        WdnpGameBubbleL3ScoreRegimeLoss(s->pending_shadow,interval,score_alpha,
             &s->final_loss,&s->final_n);
-        WdnpGameBubbleL3ScoreRegimeLoss(s->pending_incumbent,interval,0.15,
+        WdnpGameBubbleL3ScoreRegimeLoss(s->pending_incumbent,interval,score_alpha,
             &s->incumbent_loss,&s->incumbent_n);
-        WdnpGameBubbleL3ScoreRegimeLoss(s->pending[0],interval,0.15,
+        WdnpGameBubbleL3ScoreRegimeLoss(s->pending[0],interval,score_alpha,
             &s->regime_error[s->pending_regime][0],
             &s->regime_n[s->pending_regime][0]);
-        WdnpGameBubbleL3ScoreRegimeLoss(s->pending[1],interval,0.15,
+        WdnpGameBubbleL3ScoreRegimeLoss(s->pending[1],interval,score_alpha,
             &s->regime_error[s->pending_regime][1],
             &s->regime_n[s->pending_regime][1]);
-        WdnpGameBubbleL3ScoreRegimeLoss(s->pending[6],interval,0.15,
+        WdnpGameBubbleL3ScoreRegimeLoss(s->pending[6],interval,score_alpha,
             &s->regime_error[s->pending_regime][6],
             &s->regime_n[s->pending_regime][6]);
     }
@@ -241,7 +243,12 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
             else m->late_miss++;
         }
     }
-    if(!idle)score_previous(s,delta, (double)delta,selector,c);
+    score_previous(s,delta,(double)delta,selector,idle,c);
+    if(idle) {
+        for(i=0;i<EXPERTS;i++)s->pending[i]=0.0;
+        s->pending_shadow=0.0;
+        s->pending_incumbent=0.0;
+    }
     model_delta=idle?WdnpGameBubbleBoundIdleReseedInterval(delta,
         c->min_interval,c->max_interval):delta;
     if(idle)s->regime_streak=0u;
