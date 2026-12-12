@@ -800,7 +800,13 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
         int was_using_incumbent=s->regime_using_incumbent[active_regime];
         s->using_incumbent=was_using_incumbent;
         replay_count_promotion_gate(s,c,active_regime,was_using_incumbent);
-        candidates[0]=holt;candidates[1]=fast;
+        candidates[0]=holt;
+        if(s->regime==0u && s->regime_age<=8u &&
+           s->regime_mean_n[0]>=8u && s->regime_mean_n[2]>0u &&
+           s->regime_mean[0]>0.0 && s->regime_mean[2]>s->regime_mean[0]*4.0 &&
+           delta>=(uint64_t)c->min_interval && delta<=(uint64_t)c->max_interval)
+            candidates[0]=(double)delta;
+        candidates[1]=fast;
         for(i=2;i<6;i++)candidates[i]=0.0;
         if(c->l3_long_enabled && s->regime==3u)candidates[2]=s->long_level;
         candidates[4]=replay_ar2_expert(s,c);
