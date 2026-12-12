@@ -241,10 +241,6 @@ static void load_config(const char *path, int outbound, CONFIG *c)
     c->long_alpha=(double)GET_GLOBAL("LongTimescaleAlphaPermille",25u)/1000.0; printf("%.3f [FILE]\n",c->long_alpha);
      c->ar2_alpha=(double)GET_GLOBAL("Ar2AlphaPermille",100u)/1000.0; printf("%.3f [FILE]\n",c->ar2_alpha);
     c->ar2_enabled=GET_GLOBAL("EnableAr2Prediction",0u); printf("%u [FILE]\n",c->ar2_enabled);
-    c->ar2_min_samples=GET_GLOBAL("Ar2MinSamples",3u); printf("%u [FILE]\n",c->ar2_min_samples);
-    c->ar2_min_error_samples=GET_GLOBAL("Ar2MinErrorSamples",1u); printf("%u [FILE]\n",c->ar2_min_error_samples);
-    c->ar2_min_error_improvement_pm=GET_GLOBAL("Ar2MinErrorImprovementPermille",50u); printf("%u [FILE]\n",c->ar2_min_error_improvement_pm);
-    c->ar2_max_weight_pm=GET_GLOBAL("Ar2MaxWeightPermille",250u); printf("%u [FILE]\n",c->ar2_max_weight_pm);
     c->l3_robust_enabled=GET_GLOBAL("EnableRobustStatistics",0u); printf("%u [FILE]\n",c->l3_robust_enabled);
     c->l3_best_override=GET_GLOBAL("L3EnableBestExpertOverride",0u); printf("%u [FILE]\n",c->l3_best_override);
     c->robust_window=GET_GLOBAL("RobustStatisticsWindowSamples",9u); printf("%u [FILE]\n",c->robust_window);
