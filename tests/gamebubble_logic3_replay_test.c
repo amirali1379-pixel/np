@@ -66,7 +66,8 @@ typedef struct {
     uint32_t regime_streak, burst_count, shift_up, shift_down;
     double regime_mean[4]; uint32_t regime_mean_n[4];
     uint32_t regime_transitions[4][4];
-    uint32_t regime_transitions2[4][4][4]; uint8_t previous_regime;
+    uint32_t regime_transitions2[4][4][4]; uint32_t duration_transitions[4][5][4];
+    uint32_t regime_age; uint8_t previous_regime;
     double residual_previous, residual_covariance, residual_variance;
     uint32_t residual_samples;
 } STATE;
@@ -417,12 +418,15 @@ static void score_previous(STATE *s, double interval,
             uint8_t next=WdnpGameBubbleL3AdvanceRegime(s->regime,candidate,&s->regime_streak);
             double alpha=(next==1u || next==2u)?0.25:0.12;
             if(previous<4u && next<4u) {
-                if(s->regime_transitions[previous][next]<0xFFFFFFFFu)
-                    s->regime_transitions[previous][next]++;
+                uint32_t bucket=(s->regime_age<=1u)?0u:(s->regime_age<=3u)?1u:(s->regime_age<=7u)?2u:(s->regime_age<=15u)?3u:4u;
+                if(s->regime_transitions[previous][next]<0xFFFFFFFFu)s->regime_transitions[previous][next]++;
+                if(s->duration_transitions[previous][bucket][next]<0xFFFFFFFFu)s->duration_transitions[previous][bucket][next]++;
                 if(s->previous_regime<4u && s->regime_transitions2[s->previous_regime][previous][next]<0xFFFFFFFFu)
                     s->regime_transitions2[s->previous_regime][previous][next]++;
             }
             s->previous_regime=previous;
+            if(next==previous) { if(s->regime_age<0xFFFFFFFFu)s->regime_age++; }
+            else s->regime_age=1u;
             if(next<4u) {
                 s->regime_mean[next]=(s->regime_mean_n[next]==0u)?interval:
                     (1.0-alpha)*s->regime_mean[next]+alpha*interval;
@@ -465,36 +469,24 @@ static void score_holt_fast_and_calibration(STATE *s,double interval,
 
 static double replay_markov_predict(const STATE *s,const CONFIG *c)
 {
-    uint32_t counts[4],total=0u,valid_total=0u,j,k,weights[4],tmpw,cumulative=0u;
+    uint32_t counts[4],total=0u,valid_total=0u,j,k,weights[4],tmpw,cumulative=0u,bucket;
     double values[4],tmp,result=0.0;
+    bucket=(s->regime_age<=1u)?0u:(s->regime_age<=3u)?1u:(s->regime_age<=7u)?2u:(s->regime_age<=15u)?3u:4u;
     if(s->regime>=4u)return 0.0;
-    for(j=0u;j<4u;j++) {
-        counts[j]=(s->previous_regime<4u)?s->regime_transitions2[s->previous_regime][s->regime][j]:0u;
-        total+=counts[j];
-    }
-    if(total<4u) {
-        total=0u;
-        for(j=0u;j<4u;j++){counts[j]=s->regime_transitions[s->regime][j];total+=counts[j];}
-    }
+    for(j=0u;j<4u;j++){counts[j]=s->duration_transitions[s->regime][bucket][j];total+=counts[j];}
+    if(total<4u){total=0u;for(j=0u;j<4u;j++){counts[j]=(s->previous_regime<4u)?s->regime_transitions2[s->previous_regime][s->regime][j]:0u;total+=counts[j];}}
+    if(total<4u){total=0u;for(j=0u;j<4u;j++){counts[j]=s->regime_transitions[s->regime][j];total+=counts[j];}}
     if(total<4u)return 0.0;
-    for(j=0u;j<4u;j++) {
+    for(j=0u;j<4u;j++){
         weights[j]=0u;values[j]=0.0;
-        if(counts[j]==0u || s->regime_mean_n[j]<3u || s->regime_mean[j]<=0.0)continue;
+        if(counts[j]==0u||s->regime_mean_n[j]<3u||s->regime_mean[j]<=0.0)continue;
         values[j]=s->regime_mean[j];weights[j]=counts[j];valid_total+=counts[j];
     }
     if(valid_total<4u)return 0.0;
-    for(j=0u;j<4u;j++) {
-        if(weights[j]==0u)continue;
-        for(k=j+1u;k<4u;k++)if(weights[k]!=0u && values[k]<values[j]) {
-            tmp=values[j];values[j]=values[k];values[k]=tmp;
-            tmpw=weights[j];weights[j]=weights[k];weights[k]=tmpw;
-        }
+    for(j=0u;j<4u;j++)if(weights[j])for(k=j+1u;k<4u;k++)if(weights[k]&&values[k]<values[j]){
+        tmp=values[j];values[j]=values[k];values[k]=tmp;tmpw=weights[j];weights[j]=weights[k];weights[k]=tmpw;
     }
-    for(j=0u;j<4u;j++) {
-        if(weights[j]==0u)continue;
-        cumulative+=weights[j];result=values[j];
-        if((uint64_t)cumulative*2u >= (uint64_t)valid_total)break;
-    }
+    for(j=0u;j<4u;j++){if(!weights[j])continue;cumulative+=weights[j];result=values[j];if((uint64_t)cumulative*2u>=(uint64_t)valid_total)break;}
     return result>0.0?clamp_interval(result,c):0.0;
 }
 
