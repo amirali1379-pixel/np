@@ -163,6 +163,11 @@ typedef struct {
     UINT32        TxL3ResidualSamples, RxL3ResidualSamples;
     double        TxL3RegimeMeanUs[4], RxL3RegimeMeanUs[4];
     UINT32        TxL3RegimeMeanSamples[4], RxL3RegimeMeanSamples[4];
+    double        TxL3RegimeShadowEarly[4], RxL3RegimeShadowEarly[4];
+    double        TxL3RegimeShadowLate[4], RxL3RegimeShadowLate[4];
+    double        TxL3RegimeIncumbentEarly[4], RxL3RegimeIncumbentEarly[4];
+    double        TxL3RegimeIncumbentLate[4], RxL3RegimeIncumbentLate[4];
+    UINT32        TxL3RegimeSafetySamples[4], RxL3RegimeSafetySamples[4];
     UINT32        TxL3RegimeTransitions[4][4], RxL3RegimeTransitions[4][4];
     UINT32        TxL3RegimeTransitions2[4][4][4], RxL3RegimeTransitions2[4][4][4];
     UINT32        TxL3DurationTransitions[4][5][4], RxL3DurationTransitions[4][5][4];
