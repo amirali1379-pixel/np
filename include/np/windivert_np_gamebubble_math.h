@@ -671,7 +671,10 @@ static __inline double WdnpGameBubbleL3Blend(
     if (!WdnpGameBubbleMathValid(scale) || scale <= 0.0) return incumbent;
     for (i = 0u; i < WDNP_GB_L3_EXPERT_COUNT; ++i) {
         if (losses[i] >= 1.0e300) continue;
-        weights[i] = 1.0 / (losses[i] + scale);
+        {
+            double reliability = 1.0 / (losses[i] + scale);
+            weights[i] = reliability * reliability;
+        }
         total += weights[i];
     }
     if (!WdnpGameBubbleMathValid(total) || total <= 1.0e-300 ||
