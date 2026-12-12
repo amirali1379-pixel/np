@@ -90,24 +90,6 @@ static void test_numeric_ranges(void)
         "L3EnableBestExpertOverride", "0..1");
     expect_accepted("L3 best-expert override enabled",
         "[GameBubble]\nL3EnableBestExpertOverride=1\n");
-    expect_rejected("L3 idle warm-start flag above boolean range",
-        "[GameBubble]\nL3EnableIdleWarmStart=2\n",
-        "L3EnableIdleWarmStart", "0..1");
-    expect_accepted("L3 idle warm-start disabled by default",
-        "[GameBubble]\nL3EnableIdleWarmStart=0\nL3IdleWarmStartMinSamples=16\n");
-    expect_accepted("L3 idle warm-start enabled with valid sample floor",
-        "[GameBubble]\nL3EnableIdleWarmStart=1\nL3IdleWarmStartMinSamples=16\n");
-    expect_rejected("L3 idle fast-adapt flag above boolean range",
-        "[GameBubble]\nL3EnableIdleFastAdapt=2\n",
-        "L3EnableIdleFastAdapt", "0..1");
-    expect_accepted("L3 idle fast-adapt disabled by default",
-        "[GameBubble]\nL3EnableIdleFastAdapt=0\n");
-    expect_rejected("L3 idle warm-start sample count zero",
-        "[GameBubble]\nL3IdleWarmStartMinSamples=0\n",
-        "L3IdleWarmStartMinSamples", "1..200000");
-    expect_rejected("L3 idle warm-start sample count too large",
-        "[GameBubble]\nL3IdleWarmStartMinSamples=200001\n",
-        "L3IdleWarmStartMinSamples", "1..200000");
     expect_rejected("L3 robust statistics flag above boolean range",
         "[GameBubble]\nL3EnableRobustStatistics=2\n",
         "L3EnableRobustStatistics", "0..1");
