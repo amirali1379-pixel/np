@@ -583,17 +583,19 @@ static int run_config(const char *config_path,const char *csv_path)
 int main(int argc,char **argv)
 {
     const char *config="np_config.ini",*csv=NULL;
-    int i;
+    int i,config_explicit=0;
     for(i=1;i<argc;i++) {
         if(strcmp(argv[i],"--csv")==0 && i+1<argc)csv=argv[++i];
-        else if(strcmp(argv[i],"--config")==0 && i+1<argc)config=argv[++i];
+        else if(strcmp(argv[i],"--config")==0 && i+1<argc) {
+            config=argv[++i];config_explicit=1;
+        }
         else {
             fprintf(stderr,"Usage: %s [--config np_config.ini] [--csv trace.csv]\n",argv[0]);
             return 2;
         }
     }
     if(run_config(config,csv)!=0)return 1;
-    if(!csv && strcmp(config,"np_config.ini")==0)
-        return run_config("np_config_cs2_low_latency.ini",NULL);
+    if(!config_explicit && strcmp(config,"np_config.ini")==0)
+        return run_config("np_config_cs2_low_latency.ini",csv);
     return 0;
 }
