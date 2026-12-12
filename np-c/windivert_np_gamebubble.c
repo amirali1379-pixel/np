@@ -434,7 +434,7 @@ static VOID npgb_l3_reset(WDNP_GB_FLOW *f, BOOL outbound)
         f->TxL3ResidualCovariance=0.0;
         f->TxL3ResidualVariance=0.0;
         f->TxL3ResidualSamples=0u;
-        WdnpZero(f->TxL3Cycle,sizeof(f->TxL3Cycle));
+        { UINT32 r; for(r=0u;r<4u;r++)WdnpGameBubbleL3CycleBreak(&f->TxL3Cycle[r]); }
         WdnpZero(f->TxL3RegimeMeanUs,sizeof(f->TxL3RegimeMeanUs));
         WdnpZero(f->TxL3RegimeMeanSamples,sizeof(f->TxL3RegimeMeanSamples));
         WdnpZero(f->TxL3RegimeShadowEarly,sizeof(f->TxL3RegimeShadowEarly));
@@ -463,7 +463,7 @@ static VOID npgb_l3_reset(WDNP_GB_FLOW *f, BOOL outbound)
         f->RxL3ResidualCovariance=0.0;
         f->RxL3ResidualVariance=0.0;
         f->RxL3ResidualSamples=0u;
-        WdnpZero(f->RxL3Cycle,sizeof(f->RxL3Cycle));
+        { UINT32 r; for(r=0u;r<4u;r++)WdnpGameBubbleL3CycleBreak(&f->RxL3Cycle[r]); }
         WdnpZero(f->RxL3RegimeMeanUs,sizeof(f->RxL3RegimeMeanUs));
         WdnpZero(f->RxL3RegimeMeanSamples,sizeof(f->RxL3RegimeMeanSamples));
         WdnpZero(f->RxL3RegimeShadowEarly,sizeof(f->RxL3RegimeShadowEarly));
@@ -544,7 +544,9 @@ static UINT8 npgb_l3_regime(WDNP_GB_FLOW *f, BOOL outbound,
     {
         WDNP_GB_L3_CYCLE_STATE *cycle=outbound?f->TxL3Cycle:f->RxL3Cycle;
         UINT32 r;
-        if(actual_us>dc->PredictionMaxIntervalUs) {
+        if(actual_us>(UINT64)dc->IdleResetMs*1000ULL) {
+            for(r=0u;r<4u;r++)WdnpGameBubbleL3CycleBreak(&cycle[r]);
+        } else if(actual_us>dc->PredictionMaxIntervalUs) {
             for(r=0u;r<4u;r++)WdnpGameBubbleL3CycleReset(&cycle[r]);
         } else if(old_regime<4u) {
             WdnpGameBubbleL3CycleObserve(&cycle[old_regime],(double)actual_us,
