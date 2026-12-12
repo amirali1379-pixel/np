@@ -38,7 +38,9 @@ typedef struct {
     uint32_t final_n, incumbent_n;
     int using_incumbent;
     uint64_t last_arrival, deadline;
-    double last_forecast;
+    double last_forecast, incumbent_mae_sum;
+    uint32_t incumbent_mae_samples;
+    uint64_t fallback_packets;
     uint32_t last_confidence;
     uint8_t regime;
     uint32_t regime_streak, burst_count, shift_up, shift_down;
@@ -48,7 +50,7 @@ typedef struct {
     const char *name;
     double mae, coverage, no_deadline, early_miss, late_miss;
     uint64_t packets, fallback_count;
-    double final_loss, incumbent_loss;
+    double final_loss, incumbent_loss, incumbent_mae;
     uint32_t final_samples, incumbent_samples;
 } METRICS;
 
@@ -172,6 +174,10 @@ static void score_previous(STATE *s, uint64_t actual, double interval,
 {
     uint32_t i;
     double ae;
+    if(s->pending_incumbent>0.0) {
+        s->incumbent_mae_sum+=fabs(interval-s->pending_incumbent);
+        if(s->incumbent_mae_samples<0xFFFFFFFFu)s->incumbent_mae_samples++;
+    }
     if(s->last_forecast>0.0 && s->samples>=c->prediction_error_min) {
         ae=fabs(interval-s->last_forecast);
         if(s->prediction_errors==0u)s->prediction_error=ae;
@@ -329,6 +335,8 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
     } else {
         s->pending[0]=holt;s->pending[1]=fast;s->pending[6]=incumbent;
     }
+    s->pending_incumbent=incumbent;
+    if(selector==3 && s->using_incumbent)s->fallback_packets++;
     confidence=WdnpGameBubbleConfidence(s->level,s->variance,
         s->prediction_error,s->prediction_errors,c->confidence_error_min);
     if(c->calibration_enabled)
@@ -367,9 +375,11 @@ static METRICS run_intervals(const char *name, const uint64_t *intervals,
         }
     }
     m.mae=mae_n?mae_sum/(double)mae_n:0.0;
-    m.fallback_count=s.using_incumbent?1u:0u;
+    m.fallback_count=s.fallback_packets;
     m.final_loss=s.final_loss;m.incumbent_loss=s.incumbent_loss;
     m.final_samples=s.final_n;m.incumbent_samples=s.incumbent_n;
+    m.incumbent_mae=s.incumbent_mae_samples?
+        s.incumbent_mae_sum/(double)s.incumbent_mae_samples:0.0;
     if(m.packets) {
         m.coverage=100.0*m.coverage/(double)m.packets;
         m.no_deadline=100.0*m.no_deadline/(double)m.packets;
@@ -457,10 +467,11 @@ static void print_pair(const char *trace,METRICS a,METRICS b)
     printf("%-20s L1_MAE=%9.2f L3_MAE=%9.2f L1_cov=%6.2f%% L3_cov=%6.2f%% "
            "L1_no_deadline=%6.2f%% L3_no_deadline=%6.2f%% "
            "L3_early=%6.2f%% L3_late=%6.2f%% fallback=%llu "
-           "loss=%.2f/%.2f samples=%u/%u\\n",
+           "loss=%.2f/%.2f samples=%u/%u incumbent_MAE=%.2f\\n",
         trace,a.mae,b.mae,a.coverage,b.coverage,a.no_deadline,b.no_deadline,
         b.early_miss,b.late_miss,(unsigned long long)b.fallback_count,
-        b.final_loss,b.incumbent_loss,b.final_samples,b.incumbent_samples);
+        b.final_loss,b.incumbent_loss,b.final_samples,b.incumbent_samples,
+        b.incumbent_mae);
     fflush(stdout);
     assert(b.coverage+0.5>=a.coverage);
     assert(b.mae<=1.02*a.mae || a.mae==0.0);
