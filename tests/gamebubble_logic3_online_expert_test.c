@@ -170,6 +170,7 @@ static void test_noisy_best_expert_override_requires_clear_gap(void)
     assert(WdnpGameBubbleL3BestExpertOverride(c,e,n,&re[0][0],&rn[0][0],
         3u,100u,3000u,&selected)==1);
     assert(selected==1000.0); /* zero-MAE expert is a valid winner */
+    rn[3][5]=0u;
     e[0]=0.0; /* two exact experts have no evidence-based separation */
     assert(WdnpGameBubbleL3BestExpertOverride(c,e,n,&re[0][0],&rn[0][0],
         3u,100u,3000u,&selected)==0);
@@ -190,6 +191,7 @@ static void test_zero_mae_expert_participates_in_blend(void)
     uint32_t n[7]={32u,0u,0u,0u,0u,32u,32u};
     uint32_t rn[28]={0};
     double re[28]={0},next[7]={0};
+    rn[5]=4u; /* sparse local evidence should shrink toward the trained global prior */
     double result=WdnpGameBubbleL3Blend(c,e,n,re,rn,0u,100u,3000u,next,1500.0);
     assert(result>1140.0 && result<1160.0); /* 70% cap still favors the zero-MAE expert */
 }
