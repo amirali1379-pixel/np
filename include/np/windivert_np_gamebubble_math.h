@@ -852,7 +852,7 @@ static __inline double WdnpGameBubbleL3Blend(
         if (losses[i] >= 1.0e300) continue;
         {
             double reliability = 1.0 / (losses[i] + scale);
-            weights[i] = reliability * reliability;
+            weights[i] = reliability * reliability * reliability * reliability;
         }
         total += weights[i];
     }
