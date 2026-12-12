@@ -93,7 +93,7 @@ static void resolved_path(const char *path, char *out, size_t out_size)
     if (!path || !*path) path = ".";
 #if defined(_WIN32)
     if (_fullpath(out, path, out_size) == NULL) {
-        fprintf(stderr, "cannot resolve config path '%s'\\n", path);
+        fprintf(stderr, "cannot resolve config path '%s'\n", path);
         exit(2);
     }
 #else
@@ -103,7 +103,7 @@ static void resolved_path(const char *path, char *out, size_t out_size)
     } else {
         char cwd[4096];
         if (!GB_GETCWD(cwd, sizeof(cwd))) {
-            fprintf(stderr, "cannot resolve config path '%s'\\n", path);
+            fprintf(stderr, "cannot resolve config path '%s'\n", path);
             exit(2);
         }
         if (snprintf(out, out_size, "%s%c%s", cwd, GB_PATH_SEP, path) >= (int)out_size)
@@ -119,7 +119,7 @@ static uint32_t ini_value(const char *path, const char *key, uint32_t fallback)
     int in_gamebubble=0, saw_section=0;
     resolved_path(path, absolute, sizeof(absolute));
     if(!fp) {
-        fprintf(stderr,"FATAL: cannot open INI '%s' while reading key '%s'\\n",absolute,key);
+        fprintf(stderr,"FATAL: cannot open INI '%s' while reading key '%s'\n",absolute,key);
         exit(2);
     }
     while(fgets(line,sizeof(line),fp)) {
@@ -138,7 +138,7 @@ static uint32_t ini_value(const char *path, const char *key, uint32_t fallback)
         value=strtoul(value_text,&end,10);
         if(end==value_text || *trim(end)!=0 || value>0xFFFFFFFFul) {
             fclose(fp);
-            fprintf(stderr,"FATAL: invalid value in INI '%s' for key '%s'\\n",absolute,key);
+            fprintf(stderr,"FATAL: invalid value in INI '%s' for key '%s'\n",absolute,key);
             exit(2);
         }
         fclose(fp);
@@ -146,9 +146,9 @@ static uint32_t ini_value(const char *path, const char *key, uint32_t fallback)
     }
     fclose(fp);
     if(!saw_section)
-        fprintf(stderr,"FATAL: [GameBubble] section missing in INI '%s' while reading key '%s'\\n",absolute,key);
+        fprintf(stderr,"FATAL: [GameBubble] section missing in INI '%s' while reading key '%s'\n",absolute,key);
     else
-        fprintf(stderr,"FATAL: key '%s' missing in INI '%s'\\n",key,absolute);
+        fprintf(stderr,"FATAL: key '%s' missing in INI '%s'\n",key,absolute);
     (void)fallback;
     exit(2);
 }
@@ -159,14 +159,14 @@ static void load_config(const char *path, int outbound, CONFIG *c)
     const char *prefix=outbound?"Outbound":"Inbound";
     char absolute[4096];
     resolved_path(path, absolute, sizeof(absolute));
-    printf("  INI %s\\n", absolute);
+    printf("  INI %s\n", absolute);
 #define GET(suffix,def) (snprintf(key,sizeof(key),"%s%s",prefix,suffix), printf("    %-48s = ",key), ini_value(path,key,(def)))
     memset(c,0,sizeof(*c));
-    c->alpha=(double)GET("PredictionAlphaPermille",200u)/1000.0; printf("%u [FILE]\\n",(uint32_t)(c->alpha*1000.0));
-    c->beta=(double)GET("TrendBetaPermille",200u)/1000.0; printf("%u [FILE]\\n",(uint32_t)(c->beta*1000.0));
-    c->variance_alpha=(double)GET("VarianceEwmaAlphaPermille",200u)/1000.0; printf("%u [FILE]\\n",(uint32_t)(c->variance_alpha*1000.0));
-    c->error_alpha=(double)GET("PredictionErrorEwmaAlphaPermille",200u)/1000.0; printf("%.3f [FILE]\\n",c->error_alpha);
-    c->fast_floor=(double)GET("FastEwmaAlphaFloorPermille",200u)/1000.0; printf("%.3f [FILE]\\n",c->fast_floor);
+    c->alpha=(double)GET("PredictionAlphaPermille",200u)/1000.0; printf("%u [FILE]\n",(uint32_t)(c->alpha*1000.0));
+    c->beta=(double)GET("TrendBetaPermille",200u)/1000.0; printf("%u [FILE]\n",(uint32_t)(c->beta*1000.0));
+    c->variance_alpha=(double)GET("VarianceEwmaAlphaPermille",200u)/1000.0; printf("%u [FILE]\n",(uint32_t)(c->variance_alpha*1000.0));
+    c->error_alpha=(double)GET("PredictionErrorEwmaAlphaPermille",200u)/1000.0; printf("%.3f [FILE]\n",c->error_alpha);
+    c->fast_floor=(double)GET("FastEwmaAlphaFloorPermille",200u)/1000.0; printf("%.3f [FILE]\n",c->fast_floor);
     c->min_interval=GET("PredictionMinIntervalUs",500u); printf("%u [FILE]\n",c->min_interval);
     c->max_interval=GET("PredictionMaxIntervalUs",2000000u); printf("%u [FILE]\n",c->max_interval);
     c->min_confidence=GET("MinConfidencePct",50u); printf("%u [FILE]\n",c->min_confidence);
@@ -178,9 +178,9 @@ static void load_config(const char *path, int outbound, CONFIG *c)
     c->confidence_error_min=GET("ConfidenceMinPredictionErrors",4u); printf("%u [FILE]\n",c->confidence_error_min);
     c->calibration_enabled=GET("EnablePredictionCalibration",1u); printf("%u [FILE]\n",c->calibration_enabled);
 #define GET_GLOBAL(k,def) (printf("    %-48s = ",(k)), ini_value(path,(k),(def)))
-    c->wilson_enabled=GET_GLOBAL("EnableWilsonConfidenceCalibration",0u); printf("%u [FILE]\\n",c->wilson_enabled);
-    c->wilson_min_samples=GET_GLOBAL("CalibrationWilsonMinEffectiveSamples",8u); printf("%u [FILE]\\n",c->wilson_min_samples);
-    c->wilson_z_permille=GET_GLOBAL("CalibrationWilsonZPermille",1960u); printf("%u [FILE]\\n",c->wilson_z_permille);
+    c->wilson_enabled=GET_GLOBAL("EnableWilsonConfidenceCalibration",0u); printf("%u [FILE]\n",c->wilson_enabled);
+    c->wilson_min_samples=GET_GLOBAL("CalibrationWilsonMinEffectiveSamples",8u); printf("%u [FILE]\n",c->wilson_min_samples);
+    c->wilson_z_permille=GET_GLOBAL("CalibrationWilsonZPermille",1960u); printf("%u [FILE]\n",c->wilson_z_permille);
     c->calibration_min=GET("CalibrationMinSamples",3u); printf("%u [FILE]\n",c->calibration_min);
     c->calibration_floor=GET("CalibrationToleranceFloorUs",500u); printf("%u [FILE]\n",c->calibration_floor);
     c->calibration_tolerance_pm=GET("CalibrationTolerancePermille",50u); printf("%u [FILE]\n",c->calibration_tolerance_pm);
@@ -192,11 +192,11 @@ static void load_config(const char *path, int outbound, CONFIG *c)
     c->change_point_relative=GET("ChangePointRelativeThresholdPermille",250u); printf("%u [FILE]\n",c->change_point_relative);
     c->change_point_sigma=GET("ChangePointSigmaMultiplierPermille",3000u); printf("%u [FILE]\n",c->change_point_sigma);
     c->change_point_absolute=GET("ChangePointAbsoluteThresholdUs",1000u); printf("%u [FILE]\n",c->change_point_absolute);
-    c->disagreement_enabled=GET_GLOBAL("EnableEnsembleDisagreementGuard",1u); printf("%u [FILE]\\n",c->disagreement_enabled);
-    c->disagreement_min_samples=GET_GLOBAL("EnsembleDisagreementMinModelSamples",8u); printf("%u [FILE]\\n",c->disagreement_min_samples);
-    c->disagreement_min_spread=GET_GLOBAL("EnsembleDisagreementMinSpreadPermille",150u); printf("%u [FILE]\\n",c->disagreement_min_spread);
-    c->disagreement_penalty_scale=GET_GLOBAL("EnsembleDisagreementPenaltyScalePermille",100u); printf("%u [FILE]\\n",c->disagreement_penalty_scale);
-    c->disagreement_max_penalty=GET_GLOBAL("EnsembleDisagreementMaxPenaltyPermille",500u); printf("%u [FILE]\\n",c->disagreement_max_penalty);
+    c->disagreement_enabled=GET_GLOBAL("EnableEnsembleDisagreementGuard",1u); printf("%u [FILE]\n",c->disagreement_enabled);
+    c->disagreement_min_samples=GET_GLOBAL("EnsembleDisagreementMinModelSamples",8u); printf("%u [FILE]\n",c->disagreement_min_samples);
+    c->disagreement_min_spread=GET_GLOBAL("EnsembleDisagreementMinSpreadPermille",150u); printf("%u [FILE]\n",c->disagreement_min_spread);
+    c->disagreement_penalty_scale=GET_GLOBAL("EnsembleDisagreementPenaltyScalePermille",100u); printf("%u [FILE]\n",c->disagreement_penalty_scale);
+    c->disagreement_max_penalty=GET_GLOBAL("EnsembleDisagreementMaxPenaltyPermille",500u); printf("%u [FILE]\n",c->disagreement_max_penalty);
 #undef GET_GLOBAL
 #undef GET
     if(c->max_interval<c->min_interval)c->max_interval=c->min_interval;
@@ -677,18 +677,18 @@ int main(int argc,char **argv)
         }
     }
     if(!config) {
-        fprintf(stderr,"FATAL: --config with an absolute INI path is required\\n");
+        fprintf(stderr,"FATAL: --config with an absolute INI path is required\n");
         return 2;
     }
     if(verify) {
         CONFIG cfg;
         load_config(config,1,&cfg);
         if((uint32_t)(cfg.alpha*1000.0)!=expected_alpha || cfg.spin_lead!=expected_lead) {
-            fprintf(stderr,"PROFILE ASSERTION FAILED: %s expected alpha=%u lead=%u, got alpha=%u lead=%u\\n",
+            fprintf(stderr,"PROFILE ASSERTION FAILED: %s expected alpha=%u lead=%u, got alpha=%u lead=%u\n",
                 config,expected_alpha,expected_lead,(uint32_t)(cfg.alpha*1000.0),cfg.spin_lead);
             return 3;
         }
-        printf("PROFILE ASSERTION PASS: %s alpha=%u lead=%u\\n",config,expected_alpha,expected_lead);
+        printf("PROFILE ASSERTION PASS: %s alpha=%u lead=%u\n",config,expected_alpha,expected_lead);
         return 0;
     }
     return run_config(config,csv)!=0 ? 1 : 0;
