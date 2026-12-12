@@ -1232,13 +1232,7 @@ static BOOL npgb_change_point(double sample_us, double level_us, double var_us,
 
 static UINT64 npgb_prediction_deadline(UINT64 now_us, double interval_us)
 {
-    UINT64 max_value = (UINT64)~(UINT64)0;
-    UINT64 interval;
-    if (!npgb_double_valid(interval_us) || interval_us <= 0.0) return now_us;
-    if (interval_us >= (double)max_value) return max_value;
-    interval = (UINT64)interval_us;
-    if (max_value - now_us < interval) return max_value;
-    return now_us + interval;
+    return (UINT64)WdnpGameBubblePredictionDeadline(now_us,interval_us);
 }
 
 static UINT32 npgb_stable_tick_period(double level_us, double var_us,
