@@ -1173,45 +1173,16 @@ static UINT32 npgb_apply_calibration_conf(UINT32 confidence,
     BOOL enabled;
     UINT32 min_samples;
     if (!gc) return confidence;
-    enabled = outbound ? gc->OutboundEnablePredictionCalibration :
-                         gc->InboundEnablePredictionCalibration;
-    min_samples = outbound ? gc->OutboundCalibrationMinSamples :
-                             gc->InboundCalibrationMinSamples;
-    if (!enabled) return confidence;
-    if (samples < min_samples ||
-        !npgb_double_valid(hit_rate_pct) || hit_rate_pct <= 0.0)
-        return 0;
-    if (gc->EnableWilsonConfidenceCalibration &&
-        samples >= gc->CalibrationWilsonMinEffectiveSamples) {
-        double p = hit_rate_pct / 100.0;
-        double alpha = (double)(outbound ?
-            gc->OutboundCalibrationEwmaAlphaPermille :
-            gc->InboundCalibrationEwmaAlphaPermille) / 1000.0;
-        double n = (double)samples;
-        double z = (double)gc->CalibrationWilsonZPermille / 1000.0;
-        /* Effective sample size of an EWMA with fixed alpha:
-         * Neff ~= (2-alpha)/alpha, bounded by observed samples. */
-        if (alpha > 0.0 && alpha <= 1.0) {
-            double neff = (2.0 - alpha) / alpha;
-            if (neff < n) n = neff;
-        }
-        double z2 = z * z;
-        double denom, center, margin, lower;
-        if (p < 0.0) p = 0.0;
-        if (p > 1.0) p = 1.0;
-        if (n < 1.0) n = 1.0;
-        denom = 1.0 + z2 / n;
-        center = p + z2 / (2.0 * n);
-        margin = z * sqrt((p * (1.0 - p) / n) +
-                          (z2 / (4.0 * n * n)));
-        lower = (center - margin) / denom;
-        if (!npgb_double_valid(lower) || lower < 0.0) lower = 0.0;
-        if (lower > 1.0) lower = 1.0;
-        hit_rate_pct = lower * 100.0;
-    }
-    if (hit_rate_pct < (double)confidence)
-        return (UINT32)hit_rate_pct;
-    return confidence;
+    enabled=outbound?gc->OutboundEnablePredictionCalibration:
+                     gc->InboundEnablePredictionCalibration;
+    min_samples=outbound?gc->OutboundCalibrationMinSamples:
+                         gc->InboundCalibrationMinSamples;
+    if(!enabled)return confidence;
+    return WdnpGameBubbleApplyCalibrationConfidence(confidence,hit_rate_pct,
+        samples,min_samples,gc->EnableWilsonConfidenceCalibration,
+        gc->CalibrationWilsonMinEffectiveSamples,gc->CalibrationWilsonZPermille,
+        outbound?gc->OutboundCalibrationEwmaAlphaPermille:
+                 gc->InboundCalibrationEwmaAlphaPermille);
 }
 
 /* A confirmed change-point keeps confidence capped until consecutive
