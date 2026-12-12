@@ -32,6 +32,7 @@ typedef struct {
     uint32_t disagreement_max_penalty, l3_long_enabled;
     uint32_t l3_robust_enabled, robust_window, robust_mad_pm, l3_best_override;
     uint32_t ar2_enabled, l3_idle_warm_start, l3_idle_warm_start_min_samples;
+    uint32_t l3_idle_fast_adapt;
 } CONFIG;
 
 typedef struct {
@@ -89,6 +90,9 @@ typedef struct {
     uint32_t ar2_samples, ar2_error_samples;
     uint64_t idle_warm_start_used;
     uint32_t idle_warm_start_last_seed_samples;
+    uint64_t idle_fast_adapt_used;
+    uint32_t idle_fast_adapt_remaining;
+    uint64_t idle_fast_adapt_used;
 } STATE;
 
 typedef struct {
@@ -260,6 +264,7 @@ static void load_config(const char *path, int outbound, CONFIG *c)
     c->l3_best_override=GET_GLOBAL("L3EnableBestExpertOverride",0u); printf("%u [FILE]\n",c->l3_best_override);
     c->l3_idle_warm_start=GET_GLOBAL("L3EnableIdleWarmStart",0u); printf("%u [FILE]\n",c->l3_idle_warm_start);
     c->l3_idle_warm_start_min_samples=GET_GLOBAL("L3IdleWarmStartMinSamples",16u); printf("%u [FILE]\n",c->l3_idle_warm_start_min_samples);
+    c->l3_idle_fast_adapt=GET_GLOBAL("L3EnableIdleFastAdapt",0u); printf("%u [FILE]\n",c->l3_idle_fast_adapt);
     c->robust_window=GET_GLOBAL("RobustStatisticsWindowSamples",9u); printf("%u [FILE]\n",c->robust_window);
     c->robust_mad_pm=GET_GLOBAL("RobustOutlierMadMultiplierPermille",3500u); printf("%u [FILE]\n",c->robust_mad_pm);
 #undef GET_GLOBAL
@@ -718,6 +723,8 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
         if(s->burst_count<c->burst_min)s->burst_count++;
     } else s->burst_count=0u;
     if(idle)s->burst_count=0u;
+    if(idle && selector==3 && c->l3_idle_fast_adapt)
+        s->idle_fast_adapt_remaining=c->confidence_samples;
     change_point=idle;
     if(!change_point && c->change_point_enabled &&
        s->burst_count<c->burst_min) {
@@ -765,13 +772,21 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
     }
     score_holt_fast_and_calibration(s,(double)delta,c);
     {
-        double fast_alpha=c->fast_floor;
-        if(fast_alpha<c->alpha)fast_alpha=c->alpha;
+        double step_alpha=c->alpha;
+        double fast_alpha;
+        if(!idle && selector==3 && c->l3_idle_fast_adapt &&
+           s->idle_fast_adapt_remaining!=0u) {
+            step_alpha=1.0;
+            s->idle_fast_adapt_remaining--;
+            s->idle_fast_adapt_used++;
+        }
+        fast_alpha=c->fast_floor;
+        if(fast_alpha<step_alpha)fast_alpha=step_alpha;
         WdnpGameBubbleFastStep(&s->fast_level,&s->fast_samples,
                                fast_alpha,model_delta);
+        WdnpGameBubbleHoltStep(&s->level,&s->trend,&s->variance,&s->samples,
+            step_alpha,c->beta,c->variance_alpha,model_delta);
     }
-    WdnpGameBubbleHoltStep(&s->level,&s->trend,&s->variance,&s->samples,
-        c->alpha,c->beta,c->variance_alpha,model_delta);
     if(selector==3 && c->l3_long_enabled) {
         if(s->burst_count>=c->burst_min) {
             s->long_level=0.0;s->long_samples=0u;
@@ -950,6 +965,7 @@ static METRICS run_intervals(const char *name, const uint64_t *intervals,
     memcpy(m.gate_reject,s.gate_reject,sizeof(m.gate_reject));
     m.idle_warm_start_used=s.idle_warm_start_used;
     m.idle_warm_start_last_seed_samples=s.idle_warm_start_last_seed_samples;
+    m.idle_fast_adapt_used=s.idle_fast_adapt_used;
     for(i=0u;i<4u;i++){m.cycle_obs[i]=s.cycle[i].observations;m.cycle_pos[i]=s.cycle[i].positive_samples;m.cycle_neg[i]=s.cycle[i].negative_samples;m.cycle_regime_mae[i]=s.regime_n[i][5]?s.regime_error[i][5]:0.0;m.cycle_regime_samples[i]=s.regime_n[i][5];}
     for(i=0u;i<EXPERTS;i++) {
         m.expert_mae[i]=s.expert_n[i]?s.expert_error[i]:0.0;
@@ -1205,6 +1221,8 @@ static int run_quality_assertions(const char *config_path)
     printf("QUALITY idle-warm-start used=%llu last_seed_samples=%u\\n",
         (unsigned long long)idle_l3.idle_warm_start_used,
         idle_l3.idle_warm_start_last_seed_samples);
+    printf("QUALITY idle-fast-adapt samples=%llu\\n",
+        (unsigned long long)idle_l3.idle_fast_adapt_used);
     printf("QUALITY idle-best-override total=%llu cycle=%llu\\n",
         (unsigned long long)idle_l3.best_override_count,(unsigned long long)idle_l3.cycle_best_override_count);
     printf("QUALITY idle-experts Holt=%.2f(%u) Fast=%.2f(%u) Long=%.2f(%u) PLL=%.2f(%u) AR2=%.2f(%u) Cycle=%.2f(%u) Inc=%.2f(%u) best_override=%u\\n",
