@@ -100,6 +100,7 @@ static VOID npgb_clear_flow_error_contributions_locked(WDNP_GAMEBUBBLE *gb,
 typedef struct _NPGB_DIRECTION_CFG {
     UINT32 IdleResetMs;
     UINT32 PreemptMissTimeoutUs;
+    UINT32 SpinPollLeadUs;
     UINT32 VarianceEwmaAlphaPermille;
     UINT32 PredictionErrorEwmaAlphaPermille;
     UINT32 IntervalEwmaAlphaPermille;
@@ -145,6 +146,7 @@ static VOID npgb_get_direction_cfg(const WDNP_CFG_GAME_BUBBLE *gc,
     if (outbound) {
         dc->IdleResetMs = gc->OutboundIdleResetMs;
         dc->PreemptMissTimeoutUs = gc->OutboundPreemptMissTimeoutUs;
+        dc->SpinPollLeadUs = gc->SpinPollLeadUs;
         dc->VarianceEwmaAlphaPermille = gc->OutboundVarianceEwmaAlphaPermille;
         dc->PredictionErrorEwmaAlphaPermille = gc->OutboundPredictionErrorEwmaAlphaPermille;
         dc->IntervalEwmaAlphaPermille = gc->OutboundPredictionAlphaPermille;
@@ -183,6 +185,7 @@ static VOID npgb_get_direction_cfg(const WDNP_CFG_GAME_BUBBLE *gc,
     } else {
         dc->IdleResetMs = gc->InboundIdleResetMs;
         dc->PreemptMissTimeoutUs = gc->InboundPreemptMissTimeoutUs;
+        dc->SpinPollLeadUs = gc->SpinPollLeadUs;
         dc->VarianceEwmaAlphaPermille = gc->InboundVarianceEwmaAlphaPermille;
         dc->PredictionErrorEwmaAlphaPermille = gc->InboundPredictionErrorEwmaAlphaPermille;
         dc->IntervalEwmaAlphaPermille = gc->InboundPredictionAlphaPermille;
@@ -433,6 +436,11 @@ static VOID npgb_l3_reset(WDNP_GB_FLOW *f, BOOL outbound)
         f->TxL3ResidualSamples=0u;
         WdnpZero(f->TxL3RegimeMeanUs,sizeof(f->TxL3RegimeMeanUs));
         WdnpZero(f->TxL3RegimeMeanSamples,sizeof(f->TxL3RegimeMeanSamples));
+        WdnpZero(f->TxL3RegimeShadowEarly,sizeof(f->TxL3RegimeShadowEarly));
+        WdnpZero(f->TxL3RegimeShadowLate,sizeof(f->TxL3RegimeShadowLate));
+        WdnpZero(f->TxL3RegimeIncumbentEarly,sizeof(f->TxL3RegimeIncumbentEarly));
+        WdnpZero(f->TxL3RegimeIncumbentLate,sizeof(f->TxL3RegimeIncumbentLate));
+        WdnpZero(f->TxL3RegimeSafetySamples,sizeof(f->TxL3RegimeSafetySamples));
         WdnpZero(f->TxL3RegimeTransitions,sizeof(f->TxL3RegimeTransitions));
         WdnpZero(f->TxL3RegimeTransitions2,sizeof(f->TxL3RegimeTransitions2));
         WdnpZero(f->TxL3DurationTransitions,sizeof(f->TxL3DurationTransitions));
@@ -456,6 +464,11 @@ static VOID npgb_l3_reset(WDNP_GB_FLOW *f, BOOL outbound)
         f->RxL3ResidualSamples=0u;
         WdnpZero(f->RxL3RegimeMeanUs,sizeof(f->RxL3RegimeMeanUs));
         WdnpZero(f->RxL3RegimeMeanSamples,sizeof(f->RxL3RegimeMeanSamples));
+        WdnpZero(f->RxL3RegimeShadowEarly,sizeof(f->RxL3RegimeShadowEarly));
+        WdnpZero(f->RxL3RegimeShadowLate,sizeof(f->RxL3RegimeShadowLate));
+        WdnpZero(f->RxL3RegimeIncumbentEarly,sizeof(f->RxL3RegimeIncumbentEarly));
+        WdnpZero(f->RxL3RegimeIncumbentLate,sizeof(f->RxL3RegimeIncumbentLate));
+        WdnpZero(f->RxL3RegimeSafetySamples,sizeof(f->RxL3RegimeSafetySamples));
         WdnpZero(f->RxL3RegimeTransitions,sizeof(f->RxL3RegimeTransitions));
         WdnpZero(f->RxL3RegimeTransitions2,sizeof(f->RxL3RegimeTransitions2));
         WdnpZero(f->RxL3DurationTransitions,sizeof(f->RxL3DurationTransitions));
@@ -620,6 +633,23 @@ static VOID npgb_l3_score(WDNP_GB_FLOW *f, BOOL outbound,
         if(outbound)f->TxL3BetterStreak=f->TxL3WorseStreak=0u;
         else f->RxL3BetterStreak=f->RxL3WorseStreak=0u;
     }
+    if(regime<4u && npgb_double_valid(base_forecast) && base_forecast>0.0 &&
+       npgb_double_valid(incumbent_forecast) && incumbent_forecast>0.0) {
+        double lead=(double)dc->SpinPollLeadUs, timeout=(double)dc->PreemptMissTimeoutUs;
+        double se=((double)actual_us+lead<base_forecast)?1.0:0.0;
+        double sl=((double)actual_us>base_forecast+timeout)?1.0:0.0;
+        double ie=((double)actual_us+lead<incumbent_forecast)?1.0:0.0;
+        double il=((double)actual_us>incumbent_forecast+timeout)?1.0:0.0;
+        double *sE=outbound?&f->TxL3RegimeShadowEarly[regime]:&f->RxL3RegimeShadowEarly[regime];
+        double *sL=outbound?&f->TxL3RegimeShadowLate[regime]:&f->RxL3RegimeShadowLate[regime];
+        double *iE=outbound?&f->TxL3RegimeIncumbentEarly[regime]:&f->RxL3RegimeIncumbentEarly[regime];
+        double *iL=outbound?&f->TxL3RegimeIncumbentLate[regime]:&f->RxL3RegimeIncumbentLate[regime];
+        UINT32 *sn=outbound?&f->TxL3RegimeSafetySamples[regime]:&f->RxL3RegimeSafetySamples[regime];
+        if(*sn==0u){*sE=se;*sL=sl;*iE=ie;*iL=il;}
+        else {*sE=(1.0-alpha)*(*sE)+alpha*se;*sL=(1.0-alpha)*(*sL)+alpha*sl;
+              *iE=(1.0-alpha)*(*iE)+alpha*ie;*iL=(1.0-alpha)*(*iL)+alpha*il;}
+        if(*sn<0xFFFFFFFFu)(*sn)++;
+    }
     /* Learn serial dependence in L3 shadow residuals only. A positive
      * covariance predicts persistence; a negative covariance predicts
      * reversal. The estimate is updated only after the forecast is scored. */
@@ -772,6 +802,11 @@ static double npgb_l3_predict(WDNP_GAMEBUBBLE *gb, WDNP_GB_FLOW *f,
         &using_incumbent,better_streak,worse_streak,&shadow,
         outbound?f->TxL3RegimeShadowBetterPackets[regime]:f->RxL3RegimeShadowBetterPackets[regime],
         outbound?f->TxL3RegimeShadowWorsePackets[regime]:f->RxL3RegimeShadowWorsePackets[regime],
+        outbound?f->TxL3RegimeShadowEarly[regime]:f->RxL3RegimeShadowEarly[regime],
+        outbound?f->TxL3RegimeIncumbentEarly[regime]:f->RxL3RegimeIncumbentEarly[regime],
+        outbound?f->TxL3RegimeShadowLate[regime]:f->RxL3RegimeShadowLate[regime],
+        outbound?f->TxL3RegimeIncumbentLate[regime]:f->RxL3RegimeIncumbentLate[regime],
+        outbound?f->TxL3RegimeSafetySamples[regime]:f->RxL3RegimeSafetySamples[regime],
         (gb && gb->Cfg && gb->Cfg->GameBubble.L3EnableBestExpertOverride) ? 1 : 0);
     /* Apply the online residual-autocorrelation correction to the L3
      * shadow. It can be published only after the existing L3 promotion gate
