@@ -169,6 +169,13 @@ typedef struct {
     UINT8         TxL3PendingRegime, RxL3PendingRegime;
     UINT32        TxL3RegimeStreak, RxL3RegimeStreak;
     /* L3-only online residual AR(1) learner; isolated per direction. */
+    /* Residual autocorrelation is regime-local, matching the forecast loss
+     * and promotion evidence used to publish each regime's shadow. */
+    double        TxL3RegimeResidualPreviousUs[4], RxL3RegimeResidualPreviousUs[4];
+    double        TxL3RegimeResidualCovariance[4], RxL3RegimeResidualCovariance[4];
+    double        TxL3RegimeResidualVariance[4], RxL3RegimeResidualVariance[4];
+    UINT32        TxL3RegimeResidualSamples[4], RxL3RegimeResidualSamples[4];
+    /* Legacy aggregate mirrors; not used as predictor inputs. */
     double        TxL3ResidualPreviousUs, RxL3ResidualPreviousUs;
     double        TxL3ResidualCovariance, RxL3ResidualCovariance;
     double        TxL3ResidualVariance, RxL3ResidualVariance;
