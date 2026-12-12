@@ -1016,6 +1016,8 @@ typedef struct {
 
     /* Optional bounded slow-timescale interval predictor. */
     BOOL   EnableLongTimescalePrediction;
+    /* L3-only opt-in: reuse the existing slow cadence expert without changing L0/L1/L2. */
+    BOOL   L3EnableLongTimescaleExpert;
     UINT32 LongTimescaleAlphaPermille;
     UINT32 LongTimescaleMinSamples;
     UINT32 LongTimescaleMaxWeightPermille;
