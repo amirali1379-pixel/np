@@ -355,14 +355,11 @@ static void replay_ar2_observe(STATE *s, const CONFIG *c, uint64_t interval, int
 }
 static double replay_ar2_expert(const STATE *s,const CONFIG *c)
 {
-    double required;
-    if(!c->ar2_enabled || s->ar2_samples<c->ar2_min_samples ||
-       s->ar2_error_samples<c->ar2_min_error_samples ||
-       !WdnpGameBubbleMathValid(s->ar2_prediction) || s->ar2_prediction<=0.0 ||
-       !WdnpGameBubbleMathValid(s->ar2_error) ||
-       !WdnpGameBubbleMathValid(s->prediction_error) || s->prediction_error<=0.0)return 0.0;
-    required=s->prediction_error*(1000.0-(double)c->ar2_min_error_improvement_pm)/1000.0;
-    if(s->ar2_error>=required)return 0.0;
+    /* Production passes the raw AR2 forecast into Logic 3. The AR2 minimum
+     * error-improvement/weight gates apply only to the incumbent blend; L3
+     * independently scores/adopts this expert using its own prequential gates. */
+    if(!c->ar2_enabled || !WdnpGameBubbleMathValid(s->ar2_prediction) ||
+       s->ar2_prediction<=0.0)return 0.0;
     return clamp_interval(s->ar2_prediction,c);
 }
 
