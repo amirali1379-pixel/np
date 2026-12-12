@@ -557,16 +557,17 @@ static VOID npgb_l3_score(WDNP_GB_FLOW *f, BOOL outbound,
  * It remains useful with only two available predictors and degrades safely
  * to the incumbent ensemble when the online evidence is still sparse. */
 static double npgb_l3_predict(WDNP_GB_FLOW *f, BOOL outbound,
-                               double incumbent, double holt, double fast,
-                               double long_pred, double pll, double ar2,
-                               double lag, UINT8 regime,
-                               UINT32 min_us, UINT32 max_us)
+                                double incumbent, double holt, double fast,
+                                double long_pred, double pll, double ar2,
+                                double lag, UINT8 regime,
+                                UINT32 min_us, UINT32 max_us)
 {
     double candidates[NPGB_L3_EXPERTS], *forecast, *error;
     double (*regime_error)[NPGB_L3_EXPERTS];
     UINT32 *samples, (*regime_samples)[NPGB_L3_EXPERTS];
-    double result, offset;
-    if(!f) return incumbent;
+    double result, shadow = incumbent;
+    int using_incumbent;
+    if (!f) return incumbent;
     candidates[0]=holt; candidates[1]=fast; candidates[2]=long_pred;
     candidates[3]=pll; candidates[4]=ar2; candidates[5]=lag;
     candidates[6]=incumbent;
@@ -575,32 +576,27 @@ static double npgb_l3_predict(WDNP_GB_FLOW *f, BOOL outbound,
     samples=outbound?f->TxL3ExpertSamples:f->RxL3ExpertSamples;
     regime_error=outbound?f->TxL3RegimeErrorEwmaUs:f->RxL3RegimeErrorEwmaUs;
     regime_samples=outbound?f->TxL3RegimeExpertSamples:f->RxL3RegimeExpertSamples;
-    result=WdnpGameBubbleL3Blend(candidates,error,samples,
-        &regime_error[0][0], &regime_samples[0][0],
-        regime,min_us,max_us,forecast,incumbent);
-    offset=outbound?f->TxL3QuantileOffsetUs:f->RxL3QuantileOffsetUs;
-    if(outbound) f->TxL3LastBaseForecastUs=result;
-    else f->RxL3LastBaseForecastUs=result;
-    result=WdnpGameBubbleL3ApplyQuantileOffset(result,offset,min_us,max_us);
+    using_incumbent=outbound?f->TxL3UsingIncumbent:f->RxL3UsingIncumbent;
+    result=WdnpGameBubbleL3SelectPrediction(candidates,error,samples,
+        &regime_error[0][0],&regime_samples[0][0],regime,min_us,max_us,
+        forecast,incumbent,
+        outbound?f->TxL3FinalLossEwmaUs:f->RxL3FinalLossEwmaUs,
+        outbound?f->TxL3IncumbentLossEwmaUs:f->RxL3IncumbentLossEwmaUs,
+        outbound?f->TxL3FinalLossSamples:f->RxL3FinalLossSamples,
+        outbound?f->TxL3IncumbentLossSamples:f->RxL3IncumbentLossSamples,
+        &using_incumbent,&shadow);
+    /* Quantile offset is intentionally disabled: the published interval is
+     * the unshifted production blend (or incumbent fallback). */
     if(outbound) {
-        f->TxL3LastFinalForecastUs=result;
+        f->TxL3LastBaseForecastUs=shadow;
+        f->TxL3LastFinalForecastUs=shadow;
         f->TxL3PendingRegime=regime;
+        f->TxL3UsingIncumbent=(BOOL)using_incumbent;
     } else {
-        f->RxL3LastFinalForecastUs=result;
+        f->RxL3LastBaseForecastUs=shadow;
+        f->RxL3LastFinalForecastUs=shadow;
         f->RxL3PendingRegime=regime;
-    }
-    if(outbound) {
-        f->TxL3UsingIncumbent=(BOOL)WdnpGameBubbleL3UpdateIncumbentLatch(
-            f->TxL3FinalLossEwmaUs,f->TxL3IncumbentLossEwmaUs,
-            f->TxL3FinalLossSamples,f->TxL3IncumbentLossSamples,
-            f->TxL3UsingIncumbent);
-        if(f->TxL3UsingIncumbent) return incumbent;
-    } else {
-        f->RxL3UsingIncumbent=(BOOL)WdnpGameBubbleL3UpdateIncumbentLatch(
-            f->RxL3FinalLossEwmaUs,f->RxL3IncumbentLossEwmaUs,
-            f->RxL3FinalLossSamples,f->RxL3IncumbentLossSamples,
-            f->RxL3UsingIncumbent);
-        if(f->RxL3UsingIncumbent) return incumbent;
+        f->RxL3UsingIncumbent=(BOOL)using_incumbent;
     }
     return result;
 }
