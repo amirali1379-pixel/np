@@ -12,8 +12,8 @@ function Resolve-GameBubbleProfile([string]$Name) {
     # Also accept the historical PacketConfig layout so older working copies
     # can run the same test without copying or renaming INI files.
     $candidates = @(
-        (Join-Path $repoRoot $Name),
         (Join-Path (Join-Path $repoRoot "PacketConfig") $Name),
+        (Join-Path $repoRoot $Name),
         (Join-Path (Join-Path $PSScriptRoot "fixtures") $Name)
     )
     foreach ($candidate in $candidates) {
