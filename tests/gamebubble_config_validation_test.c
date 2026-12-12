@@ -1,78 +1,173 @@
 #define _CRT_SECURE_NO_WARNINGS
 #include <stdio.h>
 #include <string.h>
-#include "../include/np/windivert_np_config_validation.h"
+#include <stdlib.h>
+#include "windivert_np_config_validation.h"
 
-static int write_profile(const char *path, const char *body)
+static const char *test_ini = "gamebubble_config_validation_temp.ini";
+static int failures = 0;
+static int tests_run = 0;
+
+static int write_ini(const char *body)
 {
-    FILE *fp = fopen(path, "w");
-    if (!fp) return 0;
-    fputs("[GameBubble]\n", fp);
+    FILE *fp = fopen(test_ini, "w");
+    if (!fp) {
+        fprintf(stderr, "FAIL: cannot create %s\n", test_ini);
+        return 0;
+    }
     fputs(body, fp);
     fclose(fp);
     return 1;
 }
 
-static int expect_rejected(const char *path, const char *body,
-                           const char *key, const char *value,
-                           const char *range)
+static void expect_rejected(const char *name, const char *body,
+                            const char *error_part_a,
+                            const char *error_part_b)
 {
     char error[512];
-    if (!write_profile(path, body)) {
-        fprintf(stderr, "FAIL: cannot create temporary INI '%s'\n", path);
-        return 0;
+    ++tests_run;
+    if (!write_ini(body)) {
+        ++failures;
+        return;
     }
-    if (NpConfigValidateGameBubbleIni(path, error, sizeof(error))) {
-        fprintf(stderr, "FAIL: parser accepted invalid INI '%s'\n", path);
-        return 0;
+    if (NpConfigValidateGameBubbleIni(test_ini, error, sizeof(error))) {
+        fprintf(stderr, "FAIL [%s]: invalid profile was accepted\n", name);
+        ++failures;
+        return;
     }
-    if (!strstr(error, path) || !strstr(error, key) ||
-        !strstr(error, value) || (range && !strstr(error, range))) {
-        fprintf(stderr, "FAIL: validation error lacks required context: %s\n", error);
-        return 0;
+    if ((error_part_a && !strstr(error, error_part_a)) ||
+        (error_part_b && !strstr(error, error_part_b))) {
+        fprintf(stderr, "FAIL [%s]: unexpected diagnostic: %s\n", name, error);
+        ++failures;
+        return;
     }
-    printf("REJECT PASS: %s value=%s range=%s\n", key, value,
-           range ? range : "paired interval");
-    return 1;
+    printf("PASS reject: %s\n", name);
+}
+
+static void expect_accepted(const char *name, const char *body)
+{
+    char error[512];
+    ++tests_run;
+    if (!write_ini(body)) {
+        ++failures;
+        return;
+    }
+    if (!NpConfigValidateGameBubbleIni(test_ini, error, sizeof(error))) {
+        fprintf(stderr, "FAIL [%s]: valid profile rejected: %s\n", name, error);
+        ++failures;
+        return;
+    }
+    printf("PASS accept: %s\n", name);
+}
+
+static void test_empty_and_missing_paths(void)
+{
+    char error[512];
+    ++tests_run;
+    if (NpConfigValidateGameBubbleIni("", error, sizeof(error)) ||
+        !strstr(error, "empty")) {
+        fprintf(stderr, "FAIL [empty path]: expected rejection, got '%s'\n", error);
+        ++failures;
+    } else {
+        puts("PASS reject: empty path");
+    }
+
+    remove(test_ini);
+    ++tests_run;
+    if (NpConfigValidateGameBubbleIni(test_ini, error, sizeof(error)) ||
+        !strstr(error, "cannot open")) {
+        fprintf(stderr, "FAIL [missing file]: expected open error, got '%s'\n", error);
+        ++failures;
+    } else {
+        puts("PASS reject: missing file");
+    }
+}
+
+static void test_numeric_ranges(void)
+{
+    expect_rejected("alpha below minimum",
+        "[GameBubble]\nOutboundPredictionAlphaPermille=0\n",
+        "OutboundPredictionAlphaPermille", "1..1000");
+    expect_rejected("alpha above maximum",
+        "[GameBubble]\nOutboundPredictionAlphaPermille=1001\n",
+        "OutboundPredictionAlphaPermille", "1..1000");
+    expect_rejected("beta above maximum",
+        "[GameBubble]\nInboundTrendBetaPermille=1001\n",
+        "InboundTrendBetaPermille", "1..1000");
+    expect_rejected("floor below minimum",
+        "[GameBubble]\nOutboundFastEwmaAlphaFloorPermille=0\n",
+        "OutboundFastEwmaAlphaFloorPermille", "1..1000");
+    expect_rejected("percentage below minimum",
+        "[GameBubble]\nOutboundMinConfidencePct=-1\n",
+        "OutboundMinConfidencePct", "invalid unsigned integer");
+    expect_rejected("percentage above maximum",
+        "[GameBubble]\nOutboundMinConfidencePct=101\n",
+        "OutboundMinConfidencePct", "0..100");
+    expect_rejected("malformed integer",
+        "[GameBubble]\nOutboundPredictionAlphaPermille=12x\n",
+        "OutboundPredictionAlphaPermille", "invalid unsigned integer");
+    expect_rejected("unsigned overflow",
+        "[GameBubble]\nOutboundPredictionAlphaPermille=999999999999999999999999\n",
+        "OutboundPredictionAlphaPermille", "invalid unsigned integer");
+    expect_rejected("value exceeds uint32",
+        "[GameBubble]\nOutboundPredictionMinIntervalUs=4294967296\n",
+        "OutboundPredictionMinIntervalUs", "invalid unsigned integer");
+}
+
+static void test_interval_pairs(void)
+{
+    expect_rejected("outbound interval equality",
+        "[GameBubble]\nOutboundPredictionMinIntervalUs=2000\nOutboundPredictionMaxIntervalUs=2000\n",
+        "OutboundPredictionMinIntervalUs", "must be less than");
+    expect_rejected("outbound interval reversed",
+        "[GameBubble]\nOutboundPredictionMinIntervalUs=3000\nOutboundPredictionMaxIntervalUs=2000\n",
+        "OutboundPredictionMinIntervalUs", "must be less than");
+    expect_rejected("inbound interval missing maximum",
+        "[GameBubble]\nInboundPredictionMinIntervalUs=500\n",
+        "InboundPredictionMinIntervalUs", "no paired");
+    expect_rejected("unprefixed interval missing maximum",
+        "[GameBubble]\nPredictionMinIntervalUs=500\n",
+        "PredictionMinIntervalUs", "no paired");
+    expect_accepted("outbound interval valid",
+        "[GameBubble]\nOutboundPredictionMinIntervalUs=500\nOutboundPredictionMaxIntervalUs=2000\n");
+    expect_accepted("inbound interval valid",
+        "[GameBubble]\nInboundPredictionMinIntervalUs=1\nInboundPredictionMaxIntervalUs=4294967295\n");
+    expect_accepted("unprefixed interval valid",
+        "[GameBubble]\nPredictionMinIntervalUs=0\nPredictionMaxIntervalUs=1\n");
+    expect_accepted("maximum without minimum is permitted",
+        "[GameBubble]\nOutboundPredictionMaxIntervalUs=2000\n");
+}
+
+static void test_ini_parsing_and_compatibility(void)
+{
+    expect_accepted("empty legacy profile", "");
+    expect_accepted("missing GameBubble section",
+        "[Other]\nOutboundPredictionAlphaPermille=9999\n");
+    expect_accepted("validation ignores keys outside GameBubble",
+        "[Other]\nOutboundPredictionAlphaPermille=9999\n[GameBubble]\nOutboundPredictionAlphaPermille=500\n");
+    expect_accepted("case-insensitive section and key suffix",
+        "[gamebubble]\noutboundPredictionAlphaPermille=500\n");
+    expect_accepted("whitespace and inline comments",
+        "  [ GameBubble ]\nOutboundPredictionAlphaPermille = 500 ; comment\nOutboundMinConfidencePct = 50 # comment\n");
+    expect_accepted("unrelated keys remain compatible",
+        "[GameBubble]\nEnabled=1\nSpinMode=3\nPredictionMaxIntervalUs=7000000\n");
+    expect_accepted("valid boundary values",
+        "[GameBubble]\nOutboundPredictionAlphaPermille=1\nInboundTrendBetaPermille=1000\nOutboundFastEwmaAlphaFloorPermille=1000\nOutboundMinConfidencePct=0\nInboundMinConfidencePct=100\nOutboundPredictionMinIntervalUs=0\nOutboundPredictionMaxIntervalUs=4294967295\n");
 }
 
 int main(void)
 {
-    const char *path = "gamebubble_config_validation_temp.ini";
-    char error[512];
-    int ok = 1;
+    test_empty_and_missing_paths();
+    test_numeric_ranges();
+    test_interval_pairs();
+    test_ini_parsing_and_compatibility();
+    remove(test_ini);
 
-    ok &= expect_rejected(path,
-        "OutboundPredictionAlphaPermille = 1500\n",
-        "OutboundPredictionAlphaPermille", "1500", "1..1000");
-
-    ok &= expect_rejected(path,
-        "OutboundMinConfidencePct = 101\n",
-        "OutboundMinConfidencePct", "101", "0..100");
-
-    ok &= expect_rejected(path,
-        "OutboundPredictionMinIntervalUs = 2000\n"
-        "OutboundPredictionMaxIntervalUs = 2000\n",
-        "OutboundPredictionMinIntervalUs", "2000", NULL);
-
-    if (!write_profile(path,
-        "OutboundPredictionAlphaPermille = 1000\n"
-        "OutboundTrendBetaPermille = 1\n"
-        "OutboundFastEwmaAlphaFloorPermille = 500\n"
-        "OutboundMinConfidencePct = 100\n"
-        "OutboundPredictionMinIntervalUs = 500\n"
-        "OutboundPredictionMaxIntervalUs = 2000\n")) {
-        fprintf(stderr, "FAIL: cannot create valid temporary INI '%s'\n", path);
-        ok = 0;
-    } else if (!NpConfigValidateGameBubbleIni(path, error, sizeof(error))) {
-        fprintf(stderr, "FAIL: valid INI rejected: %s\n", error);
-        ok = 0;
-    } else {
-        printf("ACCEPT PASS: valid GameBubble boundary values\n");
+    if (failures) {
+        fprintf(stderr, "GameBubble config validation tests: FAIL (%d/%d failed)\n",
+                failures, tests_run);
+        return 1;
     }
-
-    remove(path);
-    if (!ok) return 1;
-    puts("GameBubble config validation tests: PASS");
+    printf("GameBubble config validation tests: PASS (%d tests)\n", tests_run);
     return 0;
 }
