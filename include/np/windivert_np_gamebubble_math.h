@@ -2,6 +2,7 @@
 #define __WINDIVERT_NP_GAMEBUBBLE_MATH_H
 
 #include <stdint.h>
+#include <math.h>
 
 /* A fixed idle threshold must not reset a flow whose own forecast says
  * that the observed packet arrived on time. Treat a gap as idle only when it
