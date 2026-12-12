@@ -206,7 +206,7 @@ static void test_zero_mae_expert_participates_in_blend(void)
     assert(result>1010.0 && result<1040.0); /* 95% cap lets the zero-MAE expert dominate */
 }
 
-static void test_l3_latch_uses_cumulative_absolute_error(void)
+static void test_l3_latch_uses_recent_ewma_absolute_error(void)
 {
     double mean=0.0;
     uint32_t n=0u;
@@ -214,7 +214,7 @@ static void test_l3_latch_uses_cumulative_absolute_error(void)
     WdnpGameBubbleL3ScoreMeanLoss(1000.0,800.0,&mean,&n);
     assert(n==2u && mean==200.0);
     WdnpGameBubbleL3ScoreMeanLoss(1000.0,1000.0,&mean,&n);
-    assert(n==3u && fabs(mean-(400.0/3.0))<0.001);
+    assert(n==3u && fabs(mean-160.0)<0.001);
 }
 
 static void test_latch_requires_net_positive_regime_evidence(void)
@@ -604,7 +604,7 @@ int main(void)
     test_best_expert_promotion_uses_paired_magnitude_evidence();
     test_noisy_best_expert_override_requires_clear_gap();
     test_zero_mae_expert_participates_in_blend();
-    test_l3_latch_uses_cumulative_absolute_error();
+    test_l3_latch_uses_recent_ewma_absolute_error();
     test_latch_requires_net_positive_regime_evidence();
     test_online_loss_changes_expert_weight();
     test_untrained_expert_is_scored_but_cannot_dominate();
