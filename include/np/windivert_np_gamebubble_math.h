@@ -206,6 +206,33 @@ static __inline double WdnpGameBubbleWeightedBlend(
     return (first_weight * first + second_weight * second) / total;
 }
 
+static __inline int WdnpGameBubbleHoltFastWeights(
+    double holt_error, double fast_error,
+    uint32_t holt_error_samples, uint32_t fast_error_samples,
+    double holt_hit_rate, double fast_hit_rate,
+    uint32_t holt_cal_samples, uint32_t fast_cal_samples,
+    int calibration_enabled, uint32_t calibration_min_samples,
+    double *he, double *fe, double *holt_weight,
+    double *fast_weight, double *denom)
+{
+    if(!he||!fe||!holt_weight||!fast_weight||!denom||
+       holt_error_samples<2u||fast_error_samples<2u||
+       !WdnpGameBubbleMathValid(holt_error)||
+       !WdnpGameBubbleMathValid(fast_error)) return 0;
+    *he=holt_error;*fe=fast_error;
+    if(*he<1.0)*he=1.0;
+    if(*fe<1.0)*fe=1.0;
+    *holt_weight=1.0/(*he);
+    *fast_weight=1.0/(*fe);
+    if(calibration_enabled && holt_cal_samples>=calibration_min_samples &&
+       fast_cal_samples>=calibration_min_samples) {
+        *holt_weight*=holt_hit_rate/100.0;
+        *fast_weight*=fast_hit_rate/100.0;
+    }
+    *denom=*holt_weight+*fast_weight;
+    return 1;
+}
+
 static __inline void WdnpGameBubbleCalibrationUpdate(
     double predicted_us, double actual_us, uint32_t tolerance_floor_us,
     uint32_t tolerance_permille, uint32_t alpha_permille,
