@@ -30,10 +30,12 @@ typedef struct {
     uint32_t disagreement_enabled, disagreement_min_samples;
     uint32_t disagreement_min_spread, disagreement_penalty_scale;
     uint32_t disagreement_max_penalty, l3_long_enabled;
+    uint32_t l3_robust_enabled, robust_window, robust_mad_pm;
 } CONFIG;
 
 typedef struct {
     double level, trend, variance, fast_level, long_level;
+    uint32_t robust_history[18], robust_count, robust_next;
     uint32_t samples, fast_samples, long_samples;
     double holt_error, fast_error, holt_hit_rate, fast_hit_rate;
     double ensemble_hit_rate;
@@ -220,10 +222,65 @@ static void load_config(const char *path, int outbound, CONFIG *c)
     c->disagreement_max_penalty=GET_GLOBAL("EnsembleDisagreementMaxPenaltyPermille",500u); printf("%u [FILE]\n",c->disagreement_max_penalty);
     c->l3_long_enabled=GET_GLOBAL("L3EnableLongTimescaleExpert",0u); printf("%u [FILE]\n",c->l3_long_enabled);
     c->long_alpha=(double)GET_GLOBAL("LongTimescaleAlphaPermille",25u)/1000.0; printf("%.3f [FILE]\n",c->long_alpha);
+    c->l3_robust_enabled=GET_GLOBAL("L3EnableRobustStatistics",0u); printf("%u [FILE]\n",c->l3_robust_enabled);
+    c->robust_window=GET_GLOBAL("RobustStatisticsWindowSamples",9u); printf("%u [FILE]\n",c->robust_window);
+    c->robust_mad_pm=GET_GLOBAL("RobustOutlierMadMultiplierPermille",3500u); printf("%u [FILE]\n",c->robust_mad_pm);
 #undef GET_GLOBAL
 #undef GET
     if(c->max_interval<c->min_interval)c->max_interval=c->min_interval;
     if(c->fast_floor<c->alpha)c->fast_floor=c->alpha;
+}
+
+static double replay_median(double *values,uint32_t count)
+{
+    uint32_t i,j;
+    for(i=1u;i<count;i++) {
+        double value=values[i];
+        j=i;
+        while(j>0u && values[j-1u]>value) {
+            values[j]=values[j-1u];
+            j--;
+        }
+        values[j]=value;
+    }
+    if(count==0u)return 0.0;
+    return (count&1u)?values[count/2u]:
+        (values[count/2u-1u]+values[count/2u])*0.5;
+}
+
+static uint64_t replay_robust_clip(STATE *s,uint64_t sample,
+                                   const CONFIG *c,int reset)
+{
+    double values[18],deviations[18],median,mad,radius,filtered;
+    uint32_t i,window=c->robust_window,count;
+    if(window<5u)window=5u;
+    if(window>18u)window=18u;
+    if(c->robust_mad_pm<1000u || c->robust_mad_pm>10000u)return sample;
+    if(reset) {
+        s->robust_count=0u;s->robust_next=0u;
+        return sample;
+    }
+    count=s->robust_count;
+    if(count>window || s->robust_next>=window) {
+        count=0u;s->robust_count=0u;s->robust_next=0u;
+    }
+    filtered=(double)sample;
+    if(count>=5u) {
+        for(i=0u;i<count;i++)values[i]=(double)s->robust_history[i];
+        median=replay_median(values,count);
+        for(i=0u;i<count;i++)deviations[i]=fabs((double)s->robust_history[i]-median);
+        mad=replay_median(deviations,count);
+        radius=1.4826*mad*(double)c->robust_mad_pm/1000.0;
+        if(radius<median*0.05)radius=median*0.05;
+        if(radius<100.0)radius=100.0;
+        if(filtered>median+radius)filtered=median+radius;
+        else if(filtered<median-radius)filtered=median-radius;
+    }
+    s->robust_history[s->robust_next]=(sample>0xFFFFFFFFULL)?0xFFFFFFFFu:(uint32_t)sample;
+    s->robust_next=(s->robust_next+1u)%window;
+    if(s->robust_count<window)s->robust_count++;
+    if(!WdnpGameBubbleMathValid(filtered) || filtered<1.0)return sample;
+    return (uint64_t)filtered;
 }
 
 static double clamp_interval(double x, const CONFIG *c)
@@ -434,6 +491,7 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
     if(change_point) {
         s->level=(double)model_delta;s->trend=0.0;s->variance=0.0;s->samples=0u;
         s->fast_level=(double)model_delta;s->fast_samples=0u;
+        s->robust_count=0u;s->robust_next=0u;
         s->long_level=0.0;s->long_samples=0u;
         s->holt_error=s->fast_error=0.0;
         s->holt_error_n=s->fast_error_n=0u;
@@ -443,6 +501,10 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
         s->shift_up=s->shift_down=0u;
     }
     if(idle)s->regime_streak=0u;
+    if(selector==3 && c->l3_robust_enabled) {
+        int reset_robust=change_point || s->burst_count>=c->burst_min;
+        model_delta=replay_robust_clip(s,model_delta,c,reset_robust);
+    }
     score_holt_fast_and_calibration(s,(double)delta,c);
     {
         double fast_alpha=c->fast_floor;
