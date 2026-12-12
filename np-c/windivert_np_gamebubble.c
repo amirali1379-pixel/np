@@ -683,7 +683,7 @@ static double npgb_l3_markov_predict(const WDNP_GB_FLOW *f, BOOL outbound,
                                       UINT8 regime, UINT32 min_us, UINT32 max_us)
 {
     const double *means; const UINT32 *mean_samples,*transitions,*transitions2;
-    UINT8 previous; UINT32 counts[4],total=0u,j,k;
+    UINT8 previous; UINT32 counts[4],total=0u,valid_total=0u,j,k;
     double values[4],tmp; UINT32 weights[4],tmpw,cumulative=0u; double result=0.0;
     if(!f || regime>=4u)return 0.0;
     means=outbound?f->TxL3RegimeMeanUs:f->RxL3RegimeMeanUs;
@@ -701,10 +701,12 @@ static double npgb_l3_markov_predict(const WDNP_GB_FLOW *f, BOOL outbound,
     }
     if(total<4u)return 0.0;
     for(j=0u;j<4u;j++) {
+        weights[j]=0u;values[j]=0.0;
         if(counts[j]==0u || mean_samples[j]<3u ||
            !npgb_double_valid(means[j]) || means[j]<=0.0)continue;
-        values[j]=means[j];weights[j]=counts[j];
+        values[j]=means[j];weights[j]=counts[j];valid_total+=counts[j];
     }
+    if(valid_total<4u)return 0.0;
     /* Sort the small regime mixture by forecast value; its weighted median
      * minimizes expected absolute error, unlike a mean that may sit between
      * two distinct cadence modes. */
@@ -720,7 +722,7 @@ static double npgb_l3_markov_predict(const WDNP_GB_FLOW *f, BOOL outbound,
     for(j=0u;j<4u;j++) {
         if(weights[j]==0u)continue;
         cumulative+=weights[j];result=values[j];
-        if((UINT64)cumulative*2u >= (UINT64)total)break;
+        if((UINT64)cumulative*2u >= (UINT64)valid_total)break;
     }
     if(!npgb_double_valid(result) || result<=0.0)return 0.0;
     if(result<(double)min_us)result=(double)min_us;
