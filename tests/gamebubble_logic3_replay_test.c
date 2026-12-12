@@ -11,8 +11,8 @@
 #define EXPERTS WDNP_GB_L3_EXPERT_COUNT
 
 enum {
-    NO_DL_CONFIDENCE_SAMPLES=0, NO_DL_PREDICTION_ERROR_SAMPLES,
-    NO_DL_LOW_CONFIDENCE, NO_DL_DISAGREEMENT_GUARD,
+    NO_DL_CONFIDENCE_SAMPLES=0, NO_DL_PREDICTION_ERROR_MIN,
+    NO_DL_CONFIDENCE_ERROR_SAMPLES, NO_DL_LOW_CONFIDENCE, NO_DL_DISAGREEMENT_GUARD,
     NO_DL_INTERVAL_RANGE, NO_DL_IDLE_RESET, NO_DL_OTHER, NO_DL_REASON_COUNT
 };
 
@@ -467,9 +467,10 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
             if(idle || change_point) s->last_no_deadline_reason=NO_DL_IDLE_RESET;
             else if(s->samples<c->confidence_samples)
                 s->last_no_deadline_reason=NO_DL_CONFIDENCE_SAMPLES;
-            else if(s->samples<c->prediction_error_min ||
-                    s->prediction_errors<c->confidence_error_min)
-                s->last_no_deadline_reason=NO_DL_PREDICTION_ERROR_SAMPLES;
+            else if(s->samples<c->prediction_error_min)
+                s->last_no_deadline_reason=NO_DL_PREDICTION_ERROR_MIN;
+            else if(s->prediction_errors<c->confidence_error_min)
+                s->last_no_deadline_reason=NO_DL_CONFIDENCE_ERROR_SAMPLES;
             else if(confidence_before_guard>=min_confidence &&
                     confidence<min_confidence)
                 s->last_no_deadline_reason=NO_DL_DISAGREEMENT_GUARD;
@@ -640,9 +641,10 @@ static void print_pair(const char *trace,METRICS a,METRICS b)
         a.early_miss,a.late_miss,b.early_miss,b.late_miss,
         (unsigned long long)b.fallback_count,(unsigned long long)b.blend_published_count,b.final_loss,b.incumbent_loss,
         b.final_samples,b.incumbent_samples,b.incumbent_mae);
-    printf("  no-deadline reasons L1: confidence_samples=%llu prediction_error_samples=%llu low_confidence=%llu disagreement_guard=%llu interval_range=%llu idle_or_change_reset=%llu other=%llu\n",
+    printf("  no-deadline reasons L1: confidence_samples=%llu prediction_error_min_samples=%llu confidence_error_samples=%llu low_confidence=%llu disagreement_guard=%llu interval_range=%llu idle_or_change_reset=%llu other=%llu\n",
         (unsigned long long)a.no_deadline_reason[NO_DL_CONFIDENCE_SAMPLES],
-        (unsigned long long)a.no_deadline_reason[NO_DL_PREDICTION_ERROR_SAMPLES],
+        (unsigned long long)a.no_deadline_reason[NO_DL_PREDICTION_ERROR_MIN],
+        (unsigned long long)a.no_deadline_reason[NO_DL_CONFIDENCE_ERROR_SAMPLES],
         (unsigned long long)a.no_deadline_reason[NO_DL_LOW_CONFIDENCE],
         (unsigned long long)a.no_deadline_reason[NO_DL_DISAGREEMENT_GUARD],
         (unsigned long long)a.no_deadline_reason[NO_DL_INTERVAL_RANGE],
@@ -650,7 +652,8 @@ static void print_pair(const char *trace,METRICS a,METRICS b)
         (unsigned long long)a.no_deadline_reason[NO_DL_OTHER]);
     printf("  no-deadline reasons L3: confidence_samples=%llu prediction_error_samples=%llu low_confidence=%llu disagreement_guard=%llu interval_range=%llu idle_or_change_reset=%llu other=%llu\n",
         (unsigned long long)b.no_deadline_reason[NO_DL_CONFIDENCE_SAMPLES],
-        (unsigned long long)b.no_deadline_reason[NO_DL_PREDICTION_ERROR_SAMPLES],
+        (unsigned long long)b.no_deadline_reason[NO_DL_PREDICTION_ERROR_MIN],
+        (unsigned long long)b.no_deadline_reason[NO_DL_CONFIDENCE_ERROR_SAMPLES],
         (unsigned long long)b.no_deadline_reason[NO_DL_LOW_CONFIDENCE],
         (unsigned long long)b.no_deadline_reason[NO_DL_DISAGREEMENT_GUARD],
         (unsigned long long)b.no_deadline_reason[NO_DL_INTERVAL_RANGE],
