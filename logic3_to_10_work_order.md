@@ -15,7 +15,7 @@ Files in scope: `np-c/windivert_np_gamebubble.c`, `include/np/windivert_np_gameb
 | A0 — replay measurement repair | **DONE** | Commit `9660709b4309ffdf8509ab77467d0170b0ddd06a`; GCC and MSVC checks PASS. Idle-gap split now uses the report-only threshold `interval_us >= idle_reset_ms * 1000`; production idle detection is unchanged. |
 | A1 — burst-entry-exit attribution and improvement | **BLOCKED BY CONSTRAINT** | Gap is 5.32 µs (L3 287.88 vs target 282.56). Switch-window fallback is the largest disjoint source. Hazard prior and trained change-point warm-start did not improve it; the 0.90 gate and 70% cap are regression-protected; cap effect is negligible. The remaining work-order option is a new transition-table predictor, which conflicts with the user's no-new-predictor constraint. No such predictor was added. |
 | A2 — idle-to-burst target or floor proof | **DONE** | Merged PR #12, production commit `087919f9cfb221f81799f19c76f6fb8e37a80690`; replay-parity correction `fa03d73477f2660d6d2b7f867a316b2e139c035b`. OUT and IN: L3 MAE 3964.02 (target <=4057.30); L1 5796.14 unchanged. Idle/non-idle L3 MAE 484376.25 (n=8) / 173.79 (n=1014); post-idle first-eight MAE 1172.89 (n=64). All five-scenario OUT/IN non-regression guards PASS; GCC/MSVC PASS. Synthetic replay only. |
-| A3 — random-jitter quantile deadline | **NOT DONE** | No quantile-deadline implementation, validated config key, or five-k trade-off curve yet. |
+| A3 — random-jitter quantile deadline | **DONE (synthetic replay)** | Adaptive residual-CV deadline shift implemented behind `L3DeadlineSigmaKPermille` / `L3DeadlineCvReferencePermille`; five-point trade-off curve and OUT/IN targets pass at max k=180. CI run `49096230043` passed GCC + MSVC. No real capture claim. |
 | A4 — expert ablation, constant sensitivity, design document | **NOT DONE** | No complete ablation/sensitivity matrix or `docs/gamebubble/LOGIC3_DESIGN.md` yet. |
 | A5 — hygiene decisions | **BLOCKED / PARTIAL** | Current math selector has a 70% expert-share cap. D1–D5 decisions are not recorded; validator change for `UseResetBasedModelLogic` is deferred as specified. |
 | B1–B4 — Phase B | **NOT STARTED — approval required** | The work order explicitly requires Phase A to pass and separate user approval before Phase B. |
@@ -132,16 +132,29 @@ The initial previous-level seed trials did not move MAE while production idle de
 
 **Scope note:** this is synthetic replay evidence, not proof of real CS2/Albion improvement. A2's numeric exit criterion is met; hold-out and real captures remain Phase B work.
 
-### A3. random-jitter: lower early without touching MAE
+### A3. random-jitter: lower early without touching MAE — **DONE (synthetic replay)**
 
-Facts: early 38.03% (OUT), 26.98% (IN); both L3 columns equal L1; gate blocks everything (0 own-blend), which is correct because shadow is not better.
+Implementation:
+- Production deadline adjustment is Logic-3-only and direction-specific. It changes `TxEligibleDeadlineUs` / `RxEligibleDeadlineUs`; it does not change `TxNextArrivalUs` / `RxNextArrivalUs`, forecast selection, or MAE.
+- `L3DeadlineSigmaKPermille` is the maximum k (PacketConfig = 180); `L3DeadlineCvReferencePermille` is the CV reference (88‰).
+- Adaptive rule: `CV = sqrt(regime_residual_second_moment) / regime_mean_interval`; `k_effective = k_max * min(CV / CV_reference, 1)`. It requires at least four residual samples and a valid regime mean. Old configs remain unchanged because missing `L3DeadlineSigmaKPermille` defaults to 0.
+- The random-jitter fixture measured CV = 0.087918 (sigma 1334.896µs / mean interval 15183.503µs), which grounds the 88‰ reference.
 
-1. Implement a quantile deadline behind a config key: fire at `predicted - k * sigma_hat` with `k` adaptive to the coefficient of variation of recent errors, so the early rate is bounded by design.
-2. State the early/late cost ratio assumed in the spin-wait model and justify it from the code (`SpinLeadUs`, `PreemptMissTimeoutUs`).
-3. Report the cov / early / late / no_deadline trade-off curve for 5 values of `k`.
+Five-point trade-off curve (synthetic replay; OUT/IN random-jitter, plus Idle-to-Burst L3 late rate):
 
-Exit criterion: early <= 0.70 x L1 early per direction with cov >= L1 and no_deadline <= L1 + 2 pp, or a documented floor showing why not.
-This item must not change MAE by more than +0.1%.
+| k_max | OUT cov / early | IN cov / early | Idle-to-Burst late |
+|---:|---:|---:|---:|
+| 150 | 72.73% / 26.00% | 78.10% / 20.63% | 0.78% |
+| 160 | 73.02% / 25.71% | 78.69% / 20.04% | 0.88% |
+| 170 | 73.31% / 25.42% | 78.89% / 19.84% | 0.88% |
+| 180 | 73.61% / 25.12% | 80.45% / 18.28% | 0.98% |
+| 190 | 74.29% / 24.44% | 82.21% / 16.52% | 1.08% |
+
+Selected k_max=180: OUT early 25.12% <=26.62%; IN early 18.28% <=18.89%. Random-jitter no_deadline remains 1.27% in both directions; L3 MAE remains 1246.75 (same as L1). Random-jitter coverage remains above L1 in both directions. Idle-to-Burst late is 0.98% versus L1 0.78%, exactly +0.20 percentage points; k=190 exceeds that guard. The full five-scenario OUT/IN replay at k=180 also retains L3 coverage >= L1 and late <= L1 +0.20 pp in every scenario.
+
+Early/late timing ratio: the checked-in profile has OUT `SpinLeadUs=800` and `PreemptMissTimeoutUs=15000` (18.75:1 window ratio); IN uses `SpinLeadUs=1000` and timeout 15000 (15:1). These are time-window ratios, not a separately encoded early/late cost ratio: the code contains no explicit cost-weight variable, so no cost ratio is claimed.
+
+Validation: CI run [49096230043](https://github.com/amirali1379-pixel/np/actions/runs/49096230043) passed. GCC replay/config-validation and MSVC idle/reseed + production config-loader + production GameBubble compilation all passed. This is synthetic replay evidence only, not proof of real CS2/Albion improvement; hold-out and real captures remain Phase B work.
 
 ### A4. Simplicity: ablation and sensitivity
 
