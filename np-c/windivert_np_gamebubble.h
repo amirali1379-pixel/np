@@ -199,6 +199,7 @@ typedef struct {
     UINT32        TxL3RegimeTransitions2[4][4][4], RxL3RegimeTransitions2[4][4][4];
     UINT32        TxL3DurationTransitions[4][5][4], RxL3DurationTransitions[4][5][4];
     UINT32        TxL3RegimeAge, RxL3RegimeAge;
+    UINT8         TxL3HasRegimeSwitch, RxL3HasRegimeSwitch;
     UINT8         TxL3WarmStartPending, RxL3WarmStartPending;
     UINT8         TxL3PreviousRegime, RxL3PreviousRegime;
 
