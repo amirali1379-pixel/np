@@ -64,7 +64,7 @@ jobs:
             shift
             echo "A4_SENSITIVITY_VARIANT=$label"
             gcc -std=c11 -O2 -Wall -Wextra -Werror -pedantic "$@" tests/gamebubble_logic3_replay_test.c -lm -o gamebubble_logic3_replay_sensitivity
-            ./gamebubble_logic3_replay_sensitivity --config "$GITHUB_WORKSPACE/PacketConfig/np_config.ini"
+            ./gamebubble_logic3_replay_sensitivity --config "$GITHUB_WORKSPACE/PacketConfig/np_config.ini" --metrics-only
           }
           run_variant blend_share_m25 -DWDNP_GB_L3_BLEND_MAX_SHARE=0.525
           run_variant blend_share_base -DWDNP_GB_L3_BLEND_MAX_SHARE=0.70
