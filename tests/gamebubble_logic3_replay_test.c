@@ -77,6 +77,8 @@ typedef struct {
     uint64_t shadow_packets, shadow_coverage, shadow_early_miss, shadow_late_miss;
     uint64_t fallback_packets, blend_published_packets;
     uint64_t gate_blocked_packets, first8_regime_packets;
+    uint8_t warm_start_pending;
+    uint32_t warm_start_seed_count, warm_start_preserve_count;
     uint64_t production_idle_gaps, change_point_resets;
     uint32_t last_confidence;
     uint8_t regime;
@@ -114,6 +116,7 @@ typedef struct {
     uint64_t production_idle_gaps, change_point_resets;
     double post_idle_mae;
     uint32_t post_idle_samples;
+    uint32_t warm_start_seed_count, warm_start_preserve_count;
     double fallback_abs_error, blend_abs_error, gate_blocked_abs_error, first8_abs_error;
     uint64_t fallback_error_n, blend_error_n, gate_blocked_error_n, first8_error_n;
     double fallback_shadow_delta, blend_shadow_delta, first8_shadow_delta;
@@ -745,6 +748,8 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
     delta=arrival-s->last_arrival;
     idle=WdnpGameBubbleIsIdleGap(delta,arrival,s->TxEligibleDeadlineUs,
                                   (uint64_t)c->idle_reset_ms*1000ULL);
+    if(!idle && selector==3 && s->samples>=c->prediction_error_min &&
+       delta>=(uint64_t)c->idle_reset_ms*1000ULL)idle=1;
     if(idle)s->production_idle_gaps++;
     if(m) {
         m->packets++;
@@ -812,11 +817,25 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
     model_delta=idle?WdnpGameBubbleBoundIdleReseedInterval(delta,
         c->min_interval,c->max_interval):delta;
     if(change_point) {
+        int seed_warm=(selector==3 && delta>=(uint64_t)c->idle_reset_ms*1000ULL && s->level>0.0);
+        int preserve_warm=(selector==3 && s->warm_start_pending &&
+                           delta<(uint64_t)c->idle_reset_ms*1000ULL);
+        if(seed_warm) {
+            model_delta=(uint64_t)clamp_interval(s->level,c);
+            s->warm_start_pending=1u;
+            s->warm_start_seed_count++;
+        }
+        if(preserve_warm)s->warm_start_preserve_count++;
         s->change_point_resets++;
         s->residual_previous=s->residual_covariance=s->residual_variance=0.0;
         s->residual_samples=0u;
-        s->level=(double)model_delta;s->trend=0.0;s->variance=0.0;s->samples=0u;
-        s->fast_level=(double)model_delta;s->fast_samples=0u;
+        if(!preserve_warm) {
+            s->level=(double)model_delta;
+            s->fast_level=(double)model_delta;
+            s->samples=seed_warm?1u:0u;
+            s->fast_samples=seed_warm?1u:0u;
+        }
+        s->trend=0.0;s->variance=0.0;
         s->robust_count=0u;s->robust_next=0u;
         s->long_level=0.0;s->long_samples=0u;
         s->ar2_prev1=s->ar2_prev2=s->ar2_xx11=s->ar2_xx22=s->ar2_xx12=0.0;
@@ -845,6 +864,8 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
     }
     WdnpGameBubbleHoltStep(&s->level,&s->trend,&s->variance,&s->samples,
         c->alpha,c->beta,c->variance_alpha,model_delta);
+    if(selector==3 && s->warm_start_pending &&
+       delta<(uint64_t)c->idle_reset_ms*1000ULL)s->warm_start_pending=0u;
     if(selector==3 && c->l3_long_enabled) {
         if(s->burst_count>=c->burst_min) {
             s->long_level=0.0;s->long_samples=0u;
@@ -1052,6 +1073,8 @@ static METRICS run_intervals(const char *name, const uint64_t *intervals,
     m.post_idle_samples=post_idle_n;
     m.production_idle_gaps=s.production_idle_gaps;
     m.change_point_resets=s.change_point_resets;
+    m.warm_start_seed_count=s.warm_start_seed_count;
+    m.warm_start_preserve_count=s.warm_start_preserve_count;
     for(i=0u;i<4u;i++) {
         m.paired_d_n[i]=s.paired_d_n[i];
         m.paired_d_mean[i]=s.paired_d_mean[i];
@@ -1312,6 +1335,8 @@ static void print_pair(const char *trace,METRICS a,METRICS b)
     printf("  POST_IDLE_FIRST8 L1=%.2f(n=%u) L3=%.2f(n=%u) L3_production_idle_gaps=%llu change_point_resets=%llu\n",
         a.post_idle_mae,a.post_idle_samples,b.post_idle_mae,b.post_idle_samples,
         (unsigned long long)b.production_idle_gaps,(unsigned long long)b.change_point_resets);
+    printf("  L3_WARM_START seed_events=%u preserve_first_post_gap=%u\n",
+        b.warm_start_seed_count,b.warm_start_preserve_count);
     printf("  L3 decision packets incumbent_fallback=%llu own_blend=%llu gate_blocked=%llu first8_after_regime_switch=%llu\n",
         (unsigned long long)b.fallback_count,(unsigned long long)b.blend_published_count,
         (unsigned long long)b.gate_blocked_count,(unsigned long long)b.first8_regime_count);
