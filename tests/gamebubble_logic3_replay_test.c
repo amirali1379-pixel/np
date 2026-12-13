@@ -107,6 +107,8 @@ typedef struct {
     uint64_t gate_blocked_count, first8_regime_count;
     double fallback_abs_error, blend_abs_error, gate_blocked_abs_error, first8_abs_error;
     uint64_t fallback_error_n, blend_error_n, gate_blocked_error_n, first8_error_n;
+    double fallback_shadow_delta, blend_shadow_delta, first8_shadow_delta;
+    uint64_t fallback_shadow_n, blend_shadow_n, first8_shadow_n;
     double idle_gap_mae_contribution, non_idle_mae_contribution;
     uint64_t no_deadline_reason[NO_DL_REASON_COUNT];
     double final_loss, incumbent_loss, incumbent_mae;
