@@ -4,6 +4,30 @@
 #include <stdint.h>
 #include <math.h>
 
+/* Compile-time overrides are used only by the replay sensitivity matrix.
+ * Production builds retain these exact defaults. */
+#ifndef WDNP_GB_L3_BLEND_MAX_SHARE
+#define WDNP_GB_L3_BLEND_MAX_SHARE 0.70
+#endif
+#ifndef WDNP_GB_L3_PROMOTION_LOSS_LIMIT
+#define WDNP_GB_L3_PROMOTION_LOSS_LIMIT 0.90
+#endif
+#ifndef WDNP_GB_L3_PROMOTION_PAIRED_Z
+#define WDNP_GB_L3_PROMOTION_PAIRED_Z 1.0
+#endif
+#ifndef WDNP_GB_L3_PROMOTION_MIN_SAMPLES_STABLE
+#define WDNP_GB_L3_PROMOTION_MIN_SAMPLES_STABLE 32u
+#endif
+#ifndef WDNP_GB_L3_PROMOTION_MIN_SAMPLES_TRANSITION
+#define WDNP_GB_L3_PROMOTION_MIN_SAMPLES_TRANSITION 8u
+#endif
+#ifndef WDNP_GB_L3_CYCLE_PRIOR_GAP_MULTIPLIER
+#define WDNP_GB_L3_CYCLE_PRIOR_GAP_MULTIPLIER 4.0
+#endif
+#ifndef WDNP_GB_L3_RESIDUAL_PUBLISH_CAP
+#define WDNP_GB_L3_RESIDUAL_PUBLISH_CAP 0.005
+#endif
+
 /* L3-only modular-cadence expert. It learns a repeated positive step and
  * the corresponding negative wrap step from online first differences. Large
  * regime-boundary jumps are ignored; the predictor is enabled only when both
@@ -123,7 +147,7 @@ static __inline void WdnpGameBubbleL3CycleObserve(
             return;
         }
         s->zero_streak=0u;
-        limit=s->positive_mean>0.0?s->positive_mean*4.0:actual*0.25;
+        limit=s->positive_mean>0.0?s->positive_mean*WDNP_GB_L3_CYCLE_PRIOR_GAP_MULTIPLIER:actual*0.25;
         if (limit<1000.0) limit=1000.0;
         if (delta>0.0 && delta<=limit) {
             n=&s->positive_samples; mean=s->positive_mean; m2=&s->positive_m2;
@@ -907,7 +931,7 @@ static __inline double WdnpGameBubbleL3Blend(
     double next[WDNP_GB_L3_EXPERT_COUNT], double incumbent)
 {
     return WdnpGameBubbleL3BlendWithCap(candidate,error,samples,
-        regime_error,regime_samples,regime,min_us,max_us,next,incumbent,0.70);
+        regime_error,regime_samples,regime,min_us,max_us,next,incumbent,WDNP_GB_L3_BLEND_MAX_SHARE);
 }
 
 /* Exact production final-prediction selector, separated from Win32 flow state.
@@ -1000,9 +1024,9 @@ static __inline int WdnpGameBubbleL3ShouldPromoteBestExpert(
     double shadow_late, double incumbent_late, uint32_t safety_samples,
     double paired_mean, double paired_stderr, uint32_t paired_samples)
 {
-    const uint32_t min_samples = regime==2u ? 8u : 32u;
+    const uint32_t min_samples = regime==2u ? WDNP_GB_L3_PROMOTION_MIN_SAMPLES_TRANSITION : WDNP_GB_L3_PROMOTION_MIN_SAMPLES_STABLE;
     const double miss_tolerance = regime==2u ? 0.005 : 0.002;
-    const double loss_limit = 0.90;
+    const double loss_limit = WDNP_GB_L3_PROMOTION_LOSS_LIMIT;
     (void)shadow_better_packets;
     (void)shadow_worse_packets;
     if (!WdnpGameBubbleMathValid(blend_loss) || !WdnpGameBubbleMathValid(incumbent_loss) ||
@@ -1012,7 +1036,7 @@ static __inline int WdnpGameBubbleL3ShouldPromoteBestExpert(
         incumbent_samples<min_samples || safety_samples<min_samples ||
         paired_samples<min_samples || !WdnpGameBubbleMathValid(paired_mean) ||
         !WdnpGameBubbleMathValid(paired_stderr) || paired_stderr<0.0 ||
-        paired_mean<=1.0*paired_stderr)
+        paired_mean<=WDNP_GB_L3_PROMOTION_PAIRED_Z*paired_stderr)
         return 0;
     if(shadow_early>incumbent_early+miss_tolerance || shadow_late>incumbent_late+miss_tolerance)return 0;
     return blend_loss<=incumbent_loss*loss_limit;
