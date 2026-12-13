@@ -562,7 +562,7 @@ static UINT8 npgb_l3_regime(WDNP_GB_FLOW *f, BOOL outbound,
         UINT8 next;
         /* Match replay: a large stable-to-transition deviation is enough
          * to switch immediately; ordinary changes keep the 2-sample latch. */
-        if(previous==0u && candidate==2u && deviation>2.5*threshold) {
+        if(previous==0u && candidate==2u && deviation>2.0*threshold) {
             next=candidate;
             streak=0u;
         } else next=WdnpGameBubbleL3AdvanceRegime(old_regime,candidate,&streak);
