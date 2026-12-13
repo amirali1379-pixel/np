@@ -1454,7 +1454,7 @@ static int safety_failed;
 
 static void print_fallback_expert_attribution(const char *trace,const char *direction,const METRICS *m)
 {
-    static const char *names[EXPERTS]={"holt","fast","long","pll","ar2","cycle/markov","incumbent"};
+    static const char *names[EXPERTS]={"holt","fast","long","pll","ar2","cycle","incumbent"};
     uint32_t bucket,i;
     for(bucket=0u;bucket<2u;bucket++) {
         printf("FALLBACK_EXPERT trace=%s direction=%s bucket=%s",
