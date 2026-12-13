@@ -16,6 +16,10 @@ enum {
     NO_DL_CONFIDENCE_ERROR_SAMPLES, NO_DL_LOW_CONFIDENCE, NO_DL_DISAGREEMENT_GUARD,
     NO_DL_INTERVAL_RANGE, NO_DL_IDLE_RESET, NO_DL_OTHER, NO_DL_REASON_COUNT
 };
+enum {
+    ABLATE_HOLT=1u, ABLATE_FAST=2u, ABLATE_LONG=4u,
+    ABLATE_AR2=8u, ABLATE_CYCLE=16u, ABLATE_RESIDUAL=32u
+};
 
 typedef struct {
     double alpha, beta, variance_alpha, error_alpha, fast_floor, long_alpha, ar2_alpha;
@@ -33,6 +37,7 @@ typedef struct {
     uint32_t l3_robust_enabled, robust_window, robust_mad_pm, l3_best_override;
     uint32_t ar2_enabled;
     uint32_t quantile_deadline_enabled, quantile_deadline_k_permille, quantile_deadline_adaptive;
+    uint32_t ablation_disable_mask;
 } CONFIG;
 
 typedef struct {
@@ -902,11 +907,15 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
         gate_blocked_before=s->gate_blocked_packets;
         s->using_incumbent=was_using_incumbent;
         replay_count_promotion_gate(s,c,active_regime,was_using_incumbent);
-        candidates[0]=holt;candidates[1]=fast;
+        candidates[0]=(c->ablation_disable_mask&ABLATE_HOLT)?0.0:holt;
+        candidates[1]=(c->ablation_disable_mask&ABLATE_FAST)?0.0:fast;
         for(i=2;i<6;i++)candidates[i]=0.0;
-        if(c->l3_long_enabled && s->regime==3u)candidates[2]=s->long_level;
-        candidates[4]=replay_ar2_expert(s,c);
-        candidates[5]=replay_cycle_predict(s,c);
+        if(c->l3_long_enabled && !(c->ablation_disable_mask&ABLATE_LONG) &&
+           s->regime==3u)candidates[2]=s->long_level;
+        if(!(c->ablation_disable_mask&ABLATE_AR2))
+            candidates[4]=replay_ar2_expert(s,c);
+        if(!(c->ablation_disable_mask&ABLATE_CYCLE))
+            candidates[5]=replay_cycle_predict(s,c);
         candidates[6]=incumbent;
         paired_samples=s->paired_d_n[active_regime];
         if(paired_samples>1u)
@@ -963,7 +972,8 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
         s->worse_streak=s->regime_worse_streak[active_regime];
         /* Do not apply stationary residual correction while the cadence is
          * changing in transition regime 2. */
-        if(active_regime!=2u && shadow>0.0) {
+        if(!(c->ablation_disable_mask&ABLATE_RESIDUAL) &&
+           active_regime!=2u && shadow>0.0) {
             double corrected=WdnpGameBubbleL3ResidualCorrection(
                 shadow,s->regime_residual_previous[active_regime],
                 s->regime_residual_covariance[active_regime],
@@ -1315,6 +1325,57 @@ static METRICS run_timestamps(const char *name,const uint64_t *timestamps,
         m.late_miss=100.0*m.late_miss/(double)m.packets;
     }
     return m;
+}
+
+static int run_ablation_sweep(const char *config_path)
+{
+    static const char *scenario_names[5]={
+        "noisy","idle-to-burst","burst-entry-exit","stable-jitter","random-jitter"
+    };
+    static const char *expert_names[7]={
+        "baseline","Holt","Fast","Long","AR2","Cycle","ResidualCorrection"
+    };
+    static const uint32_t masks[7]={
+        0u,ABLATE_HOLT,ABLATE_FAST,ABLATE_LONG,ABLATE_AR2,ABLATE_CYCLE,ABLATE_RESIDUAL
+    };
+    uint64_t intervals[1024];
+    uint32_t direction,scenario,variant,i;
+    for(direction=0u;direction<2u;direction++) {
+        CONFIG base;
+        load_config(config_path,direction==0u,&base);
+        for(scenario=0u;scenario<5u;scenario++) {
+            METRICS l1,baseline;
+            for(i=0u;i<1024u;i++)
+                intervals[i]=synthetic_interval(scenario_names[scenario],i);
+            l1=run_intervals(scenario_names[scenario],intervals,1024u,1,&base);
+            baseline=run_intervals(scenario_names[scenario],intervals,1024u,3,&base);
+            for(variant=0u;variant<7u;variant++) {
+                CONFIG cfg=base;
+                METRICS result;
+                uint32_t active=1u;
+                if(variant==3u && !base.l3_long_enabled)active=0u;
+                if(variant==4u && !base.ar2_enabled)active=0u;
+                cfg.ablation_disable_mask=masks[variant];
+                result=variant==0u?baseline:
+                    run_intervals(scenario_names[scenario],intervals,1024u,3,&cfg);
+                printf("ABLATION dir=%s scenario=%s expert=%s active=%u "
+                       "L1_MAE=%.2f L3_MAE=%.2f delta_MAE=%.2f "
+                       "L1_cov=%.2f L3_cov=%.2f "
+                       "L1_early=%.2f L3_early=%.2f "
+                       "L1_late=%.2f L3_late=%.2f "
+                       "L1_no_deadline=%.2f L3_no_deadline=%.2f\n",
+                       direction==0u?"OUT":"IN",scenario_names[scenario],
+                       expert_names[variant],active,l1.mae,result.mae,
+                       result.mae-baseline.mae,l1.coverage,result.coverage,
+                       l1.early_miss,result.early_miss,l1.late_miss,result.late_miss,
+                       l1.no_deadline,result.no_deadline);
+            }
+        }
+    }
+    printf("ABLATION_UNAVAILABLE expert=PLL reason=not modeled in replay harness; production has a Phase-PLL candidate.\n");
+    printf("ABLATION_UNAVAILABLE expert=Markov reason=no separate Markov predictor; production candidate 5 is the cycle predictor.\n");
+    printf("ABLATION_NOTE Holt/Fast ablations remove only their Logic-3 candidate; the L1 incumbent remains unchanged.\n");
+    return 0;
 }
 
 static int safety_failed;
@@ -1749,7 +1810,7 @@ int main(int argc,char **argv)
     const char *config=NULL,*csv=NULL;
     uint32_t expected_alpha=0u, expected_lead=0u;
     uint32_t min_alpha=0u, max_alpha=0u, range_lead=0u;
-    int i, verify=0, verify_range=0, assert_quality=0, csv_is_synthetic=0;
+    int i, verify=0, verify_range=0, assert_quality=0, csv_is_synthetic=0, ablation_sweep=0;
     for(i=1;i<argc;i++) {
         if(strcmp(argv[i],"--csv")==0 && i+1<argc)csv=argv[++i];
         else if(strcmp(argv[i],"--config")==0 && i+1<argc)config=argv[++i];
@@ -1771,9 +1832,10 @@ int main(int argc,char **argv)
             verify_range=2;
         }
         else if(strcmp(argv[i],"--assert-quality")==0) assert_quality=1;
+        else if(strcmp(argv[i],"--ablation-sweep")==0) ablation_sweep=1;
         else if(strcmp(argv[i],"--synthetic-input")==0) csv_is_synthetic=1;
         else {
-            fprintf(stderr,"Usage: %s --config <absolute-ini-path> [--csv trace.csv] [--synthetic-input] [--assert-quality] [--assert-outbound-range min max lead] [--assert-inbound-range min max lead]\n",argv[0]);
+            fprintf(stderr,"Usage: %s --config <absolute-ini-path> [--csv trace.csv] [--synthetic-input] [--assert-quality] [--ablation-sweep] [--assert-outbound-range min max lead] [--assert-inbound-range min max lead]\n",argv[0]);
             return 2;
         }
     }
@@ -1789,6 +1851,8 @@ int main(int argc,char **argv)
             return 4;
         }
     }
+    if(ablation_sweep)
+        return run_ablation_sweep(config);
     if(assert_quality)
         return run_quality_assertions(config);
     if(verify_range) {
