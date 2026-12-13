@@ -52,6 +52,8 @@ typedef struct {
     uint64_t fallback_error_n, blend_error_n, gate_blocked_error_n, first8_error_n;
     double fallback_shadow_delta, blend_shadow_delta, first8_shadow_delta;
     uint64_t fallback_shadow_n, blend_shadow_n, first8_shadow_n;
+    double fallback_first8_delta, fallback_nonfirst8_delta, blend_first8_delta, blend_nonfirst8_delta;
+    uint64_t fallback_first8_n, fallback_nonfirst8_n, blend_first8_n, blend_nonfirst8_n;
     double final_loss, incumbent_loss;
     uint32_t final_n, incumbent_n;
     double regime_final_loss[4], regime_incumbent_loss[4];
@@ -109,6 +111,8 @@ typedef struct {
     uint64_t fallback_error_n, blend_error_n, gate_blocked_error_n, first8_error_n;
     double fallback_shadow_delta, blend_shadow_delta, first8_shadow_delta;
     uint64_t fallback_shadow_n, blend_shadow_n, first8_shadow_n;
+    double fallback_first8_delta, fallback_nonfirst8_delta, blend_first8_delta, blend_nonfirst8_delta;
+    uint64_t fallback_first8_n, fallback_nonfirst8_n, blend_first8_n, blend_nonfirst8_n;
     double idle_gap_mae_contribution, non_idle_mae_contribution;
     uint64_t no_deadline_reason[NO_DL_REASON_COUNT];
     double final_loss, incumbent_loss, incumbent_mae;
@@ -451,8 +455,12 @@ static void score_previous(STATE *s, double interval,
                 double published_minus_shadow=published_error-shadow_error;
                 if(s->pending_is_fallback) {
                     s->fallback_shadow_delta+=published_minus_shadow;s->fallback_shadow_n++;
+                    if(s->pending_first8) { s->fallback_first8_delta+=published_minus_shadow;s->fallback_first8_n++; }
+                    else { s->fallback_nonfirst8_delta+=published_minus_shadow;s->fallback_nonfirst8_n++; }
                 } else {
                     s->blend_shadow_delta+=published_minus_shadow;s->blend_shadow_n++;
+                    if(s->pending_first8) { s->blend_first8_delta+=published_minus_shadow;s->blend_first8_n++; }
+                    else { s->blend_nonfirst8_delta+=published_minus_shadow;s->blend_nonfirst8_n++; }
                 }
                 if(s->pending_first8) {
                     s->first8_shadow_delta+=published_minus_shadow;s->first8_shadow_n++;
@@ -1021,6 +1029,10 @@ static METRICS run_intervals(const char *name, const uint64_t *intervals,
     m.fallback_shadow_delta=s.fallback_shadow_delta;m.fallback_shadow_n=s.fallback_shadow_n;
     m.blend_shadow_delta=s.blend_shadow_delta;m.blend_shadow_n=s.blend_shadow_n;
     m.first8_shadow_delta=s.first8_shadow_delta;m.first8_shadow_n=s.first8_shadow_n;
+    m.fallback_first8_delta=s.fallback_first8_delta;m.fallback_first8_n=s.fallback_first8_n;
+    m.fallback_nonfirst8_delta=s.fallback_nonfirst8_delta;m.fallback_nonfirst8_n=s.fallback_nonfirst8_n;
+    m.blend_first8_delta=s.blend_first8_delta;m.blend_first8_n=s.blend_first8_n;
+    m.blend_nonfirst8_delta=s.blend_nonfirst8_delta;m.blend_nonfirst8_n=s.blend_nonfirst8_n;
     m.idle_gap_mae_contribution=mae_n?idle_mae_sum/(double)mae_n:0.0;
     m.non_idle_mae_contribution=mae_n?non_idle_mae_sum/(double)mae_n:0.0;
     m.final_loss=s.final_loss;m.incumbent_loss=s.incumbent_loss;
@@ -1262,6 +1274,11 @@ static void print_pair(const char *trace,METRICS a,METRICS b)
         b.fallback_shadow_delta,(unsigned long long)b.fallback_shadow_n,
         b.blend_shadow_delta,(unsigned long long)b.blend_shadow_n,
         b.first8_shadow_delta,(unsigned long long)b.first8_shadow_n);
+    printf("  DISJOINT_SWITCH_DELTA fallback_first8=%.2f(n=%llu) fallback_nonfirst8=%.2f(n=%llu) blend_first8=%.2f(n=%llu) blend_nonfirst8=%.2f(n=%llu)\n",
+        b.fallback_first8_delta,(unsigned long long)b.fallback_first8_n,
+        b.fallback_nonfirst8_delta,(unsigned long long)b.fallback_nonfirst8_n,
+        b.blend_first8_delta,(unsigned long long)b.blend_first8_n,
+        b.blend_nonfirst8_delta,(unsigned long long)b.blend_nonfirst8_n);
     {
         uint32_t r;
         for(r=0u;r<4u;r++) if(b.paired_d_n[r])
