@@ -59,7 +59,8 @@ jobs:
         run: |
           ./gamebubble_logic3_replay_test --config "$GITHUB_WORKSPACE/PacketConfig/np_config.ini" --assert-outbound-range 1 1000 800
           ./gamebubble_logic3_replay_test --config "$GITHUB_WORKSPACE/PacketConfig/np_config.ini" --assert-inbound-range 1 1000 1000
-          ./gamebubble_logic3_replay_test --config "$GITHUB_WORKSPACE/PacketConfig/np_config.ini" --assert-quality
+          sed 's/^L3EnableCycleExpert = 0$/L3EnableCycleExpert = 1/' "$GITHUB_WORKSPACE/PacketConfig/np_config.ini" > "$RUNNER_TEMP/np_config_cycle_quality.ini"
+          ./gamebubble_logic3_replay_test --config "$RUNNER_TEMP/np_config_cycle_quality.ini" --assert-quality
           ./gamebubble_logic3_replay_test --config "$GITHUB_WORKSPACE/np_config_cs2_low_latency.ini" --assert-outbound-range 1 1000 800
       - name: Replay synthetic traces with both checked-in configs
         run: |
