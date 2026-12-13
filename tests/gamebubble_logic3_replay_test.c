@@ -1316,6 +1316,23 @@ static void run_a3_quantile_sweep(const CONFIG *cfg, const char *direction)
     replay_quantile_k=0.0;
 }
 
+static void run_a3_all_scenarios_at_k12(const CONFIG *cfg, const char *direction)
+{
+    static const char *names[5]={"noisy","idle-to-burst","burst-entry-exit","stable-jitter","random-jitter"};
+    uint64_t intervals[1024];
+    uint32_t i,j;
+    replay_quantile_k=12.0;
+    for(i=0u;i<5u;i++) {
+        METRICS l1,l3;
+        for(j=0u;j<1024u;j++) intervals[j]=synthetic_interval(names[i],j);
+        l1=run_intervals(names[i],intervals,1024u,1,cfg);
+        l3=run_intervals(names[i],intervals,1024u,3,cfg);
+        printf("A3_K12_GUARD %-5s %-18s L1_MAE=%.2f L3_MAE=%.2f L1_cov=%.2f%% L3_cov=%.2f%% L1_early=%.2f%% L3_early=%.2f%% L1_late=%.2f%% L3_late=%.2f%% L1_no_deadline=%.2f%% L3_no_deadline=%.2f%%\\n",
+            direction,names[i],l1.mae,l3.mae,l1.coverage,l3.coverage,l1.early_miss,l3.early_miss,l1.late_miss,l3.late_miss,l1.no_deadline,l3.no_deadline);
+    }
+    replay_quantile_k=0.0;
+}
+
 static int safety_failed;
 
 static void print_promotion_gate(const char *trace, const char *direction,
@@ -1688,6 +1705,7 @@ static int run_config(const char *config_path,const char *csv_path, int csv_is_s
                 }
             }
             run_a3_quantile_sweep(&cfg,dir);
+            run_a3_all_scenarios_at_k12(&cfg,dir);
         }
     }
     free(tx);free(rx);
