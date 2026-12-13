@@ -431,9 +431,13 @@ static void score_previous(STATE *s, double interval,
     /* Match production npgb_l3_score(): score the pending forecast in its
      * issuing regime on every arrival, including idle-gap outcomes. */
     if(selector==3) {
-        double published_error=s->last_forecast_interval>0.0?
-            fabs(interval-s->last_forecast_interval):0.0;
-        if(s->last_forecast_interval>0.0) {
+        /* Match run_intervals() exactly: score the integer interval encoded
+         * by the published deadline, not the pre-deadline double forecast. */
+        double published_interval=(s->TxNextArrivalUs>s->last_arrival)?
+            (double)(s->TxNextArrivalUs-s->last_arrival):0.0;
+        double published_error=published_interval>0.0?
+            fabs(interval-published_interval):0.0;
+        if(published_interval>0.0) {
             if(s->pending_is_fallback) { s->fallback_abs_error+=published_error;s->fallback_error_n++; }
             else { s->blend_abs_error+=published_error;s->blend_error_n++; }
             if(s->pending_gate_blocked) { s->gate_blocked_abs_error+=published_error;s->gate_blocked_error_n++; }
