@@ -47,6 +47,9 @@ typedef struct {
     uint32_t expert_n[EXPERTS], regime_n[4][EXPERTS];
     double pending[EXPERTS], pending_shadow, pending_incumbent;
     uint32_t pending_regime;
+    uint8_t pending_is_fallback, pending_gate_blocked, pending_first8;
+    double fallback_abs_error, blend_abs_error, gate_blocked_abs_error, first8_abs_error;
+    uint64_t fallback_error_n, blend_error_n, gate_blocked_error_n, first8_error_n;
     double final_loss, incumbent_loss;
     uint32_t final_n, incumbent_n;
     double regime_final_loss[4], regime_incumbent_loss[4];
@@ -100,6 +103,8 @@ typedef struct {
     double shadow_mae, shadow_coverage, shadow_early_miss, shadow_late_miss;
     uint64_t packets, fallback_count, blend_published_count;
     uint64_t gate_blocked_count, first8_regime_count;
+    double fallback_abs_error, blend_abs_error, gate_blocked_abs_error, first8_abs_error;
+    uint64_t fallback_error_n, blend_error_n, gate_blocked_error_n, first8_error_n;
     double idle_gap_mae_contribution, non_idle_mae_contribution;
     uint64_t no_deadline_reason[NO_DL_REASON_COUNT];
     double final_loss, incumbent_loss, incumbent_mae;
@@ -426,6 +431,14 @@ static void score_previous(STATE *s, double interval,
     /* Match production npgb_l3_score(): score the pending forecast in its
      * issuing regime on every arrival, including idle-gap outcomes. */
     if(selector==3) {
+        double published_error=s->last_forecast_interval>0.0?
+            fabs(interval-s->last_forecast_interval):0.0;
+        if(s->last_forecast_interval>0.0) {
+            if(s->pending_is_fallback) { s->fallback_abs_error+=published_error;s->fallback_error_n++; }
+            else { s->blend_abs_error+=published_error;s->blend_error_n++; }
+            if(s->pending_gate_blocked) { s->gate_blocked_abs_error+=published_error;s->gate_blocked_error_n++; }
+            if(s->pending_first8) { s->first8_abs_error+=published_error;s->first8_error_n++; }
+        }
         uint32_t sr=s->pending_regime<4u?s->pending_regime:0u;
         double score_alpha=(sr==1u || sr==2u)?0.35:(sr==3u?0.25:0.15);
         if(s->pending_shadow>0.0 && s->pending_incumbent>0.0) {
@@ -672,7 +685,8 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
                          const CONFIG *c, METRICS *m)
 {
     uint64_t delta, model_delta;
-    int idle=0, change_point=0;
+    int idle=0, change_point=0, first8_now=0;
+    uint64_t gate_blocked_before=0u;
     double holt,fast,incumbent,published,shadow=0.0,paired_stderr=0.0;
     double candidates[EXPERTS],next[EXPERTS];
     uint32_t i,confidence,confidence_before_guard,paired_samples;
@@ -802,9 +816,10 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
     published=incumbent;
     if(selector==3) {
         uint32_t active_regime=s->regime<4u?s->regime:0u;
-        if(s->has_regime_switch && s->regime_age>0u && s->regime_age<=8u)
-            s->first8_regime_packets++;
+        first8_now=(s->has_regime_switch && s->regime_age>0u && s->regime_age<=8u);
+        if(first8_now)s->first8_regime_packets++;
         int was_using_incumbent=s->regime_using_incumbent[active_regime];
+        gate_blocked_before=s->gate_blocked_packets;
         s->using_incumbent=was_using_incumbent;
         replay_count_promotion_gate(s,c,active_regime,was_using_incumbent);
         candidates[0]=holt;candidates[1]=fast;
@@ -872,6 +887,9 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
         s->pending_shadow=shadow;
         s->pending_incumbent=incumbent;
         s->pending_regime=s->regime;
+        s->pending_is_fallback=(uint8_t)(s->using_incumbent!=0);
+        s->pending_gate_blocked=(uint8_t)(s->gate_blocked_packets>gate_blocked_before);
+        s->pending_first8=(uint8_t)(first8_now!=0);
     } else {
         s->pending[0]=holt;s->pending[1]=fast;s->pending[6]=incumbent;
     }
@@ -976,6 +994,10 @@ static METRICS run_intervals(const char *name, const uint64_t *intervals,
     m.blend_published_count=s.blend_published_packets;
     m.gate_blocked_count=s.gate_blocked_packets;
     m.first8_regime_count=s.first8_regime_packets;
+    m.fallback_abs_error=s.fallback_abs_error;m.fallback_error_n=s.fallback_error_n;
+    m.blend_abs_error=s.blend_abs_error;m.blend_error_n=s.blend_error_n;
+    m.gate_blocked_abs_error=s.gate_blocked_abs_error;m.gate_blocked_error_n=s.gate_blocked_error_n;
+    m.first8_abs_error=s.first8_abs_error;m.first8_error_n=s.first8_error_n;
     m.idle_gap_mae_contribution=mae_n?idle_mae_sum/(double)mae_n:0.0;
     m.non_idle_mae_contribution=mae_n?non_idle_mae_sum/(double)mae_n:0.0;
     m.final_loss=s.final_loss;m.incumbent_loss=s.incumbent_loss;
@@ -1208,6 +1230,11 @@ static void print_pair(const char *trace,METRICS a,METRICS b)
     printf("  L3 decision packets incumbent_fallback=%llu own_blend=%llu gate_blocked=%llu first8_after_regime_switch=%llu\n",
         (unsigned long long)b.fallback_count,(unsigned long long)b.blend_published_count,
         (unsigned long long)b.gate_blocked_count,(unsigned long long)b.first8_regime_count);
+    printf("  PUBLISHED_ERROR fallback=%.2f(n=%llu) own_blend=%.2f(n=%llu) gate_blocked=%.2f(n=%llu) first8=%.2f(n=%llu) [overlapping categories]\n",
+        b.fallback_error_n?b.fallback_abs_error/(double)b.fallback_error_n:0.0,(unsigned long long)b.fallback_error_n,
+        b.blend_error_n?b.blend_abs_error/(double)b.blend_error_n:0.0,(unsigned long long)b.blend_error_n,
+        b.gate_blocked_error_n?b.gate_blocked_abs_error/(double)b.gate_blocked_error_n:0.0,(unsigned long long)b.gate_blocked_error_n,
+        b.first8_error_n?b.first8_abs_error/(double)b.first8_error_n:0.0,(unsigned long long)b.first8_error_n);
     {
         uint32_t r;
         for(r=0u;r<4u;r++) if(b.paired_d_n[r])
