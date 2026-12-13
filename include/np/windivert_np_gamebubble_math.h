@@ -869,7 +869,7 @@ static __inline double WdnpGameBubbleL3Blend(
     {
         /* A trained expert may dominate the blend, but never completely
          * suppress the remaining independent evidence. */
-        const double max_expert_share = 0.70;
+        const double max_expert_share = 0.95;
         if (largest_index < WDNP_GB_L3_EXPERT_COUNT &&
             largest_weight > max_expert_share) {
             excess = largest_weight - max_expert_share;
