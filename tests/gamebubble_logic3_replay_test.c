@@ -812,6 +812,10 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
     model_delta=idle?WdnpGameBubbleBoundIdleReseedInterval(delta,
         c->min_interval,c->max_interval):delta;
     if(change_point) {
+        /* For a long-gap reset, seed from the previous burst's learned
+         * cadence rather than training Holt/fast on the idle duration. */
+        if(delta>=(uint64_t)c->idle_reset_ms*1000ULL && s->level>0.0)
+            model_delta=(uint64_t)clamp_interval(s->level,c);
         s->change_point_resets++;
         s->residual_previous=s->residual_covariance=s->residual_variance=0.0;
         s->residual_samples=0u;

@@ -3067,6 +3067,15 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
                 f->TxShiftUpCount = f->TxShiftDownCount = 0;
             }
             if (tx_change_point) {
+                /* A long-gap transition starts from the previous burst's
+                 * learned cadence; the gap itself is scored but not used as
+                 * the new burst's initial cadence sample. */
+                if (model_logic == 3u && delta >= idle_limit_us &&
+                    npgb_double_valid(f->TxLevelUs) && f->TxLevelUs > 0.0 &&
+                    dc->PredictionMaxIntervalUs >= dc->PredictionMinIntervalUs)
+                    model_delta = WdnpGameBubbleBoundIdleReseedInterval(
+                        (UINT64)f->TxLevelUs, dc->PredictionMinIntervalUs,
+                        dc->PredictionMaxIntervalUs);
                 f->TxL3ResidualPreviousUs=0.0;
                 f->TxL3ResidualCovariance=0.0;
                 f->TxL3ResidualVariance=0.0;
@@ -3564,6 +3573,14 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
                 f->RxShiftUpCount = f->RxShiftDownCount = 0;
             }
             if (rx_change_point) {
+                /* Match outbound: reuse the previous burst's cadence across
+                 * a long gap instead of reseeding from the gap duration. */
+                if (model_logic == 3u && delta >= idle_limit_us &&
+                    npgb_double_valid(f->RxLevelUs) && f->RxLevelUs > 0.0 &&
+                    dc->PredictionMaxIntervalUs >= dc->PredictionMinIntervalUs)
+                    model_delta = WdnpGameBubbleBoundIdleReseedInterval(
+                        (UINT64)f->RxLevelUs, dc->PredictionMinIntervalUs,
+                        dc->PredictionMaxIntervalUs);
                 f->RxL3ResidualPreviousUs=0.0;
                 f->RxL3ResidualCovariance=0.0;
                 f->RxL3ResidualVariance=0.0;
