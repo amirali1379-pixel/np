@@ -36,6 +36,7 @@ enum {
     REPLAY_ABLATE_PLL = 1u << 7
 };
 static uint32_t replay_ablation_mask;
+static int replay_switch_fast_fallback;
 static int replay_ablation_enable_long_ar2;
 
 enum {
@@ -1087,6 +1088,10 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
             shadow=corrected;
             if(!s->using_incumbent)published=corrected;
         }
+        /* A1 counterfactual only: keep the production promotion gate intact,
+         * but measure existing Fast as a first-eight fallback alternative. */
+        if(replay_switch_fast_fallback && first8_now && s->using_incumbent && fast>0.0)
+            published=fast;
         if(was_using_incumbent && !s->using_incumbent)s->latch_promotions++;
         if(!was_using_incumbent && s->using_incumbent)s->latch_demotions++;
         for(i=0;i<EXPERTS;i++)s->pending[i]=next[i];
@@ -1822,6 +1827,7 @@ static int run_config(const char *config_path,const char *csv_path, int csv_is_s
         free(tx);free(rx);return 2;
     }
     printf("\nCONFIG: %s\nA4_ABLATION_MASK=0x%02x (0=frozen baseline)\n",config_path,ablation_mask);
+    if(replay_switch_fast_fallback)printf("A1_COUNTERFACTUAL: existing Fast forecast replaces incumbent only on first-eight fallback packets; promotion gate unchanged.\\n");
     printf("A4_TUNING promotion=%.3f paired_z=%.3f min_samples=%u/%u cap=%.3f prior_gap=%.3f residual_effective_cap=%.4f post_gap_age=%u\n",replay_tune_promotion_limit,replay_tune_paired_z,replay_tune_min_samples,replay_tune_min_samples_r2,replay_tune_expert_cap,replay_tune_prior_gap,replay_tune_residual_cap,replay_tune_post_gap_age);
     for(j=0;j<2;j++) {
         CONFIG cfg;
@@ -1895,6 +1901,7 @@ int main(int argc,char **argv)
             verify_range=2;
         }
         else if(strcmp(argv[i],"--assert-quality")==0) assert_quality=1;
+        else if(strcmp(argv[i],"--switch-fast-fallback")==0) replay_switch_fast_fallback=1;
         else if(strcmp(argv[i],"--synthetic-input")==0) csv_is_synthetic=1;
         else if(strcmp(argv[i],"--sweep-deadline-k")==0) sweep_deadline_k=1;
         else if(strcmp(argv[i],"--ablation-suite")==0) ablation_suite=1;
@@ -1912,7 +1919,7 @@ int main(int argc,char **argv)
             else { fprintf(stderr,"Unknown ablation '%s'\\n",name); return 2; }
         }
         else {
-            fprintf(stderr,"Usage: %s --config <absolute-ini-path> [--csv trace.csv] [--synthetic-input] [--assert-quality] [--assert-outbound-range min max lead] [--assert-inbound-range min max lead] [--ablate holt|fast|long|pll|ar2|cycle|residual|best-override] [--ablation-suite]\n",argv[0]);
+            fprintf(stderr,"Usage: %s --config <absolute-ini-path> [--csv trace.csv] [--synthetic-input] [--assert-quality] [--assert-outbound-range min max lead] [--assert-inbound-range min max lead] [--ablate holt|fast|long|pll|ar2|cycle|residual|best-override] [--ablation-suite] [--switch-fast-fallback]\n",argv[0]);
             return 2;
         }
     }
