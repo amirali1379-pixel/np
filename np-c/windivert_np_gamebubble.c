@@ -5096,6 +5096,7 @@ static VOID npgb_clear_inbound_state_locked(WDNP_GAMEBUBBLE *gb)
         npgb_l3_reset(f, FALSE);
         f->RxLevelUs = f->RxTrendUs = f->RxVarUs = 0.0;
         f->RxLastArrivalUs = f->RxNextArrivalUs = f->RxEligibleDeadlineUs = 0;
+        f->RxQuantileDeadlineUs = 0;
         f->RxConfidencePct = f->RxSamples = f->RxPredErrors = 0;
         f->RxPredErrSumUs = 0;
         f->RxArmed = FALSE;
@@ -5194,6 +5195,7 @@ static VOID npgb_clear_outbound_state_locked(WDNP_GAMEBUBBLE *gb)
         npgb_l3_reset(f, TRUE);
         f->TxLevelUs = f->TxTrendUs = f->TxVarUs = 0.0;
         f->TxLastArrivalUs = f->TxNextArrivalUs = f->TxEligibleDeadlineUs = 0;
+        f->TxQuantileDeadlineUs = 0;
         f->TxConfidencePct = f->TxSamples = f->TxPredErrors = 0;
         f->TxPredErrSumUs = 0;
         f->TxArmed = FALSE;
@@ -5304,6 +5306,8 @@ VOID WdnpGameBubbleTick(WDNP_GAMEBUBBLE *gb, UINT64 now_ms)
                 flow->RxArmed = FALSE;
                 flow->TxEligibleDeadlineUs = 0;
                 flow->RxEligibleDeadlineUs = 0;
+                flow->TxQuantileDeadlineUs = 0;
+                flow->RxQuantileDeadlineUs = 0;
             }
         }
         if (gb->CurrentTimerPeriod > 0) {
@@ -5393,6 +5397,8 @@ VOID WdnpGameBubbleTick(WDNP_GAMEBUBBLE *gb, UINT64 now_ms)
                     f->RxNextArrivalUs = 0;
                     f->TxEligibleDeadlineUs = 0;
                     f->RxEligibleDeadlineUs = 0;
+                    f->TxQuantileDeadlineUs = 0;
+                    f->RxQuantileDeadlineUs = 0;
                     continue;
                 }
             }
@@ -5403,12 +5409,14 @@ VOID WdnpGameBubbleTick(WDNP_GAMEBUBBLE *gb, UINT64 now_ms)
                 f->TxArmed = FALSE;
                 f->TxNextArrivalUs = 0;
                 f->TxEligibleDeadlineUs = 0;
+                f->TxQuantileDeadlineUs = 0;
             }
             if (f->RxLastArrivalUs != 0 && now_us >= f->RxLastArrivalUs &&
                 now_us - f->RxLastArrivalUs > (UINT64)gc->InboundIdleResetMs * 1000ULL) {
                 f->RxArmed = FALSE;
                 f->RxNextArrivalUs = 0;
                 f->RxEligibleDeadlineUs = 0;
+                f->RxQuantileDeadlineUs = 0;
                 if (gb->RxLeadErrorFlowIdx == flow_idx) {
                     gb->RxLeadErrorFlowIdx = 0xFFFFFFFFu;
                     gb->RxLeadErrorCacheValid = FALSE;
@@ -5455,6 +5463,9 @@ VOID WdnpGameBubbleTick(WDNP_GAMEBUBBLE *gb, UINT64 now_ms)
                         f->TxPredErrEwmaUs, f->TxPredErrSqEwmaUs2,
                         f->TxPredErrSqSamples,
                         gc->OutboundPredictionErrorMinSamples);
+                f->TxQuantileDeadlineUs = tx_deadline;
+            } else {
+                f->TxQuantileDeadlineUs = 0;
             }
             if (gc->EnableInbound) {
                 rx_deadline = f->RxEligibleDeadlineUs;
@@ -5465,6 +5476,9 @@ VOID WdnpGameBubbleTick(WDNP_GAMEBUBBLE *gb, UINT64 now_ms)
                         f->RxPredErrEwmaUs, f->RxPredErrSqEwmaUs2,
                         f->RxPredErrSqSamples,
                         gc->InboundPredictionErrorMinSamples);
+                f->RxQuantileDeadlineUs = rx_deadline;
+            } else {
+                f->RxQuantileDeadlineUs = 0;
             }
             if (tx_deadline != 0 && now_us > tx_deadline &&
                 now_us - tx_deadline > tx_miss_us) {
@@ -5475,6 +5489,7 @@ VOID WdnpGameBubbleTick(WDNP_GAMEBUBBLE *gb, UINT64 now_ms)
                 }
                 f->TxArmed = FALSE;
                 f->TxEligibleDeadlineUs = 0;
+                f->TxQuantileDeadlineUs = 0;
                 tx_deadline = 0;
             }
             if (rx_deadline != 0 && now_us > rx_deadline &&
@@ -5486,6 +5501,7 @@ VOID WdnpGameBubbleTick(WDNP_GAMEBUBBLE *gb, UINT64 now_ms)
                 }
                 f->RxArmed = FALSE;
                 f->RxEligibleDeadlineUs = 0;
+                f->RxQuantileDeadlineUs = 0;
                 rx_deadline = 0;
                 if (gb->RxLeadErrorFlowIdx == flow_idx) {
                     gb->RxLeadErrorFlowIdx = 0xFFFFFFFFu;
