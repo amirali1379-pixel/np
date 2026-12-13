@@ -1739,7 +1739,7 @@ int main(int argc,char **argv)
         for(i=0;i<(int)(sizeof(k_values)/sizeof(k_values[0]));i++) {
             int rc;
             replay_deadline_k_permille=k_values[i];
-            printf("\\nQUANTILE-DEADLINE SWEEP k=%u/1000\\n",replay_deadline_k_permille);
+            printf("\nQUANTILE-DEADLINE SWEEP k=%u/1000\n",replay_deadline_k_permille);
             rc=run_config(config,csv,csv_is_synthetic);
             if(rc!=0)sweep_failed=1;
         }
