@@ -34,6 +34,7 @@ typedef struct {
     uint32_t disagreement_min_spread, disagreement_penalty_scale;
     uint32_t disagreement_max_penalty, l3_long_enabled;
     uint32_t l3_robust_enabled, robust_window, robust_mad_pm, l3_best_override;
+    uint32_t deadline_cv_reference_permille;
     uint32_t ar2_enabled;
 } CONFIG;
 
@@ -297,6 +298,7 @@ static void load_config(const char *path, int outbound, CONFIG *c)
     c->ar2_enabled=GET_GLOBAL("EnableAr2Prediction",0u); printf("%u [FILE]\n",c->ar2_enabled);
     c->l3_robust_enabled=GET_GLOBAL("EnableRobustStatistics",0u); printf("%u [FILE]\n",c->l3_robust_enabled);
     c->l3_best_override=GET_GLOBAL("L3EnableBestExpertOverride",0u); printf("%u [FILE]\n",c->l3_best_override);
+    c->deadline_cv_reference_permille=GET_GLOBAL("L3DeadlineCvReferencePermille",88u); printf("%u [FILE]\\n",c->deadline_cv_reference_permille);
     c->robust_window=GET_GLOBAL("RobustStatisticsWindowSamples",9u); printf("%u [FILE]\n",c->robust_window);
     c->robust_mad_pm=GET_GLOBAL("RobustOutlierMadMultiplierPermille",3500u); printf("%u [FILE]\n",c->robust_mad_pm);
 #undef GET_GLOBAL
@@ -1018,11 +1020,20 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
          * for the active regime; k=0 is the frozen baseline. */
         if(s->TxEligibleDeadlineUs!=0u && replay_deadline_k_permille!=0u &&
            s->regime<4u && s->regime_residual_samples[s->regime]>=4u &&
+           s->regime_mean_n[s->regime]!=0u && s->regime_mean[s->regime]>0.0 &&
            isfinite(s->regime_residual_variance[s->regime]) &&
            s->regime_residual_variance[s->regime]>0.0) {
             double sigma_hat=sqrt(s->regime_residual_variance[s->regime]);
-            double shift=sigma_hat*(double)replay_deadline_k_permille/1000.0;
-            uint64_t shift_us=(shift>=(double)UINT64_MAX)?UINT64_MAX:(uint64_t)shift;
+            double cv=sigma_hat/s->regime_mean[s->regime];
+            double cv_reference=(double)c->deadline_cv_reference_permille/1000.0;
+            double cv_scale=cv_reference>0.0?cv/cv_reference:0.0;
+            double effective_k,shift;
+            uint64_t shift_us;
+            if(cv_scale>1.0)cv_scale=1.0;
+            if(cv_scale<0.0)cv_scale=0.0;
+            effective_k=(double)replay_deadline_k_permille*cv_scale;
+            shift=sigma_hat*effective_k/1000.0;
+            shift_us=(shift>=(double)UINT64_MAX)?UINT64_MAX:(uint64_t)shift;
             s->TxEligibleDeadlineUs=(s->TxEligibleDeadlineUs>shift_us)?
                 s->TxEligibleDeadlineUs-shift_us:s->last_arrival+1u;
         }
