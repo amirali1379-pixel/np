@@ -1735,7 +1735,7 @@ static int run_config(const char *config_path,const char *csv_path, int csv_is_s
         fprintf(stderr,"Invalid CSV. Expected timestamp_us,direction with direction tx/rx or outbound/inbound.\n");
         free(tx);free(rx);return 2;
     }
-    printf("\nCONFIG: %s\n",config_path);
+    printf("\nCONFIG: %s\nA4_ABLATION_MASK=0x%02x (0=frozen baseline)\n",config_path,ablation_mask);
     for(j=0;j<2;j++) {
         CONFIG cfg;
         const char *dir=j?"IN/RX":"OUT/TX";
