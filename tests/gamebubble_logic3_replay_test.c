@@ -980,7 +980,7 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
                 s->regime_residual_variance[active_regime],
                 s->regime_residual_samples[active_regime],
                 c->min_interval,c->max_interval);
-            if(fabs(corrected-shadow)>fabs(shadow)*0.005) corrected=shadow;
+            if(fabs(corrected-shadow)>fabs(shadow)*WDNP_GB_L3_RESIDUAL_PUBLISH_CAP) corrected=shadow;
             shadow=corrected;
             if(!s->using_incumbent)published=corrected;
         }
