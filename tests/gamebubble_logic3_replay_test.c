@@ -717,7 +717,7 @@ static void replay_count_promotion_gate(STATE *s, const CONFIG *c,
 {
     int invalid, fail[9], any=0;
     double paired_stderr=0.0;
-    uint32_t min_samples=r==2u?8u:32u;
+    uint32_t min_samples=(first8_now || r==2u)?8u:32u;
     if(!s || !c || r>=4u || !c->l3_best_override)return;
     if(s->paired_d_n[r]>1u)
         paired_stderr=sqrt((s->paired_d_m2[r]/(double)(s->paired_d_n[r]-1u))/
@@ -929,7 +929,7 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
         if(paired_samples>1u)
             paired_stderr=sqrt((s->paired_d_m2[active_regime]/(double)(paired_samples-1u))/
                                (double)paired_samples);
-        published=WdnpGameBubbleL3SelectPrediction(candidates,
+        published=WdnpGameBubbleL3SelectPredictionEx(candidates,
             s->expert_error,s->expert_n,&s->regime_error[0][0],
             &s->regime_n[0][0],s->regime,c->min_interval,c->max_interval,
             next,incumbent,s->regime_final_loss[active_regime],
@@ -946,7 +946,7 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
             s->incumbent_late[active_regime],
             s->safety_n[active_regime],
             s->paired_d_mean[active_regime],paired_stderr,paired_samples,
-            c->l3_best_override ? 1 : 0);
+            c->l3_best_override ? 1 : 0,first8_now?8u:0u);
         if(c->l3_best_override)
             cap_override_active=WdnpGameBubbleL3BestExpertOverride(candidates,
                 s->expert_error,s->expert_n,&s->regime_error[0][0],
