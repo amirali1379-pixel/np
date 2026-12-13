@@ -12,7 +12,7 @@ The replay now mirrors production `npgb_phase_pll_update()` with absolute arriva
 
 The existing modular-cadence Cycle predictor now has an independent Logic-3-only configuration gate:
 
-- `L3EnableCycleExpert = 0` — default OFF; Cycle state continues to be learned by Logic 3, but its forecast is excluded from the L3 candidate set.
+- `L3EnableCycleExpert = 0` — default OFF; Cycle state continues to be learned by Logic 3, but its prediction function is not called and its forecast is excluded from the L3 candidate set.
 - `L3EnableCycleExpert = 1` — include the trained Cycle forecast as the existing L3 expert candidate.
 - This is a global GameBubble setting for both TX/OUT and RX/IN. It does not turn on a separate Markov model.
 - The gate is applied only inside `npgb_l3_predict()`; Logic 0/1/2 selection, prediction, state, and forwarding paths are not changed.
