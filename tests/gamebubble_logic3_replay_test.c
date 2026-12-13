@@ -1845,7 +1845,7 @@ int main(int argc,char **argv)
             int rc;
             replay_deadline_k_permille=k_values[i];
             printf("\nQUANTILE-DEADLINE SWEEP k=%u/1000\n",replay_deadline_k_permille);
-            rc=run_config(config,csv,csv_is_synthetic);
+            rc=run_config(config,csv,csv_is_synthetic,ablation_mask);
             if(rc>=2)sweep_failed=1; /* rc==1 is a measured safety-guard regression, not a harness failure. */
         }
         replay_deadline_k_permille=0u;
