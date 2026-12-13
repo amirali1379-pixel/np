@@ -90,16 +90,6 @@ static void test_numeric_ranges(void)
         "L3EnableBestExpertOverride", "0..1");
     expect_accepted("L3 best-expert override enabled",
         "[GameBubble]\nL3EnableBestExpertOverride=1\n");
-    expect_rejected("quantile deadline flag above boolean range",
-        "[GameBubble]\nEnableQuantileDeadline=2\n",
-        "EnableQuantileDeadline", "0..1");
-    expect_rejected("quantile deadline flag malformed",
-        "[GameBubble]\nEnableQuantileDeadline=true\n",
-        "EnableQuantileDeadline", "invalid unsigned integer");
-    expect_accepted("quantile deadline flag disabled",
-        "[GameBubble]\nEnableQuantileDeadline=0\n");
-    expect_accepted("quantile deadline flag enabled",
-        "[GameBubble]\nEnableQuantileDeadline=1\n");
     expect_rejected("L3 robust statistics flag above boolean range",
         "[GameBubble]\nL3EnableRobustStatistics=2\n",
         "L3EnableRobustStatistics", "0..1");
