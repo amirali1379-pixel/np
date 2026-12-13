@@ -1024,7 +1024,7 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
             double shift=sigma_hat*(double)replay_deadline_k_permille/1000.0;
             uint64_t shift_us=(shift>=(double)UINT64_MAX)?UINT64_MAX:(uint64_t)shift;
             s->TxEligibleDeadlineUs=(s->TxEligibleDeadlineUs>shift_us)?
-                s->TxEligibleDeadlineUs-shift_us:1u;
+                s->TxEligibleDeadlineUs-shift_us:s->last_arrival+1u;
         }
         s->last_no_deadline_reason=NO_DL_OTHER;
         if(s->TxEligibleDeadlineUs==0u) {
