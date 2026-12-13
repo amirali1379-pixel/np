@@ -104,6 +104,7 @@ static int NpConfigValidateGameBubbleIni(const char *path,
     while (fgets(line, sizeof(line), fp)) {
         char *text, *equals, *key, *value_text, *comment;
         uint64_t value;
+        int is_enable;
         unsigned long minimum = 0, maximum = 1000;
         const char *range = "1..1000";
 
@@ -135,8 +136,10 @@ static int NpConfigValidateGameBubbleIni(const char *path,
         comment = strpbrk(value_text, ";#");
         if (comment) *comment = '\0';
         value_text = npcfgv_trim(value_text);
+        is_enable = strstr(key, "Enable") != NULL;
 
-        if (!(npcfgv_ends_with(key, "AlphaPermille") ||
+        if (!(is_enable ||
+              npcfgv_ends_with(key, "AlphaPermille") ||
               npcfgv_ends_with(key, "BetaPermille") ||
               npcfgv_ends_with(key, "FloorPermille") ||
               npcfgv_ends_with(key, "Pct") ||
@@ -162,6 +165,10 @@ static int NpConfigValidateGameBubbleIni(const char *path,
             minimum = 0;
             maximum = 100;
             range = "0..100";
+        } else if (is_enable) {
+            minimum = 0;
+            maximum = 1;
+            range = "0..1";
         } else {
             minimum = 0;
             maximum = UINT32_MAX;

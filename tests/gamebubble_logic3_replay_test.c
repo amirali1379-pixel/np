@@ -38,6 +38,7 @@ typedef struct {
     uint32_t ar2_enabled;
     uint32_t quantile_deadline_enabled, quantile_deadline_k_permille, quantile_deadline_adaptive;
     uint32_t ablation_disable_mask;
+    uint32_t residual_correction_enabled;
 } CONFIG;
 
 typedef struct {
@@ -972,7 +973,8 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
         s->worse_streak=s->regime_worse_streak[active_regime];
         /* Do not apply stationary residual correction while the cadence is
          * changing in transition regime 2. */
-        if(!(c->ablation_disable_mask&ABLATE_RESIDUAL) &&
+        if(c->residual_correction_enabled &&
+           !(c->ablation_disable_mask&ABLATE_RESIDUAL) &&
            active_regime!=2u && shadow>0.0) {
             double corrected=WdnpGameBubbleL3ResidualCorrection(
                 shadow,s->regime_residual_previous[active_regime],
@@ -980,7 +982,7 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
                 s->regime_residual_variance[active_regime],
                 s->regime_residual_samples[active_regime],
                 c->min_interval,c->max_interval);
-            if(fabs(corrected-shadow)>fabs(shadow)*0.005) corrected=shadow;
+            if(fabs(corrected-shadow)>fabs(shadow)*WDNP_GB_L3_RESIDUAL_PUBLISH_CAP) corrected=shadow;
             shadow=corrected;
             if(!s->using_incumbent)published=corrected;
         }
@@ -1343,6 +1345,8 @@ static int run_ablation_sweep(const char *config_path)
     for(direction=0u;direction<2u;direction++) {
         CONFIG base;
         load_config(config_path,direction==0u,&base);
+        /* Reproduce the pre-A4 enabled state for the single-expert ablation. */
+        base.residual_correction_enabled=1u;
         for(scenario=0u;scenario<5u;scenario++) {
             METRICS l1,baseline;
             for(i=0u;i<1024u;i++)
@@ -1375,10 +1379,12 @@ static int run_ablation_sweep(const char *config_path)
     printf("ABLATION_UNAVAILABLE expert=PLL reason=not modeled in replay harness; production has a Phase-PLL candidate.\n");
     printf("ABLATION_UNAVAILABLE expert=Markov reason=no separate Markov predictor; production candidate 5 is the cycle predictor.\n");
     printf("ABLATION_NOTE Holt/Fast ablations remove only their Logic-3 candidate; the L1 incumbent remains unchanged.\n");
+    printf("ABLATION_NOTE residual correction is forced ON for this ablation; production default is OFF.\n");
     return 0;
 }
 
 static int safety_failed;
+static int measurement_only_mode=0;
 
 static void print_promotion_gate(const char *trace, const char *direction,
                                   const METRICS *m)
@@ -1474,15 +1480,16 @@ static void print_pair(const char *trace,METRICS a,METRICS b)
         (unsigned long long)b.no_deadline_reason[NO_DL_IDLE_RESET],
         (unsigned long long)b.no_deadline_reason[NO_DL_OTHER]);
     fflush(stdout);
-    if (b.coverage + 0.2 < a.coverage ||
-        b.no_deadline > a.no_deadline + 0.2 ||
-        b.early_miss > a.early_miss + 0.2 ||
-        b.late_miss > a.late_miss + 0.2 ||
-        !(b.mae <= a.mae + 0.1 || (a.mae == 0.0 && b.mae == 0.0)) ||
-        (b.blend_published_count == 0u &&
-         (fabs(b.mae-a.mae)>0.01 || fabs(b.coverage-a.coverage)>0.01 ||
-          fabs(b.early_miss-a.early_miss)>0.01 ||
-          fabs(b.late_miss-a.late_miss)>0.01))) {
+    if (!measurement_only_mode &&
+        (b.coverage + 0.2 < a.coverage ||
+         b.no_deadline > a.no_deadline + 0.2 ||
+         b.early_miss > a.early_miss + 0.2 ||
+         b.late_miss > a.late_miss + 0.2 ||
+         !(b.mae <= a.mae + 0.1 || (a.mae == 0.0 && b.mae == 0.0)) ||
+         (b.blend_published_count == 0u &&
+          (fabs(b.mae-a.mae)>0.01 || fabs(b.coverage-a.coverage)>0.01 ||
+           fabs(b.early_miss-a.early_miss)>0.01 ||
+           fabs(b.late_miss-a.late_miss)>0.01)))) {
         fprintf(stderr,
             "SAFETY REGRESSION: %s coverage %.2f/%.2f early %.2f/%.2f late %.2f/%.2f MAE %.2f/%.2f (L1/L3)\\n",
             trace, a.coverage, b.coverage, a.early_miss, b.early_miss,
@@ -1797,11 +1804,14 @@ static int run_config(const char *config_path,const char *csv_path, int csv_is_s
         }
     }
     free(tx);free(rx);
-    if (safety_failed) {
+    if (!measurement_only_mode && safety_failed) {
         fprintf(stderr, "LOGIC 3 SAFETY ASSERTIONS FAILED\\n");
         return 1;
     }
-    printf("LOGIC 3 SAFETY ASSERTIONS PASS: all replayed scenarios\\n");
+    if (measurement_only_mode)
+        printf("METRICS_ONLY: safety assertions intentionally not evaluated\\n");
+    else
+        printf("LOGIC 3 SAFETY ASSERTIONS PASS: all replayed scenarios\\n");
     return 0;
 }
 
@@ -1810,7 +1820,7 @@ int main(int argc,char **argv)
     const char *config=NULL,*csv=NULL;
     uint32_t expected_alpha=0u, expected_lead=0u;
     uint32_t min_alpha=0u, max_alpha=0u, range_lead=0u;
-    int i, verify=0, verify_range=0, assert_quality=0, csv_is_synthetic=0, ablation_sweep=0;
+    int i, verify=0, verify_range=0, assert_quality=0, csv_is_synthetic=0, ablation_sweep=0, metrics_only=0;
     for(i=1;i<argc;i++) {
         if(strcmp(argv[i],"--csv")==0 && i+1<argc)csv=argv[++i];
         else if(strcmp(argv[i],"--config")==0 && i+1<argc)config=argv[++i];
@@ -1833,9 +1843,10 @@ int main(int argc,char **argv)
         }
         else if(strcmp(argv[i],"--assert-quality")==0) assert_quality=1;
         else if(strcmp(argv[i],"--ablation-sweep")==0) ablation_sweep=1;
+        else if(strcmp(argv[i],"--metrics-only")==0) metrics_only=1;
         else if(strcmp(argv[i],"--synthetic-input")==0) csv_is_synthetic=1;
         else {
-            fprintf(stderr,"Usage: %s --config <absolute-ini-path> [--csv trace.csv] [--synthetic-input] [--assert-quality] [--ablation-sweep] [--assert-outbound-range min max lead] [--assert-inbound-range min max lead]\n",argv[0]);
+            fprintf(stderr,"Usage: %s --config <absolute-ini-path> [--csv trace.csv] [--synthetic-input] [--assert-quality] [--metrics-only] [--ablation-sweep] [--assert-outbound-range min max lead] [--assert-inbound-range min max lead]\n",argv[0]);
             return 2;
         }
     }
@@ -1850,6 +1861,10 @@ int main(int argc,char **argv)
             fprintf(stderr, "CONFIG VALIDATION FAILED: %s\n", validation_error);
             return 4;
         }
+    }
+    if(metrics_only) {
+        measurement_only_mode=1;
+        return run_config(config,csv,csv_is_synthetic)!=0 ? 1 : 0;
     }
     if(ablation_sweep)
         return run_ablation_sweep(config);
