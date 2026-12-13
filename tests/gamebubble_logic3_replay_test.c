@@ -91,6 +91,8 @@ typedef struct {
     uint32_t regime_streak, burst_count, shift_up, shift_down;
     WDNP_GB_L3_CYCLE_STATE cycle[4],cycle_global;
     double regime_mean[4]; uint32_t regime_mean_n[4];
+    double switch_shadow_loss_ewma, switch_incumbent_loss_ewma;
+    uint32_t switch_loss_samples;
     uint32_t regime_transitions[4][4];
     uint32_t regime_transitions2[4][4][4]; uint32_t duration_transitions[4][5][4];
     uint32_t regime_age; uint8_t previous_regime, has_regime_switch;
@@ -509,6 +511,19 @@ static void score_previous(STATE *s, double interval,
         if(s->pending_shadow>0.0 && s->pending_incumbent>0.0) {
             double shadow_error=fabs(interval-s->pending_shadow);
             double incumbent_error=fabs(interval-s->pending_incumbent);
+            if(s->pending_first8) {
+                const double switch_alpha=0.35;
+                if(s->switch_loss_samples==0u) {
+                    s->switch_shadow_loss_ewma=shadow_error;
+                    s->switch_incumbent_loss_ewma=incumbent_error;
+                } else {
+                    s->switch_shadow_loss_ewma=(1.0-switch_alpha)*s->switch_shadow_loss_ewma+
+                                                switch_alpha*shadow_error;
+                    s->switch_incumbent_loss_ewma=(1.0-switch_alpha)*s->switch_incumbent_loss_ewma+
+                                                   switch_alpha*incumbent_error;
+                }
+                if(s->switch_loss_samples<0xFFFFFFFFu)s->switch_loss_samples++;
+            }
             if(incumbent_error>0.0) {
                 if(shadow_error<incumbent_error) {
                     s->shadow_better_packets++;
@@ -630,7 +645,8 @@ static void score_previous(STATE *s, double interval,
             }
             s->previous_regime=previous;
             if(next==previous) { if(s->regime_age<0xFFFFFFFFu)s->regime_age++; }
-            else { s->regime_age=1u; s->has_regime_switch=1u; }
+            else { s->regime_age=1u; s->has_regime_switch=1u;
+                   s->switch_shadow_loss_ewma=0.0;s->switch_incumbent_loss_ewma=0.0;s->switch_loss_samples=0u; }
             if(next<4u) {
                 s->regime_mean[next]=(s->regime_mean_n[next]==0u)?interval:
                     (1.0-alpha)*s->regime_mean[next]+alpha*interval;
@@ -711,7 +727,8 @@ static double replay_cycle_predict(const STATE *s,const CONFIG *c)
  * Each rejection counter is independent (not first-failure-only), and this
  * function never changes the prediction or any gate input. */
 static void replay_count_promotion_gate(STATE *s, const CONFIG *c,
-                                        uint32_t r, int was_incumbent)
+                                        uint32_t r, int was_incumbent,
+                                        double gate_shadow_loss, double gate_incumbent_loss)
 {
     int invalid, fail[9], any=0;
     double paired_stderr=0.0;
@@ -720,13 +737,13 @@ static void replay_count_promotion_gate(STATE *s, const CONFIG *c,
     if(s->paired_d_n[r]>1u)
         paired_stderr=sqrt((s->paired_d_m2[r]/(double)(s->paired_d_n[r]-1u))/
                            (double)s->paired_d_n[r]);
-    invalid=!WdnpGameBubbleMathValid(s->regime_final_loss[r]) ||
-        !WdnpGameBubbleMathValid(s->regime_incumbent_loss[r]) ||
+    invalid=!WdnpGameBubbleMathValid(gate_shadow_loss) ||
+        !WdnpGameBubbleMathValid(gate_incumbent_loss) ||
         !WdnpGameBubbleMathValid(s->shadow_early[r]) ||
         !WdnpGameBubbleMathValid(s->incumbent_early[r]) ||
         !WdnpGameBubbleMathValid(s->shadow_late[r]) ||
         !WdnpGameBubbleMathValid(s->incumbent_late[r]) ||
-        s->regime_final_loss[r]<0.0 || s->regime_incumbent_loss[r]<=0.0;
+        gate_shadow_loss<0.0 || gate_incumbent_loss<=0.0;
     fail[0]=invalid;
     fail[1]=s->regime_final_n[r]<(r==2u?8u:32u);
     fail[2]=s->regime_incumbent_n[r]<(r==2u?8u:32u);
@@ -735,7 +752,7 @@ static void replay_count_promotion_gate(STATE *s, const CONFIG *c,
     fail[5]=s->paired_d_mean[r]<=1.0*paired_stderr;
     fail[6]=!invalid && s->shadow_early[r]>s->incumbent_early[r]+(r==2u?0.005:0.002);
     fail[7]=!invalid && s->shadow_late[r]>s->incumbent_late[r]+(r==2u?0.005:0.002);
-    fail[8]=!invalid && s->regime_final_loss[r]>s->regime_incumbent_loss[r]*0.90;
+    fail[8]=!invalid && gate_shadow_loss>gate_incumbent_loss*0.90;
     s->gate_checks[r]++;
     if(was_incumbent)s->gate_was_incumbent[r]++;
     else s->gate_was_blend[r]++;
@@ -908,7 +925,6 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
         int was_using_incumbent=s->regime_using_incumbent[active_regime];
         gate_blocked_before=s->gate_blocked_packets;
         s->using_incumbent=was_using_incumbent;
-        replay_count_promotion_gate(s,c,active_regime,was_using_incumbent);
         candidates[0]=holt;candidates[1]=fast;
         for(i=2;i<6;i++)candidates[i]=0.0;
         if(c->l3_long_enabled && s->regime==3u)candidates[2]=s->long_level;
@@ -919,24 +935,35 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
         if(paired_samples>1u)
             paired_stderr=sqrt((s->paired_d_m2[active_regime]/(double)(paired_samples-1u))/
                                (double)paired_samples);
-        published=WdnpGameBubbleL3SelectPrediction(candidates,
-            s->expert_error,s->expert_n,&s->regime_error[0][0],
-            &s->regime_n[0][0],s->regime,c->min_interval,c->max_interval,
-            next,incumbent,s->regime_final_loss[active_regime],
-            s->regime_incumbent_loss[active_regime],
-            s->regime_final_n[active_regime],s->regime_incumbent_n[active_regime],
-            &s->regime_using_incumbent[active_regime],
-            &s->regime_better_streak[active_regime],
-            &s->regime_worse_streak[active_regime],&shadow,
-            s->regime_shadow_better[active_regime],
-            s->regime_shadow_worse[active_regime],
-            s->shadow_early[active_regime],
-            s->incumbent_early[active_regime],
-            s->shadow_late[active_regime],
-            s->incumbent_late[active_regime],
-            s->safety_n[active_regime],
-            s->paired_d_mean[active_regime],paired_stderr,paired_samples,
-            c->l3_best_override ? 1 : 0);
+        {
+            double gate_shadow_loss=s->regime_final_loss[active_regime];
+            double gate_incumbent_loss=s->regime_incumbent_loss[active_regime];
+            if(first8_now && s->switch_loss_samples>=2u &&
+               WdnpGameBubbleMathValid(s->switch_shadow_loss_ewma) &&
+               WdnpGameBubbleMathValid(s->switch_incumbent_loss_ewma)) {
+                gate_shadow_loss=s->switch_shadow_loss_ewma;
+                gate_incumbent_loss=s->switch_incumbent_loss_ewma;
+            }
+            replay_count_promotion_gate(s,c,active_regime,was_using_incumbent,
+                gate_shadow_loss,gate_incumbent_loss);
+            published=WdnpGameBubbleL3SelectPrediction(candidates,
+                s->expert_error,s->expert_n,&s->regime_error[0][0],
+                &s->regime_n[0][0],s->regime,c->min_interval,c->max_interval,
+                next,incumbent,gate_shadow_loss,gate_incumbent_loss,
+                s->regime_final_n[active_regime],s->regime_incumbent_n[active_regime],
+                &s->regime_using_incumbent[active_regime],
+                &s->regime_better_streak[active_regime],
+                &s->regime_worse_streak[active_regime],&shadow,
+                s->regime_shadow_better[active_regime],
+                s->regime_shadow_worse[active_regime],
+                s->shadow_early[active_regime],
+                s->incumbent_early[active_regime],
+                s->shadow_late[active_regime],
+                s->incumbent_late[active_regime],
+                s->safety_n[active_regime],
+                s->paired_d_mean[active_regime],paired_stderr,paired_samples,
+                c->l3_best_override ? 1 : 0);
+        }
         if(c->l3_best_override)
             cap_override_active=WdnpGameBubbleL3BestExpertOverride(candidates,
                 s->expert_error,s->expert_n,&s->regime_error[0][0],
