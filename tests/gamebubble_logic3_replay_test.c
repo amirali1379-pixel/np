@@ -74,7 +74,7 @@ typedef struct {
     double regime_mean[4]; uint32_t regime_mean_n[4];
     uint32_t regime_transitions[4][4];
     uint32_t regime_transitions2[4][4][4]; uint32_t duration_transitions[4][5][4];
-    uint32_t regime_age; uint8_t previous_regime;
+    uint32_t regime_age; uint8_t previous_regime, has_regime_switch;
     double shadow_early[4],shadow_late[4],incumbent_early[4],incumbent_late[4];
     uint32_t safety_n[4];
     uint64_t best_override_count,cycle_best_override_count;
@@ -552,7 +552,7 @@ static void score_previous(STATE *s, double interval,
             }
             s->previous_regime=previous;
             if(next==previous) { if(s->regime_age<0xFFFFFFFFu)s->regime_age++; }
-            else s->regime_age=1u;
+            else { s->regime_age=1u; s->has_regime_switch=1u; }
             if(next<4u) {
                 s->regime_mean[next]=(s->regime_mean_n[next]==0u)?interval:
                     (1.0-alpha)*s->regime_mean[next]+alpha*interval;
@@ -802,7 +802,7 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
     published=incumbent;
     if(selector==3) {
         uint32_t active_regime=s->regime<4u?s->regime:0u;
-        if(s->regime_age>0u && s->regime_age<=8u)
+        if(s->has_regime_switch && s->regime_age>0u && s->regime_age<=8u)
             s->first8_regime_packets++;
         int was_using_incumbent=s->regime_using_incumbent[active_regime];
         s->using_incumbent=was_using_incumbent;
