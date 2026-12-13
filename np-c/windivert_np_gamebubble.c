@@ -474,6 +474,7 @@ static VOID npgb_l3_reset(WDNP_GB_FLOW *f, BOOL outbound)
         WdnpZero(f->TxL3RegimeTransitions2,sizeof(f->TxL3RegimeTransitions2));
         WdnpZero(f->TxL3DurationTransitions,sizeof(f->TxL3DurationTransitions));
         f->TxL3RegimeAge=0u; f->TxL3PreviousRegime=0xFFu;
+        f->TxL3WarmStartPending=FALSE;
     } else {
         f->RxL3QuantileOffsetUs=0.0; f->RxL3QuantileSamples=0;
         f->RxL3LastFinalForecastUs=0.0; f->RxL3LastBaseForecastUs=0.0;
@@ -524,6 +525,7 @@ static VOID npgb_l3_reset(WDNP_GB_FLOW *f, BOOL outbound)
         WdnpZero(f->RxL3RegimeTransitions2,sizeof(f->RxL3RegimeTransitions2));
         WdnpZero(f->RxL3DurationTransitions,sizeof(f->RxL3DurationTransitions));
         f->RxL3RegimeAge=0u; f->RxL3PreviousRegime=0xFFu;
+        f->RxL3WarmStartPending=FALSE;
     }
 }
 
@@ -2948,6 +2950,9 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
         model_delta = delta;
         idle_gap = WdnpGameBubbleIsIdleGap(
             delta, now_us, f->TxNextArrivalUs, idle_limit_us);
+        if (!idle_gap && model_logic == 3u &&
+            f->TxSamples >= dc->PredictionErrorMinSamples && delta >= idle_limit_us)
+            idle_gap = TRUE;
         /* Score the forecast even when this arrival is classified as an idle gap.
          * It is still the outcome of the pending deadline; discarding it prevents
          * the recurrence expert from learning whether its gap forecast was right. */
@@ -3076,14 +3081,31 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
                     f->TxRecoveryActive = TRUE;
                     f->TxRecoverySamples = 0;
                 }
-                /* Rebase predictor state only; diagnostics and burst history remain. */
-                f->TxLevelUs = (double)model_delta;
-                f->TxTrendUs = f->TxVarUs = 0.0;
-                f->TxSamples = 0;
-                f->TxFastLevelUs = (double)model_delta;
-                f->TxFastSamples = 0;
-                f->TxHoltPredIntervalUs = f->TxFastPredIntervalUs = (double)model_delta;
-                f->TxEnsemblePredIntervalUs = (double)model_delta;
+                /* Seed a long-gap transition from the prior burst cadence.
+                 * On the first post-gap sample, preserve that seed as one
+                 * prior observation and assimilate the new interval with alpha. */
+                {
+                    BOOL tx_seed_warm = (model_logic == 3u && delta >= idle_limit_us &&
+                        npgb_double_valid(f->TxLevelUs) && f->TxLevelUs > 0.0);
+                    BOOL tx_preserve_warm = (model_logic == 3u &&
+                        f->TxL3WarmStartPending && delta < idle_limit_us);
+                    if (tx_seed_warm) {
+                        model_delta = WdnpGameBubbleBoundIdleReseedInterval(
+                            (UINT64)f->TxLevelUs, dc->PredictionMinIntervalUs,
+                            dc->PredictionMaxIntervalUs);
+                        f->TxL3WarmStartPending = TRUE;
+                    }
+                    if (!tx_preserve_warm) {
+                        f->TxLevelUs = (double)model_delta;
+                        f->TxFastLevelUs = (double)model_delta;
+                        f->TxSamples = tx_seed_warm ? 1u : 0u;
+                        f->TxFastSamples = tx_seed_warm ? 1u : 0u;
+                    }
+                    f->TxTrendUs = f->TxVarUs = 0.0;
+                    f->TxHoltPredIntervalUs = f->TxLevelUs;
+                    f->TxFastPredIntervalUs = f->TxFastLevelUs;
+                    f->TxEnsemblePredIntervalUs = (double)model_delta;
+                }
                 f->TxHoltPredErrEwmaUs = f->TxFastPredErrEwmaUs = 0.0;
                 f->TxHoltErrSamples = f->TxFastErrSamples = 0;
                 /* Old-regime calibration must not bias the new ensemble. */
@@ -3461,6 +3483,9 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
         f->RxLastIntervalUs = delta;
         idle_gap = WdnpGameBubbleIsIdleGap(
             delta, now_us, f->RxNextArrivalUs, idle_limit_us);
+        if (!idle_gap && model_logic == 3u &&
+            f->RxSamples >= dc->PredictionErrorMinSamples && delta >= idle_limit_us)
+            idle_gap = TRUE;
         /* Inbound idle gaps are scored against the pending prediction too. */
         if (model_logic == 3u) npgb_l3_score(f, FALSE, delta, dc);
         else npgb_l3_discard_pending(f, FALSE, delta, dc, FALSE);
@@ -3573,13 +3598,30 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
                     f->RxRecoveryActive = TRUE;
                     f->RxRecoverySamples = 0;
                 }
-                f->RxLevelUs = (double)model_delta;
-                f->RxTrendUs = f->RxVarUs = 0.0;
-                f->RxSamples = 0;
-                f->RxFastLevelUs = (double)model_delta;
-                f->RxFastSamples = 0;
-                f->RxHoltPredIntervalUs = f->RxFastPredIntervalUs = (double)model_delta;
-                f->RxEnsemblePredIntervalUs = (double)model_delta;
+                /* Match outbound: retain one prior cadence observation
+                 * across a long gap, then assimilate the first new interval. */
+                {
+                    BOOL rx_seed_warm = (model_logic == 3u && delta >= idle_limit_us &&
+                        npgb_double_valid(f->RxLevelUs) && f->RxLevelUs > 0.0);
+                    BOOL rx_preserve_warm = (model_logic == 3u &&
+                        f->RxL3WarmStartPending && delta < idle_limit_us);
+                    if (rx_seed_warm) {
+                        model_delta = WdnpGameBubbleBoundIdleReseedInterval(
+                            (UINT64)f->RxLevelUs, dc->PredictionMinIntervalUs,
+                            dc->PredictionMaxIntervalUs);
+                        f->RxL3WarmStartPending = TRUE;
+                    }
+                    if (!rx_preserve_warm) {
+                        f->RxLevelUs = (double)model_delta;
+                        f->RxFastLevelUs = (double)model_delta;
+                        f->RxSamples = rx_seed_warm ? 1u : 0u;
+                        f->RxFastSamples = rx_seed_warm ? 1u : 0u;
+                    }
+                    f->RxTrendUs = f->RxVarUs = 0.0;
+                    f->RxHoltPredIntervalUs = f->RxLevelUs;
+                    f->RxFastPredIntervalUs = f->RxFastLevelUs;
+                    f->RxEnsemblePredIntervalUs = (double)model_delta;
+                }
                 f->RxHoltPredErrEwmaUs = f->RxFastPredErrEwmaUs = 0.0;
                 f->RxHoltErrSamples = f->RxFastErrSamples = 0;
                 /* Old-regime calibration must not bias the new ensemble. */
