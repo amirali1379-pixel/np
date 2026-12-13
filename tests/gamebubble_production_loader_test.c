@@ -93,16 +93,16 @@ int main(void)
         static const char cycle_on_ini[] =
             "[NP]\\r\\nEnabled=1\\r\\n"
             "[GameBubble]\\r\\n"
-            "L3EnableCycleExpert=1\\r\\n";
+            "L3EnableCycleExpert=1\r\n";
         if (!write_ini(ini_path, cycle_on_ini)) {
-            fprintf(stderr, "FAIL: cannot write Cycle-enabled INI\\n");
+            fprintf(stderr, "FAIL: cannot write Cycle-enabled INI\n");
             DeleteFileA(ini_path);
             return 2;
         }
         memset(&cfg, 0xA5, sizeof(cfg));
         if (!WinDivertNpConfigLoad(&cfg, ini_path) ||
             !cfg.GameBubble.L3EnableCycleExpert) {
-            fprintf(stderr, "FAIL: production loader did not enable L3 Cycle expert\\n");
+            fprintf(stderr, "FAIL: production loader did not enable L3 Cycle expert\n");
             DeleteFileA(ini_path);
             return 1;
         }
