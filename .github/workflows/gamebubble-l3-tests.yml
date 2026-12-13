@@ -55,6 +55,35 @@ jobs:
           ./gamebubble_logic3_replay_test --config "$GITHUB_WORKSPACE/np_config_cs2_low_latency.ini" --assert-outbound-range 1 1000 800
       - name: Report A4 expert ablation matrix (measurement only)
         run: ./gamebubble_logic3_replay_test --config "$GITHUB_WORKSPACE/PacketConfig/np_config.ini" --ablation-sweep
+      - name: A4 constant sensitivity matrix (measurement only)
+        shell: bash
+        run: |
+          set -euo pipefail
+          run_variant() {
+            label="$1"
+            shift
+            echo "A4_SENSITIVITY_VARIANT=$label"
+            gcc -std=c11 -O2 -Wall -Wextra -Werror -pedantic "$@" tests/gamebubble_logic3_replay_test.c -lm -o gamebubble_logic3_replay_sensitivity
+            ./gamebubble_logic3_replay_sensitivity --config "$GITHUB_WORKSPACE/PacketConfig/np_config.ini"
+          }
+          run_variant blend_share_m25 -DWDNP_GB_L3_BLEND_MAX_SHARE=0.525
+          run_variant blend_share_base -DWDNP_GB_L3_BLEND_MAX_SHARE=0.70
+          run_variant blend_share_p25 -DWDNP_GB_L3_BLEND_MAX_SHARE=0.875
+          run_variant promotion_loss_m25 -DWDNP_GB_L3_PROMOTION_LOSS_LIMIT=0.675
+          run_variant promotion_loss_base -DWDNP_GB_L3_PROMOTION_LOSS_LIMIT=0.90
+          run_variant promotion_loss_p25 -DWDNP_GB_L3_PROMOTION_LOSS_LIMIT=1.125
+          run_variant paired_z_m25 -DWDNP_GB_L3_PROMOTION_PAIRED_Z=0.75
+          run_variant paired_z_base -DWDNP_GB_L3_PROMOTION_PAIRED_Z=1.0
+          run_variant paired_z_p25 -DWDNP_GB_L3_PROMOTION_PAIRED_Z=1.25
+          run_variant min_samples_m25 -DWDNP_GB_L3_PROMOTION_MIN_SAMPLES_STABLE=24 -DWDNP_GB_L3_PROMOTION_MIN_SAMPLES_TRANSITION=6
+          run_variant min_samples_base -DWDNP_GB_L3_PROMOTION_MIN_SAMPLES_STABLE=32 -DWDNP_GB_L3_PROMOTION_MIN_SAMPLES_TRANSITION=8
+          run_variant min_samples_p25 -DWDNP_GB_L3_PROMOTION_MIN_SAMPLES_STABLE=40 -DWDNP_GB_L3_PROMOTION_MIN_SAMPLES_TRANSITION=10
+          run_variant cycle_gap_m25 -DWDNP_GB_L3_CYCLE_PRIOR_GAP_MULTIPLIER=3.0
+          run_variant cycle_gap_base -DWDNP_GB_L3_CYCLE_PRIOR_GAP_MULTIPLIER=4.0
+          run_variant cycle_gap_p25 -DWDNP_GB_L3_CYCLE_PRIOR_GAP_MULTIPLIER=5.0
+          run_variant residual_cap_m25 -DWDNP_GB_L3_RESIDUAL_PUBLISH_CAP=0.00375
+          run_variant residual_cap_base -DWDNP_GB_L3_RESIDUAL_PUBLISH_CAP=0.005
+          run_variant residual_cap_p25 -DWDNP_GB_L3_RESIDUAL_PUBLISH_CAP=0.00625
       - name: Replay synthetic traces with both checked-in configs
         run: |
           ./gamebubble_logic3_replay_test --config "$GITHUB_WORKSPACE/PacketConfig/np_config.ini"
