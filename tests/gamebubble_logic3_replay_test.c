@@ -1357,7 +1357,7 @@ static void print_fallback_expert_attribution(const char *trace,const char *dire
             printf(" %s=%.2f(n=%llu)",names[i],mae,
                 (unsigned long long)m->fallback_expert_n[bucket][i]);
         }
-        printf("\\n");
+        printf("\n");
     }
 }
 
