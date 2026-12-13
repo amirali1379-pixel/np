@@ -50,6 +50,8 @@ typedef struct {
     uint8_t pending_is_fallback, pending_gate_blocked, pending_first8;
     double fallback_abs_error, blend_abs_error, gate_blocked_abs_error, first8_abs_error;
     uint64_t fallback_error_n, blend_error_n, gate_blocked_error_n, first8_error_n;
+    double fallback_shadow_delta, blend_shadow_delta, first8_shadow_delta;
+    uint64_t fallback_shadow_n, blend_shadow_n, first8_shadow_n;
     double final_loss, incumbent_loss;
     uint32_t final_n, incumbent_n;
     double regime_final_loss[4], regime_incumbent_loss[4];
@@ -442,6 +444,18 @@ static void score_previous(STATE *s, double interval,
             else { s->blend_abs_error+=published_error;s->blend_error_n++; }
             if(s->pending_gate_blocked) { s->gate_blocked_abs_error+=published_error;s->gate_blocked_error_n++; }
             if(s->pending_first8) { s->first8_abs_error+=published_error;s->first8_error_n++; }
+            if(s->pending_shadow>0.0) {
+                double shadow_error=fabs(interval-s->pending_shadow);
+                double published_minus_shadow=published_error-shadow_error;
+                if(s->pending_is_fallback) {
+                    s->fallback_shadow_delta+=published_minus_shadow;s->fallback_shadow_n++;
+                } else {
+                    s->blend_shadow_delta+=published_minus_shadow;s->blend_shadow_n++;
+                }
+                if(s->pending_first8) {
+                    s->first8_shadow_delta+=published_minus_shadow;s->first8_shadow_n++;
+                }
+            }
         }
         uint32_t sr=s->pending_regime<4u?s->pending_regime:0u;
         double score_alpha=(sr==1u || sr==2u)?0.35:(sr==3u?0.25:0.15);
@@ -1002,6 +1016,9 @@ static METRICS run_intervals(const char *name, const uint64_t *intervals,
     m.blend_abs_error=s.blend_abs_error;m.blend_error_n=s.blend_error_n;
     m.gate_blocked_abs_error=s.gate_blocked_abs_error;m.gate_blocked_error_n=s.gate_blocked_error_n;
     m.first8_abs_error=s.first8_abs_error;m.first8_error_n=s.first8_error_n;
+    m.fallback_shadow_delta=s.fallback_shadow_delta;m.fallback_shadow_n=s.fallback_shadow_n;
+    m.blend_shadow_delta=s.blend_shadow_delta;m.blend_shadow_n=s.blend_shadow_n;
+    m.first8_shadow_delta=s.first8_shadow_delta;m.first8_shadow_n=s.first8_shadow_n;
     m.idle_gap_mae_contribution=mae_n?idle_mae_sum/(double)mae_n:0.0;
     m.non_idle_mae_contribution=mae_n?non_idle_mae_sum/(double)mae_n:0.0;
     m.final_loss=s.final_loss;m.incumbent_loss=s.incumbent_loss;
@@ -1239,6 +1256,10 @@ static void print_pair(const char *trace,METRICS a,METRICS b)
         b.blend_error_n?b.blend_abs_error/(double)b.blend_error_n:0.0,b.blend_abs_error,(unsigned long long)b.blend_error_n,
         b.gate_blocked_error_n?b.gate_blocked_abs_error/(double)b.gate_blocked_error_n:0.0,b.gate_blocked_abs_error,(unsigned long long)b.gate_blocked_error_n,
         b.first8_error_n?b.first8_abs_error/(double)b.first8_error_n:0.0,b.first8_abs_error,(unsigned long long)b.first8_error_n);
+    printf("  PUBLISHED_MINUS_SHADOW fallback_sum=%.2f(n=%llu) own_blend_sum=%.2f(n=%llu) first8_sum=%.2f(n=%llu) [positive means published is worse; first8 overlaps]\n",
+        b.fallback_shadow_delta,(unsigned long long)b.fallback_shadow_n,
+        b.blend_shadow_delta,(unsigned long long)b.blend_shadow_n,
+        b.first8_shadow_delta,(unsigned long long)b.first8_shadow_n);
     {
         uint32_t r;
         for(r=0u;r<4u;r++) if(b.paired_d_n[r])
