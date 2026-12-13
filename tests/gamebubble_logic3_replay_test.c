@@ -1945,6 +1945,8 @@ int main(int argc,char **argv)
         int rc=0; uint32_t k;
         replay_ablation_enable_long_ar2=1;
         printf("A4_ABLATION_EXPERIMENT: long and AR2 enabled in replay; each run disables one expert.\\n");
+        printf("\\n===== A4 ABLATION: long+AR2-enabled reference (disable none) =====\\n");
+        { int one=run_config(config,csv,csv_is_synthetic,0u); if(one>=2)rc=2; }
         for(k=0u;k<7u;k++) {
             printf("\\n===== A4 ABLATION: disable %s (OUT and IN) =====\\n",labels[k]);
             { int one=run_config(config,csv,csv_is_synthetic,masks[k]); if(one>=2)rc=2; }
