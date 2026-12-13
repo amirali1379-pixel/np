@@ -52,7 +52,8 @@ int main(void)
         "OutboundVarianceEwmaAlphaPermille=200\r\n"
         "L3EnableLongTimescaleExpert=0\r\n"
         "L3EnableRobustStatistics=1\r\n"
-        "L3EnableBestExpertOverride=1\r\n";
+        "L3EnableBestExpertOverride=1\r\n"
+        "L3EnableCycleExpert=0\r\n";
     static const char invalid_ini[] =
         "[NP]\r\nEnabled=1\r\n"
         "[GameBubble]\r\n"
@@ -79,13 +80,34 @@ int main(void)
     memset(&cfg, 0xA5, sizeof(cfg));
     if (!WinDivertNpConfigLoad(&cfg, ini_path) || !cfg.Enabled ||
         !cfg.GameBubble.L3EnableRobustStatistics ||
-        !cfg.GameBubble.L3EnableBestExpertOverride) {
+        !cfg.GameBubble.L3EnableBestExpertOverride ||
+        cfg.GameBubble.L3EnableCycleExpert) {
         fprintf(stderr, "FAIL: production loader rejected valid INI (error=%lu)\n",
                 (unsigned long)GetLastError());
         DeleteFileA(ini_path);
         return 1;
     }
-    puts("PASS: production WinDivertNpConfigLoad accepts valid INI");
+    puts("PASS: production WinDivertNpConfigLoad accepts valid INI with Cycle default OFF");
+
+    {
+        static const char cycle_on_ini[] =
+            "[NP]\\r\\nEnabled=1\\r\\n"
+            "[GameBubble]\\r\\n"
+            "L3EnableCycleExpert=1\\r\\n";
+        if (!write_ini(ini_path, cycle_on_ini)) {
+            fprintf(stderr, "FAIL: cannot write Cycle-enabled INI\\n");
+            DeleteFileA(ini_path);
+            return 2;
+        }
+        memset(&cfg, 0xA5, sizeof(cfg));
+        if (!WinDivertNpConfigLoad(&cfg, ini_path) ||
+            !cfg.GameBubble.L3EnableCycleExpert) {
+            fprintf(stderr, "FAIL: production loader did not enable L3 Cycle expert\\n");
+            DeleteFileA(ini_path);
+            return 1;
+        }
+        puts("PASS: production loader enables L3 Cycle expert from INI");
+    }
 
     if (!write_ini(ini_path, invalid_ini)) {
         fprintf(stderr, "FAIL: cannot write invalid INI\n");
