@@ -23,6 +23,7 @@ static uint32_t replay_tune_post_gap_age=8u;
 
 /* Measurement-only deadline sweep; production and Logic 1 are untouched. */
 static uint32_t replay_deadline_k_permille;
+static int replay_deadline_k_override;
 
 /* Replay-only A4 ablation controls. Zero preserves the frozen baseline. */
 enum {
@@ -59,7 +60,7 @@ typedef struct {
     uint32_t disagreement_min_spread, disagreement_penalty_scale;
     uint32_t disagreement_max_penalty, l3_long_enabled;
     uint32_t l3_robust_enabled, robust_window, robust_mad_pm, l3_best_override;
-    uint32_t l3_fast_first8_fallback;
+    uint32_t l3_fast_first8_fallback, deadline_sigma_k_permille;
     uint32_t deadline_cv_reference_permille;
     uint32_t ar2_enabled;
     uint32_t pll_enabled, pll_frequency_alpha, pll_phase_alpha, pll_max_correction, pll_min_samples;
@@ -340,6 +341,7 @@ static void load_config(const char *path, int outbound, CONFIG *c)
     c->l3_robust_enabled=GET_GLOBAL("EnableRobustStatistics",0u); printf("%u [FILE]\n",c->l3_robust_enabled);
     c->l3_best_override=GET_GLOBAL("L3EnableBestExpertOverride",0u); printf("%u [FILE]\n",c->l3_best_override);
     c->l3_fast_first8_fallback=GET("L3UseFastFirst8Fallback",0u); printf("%u [FILE]\n",c->l3_fast_first8_fallback);
+    c->deadline_sigma_k_permille=GET_GLOBAL("L3DeadlineSigmaKPermille",0u); printf("%u [FILE]\n",c->deadline_sigma_k_permille);
     c->deadline_cv_reference_permille=GET_GLOBAL("L3DeadlineCvReferencePermille",88u); printf("%u [FILE]\n",c->deadline_cv_reference_permille);
     c->robust_window=GET_GLOBAL("RobustStatisticsWindowSamples",9u); printf("%u [FILE]\n",c->robust_window);
     c->robust_mad_pm=GET_GLOBAL("RobustOutlierMadMultiplierPermille",3500u); printf("%u [FILE]\n",c->robust_mad_pm);
@@ -1683,9 +1685,10 @@ static int run_quality_assertions(const char *config_path)
     uint32_t i;
     int failed = 0;
 
+    load_config(config_path, 1, &cfg);
+    replay_deadline_k_permille=cfg.deadline_sigma_k_permille;
     if (assert_frozen_l1_and_l3_safety(config_path) != 0)
         return 1;
-    load_config(config_path, 1, &cfg);
     if (cfg.l3_robust_enabled) {
         fprintf(stderr, "QUALITY ASSERTION FAILED: legacy robust input filter must remain off for this quality profile\\n");
         return 1;
@@ -1835,6 +1838,7 @@ static int run_config(const char *config_path,const char *csv_path, int csv_is_s
         CONFIG cfg;
         const char *dir=j?"IN/RX":"OUT/TX";
         load_config(config_path,j==0u,&cfg); /* TX uses Outbound; RX uses Inbound. */
+        if(!replay_deadline_k_override)replay_deadline_k_permille=cfg.deadline_sigma_k_permille;
         if(replay_ablation_enable_long_ar2) { cfg.l3_long_enabled=1u; cfg.ar2_enabled=1u; cfg.pll_enabled=1u; }
         if(replay_switch_fast_fallback)cfg.l3_fast_first8_fallback=1u;
         if(ablation_mask & REPLAY_ABLATE_LONG) cfg.l3_long_enabled=0u;
@@ -1943,6 +1947,7 @@ int main(int argc,char **argv)
     if(sweep_deadline_k) {
         static const uint32_t k_values[]={150u,160u,170u,175u,180u,185u,190u,195u,200u};
         int sweep_failed=0;
+        replay_deadline_k_override=1;
         for(i=0;i<(int)(sizeof(k_values)/sizeof(k_values[0]));i++) {
             int rc;
             replay_deadline_k_permille=k_values[i];
@@ -1950,6 +1955,7 @@ int main(int argc,char **argv)
             rc=run_config(config,csv,csv_is_synthetic,ablation_mask);
             if(rc>=2)sweep_failed=1; /* rc==1 is a measured safety-guard regression, not a harness failure. */
         }
+        replay_deadline_k_override=0;
         replay_deadline_k_permille=0u;
         if(!sweep_failed) printf("DEADLINE SWEEP COMPLETE; inspect per-k safety diagnostics above.\\n");
         return sweep_failed?1:0;
