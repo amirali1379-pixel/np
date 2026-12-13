@@ -1897,7 +1897,8 @@ int main(int argc,char **argv)
             {"expert-weight-cap",0.70,2},
             {"minimum-samples-32-and-8",32.0,3},
             {"prior-gap-multiplier",4.0,4},
-            {"residual-effective-cap",0.005,5},
+            {"residual-effective-cap-current-0.5pct",0.005,5},
+            {"residual-cap-work-order-1pct-candidate",0.01,5},
             {"post-gap-age-report-only",8.0,6}
         };
         int rc=0; size_t k; int d;
