@@ -148,6 +148,7 @@ typedef struct {
     uint64_t best_override_count,cycle_best_override_count;
     uint64_t gate_checks[4], gate_pass[4], gate_was_incumbent[4], gate_was_blend[4];
     uint64_t gate_reject[4][9];
+    uint64_t gate_bucket_checks[2], gate_bucket_reject[2][9];
     double cycle_regime_mae[4]; uint32_t cycle_regime_samples[4];
     double idle_gap_mae, non_idle_mae;
     uint32_t idle_gap_samples, non_idle_samples;
