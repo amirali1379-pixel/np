@@ -66,6 +66,7 @@ typedef struct {
     uint32_t incumbent_mae_samples, shadow_mae_samples;
     uint64_t shadow_packets, shadow_coverage, shadow_early_miss, shadow_late_miss;
     uint64_t fallback_packets, blend_published_packets;
+    uint64_t gate_blocked_packets, first8_regime_packets;
     uint32_t last_confidence;
     uint8_t regime;
     uint32_t regime_streak, burst_count, shift_up, shift_down;
@@ -98,6 +99,8 @@ typedef struct {
     double mae, coverage, no_deadline, early_miss, late_miss;
     double shadow_mae, shadow_coverage, shadow_early_miss, shadow_late_miss;
     uint64_t packets, fallback_count, blend_published_count;
+    uint64_t gate_blocked_count, first8_regime_count;
+    double idle_gap_error_sum, non_idle_error_sum;
     uint64_t no_deadline_reason[NO_DL_REASON_COUNT];
     double final_loss, incumbent_loss, incumbent_mae;
     uint32_t final_samples, incumbent_samples;
@@ -662,6 +665,7 @@ static void replay_count_promotion_gate(STATE *s, const CONFIG *c,
         if(fail[i]) { s->gate_reject[r][i]++; any=1; }
     }
     if(!any)s->gate_pass[r]++;
+    else s->gate_blocked_packets++;
 }
 
 static double replay_one(STATE *s, uint64_t arrival, int selector,
@@ -798,6 +802,8 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
     published=incumbent;
     if(selector==3) {
         uint32_t active_regime=s->regime<4u?s->regime:0u;
+        if(s->regime_age>0u && s->regime_age<=8u)
+            s->first8_regime_packets++;
         int was_using_incumbent=s->regime_using_incumbent[active_regime];
         s->using_incumbent=was_using_incumbent;
         replay_count_promotion_gate(s,c,active_regime,was_using_incumbent);
@@ -945,8 +951,7 @@ static METRICS run_intervals(const char *name, const uint64_t *intervals,
         int idle_gap=0;
         now+=intervals[i];
         if(prior_arrival>0u && prior_next>prior_arrival)
-            idle_gap=WdnpGameBubbleIsIdleGap(intervals[i],now,
-                s.TxEligibleDeadlineUs,(uint64_t)c->idle_reset_ms*1000ULL);
+            idle_gap=intervals[i]>=(uint64_t)c->idle_reset_ms*1000ULL;
         replay_one(&s,now,selector,c,&m);
         if(prior_arrival>0u && prior_next>prior_arrival) {
             double predicted_interval=(double)(prior_next-prior_arrival);
@@ -969,6 +974,10 @@ static METRICS run_intervals(const char *name, const uint64_t *intervals,
     }
     m.fallback_count=s.fallback_packets;
     m.blend_published_count=s.blend_published_packets;
+    m.gate_blocked_count=s.gate_blocked_packets;
+    m.first8_regime_count=s.first8_regime_packets;
+    m.idle_gap_error_sum=mae_n?idle_mae_sum/(double)mae_n:0.0;
+    m.non_idle_error_sum=mae_n?non_idle_mae_sum/(double)mae_n:0.0;
     m.final_loss=s.final_loss;m.incumbent_loss=s.incumbent_loss;
     m.final_samples=s.final_n;m.incumbent_samples=s.incumbent_n;
     m.better_streak=s.better_streak;m.worse_streak=s.worse_streak;
@@ -1107,8 +1116,7 @@ static METRICS run_timestamps(const char *name,const uint64_t *timestamps,
             double delta=(double)(timestamps[i]-prior_arrival);
             double predicted_interval=(double)(prior_next-prior_arrival);
             double ae=fabs(delta-predicted_interval);
-            int idle_gap=WdnpGameBubbleIsIdleGap((uint64_t)delta,timestamps[i],
-                s.TxEligibleDeadlineUs,(uint64_t)c->idle_reset_ms*1000ULL);
+            int idle_gap=(uint64_t)delta>=(uint64_t)c->idle_reset_ms*1000ULL;
             mae_sum+=ae; mae_n++;
             if(idle_gap) { idle_mae_sum+=ae; idle_mae_n++; }
             else { non_idle_mae_sum+=ae; non_idle_mae_n++; }
@@ -1128,6 +1136,10 @@ static METRICS run_timestamps(const char *name,const uint64_t *timestamps,
     }
     m.fallback_count=s.fallback_packets;
     m.blend_published_count=s.blend_published_packets;
+    m.gate_blocked_count=s.gate_blocked_packets;
+    m.first8_regime_count=s.first8_regime_packets;
+    m.idle_gap_error_sum=mae_n?idle_mae_sum/(double)mae_n:0.0;
+    m.non_idle_error_sum=mae_n?non_idle_mae_sum/(double)mae_n:0.0;
     m.better_streak=s.better_streak;m.worse_streak=s.worse_streak;
     m.max_better_streak=s.max_better_streak;m.max_worse_streak=s.max_worse_streak;
     m.shadow_better_packets=s.shadow_better_packets;m.shadow_worse_packets=s.shadow_worse_packets;
@@ -1190,6 +1202,12 @@ static void print_pair(const char *trace,METRICS a,METRICS b)
     printf("  MAE split idle-gap L1=%.2f(n=%u) L3=%.2f(n=%u); non-idle L1=%.2f(n=%u) L3=%.2f(n=%u)\n",
         a.idle_gap_mae,a.idle_gap_samples,b.idle_gap_mae,b.idle_gap_samples,
         a.non_idle_mae,a.non_idle_samples,b.non_idle_mae,b.non_idle_samples);
+    printf("  MAE contribution L1 idle=%.2f + non_idle=%.2f = %.2f; L3 idle=%.2f + non_idle=%.2f = %.2f\n",
+        a.idle_gap_error_sum,a.non_idle_error_sum,a.mae,
+        b.idle_gap_error_sum,b.non_idle_error_sum,b.mae);
+    printf("  L3 decision packets incumbent_fallback=%llu own_blend=%llu gate_blocked=%llu first8_after_regime_switch=%llu\n",
+        (unsigned long long)b.fallback_count,(unsigned long long)b.blend_published_count,
+        (unsigned long long)b.gate_blocked_count,(unsigned long long)b.first8_regime_count);
     {
         uint32_t r;
         for(r=0u;r<4u;r++) if(b.paired_d_n[r])
