@@ -1,0 +1,213 @@
+# WORK ORDER: Logic 3 to 10/10
+
+Repo: `amirali1379-pixel/np`, branch `feat/gamebubble-hybrid-logic3`, start commit `7b3618e`.
+Files in scope: `np-c/windivert_np_gamebubble.c`, `include/np/windivert_np_gamebubble_math.h`,
+`tests/gamebubble_logic3_replay_test.c` (measurement harness), `PacketConfig/np_config.ini`.
+
+"10/10" means **proven**, not claimed. A number only counts if the raw command output is pasted.
+
+---
+
+## 0. How to run the measurement (reference)
+
+- Windows: `.\tests\run_gamebubble_idle_reseed_tests.ps1`
+- Linux (what the reviewer used):
+  `gcc -O2 -std=gnu11 -w -Inp-c -Iinclude tests/gamebubble_logic3_replay_test.c -o replay -lm`
+  then `./replay --config PacketConfig/np_config.ini`
+- The replay compares only two selectors: `1` (Logic 1, reference) and `3` (Logic 3).
+  Logic 0 (legacy) is **not** mirrored in the replay and Logic 2 has no code path. Both are out of scope for the scoring below.
+
+## 1. Baseline at `7b3618e` (replay, OUT/TX; IN/RX is within 1 point of the same)
+
+| Scenario | L1 MAE | L3 MAE | Change | L1 cov | L3 cov | L1 early | L3 early | L3 own-blend packets | Shadow MAE |
+|---|---|---|---|---|---|---|---|---|---|
+| burst-entry-exit | 403.66 | 287.88 | -28.7% | 76.25 | 78.01 | 3.81 | 2.05 | 954/1023 | 276.94 |
+| idle-to-burst | 5796.14 | 4177.24 | -27.9% | 78.10 | 78.10 | 0.00 | 0.00 | 53/1023 | 5803.78 |
+| random-jitter | 1246.75 | 1246.75 | 0.0% | 60.70 | 60.70 | 38.03 | 38.03 | 0 | 1228.76 |
+| stable-jitter | 73.82 | 3.73 | -94.9% | 98.73 | 98.73 | 0.00 | 0.00 | 991 | 3.36 |
+| noisy | 1485.56 | 73.48 | -95.1% | 65.00 | 97.46 | 33.72 | 1.27 | 980 | 65.53 |
+
+Rules for reading this table:
+
+- `stable-jitter` is the generator `15625 + (i*37 % 301) - 150` and `noisy` is `15625 + (i*7919 % 5001) - 2500`.
+  Both are arithmetic sequences mod N. The ~95% gain is the cycle expert recovering the generator formula.
+  **It is not evidence of real-traffic quality.** Keep it from regressing, never count it toward 10/10.
+- `random-jitter` MAE is at the mathematical floor for iid uniform noise (width/4 = 1250; L1 is 1246.75).
+  MAE cannot be improved there. Only `early` and `cov` can move.
+- The L1 columns must stay bit-identical in every run (the existing `assert_frozen_l1_and_l3_safety` enforces it).
+
+Known measurement defect (fix first, see A0): in every scenario the replay prints
+`MAE split idle-gap ... n=0`, so the idle-gap versus non-idle split classifies **zero** idle gaps and is useless.
+
+---
+
+## 2. Definition of 10/10 (scorecard)
+
+All six rows must pass. Thresholds are proposals fixed **before** the work starts; do not change them after seeing results.
+
+| # | Criterion | Pass condition |
+|---|---|---|
+| 1 | Accuracy | burst-entry-exit L3 MAE <= 282.56 (-30%). idle-to-burst L3 MAE <= 4057.30 (-30%) **or** a documented floor proof (A2). random-jitter MAE within +0.1% of L1. stable/noisy not worse than baseline. |
+| 2 | Deadline quality | In every scenario: L3 early <= L1 early, L3 late <= L1 late + 0.2 pp, L3 cov >= L1 cov. random-jitter early reduced by >= 30% relative (OUT <= 26.62, IN <= 18.89) with cov >= L1 and no_deadline <= L1 + 2 pp, or a documented floor proof (A3). |
+| 3 | Safety | Never worse than L1 beyond tolerance on any scenario, any hold-out trace (B1), any real trace (B2). Runtime demotion to L1 works and is observable. No NaN/Inf can reach a deadline (B3). |
+| 4 | Simplicity | Every expert and every magic constant is justified by ablation and sensitivity data (A4). Dead parts removed. |
+| 5 | Evidence | Gains hold on locked hold-out traces without retuning (B1) and on real CS2 and Albion captures (B2). |
+| 6 | Production readiness | Fail-closed config, no silent clamp, bounded per-packet cost, counters visible in Control Center (B3, B4). |
+
+Score meaning: rows 1, 2, 4 and the A-items are reachable with the replay alone (Phase A). Rows 3 (partly), 5 and 6 need Phase B.
+Without Phase B the maximum honest score is 8/10.
+
+---
+
+## 3. Global rules (both phases)
+
+1. One change, then run the replay, then paste the raw OUT and IN table, then keep or revert **once**. No commit without pasted numbers in the commit message.
+2. L1 / incumbent code path stays bit-identical. If any L1 number moves, revert.
+3. No threshold loosening in `assert_frozen_l1_and_l3_safety`, the quality assertions, or any test. No edits to existing tests, except where Phase B explicitly allows one.
+4. Every new behaviour sits behind a config key, default OFF until it shows a gain, validated by the fail-closed validator (`np-c/windivert_np_config_validation.h`).
+5. No scenario-generator constants in production code (15625, 128, 500001, 37, 7919, 301, 5001 ...). Techniques must be justified for real game traffic.
+6. Do not tune on the hold-out traces (B1) or on the real-capture validation sessions (B2). Tuning set = the five existing scenarios plus real-capture session 1.
+7. If a technique cannot reach its target, stop and report the measured floor. Do not force a number.
+8. No duplicate commits, no revert chains. If something is reverted, say why in one line with the number that justified it.
+
+---
+
+## 4. Phase A: code quality (replay only, no new tests)
+
+### A0. Fix the measurement first (reporting only, no behaviour change)
+
+- The idle-gap / non-idle MAE split prints `n=0`. Classify an interval as an idle gap in the **replay report** when `interval_us >= idle_reset_ms * 1000`.
+  Do not change `WdnpGameBubbleIsIdleGap` in production.
+- Print the split for L1 and L3 for all five scenarios. Paste it.
+- Print, per scenario, how many packets are decided by each of: incumbent fallback, own-blend, gate-blocked, first 8 packets after a regime switch.
+
+Exit criterion: the split sums back to total MAE (idle-gap share + non-idle share == total, within 0.01).
+
+### A1. burst-entry-exit: close 287.88 to <= 282.56
+
+Facts: shadow MAE is 276.94 but applied L3 is 287.88. Gate regime 0 passes 914/975 checks. `override_correct/wrong = 475/465`.
+
+1. Report where the 10.94 gap (287.88 - 276.94) comes from: gate-blocked packets, the first packets after each regime switch, or blend dilution by the expert weight cap. Show counts and summed absolute error per category.
+2. Remove the largest category of the three. Try in this order, one at a time:
+   a. Regime-switch anticipation: a run-length / hazard prior so the prediction near the expected switch uses the *next* regime expert instead of the old one.
+   b. Online ensemble weights by recent per-expert absolute error with a floor so no expert is starved.
+   c. A transition table (previous-interval bucket -> next-interval bucket) with exponential decay.
+3. Constraint: the per-expert weight cap must not go above the current 95%. See A5.
+
+Exit criterion: MAE <= 282.56 in both OUT and IN, early <= L1, cov >= L1.
+
+### A2. idle-to-burst: reach <= 4057.30 or prove the floor
+
+Facts: shadow MAE 5803.78 is worse than L1 (5795.81). The gain at 7b3618e comes from the post-idle warm start (Holt candidate seeded from the first interval after a long gap) via a handful of regime-2 packets (53 own-blend).
+
+1. Using the fixed split from A0, report: MAE of idle-gap packets, MAE of all other packets, for L1 and L3.
+2. If the non-idle part is already close to its floor (iid noise width/4 of the post-idle level), state the floor and compute the best reachable total with the idle gaps unpredicted. If that total is above 4057.30, record "-30% is unreachable without predicting the idle gap" and stop this item.
+3. Otherwise try, one at a time and measured: (a) warm start of the burst interval from the *previous burst's steady interval* (not only the first post-gap interval); (b) a higher gain for the first N samples after a reset that decays to the normal alpha; (c) a recurrence model for idle gaps, which must learn the period from data and must not assume 128 packets or 500001 us.
+
+Exit criterion: either MAE <= 4057.30 or a written floor proof with the split numbers.
+
+### A3. random-jitter: lower early without touching MAE
+
+Facts: early 38.03% (OUT), 26.98% (IN); both L3 columns equal L1; gate blocks everything (0 own-blend), which is correct because shadow is not better.
+
+1. Implement a quantile deadline behind a config key: fire at `predicted - k * sigma_hat` with `k` adaptive to the coefficient of variation of recent errors, so the early rate is bounded by design.
+2. State the early/late cost ratio assumed in the spin-wait model and justify it from the code (`SpinLeadUs`, `PreemptMissTimeoutUs`).
+3. Report the cov / early / late / no_deadline trade-off curve for 5 values of `k`.
+
+Exit criterion: early <= 0.70 x L1 early per direction with cov >= L1 and no_deadline <= L1 + 2 pp, or a documented floor showing why not.
+This item must not change MAE by more than +0.1%.
+
+### A4. Simplicity: ablation and sensitivity
+
+1. Ablation table: for each expert (Holt, fast, long, PLL, AR2, Markov, cycle, residual correction) report the change in MAE, cov and early when that single expert is disabled, on all five scenarios. Remove or default-off any expert whose removal changes burst, idle and random-jitter by less than 0.5% (the cycle expert may only matter on stable/noisy; see D2).
+2. Constant sensitivity: for each constant below, sweep -25% / baseline / +25% and report MAE and early on all five scenarios.
+   - promotion loss limit 0.90, paired evidence z = 1.0, minimum improvement margin 10%, per-expert weight cap 95% (was 70%),
+   - minimum samples 32 and 8 (regime 2), prior-gap multiplier 4.0, post-gap age <= 8, residual correction cap 1%.
+3. A constant is accepted only if +-25% changes burst and idle MAE by less than 3%. Otherwise the constant is overfit: make it adaptive or expose it as a validated config key.
+4. Write one page `docs/gamebubble/LOGIC3_DESIGN.md`: what each expert predicts, the gate conditions, the regime definitions, the demotion rule, and every constant with its sensitivity result.
+
+Exit criterion: no expert or constant remains without ablation or sensitivity evidence.
+
+### A5. Hygiene decisions (need the user's answers, see section 7)
+
+- Per-expert weight cap: revert 95% back to 70% and report the replay numbers. If a scenario depends on 95%, name it and justify it for real traffic.
+- `UseResetBasedModelLogic` is silently clamped to 3 (`np-c/windivert_np_config.c` lines ~2735-2738). Proposed: reject values other than {0, 1, 3} in the shared validator, with key, value, file and allowed range in the error. (This needs one validator test, so it waits for Phase B approval.)
+
+---
+
+## 5. Phase B: evidence and production readiness (start only after Phase A passes and the user approves)
+
+Tests are allowed in Phase B. The user decides when it starts.
+
+### B1. Hold-out scenario family (anti-overfit)
+
+Add a parametric generator to the replay harness. Parameters (all drawn from fixed seed lists committed before any tuning):
+
+- regime lengths in {16, 24, 32, 48, 64} packets; levels in {0.55x, 1.0x, 1.25x} of a base interval; jitter in {1%, 3%, 8%};
+- idle: period in {96, 128, 160 packets} plus an irregular variant uniform in 80..200; idle length 0.3 s..2 s; post-idle level ratio in {0.4, 0.6, 1.0, 1.5} of the pre-idle level;
+- iid noise: uniform, gaussian, lognormal with CV in {0.02, 0.10, 0.30};
+- tick-quantized traffic (server tick 15625 us and 7812.5 us) with timer quantization +-1 ms, drop probability 0..5%, duplicate/reorder probability 0..1%.
+
+Seeds 1-100: development. Seeds 101-200: **locked test, run once per release candidate, never used for tuning.**
+
+Pass condition on the locked set (>= 200 traces):
+- median MAE ratio L3/L1 <= 0.85,
+- worst-case MAE ratio <= 1.01,
+- early and late not worse than L1 + 0.2 pp on >= 95% of traces and <= L1 + 1.0 pp on all of them.
+
+### B2. Real captures (CS2 and Albion Online)
+
+- Record separate IN and OUT timestamps (`timestamp_us,direction` with `tx`/`rx` or `outbound`/`inbound`, the format the replay already loads via `--csv`, or the project's `GB_TRACE` log).
+- At least 3 sessions per game, each >= 20,000 packets per direction, wired connection, including warm-up, idle/pause and heavy-action periods. CS2: a competitive match with freeze time. Albion: a town and a large fight.
+- Tuning allowed on session 1 only. Sessions 2 and 3 (different days if possible) are validation only.
+
+Pass condition on every real trace:
+- L3 MAE <= L1 MAE x 1.005, L3 early/late <= L1 + 0.2 pp, cov >= L1 - 0.2 pp (safety);
+- and on at least 2 of 3 traces per game: MAE improvement >= 10% **or** early reduced >= 30% relative at equal cov (value).
+
+If the value condition fails, the "-30%" claim is withdrawn from the documentation and the score stays below 10.
+
+### B3. Robustness and cost
+
+- Fuzz the predictor input: interval 0, interval = UINT64_MAX, timestamp rollback, 1000 packets inside 1 ms, 10 minutes of idle then resume, duplicated/reordered arrivals. Assert that no NaN/Inf/negative value reaches a deadline and that L3 falls back to L1 instead of crashing.
+- Per-packet cost: measure ns/packet for L1 versus L3 (update + predict, 1,000,000 packets, high-resolution timer). Proposed budget: L3 <= 3x L1, median <= 2 us, p99 <= 10 us on the dev machine. No heap allocation and no unbounded loop on the hot path. (Budget is a proposal; see D4.)
+- Runtime demotion: if L3 paired loss is worse than the incumbent beyond the margin for N packets, latch to L1; recovery needs hysteresis. Expose counters in the Control Center: own-blend share, latch up/down, override correct/wrong, per-regime gate block reasons.
+
+### B4. CI
+
+- MSVC and GCC jobs run the replay, the safety assertions, the hold-out family (development seeds only in CI; locked seeds manually) and the validator tests.
+- CI fails if any L1 column changes, if any scenario regresses beyond tolerance, or if a new config key is not covered by the fail-closed validator.
+
+---
+
+## 6. Reporting format (every step)
+
+1. Commit hash and one-line description.
+2. Raw command and raw output (OUT and IN replay table, plus the idle split from A0).
+3. Verdict: kept or reverted, with the single number that decided it.
+4. Running scorecard: the six rows from section 2, marked pass / not yet / unreachable (with proof).
+
+Final report: before/after table (baseline above versus final), kept and reverted techniques with measured reasons, ablation and sensitivity tables, hold-out and real-trace results, `git diff --stat`.
+
+Do not claim an improvement that is not in the pasted numbers. Do not report "all done" while any scorecard row is "not yet".
+
+---
+
+## 7. Decisions needed from the user (answer before the related step)
+
+| ID | Question | Recommended default |
+|---|---|---|
+| D1 | Logic 2 has no code path. Remove it from the allowed range or define it? | Reject 2 in the validator (allowed: 0, 1, 3). |
+| D2 | Keep the cycle expert on by default? It explains the ~95% gain on the two modular generators and may do nothing on real traffic. | Default ON only if a real trace (B2) shows a gain; until then default OFF. |
+| D3 | Per-expert weight cap 95% or 70%? | 70% unless a real-traffic argument is documented. |
+| D4 | Performance budget (median 2 us, p99 10 us, <= 3x L1). | Accept unless the spin path needs tighter. |
+| D5 | Is a capture of CS2 and Albion available, or must a capture tool be written first? | Use the existing `GB_TRACE` logging if it records arrival timestamps. |
+
+---
+
+## 8. What this work order deliberately does not do
+
+- It does not rate Logic 0 or Logic 2 (no replay mirror exists).
+- It does not use `stable-jitter` or `noisy` as evidence.
+- It does not allow more tests in Phase A and does not allow editing or loosening existing ones.
+- It does not promise that -30% is reachable on idle-to-burst. If the floor proof shows it is not, that outcome is acceptable and ends A2.
