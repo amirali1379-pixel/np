@@ -5,6 +5,16 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+/* Replay-only A4 sensitivity knobs; no production state or behaviour. */
+#define WDNP_GB_L3_REPLAY_TUNING 1
+static double replay_tune_prior_gap=4.0;
+static double replay_tune_expert_cap=0.70;
+static uint32_t replay_tune_min_samples=32u;
+static uint32_t replay_tune_min_samples_r2=8u;
+static double replay_tune_promotion_limit=0.90;
+static double replay_tune_paired_z=1.0;
+static double replay_tune_residual_cap=0.005; /* effective caller cap; helper's 10% is looser */
+static uint32_t replay_tune_post_gap_age=8u;
 #include "../include/np/windivert_np_gamebubble_math.h"
 #include "../include/np/windivert_np_config_validation.h"
 
@@ -727,7 +737,7 @@ static void replay_count_promotion_gate(STATE *s, const CONFIG *c,
 {
     int invalid, fail[9], any=0;
     double paired_stderr=0.0;
-    uint32_t min_samples=r==2u?8u:32u;
+    uint32_t min_samples=r==2u?replay_tune_min_samples_r2:replay_tune_min_samples;
     if(!s || !c || r>=4u || !c->l3_best_override)return;
     if(s->paired_d_n[r]>1u)
         paired_stderr=sqrt((s->paired_d_m2[r]/(double)(s->paired_d_n[r]-1u))/
@@ -740,14 +750,14 @@ static void replay_count_promotion_gate(STATE *s, const CONFIG *c,
         !WdnpGameBubbleMathValid(s->incumbent_late[r]) ||
         s->regime_final_loss[r]<0.0 || s->regime_incumbent_loss[r]<=0.0;
     fail[0]=invalid;
-    fail[1]=s->regime_final_n[r]<(r==2u?8u:32u);
-    fail[2]=s->regime_incumbent_n[r]<(r==2u?8u:32u);
-    fail[3]=s->safety_n[r]<(r==2u?8u:32u);
+    fail[1]=s->regime_final_n[r]<min_samples;
+    fail[2]=s->regime_incumbent_n[r]<min_samples;
+    fail[3]=s->safety_n[r]<min_samples;
     fail[4]=s->paired_d_n[r]<min_samples;
-    fail[5]=s->paired_d_mean[r]<=1.0*paired_stderr;
+    fail[5]=s->paired_d_mean[r]<=replay_tune_paired_z*paired_stderr;
     fail[6]=!invalid && s->shadow_early[r]>s->incumbent_early[r]+(r==2u?0.005:0.002);
     fail[7]=!invalid && s->shadow_late[r]>s->incumbent_late[r]+(r==2u?0.005:0.002);
-    fail[8]=!invalid && s->regime_final_loss[r]>s->regime_incumbent_loss[r]*0.90;
+    fail[8]=!invalid && s->regime_final_loss[r]>s->regime_incumbent_loss[r]*replay_tune_promotion_limit;
     s->gate_checks[r]++;
     if(was_incumbent)s->gate_was_incumbent[r]++;
     else s->gate_was_blend[r]++;
@@ -965,7 +975,7 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
         if(!cap_override_active) {
             cap70=WdnpGameBubbleL3BlendWithCap(candidates,s->expert_error,
                 s->expert_n,&s->regime_error[0][0],&s->regime_n[0][0],
-                s->regime,c->min_interval,c->max_interval,cap_next70,incumbent,0.70);
+                s->regime,c->min_interval,c->max_interval,cap_next70,incumbent,replay_tune_expert_cap);
             cap100=WdnpGameBubbleL3BlendWithCap(candidates,s->expert_error,
                 s->expert_n,&s->regime_error[0][0],&s->regime_n[0][0],
                 s->regime,c->min_interval,c->max_interval,cap_next100,incumbent,1.0);
@@ -997,7 +1007,7 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
                 s->regime_residual_variance[active_regime],
                 s->regime_residual_samples[active_regime],
                 c->min_interval,c->max_interval);
-            if(fabs(corrected-shadow)>fabs(shadow)*0.005) corrected=shadow;
+            if(fabs(corrected-shadow)>fabs(shadow)*replay_tune_residual_cap) corrected=shadow;
             shadow=corrected;
             if(!s->using_incumbent)published=corrected;
         }
@@ -1123,7 +1133,7 @@ static METRICS run_intervals(const char *name, const uint64_t *intervals,
             else { non_idle_mae_sum+=ae; non_idle_mae_n++; }
             if(post_idle_remaining>0u) { post_idle_mae_sum+=ae;post_idle_n++;post_idle_remaining--; }
         }
-        if(intervals[i]>=(uint64_t)c->idle_reset_ms*1000ULL)post_idle_remaining=8u;
+        if(intervals[i]>=(uint64_t)c->idle_reset_ms*1000ULL)post_idle_remaining=replay_tune_post_gap_age;
     }
     m.mae=mae_n?mae_sum/(double)mae_n:0.0;
     m.idle_gap_mae=idle_mae_n?idle_mae_sum/(double)idle_mae_n:0.0;
@@ -1735,7 +1745,7 @@ static int run_config(const char *config_path,const char *csv_path, int csv_is_s
         fprintf(stderr,"Invalid CSV. Expected timestamp_us,direction with direction tx/rx or outbound/inbound.\n");
         free(tx);free(rx);return 2;
     }
-    printf("\nCONFIG: %s\nA4_ABLATION_MASK=0x%02x (0=frozen baseline)\n",config_path,ablation_mask);
+    printf("\nCONFIG: %s\nA4_ABLATION_MASK=0x%02x (0=frozen baseline)\n",config_path,ablation_mask);\n    printf("A4_TUNING promotion=%.3f paired_z=%.3f min_samples=%u/%u cap=%.3f prior_gap=%.3f residual_effective_cap=%.4f post_gap_age=%u\n",replay_tune_promotion_limit,replay_tune_paired_z,replay_tune_min_samples,replay_tune_min_samples_r2,replay_tune_expert_cap,replay_tune_prior_gap,replay_tune_residual_cap,replay_tune_post_gap_age);
     for(j=0;j<2;j++) {
         CONFIG cfg;
         const char *dir=j?"IN/RX":"OUT/TX";
@@ -1784,7 +1794,7 @@ int main(int argc,char **argv)
     uint32_t expected_alpha=0u, expected_lead=0u;
     uint32_t min_alpha=0u, max_alpha=0u, range_lead=0u;
     int i, verify=0, verify_range=0, assert_quality=0, csv_is_synthetic=0;
-    int sweep_deadline_k=0, ablation_suite=0;
+    int sweep_deadline_k=0, ablation_suite=0, sensitivity_suite=0;
     uint32_t ablation_mask=0u;
     for(i=1;i<argc;i++) {
         if(strcmp(argv[i],"--csv")==0 && i+1<argc)csv=argv[++i];
@@ -1810,6 +1820,7 @@ int main(int argc,char **argv)
         else if(strcmp(argv[i],"--synthetic-input")==0) csv_is_synthetic=1;
         else if(strcmp(argv[i],"--sweep-deadline-k")==0) sweep_deadline_k=1;
         else if(strcmp(argv[i],"--ablation-suite")==0) ablation_suite=1;
+        else if(strcmp(argv[i],"--sensitivity-suite")==0) sensitivity_suite=1;
         else if(strcmp(argv[i],"--ablate")==0 && i+1<argc) {
             const char *name=argv[++i];
             if(strcmp(name,"long")==0) ablation_mask|=REPLAY_ABLATE_LONG;
@@ -1876,6 +1887,38 @@ int main(int argc,char **argv)
         }
         printf("PROFILE ASSERTION PASS: %s alpha=%u lead=%u\n",config,expected_alpha,expected_lead);
         return 0;
+    }
+
+    if(sensitivity_suite) {
+        struct sweep { const char *name; double base; int kind; } sweeps[]={
+            {"promotion-limit-and-10pct-margin",0.90,0},
+            {"paired-evidence-z",1.0,1},
+            {"expert-weight-cap",0.70,2},
+            {"minimum-samples-32-and-8",32.0,3},
+            {"prior-gap-multiplier",4.0,4},
+            {"residual-effective-cap",0.005,5},
+            {"post-gap-age-report-only",8.0,6}
+        };
+        int rc=0; size_t k; int d;
+        for(k=0;k<sizeof(sweeps)/sizeof(sweeps[0]);k++) for(d=-1;d<=1;d++) {
+            double value=sweeps[k].base*(1.0+0.25*(double)d);
+            printf("\n===== A4 SENSITIVITY %s delta=%+d%% value=%.6f =====\n",sweeps[k].name,d*25,value);
+            switch(sweeps[k].kind) {
+            case 0: replay_tune_promotion_limit=value; break;
+            case 1: replay_tune_paired_z=value; break;
+            case 2: replay_tune_expert_cap=value; break;
+            case 3: replay_tune_min_samples=(uint32_t)(value+0.5); replay_tune_min_samples_r2=(uint32_t)(8.0*(1.0+0.25*(double)d)+0.5); break;
+            case 4: replay_tune_prior_gap=value; break;
+            case 5: replay_tune_residual_cap=value; break;
+            case 6: replay_tune_post_gap_age=(uint32_t)(value+0.5); break;
+            }
+            { int one=run_config(config,csv,csv_is_synthetic,ablation_mask); if(one>rc)rc=one; }
+        }
+        replay_tune_promotion_limit=0.90; replay_tune_paired_z=1.0;
+        replay_tune_expert_cap=0.70; replay_tune_min_samples=32u;
+        replay_tune_min_samples_r2=8u; replay_tune_prior_gap=4.0;
+        replay_tune_residual_cap=0.005; replay_tune_post_gap_age=8u;
+        return rc;
     }
     if(ablation_suite) {
         static const uint32_t masks[]={REPLAY_ABLATE_LONG,REPLAY_ABLATE_AR2,
