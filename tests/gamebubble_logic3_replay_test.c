@@ -30,7 +30,9 @@ enum {
     REPLAY_ABLATE_AR2 = 1u << 1,
     REPLAY_ABLATE_CYCLE = 1u << 2,
     REPLAY_ABLATE_RESIDUAL = 1u << 3,
-    REPLAY_ABLATE_BEST_OVERRIDE = 1u << 4
+    REPLAY_ABLATE_BEST_OVERRIDE = 1u << 4,
+    REPLAY_ABLATE_HOLT = 1u << 5,
+    REPLAY_ABLATE_FAST = 1u << 6
 };
 static uint32_t replay_ablation_mask;
 
@@ -939,7 +941,8 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
         gate_blocked_before=s->gate_blocked_packets;
         s->using_incumbent=was_using_incumbent;
         replay_count_promotion_gate(s,c,active_regime,was_using_incumbent,first8_now);
-        candidates[0]=holt;candidates[1]=fast;
+        candidates[0]=(replay_ablation_mask & REPLAY_ABLATE_HOLT)?0.0:holt;
+        candidates[1]=(replay_ablation_mask & REPLAY_ABLATE_FAST)?0.0:fast;
         for(i=2;i<6;i++)candidates[i]=0.0;
         if(c->l3_long_enabled && s->regime==3u)candidates[2]=s->long_level;
         candidates[4]=replay_ar2_expert(s,c);
@@ -1829,10 +1832,12 @@ int main(int argc,char **argv)
             else if(strcmp(name,"cycle")==0) ablation_mask|=REPLAY_ABLATE_CYCLE;
             else if(strcmp(name,"residual")==0) ablation_mask|=REPLAY_ABLATE_RESIDUAL;
             else if(strcmp(name,"best-override")==0) ablation_mask|=REPLAY_ABLATE_BEST_OVERRIDE;
+            else if(strcmp(name,"holt")==0) ablation_mask|=REPLAY_ABLATE_HOLT;
+            else if(strcmp(name,"fast")==0) ablation_mask|=REPLAY_ABLATE_FAST;
             else { fprintf(stderr,"Unknown ablation '%s'\\n",name); return 2; }
         }
         else {
-            fprintf(stderr,"Usage: %s --config <absolute-ini-path> [--csv trace.csv] [--synthetic-input] [--assert-quality] [--assert-outbound-range min max lead] [--assert-inbound-range min max lead] [--ablate long|ar2|cycle|residual|best-override] [--ablation-suite]\n",argv[0]);
+            fprintf(stderr,"Usage: %s --config <absolute-ini-path> [--csv trace.csv] [--synthetic-input] [--assert-quality] [--assert-outbound-range min max lead] [--assert-inbound-range min max lead] [--ablate holt|fast|long|ar2|cycle|residual|best-override] [--ablation-suite]\n",argv[0]);
             return 2;
         }
     }
@@ -1931,11 +1936,12 @@ int main(int argc,char **argv)
         return rc;
     }
     if(ablation_suite) {
-        static const uint32_t masks[]={REPLAY_ABLATE_LONG,REPLAY_ABLATE_AR2,
-            REPLAY_ABLATE_CYCLE,REPLAY_ABLATE_RESIDUAL,REPLAY_ABLATE_BEST_OVERRIDE};
-        static const char *labels[]={"long","ar2","cycle","residual","best-override"};
+        static const uint32_t masks[]={REPLAY_ABLATE_HOLT,REPLAY_ABLATE_FAST,
+            REPLAY_ABLATE_LONG,REPLAY_ABLATE_AR2,REPLAY_ABLATE_CYCLE,
+            REPLAY_ABLATE_RESIDUAL,REPLAY_ABLATE_BEST_OVERRIDE};
+        static const char *labels[]={"holt","fast","long","ar2","cycle","residual","best-override"};
         int rc=0; uint32_t k;
-        for(k=0u;k<5u;k++) {
+        for(k=0u;k<7u;k++) {
             printf("\\n===== A4 ABLATION: disable %s (OUT and IN) =====\\n",labels[k]);
             { int one=run_config(config,csv,csv_is_synthetic,masks[k]); if(one>rc)rc=one; }
         }
