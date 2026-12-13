@@ -1520,10 +1520,11 @@ static void print_pair(const char *trace,METRICS a,METRICS b)
     printf("%-20s L1_MAE=%9.2f L3_MAE=%9.2f L1_cov=%6.2f%% L3_cov=%6.2f%% "
            "L1_no_deadline=%6.2f%% L3_no_deadline=%6.2f%% "
            "L1_early=%6.2f%% L1_late=%6.2f%% L3_early=%6.2f%% L3_late=%6.2f%% "
-           "fallback_packets=%llu L3_alternate_forecast_packets=%llu loss=%.2f/%.2f samples=%u/%u incumbent_MAE=%.2f shadow_MAE=%.2f shadow_cov=%.2f%% shadow_early=%.2f%% shadow_late=%.2f%% streak=%u/%u max_streak=%u/%u shadow_cmp=%llu/%llu/%llu override_correct/wrong=%llu/%llu latch_up/down=%llu/%llu latch=%s\n",
+           "fallback_packets=%llu L3_alternate_forecast_packets=%llu fast_fallback_override=%llu loss=%.2f/%.2f samples=%u/%u incumbent_MAE=%.2f shadow_MAE=%.2f shadow_cov=%.2f%% shadow_early=%.2f%% shadow_late=%.2f%% streak=%u/%u max_streak=%u/%u shadow_cmp=%llu/%llu/%llu override_correct/wrong=%llu/%llu latch_up/down=%llu/%llu latch=%s\n",
         trace,a.mae,b.mae,a.coverage,b.coverage,a.no_deadline,b.no_deadline,
         a.early_miss,a.late_miss,b.early_miss,b.late_miss,
-        (unsigned long long)b.fallback_count,(unsigned long long)b.alternate_published_count,b.final_loss,b.incumbent_loss,
+        (unsigned long long)b.fallback_count,(unsigned long long)b.alternate_published_count,
+        (unsigned long long)b.fast_fallback_override_count,b.final_loss,b.incumbent_loss,
         b.final_samples,b.incumbent_samples,b.incumbent_mae,b.shadow_mae,b.shadow_coverage,
         b.shadow_early_miss,b.shadow_late_miss,b.better_streak,b.worse_streak,
         b.max_better_streak,b.max_worse_streak,(unsigned long long)b.shadow_better_packets,
