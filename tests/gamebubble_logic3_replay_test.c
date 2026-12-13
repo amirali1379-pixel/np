@@ -817,23 +817,28 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
     model_delta=idle?WdnpGameBubbleBoundIdleReseedInterval(delta,
         c->min_interval,c->max_interval):delta;
     if(change_point) {
-        int seed_warm=(selector==3 && delta>=(uint64_t)c->idle_reset_ms*1000ULL && s->level>0.0);
+        int seed_warm=(selector==3 && s->samples>=c->prediction_error_min && s->level>0.0);
+        int long_gap_warm=(seed_warm && delta>=(uint64_t)c->idle_reset_ms*1000ULL);
         int preserve_warm=(selector==3 && s->warm_start_pending &&
                            delta<(uint64_t)c->idle_reset_ms*1000ULL);
-        if(seed_warm) {
+        if(long_gap_warm) {
             model_delta=(uint64_t)clamp_interval(s->level,c);
             s->warm_start_pending=1u;
-            s->warm_start_seed_count++;
         }
+        if(seed_warm)s->warm_start_seed_count++;
         if(preserve_warm)s->warm_start_preserve_count++;
         s->change_point_resets++;
         s->residual_previous=s->residual_covariance=s->residual_variance=0.0;
         s->residual_samples=0u;
-        if(!preserve_warm) {
+        if(!preserve_warm && !seed_warm) {
             s->level=(double)model_delta;
             s->fast_level=(double)model_delta;
-            s->samples=seed_warm?1u:0u;
-            s->fast_samples=seed_warm?1u:0u;
+            s->samples=0u;
+            s->fast_samples=0u;
+        } else if(seed_warm && !preserve_warm) {
+            /* Keep prior cadence as one sample and assimilate this interval. */
+            s->samples=1u;
+            s->fast_samples=1u;
         }
         s->trend=0.0;s->variance=0.0;
         s->robust_count=0u;s->robust_next=0u;

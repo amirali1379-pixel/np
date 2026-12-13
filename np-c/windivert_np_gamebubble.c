@@ -3085,21 +3085,28 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
                  * On the first post-gap sample, preserve that seed as one
                  * prior observation and assimilate the new interval with alpha. */
                 {
-                    BOOL tx_seed_warm = (model_logic == 3u && delta >= idle_limit_us &&
+                    BOOL tx_seed_warm = (model_logic == 3u &&
+                        f->TxSamples >= dc->PredictionErrorMinSamples &&
                         npgb_double_valid(f->TxLevelUs) && f->TxLevelUs > 0.0);
+                    BOOL tx_long_gap = (tx_seed_warm && delta >= idle_limit_us);
                     BOOL tx_preserve_warm = (model_logic == 3u &&
                         f->TxL3WarmStartPending && delta < idle_limit_us);
-                    if (tx_seed_warm) {
+                    if (tx_long_gap) {
                         model_delta = WdnpGameBubbleBoundIdleReseedInterval(
                             (UINT64)f->TxLevelUs, dc->PredictionMinIntervalUs,
                             dc->PredictionMaxIntervalUs);
                         f->TxL3WarmStartPending = TRUE;
                     }
-                    if (!tx_preserve_warm) {
+                    if (!tx_preserve_warm && !tx_seed_warm) {
                         f->TxLevelUs = (double)model_delta;
                         f->TxFastLevelUs = (double)model_delta;
-                        f->TxSamples = tx_seed_warm ? 1u : 0u;
-                        f->TxFastSamples = tx_seed_warm ? 1u : 0u;
+                        f->TxSamples = 0u;
+                        f->TxFastSamples = 0u;
+                    } else if (tx_seed_warm && !tx_preserve_warm) {
+                        /* Keep prior cadence as one sample; assimilate the
+                         * current change-point interval with existing alpha. */
+                        f->TxSamples = 1u;
+                        f->TxFastSamples = 1u;
                     }
                     f->TxTrendUs = f->TxVarUs = 0.0;
                     f->TxHoltPredIntervalUs = f->TxLevelUs;
@@ -3601,21 +3608,28 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
                 /* Match outbound: retain one prior cadence observation
                  * across a long gap, then assimilate the first new interval. */
                 {
-                    BOOL rx_seed_warm = (model_logic == 3u && delta >= idle_limit_us &&
+                    BOOL rx_seed_warm = (model_logic == 3u &&
+                        f->RxSamples >= dc->PredictionErrorMinSamples &&
                         npgb_double_valid(f->RxLevelUs) && f->RxLevelUs > 0.0);
+                    BOOL rx_long_gap = (rx_seed_warm && delta >= idle_limit_us);
                     BOOL rx_preserve_warm = (model_logic == 3u &&
                         f->RxL3WarmStartPending && delta < idle_limit_us);
-                    if (rx_seed_warm) {
+                    if (rx_long_gap) {
                         model_delta = WdnpGameBubbleBoundIdleReseedInterval(
                             (UINT64)f->RxLevelUs, dc->PredictionMinIntervalUs,
                             dc->PredictionMaxIntervalUs);
                         f->RxL3WarmStartPending = TRUE;
                     }
-                    if (!rx_preserve_warm) {
+                    if (!rx_preserve_warm && !rx_seed_warm) {
                         f->RxLevelUs = (double)model_delta;
                         f->RxFastLevelUs = (double)model_delta;
-                        f->RxSamples = rx_seed_warm ? 1u : 0u;
-                        f->RxFastSamples = rx_seed_warm ? 1u : 0u;
+                        f->RxSamples = 0u;
+                        f->RxFastSamples = 0u;
+                    } else if (rx_seed_warm && !rx_preserve_warm) {
+                        /* Keep prior cadence as one sample; assimilate the
+                         * current change-point interval with existing alpha. */
+                        f->RxSamples = 1u;
+                        f->RxFastSamples = 1u;
                     }
                     f->RxTrendUs = f->RxVarUs = 0.0;
                     f->RxHoltPredIntervalUs = f->RxLevelUs;
