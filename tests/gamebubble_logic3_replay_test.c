@@ -38,6 +38,7 @@ typedef struct {
     uint32_t ar2_enabled;
     uint32_t quantile_deadline_enabled, quantile_deadline_k_permille, quantile_deadline_adaptive;
     uint32_t ablation_disable_mask;
+    uint32_t residual_correction_enabled;
 } CONFIG;
 
 typedef struct {
@@ -972,7 +973,8 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
         s->worse_streak=s->regime_worse_streak[active_regime];
         /* Do not apply stationary residual correction while the cadence is
          * changing in transition regime 2. */
-        if(!(c->ablation_disable_mask&ABLATE_RESIDUAL) &&
+        if(c->residual_correction_enabled &&
+           !(c->ablation_disable_mask&ABLATE_RESIDUAL) &&
            active_regime!=2u && shadow>0.0) {
             double corrected=WdnpGameBubbleL3ResidualCorrection(
                 shadow,s->regime_residual_previous[active_regime],
@@ -1343,6 +1345,8 @@ static int run_ablation_sweep(const char *config_path)
     for(direction=0u;direction<2u;direction++) {
         CONFIG base;
         load_config(config_path,direction==0u,&base);
+        /* Reproduce the pre-A4 enabled state for the single-expert ablation. */
+        base.residual_correction_enabled=1u;
         for(scenario=0u;scenario<5u;scenario++) {
             METRICS l1,baseline;
             for(i=0u;i<1024u;i++)
