@@ -109,7 +109,7 @@ typedef struct {
     double last_forecast_interval, incumbent_mae_sum, shadow_mae_sum;
     uint32_t incumbent_mae_samples, shadow_mae_samples;
     uint64_t shadow_packets, shadow_coverage, shadow_early_miss, shadow_late_miss;
-    uint64_t fallback_packets, blend_published_packets;
+    uint64_t fallback_packets, alternate_published_packets, fast_fallback_override_packets;
     uint64_t gate_blocked_packets, first8_regime_packets;
     uint8_t warm_start_pending;
     uint32_t warm_start_seed_count, warm_start_preserve_count;
@@ -149,7 +149,7 @@ typedef struct {
     const char *name;
     double mae, coverage, no_deadline, early_miss, late_miss;
     double shadow_mae, shadow_coverage, shadow_early_miss, shadow_late_miss;
-    uint64_t packets, fallback_count, blend_published_count;
+    uint64_t packets, fallback_count, alternate_published_count, fast_fallback_override_count;
     uint64_t gate_blocked_count, first8_regime_count;
     uint64_t production_idle_gaps, change_point_resets;
     double post_idle_mae;
@@ -857,7 +857,7 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
                          const CONFIG *c, METRICS *m)
 {
     uint64_t delta, model_delta;
-    int idle=0, change_point=0, first8_now=0;
+    int idle=0, change_point=0, first8_now=0, fast_fallback_override_now=0;
     uint64_t gate_blocked_before=0u;
     double holt,fast,incumbent,published,shadow=0.0,paired_stderr=0.0;
     double cap70=0.0,cap100=0.0,cap_next70[EXPERTS],cap_next100[EXPERTS],best_for_cap=0.0;
@@ -1094,8 +1094,11 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
         }
         /* A1 counterfactual only: keep the production promotion gate intact,
          * but measure existing Fast as a first-eight fallback alternative. */
-        if(c->l3_fast_first8_fallback && first8_now && s->using_incumbent && fast>0.0)
+        if(c->l3_fast_first8_fallback && first8_now && s->using_incumbent && fast>0.0) {
             published=fast;
+            fast_fallback_override_now=1;
+            s->fast_fallback_override_packets++;
+        }
         if(was_using_incumbent && !s->using_incumbent)s->latch_promotions++;
         if(!was_using_incumbent && s->using_incumbent)s->latch_demotions++;
         for(i=0;i<EXPERTS;i++)s->pending[i]=next[i];
@@ -1112,8 +1115,8 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
     }
     s->pending_incumbent=incumbent;
     if(selector==3) {
-        if(s->using_incumbent)s->fallback_packets++;
-        else s->blend_published_packets++;
+        if(s->using_incumbent && !fast_fallback_override_now)s->fallback_packets++;
+        else s->alternate_published_packets++;
     }
     confidence=WdnpGameBubbleConfidence(s->level,s->variance,
         s->prediction_error,s->prediction_errors,c->confidence_error_min);
@@ -1238,7 +1241,8 @@ static METRICS run_intervals(const char *name, const uint64_t *intervals,
                  (double)s.paired_d_n[i]):0.0;
     }
     m.fallback_count=s.fallback_packets;
-    m.blend_published_count=s.blend_published_packets;
+    m.alternate_published_count=s.alternate_published_packets;
+    m.fast_fallback_override_count=s.fast_fallback_override_packets;
     m.gate_blocked_count=s.gate_blocked_packets;
     m.first8_regime_count=s.first8_regime_packets;
     m.production_idle_gaps=s.production_idle_gaps;m.change_point_resets=s.change_point_resets;
@@ -1432,7 +1436,8 @@ static METRICS run_timestamps(const char *name,const uint64_t *timestamps,
                  (double)s.paired_d_n[i]):0.0;
     }
     m.fallback_count=s.fallback_packets;
-    m.blend_published_count=s.blend_published_packets;
+    m.alternate_published_count=s.alternate_published_packets;
+    m.fast_fallback_override_count=s.fast_fallback_override_packets;
     m.gate_blocked_count=s.gate_blocked_packets;
     m.first8_regime_count=s.first8_regime_packets;
     m.production_idle_gaps=s.production_idle_gaps;m.change_point_resets=s.change_point_resets;
@@ -1515,10 +1520,10 @@ static void print_pair(const char *trace,METRICS a,METRICS b)
     printf("%-20s L1_MAE=%9.2f L3_MAE=%9.2f L1_cov=%6.2f%% L3_cov=%6.2f%% "
            "L1_no_deadline=%6.2f%% L3_no_deadline=%6.2f%% "
            "L1_early=%6.2f%% L1_late=%6.2f%% L3_early=%6.2f%% L3_late=%6.2f%% "
-           "fallback_packets=%llu L3_own_blend_packets=%llu loss=%.2f/%.2f samples=%u/%u incumbent_MAE=%.2f shadow_MAE=%.2f shadow_cov=%.2f%% shadow_early=%.2f%% shadow_late=%.2f%% streak=%u/%u max_streak=%u/%u shadow_cmp=%llu/%llu/%llu override_correct/wrong=%llu/%llu latch_up/down=%llu/%llu latch=%s\n",
+           "fallback_packets=%llu L3_alternate_forecast_packets=%llu loss=%.2f/%.2f samples=%u/%u incumbent_MAE=%.2f shadow_MAE=%.2f shadow_cov=%.2f%% shadow_early=%.2f%% shadow_late=%.2f%% streak=%u/%u max_streak=%u/%u shadow_cmp=%llu/%llu/%llu override_correct/wrong=%llu/%llu latch_up/down=%llu/%llu latch=%s\n",
         trace,a.mae,b.mae,a.coverage,b.coverage,a.no_deadline,b.no_deadline,
         a.early_miss,a.late_miss,b.early_miss,b.late_miss,
-        (unsigned long long)b.fallback_count,(unsigned long long)b.blend_published_count,b.final_loss,b.incumbent_loss,
+        (unsigned long long)b.fallback_count,(unsigned long long)b.alternate_published_count,b.final_loss,b.incumbent_loss,
         b.final_samples,b.incumbent_samples,b.incumbent_mae,b.shadow_mae,b.shadow_coverage,
         b.shadow_early_miss,b.shadow_late_miss,b.better_streak,b.worse_streak,
         b.max_better_streak,b.max_worse_streak,(unsigned long long)b.shadow_better_packets,
@@ -1537,7 +1542,7 @@ static void print_pair(const char *trace,METRICS a,METRICS b)
     printf("  L3_WARM_START seed_events=%u preserve_first_post_gap=%u\n",
         b.warm_start_seed_count,b.warm_start_preserve_count);
     printf("  L3 decision packets incumbent_fallback=%llu own_blend=%llu gate_blocked=%llu first8_after_regime_switch=%llu\n",
-        (unsigned long long)b.fallback_count,(unsigned long long)b.blend_published_count,
+        (unsigned long long)b.fallback_count,(unsigned long long)b.alternate_published_count,
         (unsigned long long)b.gate_blocked_count,(unsigned long long)b.first8_regime_count);
     printf("  CAP_DILUTION 70pct_minus_100pct_error_sum=%.2f(n=%llu) changed_blends=%llu [positive means 70pct cap worsens error; excludes best-expert override packets]\n",
         b.cap_dilution_sum,(unsigned long long)b.cap_dilution_n,
@@ -1586,7 +1591,7 @@ static void print_pair(const char *trace,METRICS a,METRICS b)
         b.early_miss > a.early_miss + 0.2 ||
         b.late_miss > a.late_miss + 0.2 ||
         !(b.mae <= a.mae + 0.1 || (a.mae == 0.0 && b.mae == 0.0)) ||
-        (b.blend_published_count == 0u &&
+        (b.alternate_published_count == 0u &&
          (fabs(b.mae-a.mae)>0.01 || fabs(b.coverage-a.coverage)>0.01 ||
           fabs(b.early_miss-a.early_miss)>0.01 ||
           fabs(b.late_miss-a.late_miss)>0.01))) {
@@ -1757,8 +1762,8 @@ static int run_quality_assertions(const char *config_path)
         burst_l3.regime_expert_mae[2][5],burst_l3.regime_expert_samples[2][5],(unsigned long long)burst_l3.best_expert_choice[2][5],
         burst_l3.regime_expert_mae[2][6],burst_l3.regime_expert_samples[2][6],(unsigned long long)burst_l3.best_expert_choice[2][6]);
     printf("QUALITY cycle-experts idle MAE=%.2f n=%u shadow=%.2f incumbent=%.2f published=%llu; burst MAE=%.2f n=%u shadow=%.2f incumbent=%.2f published=%llu\\n",
-        idle_l3.expert_mae[5],idle_l3.expert_samples[5],idle_l3.shadow_mae,idle_l3.incumbent_mae,(unsigned long long)idle_l3.blend_published_count,
-        burst_l3.expert_mae[5],burst_l3.expert_samples[5],burst_l3.shadow_mae,burst_l3.incumbent_mae,(unsigned long long)burst_l3.blend_published_count);
+        idle_l3.expert_mae[5],idle_l3.expert_samples[5],idle_l3.shadow_mae,idle_l3.incumbent_mae,(unsigned long long)idle_l3.alternate_published_count,
+        burst_l3.expert_mae[5],burst_l3.expert_samples[5],burst_l3.shadow_mae,burst_l3.incumbent_mae,(unsigned long long)burst_l3.alternate_published_count);
     printf("QUALITY cycle-state idle=[%u,%u,%u;%u,%u,%u;%u,%u,%u;%u,%u,%u] burst=[%u,%u,%u;%u,%u,%u;%u,%u,%u;%u,%u,%u]\\n",
         idle_l3.cycle_obs[0],idle_l3.cycle_pos[0],idle_l3.cycle_neg[0],idle_l3.cycle_obs[1],idle_l3.cycle_pos[1],idle_l3.cycle_neg[1],idle_l3.cycle_obs[2],idle_l3.cycle_pos[2],idle_l3.cycle_neg[2],idle_l3.cycle_obs[3],idle_l3.cycle_pos[3],idle_l3.cycle_neg[3],
         burst_l3.cycle_obs[0],burst_l3.cycle_pos[0],burst_l3.cycle_neg[0],burst_l3.cycle_obs[1],burst_l3.cycle_pos[1],burst_l3.cycle_neg[1],burst_l3.cycle_obs[2],burst_l3.cycle_pos[2],burst_l3.cycle_neg[2],burst_l3.cycle_obs[3],burst_l3.cycle_pos[3],burst_l3.cycle_neg[3]);
@@ -1767,11 +1772,11 @@ static int run_quality_assertions(const char *config_path)
            "L3_early=%.2f%% L3_late=%.2f%% L3_MAE=%.2f\\n",
            stable_l3.coverage, stable_l3.no_deadline, stable_l3.early_miss,
            stable_l3.late_miss, stable_l3.mae);
-    printf("QUALITY noisy OUT L3_own_blend_packets=%llu "
+    printf("QUALITY noisy OUT L3_alternate_forecast_packets=%llu "
            "L3_cov=%.2f%% L3_no_deadline=%.2f%% L3_early=%.2f%% "
            "L3_late=%.2f%% L3_MAE=%.2f shadow_MAE=%.2f incumbent_MAE=%.2f "
            "shadow_cmp=%llu/%llu/%llu max_streak=%u/%u\\n",
-           (unsigned long long)noisy_l3.blend_published_count,
+           (unsigned long long)noisy_l3.alternate_published_count,
            noisy_l3.coverage, noisy_l3.no_deadline, noisy_l3.early_miss,
            noisy_l3.late_miss, noisy_l3.mae, noisy_l3.shadow_mae,
            noisy_l3.incumbent_mae,
