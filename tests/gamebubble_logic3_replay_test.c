@@ -74,6 +74,7 @@ typedef struct {
     uint64_t shadow_packets, shadow_coverage, shadow_early_miss, shadow_late_miss;
     uint64_t fallback_packets, blend_published_packets;
     uint64_t gate_blocked_packets, first8_regime_packets;
+    uint64_t hazard_anticipations, hazard_anticipated_to[4];
     uint32_t last_confidence;
     uint8_t regime;
     uint32_t regime_streak, burst_count, shift_up, shift_down;
@@ -107,6 +108,7 @@ typedef struct {
     double shadow_mae, shadow_coverage, shadow_early_miss, shadow_late_miss;
     uint64_t packets, fallback_count, blend_published_count;
     uint64_t gate_blocked_count, first8_regime_count;
+    uint64_t hazard_anticipations, hazard_anticipated_to[4];
     double fallback_abs_error, blend_abs_error, gate_blocked_abs_error, first8_abs_error;
     uint64_t fallback_error_n, blend_error_n, gate_blocked_error_n, first8_error_n;
     double fallback_shadow_delta, blend_shadow_delta, first8_shadow_delta;
@@ -844,10 +846,18 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
     published=incumbent;
     if(selector==3) {
         uint32_t active_regime=s->regime<4u?s->regime:0u;
+        uint32_t blend_regime;
         first8_now=(s->has_regime_switch && s->regime_age>0u && s->regime_age<=8u);
         if(first8_now)s->first8_regime_packets++;
         int was_using_incumbent=s->regime_using_incumbent[active_regime];
         gate_blocked_before=s->gate_blocked_packets;
+        blend_regime=WdnpGameBubbleL3PredictNextRegime((uint8_t)active_regime,
+            s->regime_age,&s->duration_transitions[0][0][0],
+            active_regime==2u?8u:32u);
+        if(blend_regime!=active_regime) {
+            s->hazard_anticipations++;
+            s->hazard_anticipated_to[blend_regime]++;
+        }
         s->using_incumbent=was_using_incumbent;
         replay_count_promotion_gate(s,c,active_regime,was_using_incumbent);
         candidates[0]=holt;candidates[1]=fast;
@@ -862,7 +872,8 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
                                (double)paired_samples);
         published=WdnpGameBubbleL3SelectPrediction(candidates,
             s->expert_error,s->expert_n,&s->regime_error[0][0],
-            &s->regime_n[0][0],s->regime,c->min_interval,c->max_interval,
+            &s->regime_n[0][0],s->regime,(uint8_t)blend_regime,
+            c->min_interval,c->max_interval,
             next,incumbent,s->regime_final_loss[active_regime],
             s->regime_incumbent_loss[active_regime],
             s->regime_final_n[active_regime],s->regime_incumbent_n[active_regime],
@@ -1022,6 +1033,8 @@ static METRICS run_intervals(const char *name, const uint64_t *intervals,
     m.blend_published_count=s.blend_published_packets;
     m.gate_blocked_count=s.gate_blocked_packets;
     m.first8_regime_count=s.first8_regime_packets;
+    m.hazard_anticipations=s.hazard_anticipations;
+    memcpy(m.hazard_anticipated_to,s.hazard_anticipated_to,sizeof(m.hazard_anticipated_to));
     m.fallback_abs_error=s.fallback_abs_error;m.fallback_error_n=s.fallback_error_n;
     m.blend_abs_error=s.blend_abs_error;m.blend_error_n=s.blend_error_n;
     m.gate_blocked_abs_error=s.gate_blocked_abs_error;m.gate_blocked_error_n=s.gate_blocked_error_n;
@@ -1195,6 +1208,8 @@ static METRICS run_timestamps(const char *name,const uint64_t *timestamps,
     m.blend_published_count=s.blend_published_packets;
     m.gate_blocked_count=s.gate_blocked_packets;
     m.first8_regime_count=s.first8_regime_packets;
+    m.hazard_anticipations=s.hazard_anticipations;
+    memcpy(m.hazard_anticipated_to,s.hazard_anticipated_to,sizeof(m.hazard_anticipated_to));
     m.idle_gap_mae_contribution=mae_n?idle_mae_sum/(double)mae_n:0.0;
     m.non_idle_mae_contribution=mae_n?non_idle_mae_sum/(double)mae_n:0.0;
     m.better_streak=s.better_streak;m.worse_streak=s.worse_streak;
@@ -1265,6 +1280,12 @@ static void print_pair(const char *trace,METRICS a,METRICS b)
     printf("  L3 decision packets incumbent_fallback=%llu own_blend=%llu gate_blocked=%llu first8_after_regime_switch=%llu\n",
         (unsigned long long)b.fallback_count,(unsigned long long)b.blend_published_count,
         (unsigned long long)b.gate_blocked_count,(unsigned long long)b.first8_regime_count);
+    printf("  L3 hazard_prior anticipations=%llu to_regime0/1/2/3=%llu/%llu/%llu/%llu\n",
+        (unsigned long long)b.hazard_anticipations,
+        (unsigned long long)b.hazard_anticipated_to[0],
+        (unsigned long long)b.hazard_anticipated_to[1],
+        (unsigned long long)b.hazard_anticipated_to[2],
+        (unsigned long long)b.hazard_anticipated_to[3]);
     printf("  PUBLISHED_ERROR fallback_mae=%.2f sum=%.2f(n=%llu) own_blend_mae=%.2f sum=%.2f(n=%llu) gate_blocked_mae=%.2f sum=%.2f(n=%llu) first8_mae=%.2f sum=%.2f(n=%llu) [overlapping categories]\n",
         b.fallback_error_n?b.fallback_abs_error/(double)b.fallback_error_n:0.0,b.fallback_abs_error,(unsigned long long)b.fallback_error_n,
         b.blend_error_n?b.blend_abs_error/(double)b.blend_error_n:0.0,b.blend_abs_error,(unsigned long long)b.blend_error_n,

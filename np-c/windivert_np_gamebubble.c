@@ -893,6 +893,7 @@ static double npgb_l3_predict(WDNP_GAMEBUBBLE *gb, WDNP_GB_FLOW *f,
     double paired_mean, paired_stderr=0.0, paired_m2;
     UINT32 paired_samples;
     int using_incumbent, was_using_incumbent;
+    UINT8 blend_regime;
     UINT32 *better_streak, *worse_streak;
     if (!f) return incumbent;
     /* Keep the pre-L3 incumbent separate: confidence eligibility must not
@@ -922,8 +923,12 @@ static double npgb_l3_predict(WDNP_GAMEBUBBLE *gb, WDNP_GB_FLOW *f,
                             f->RxL3RegimePairedDiffSamples[regime];
     if(paired_samples>1u && npgb_double_valid(paired_m2) && paired_m2>=0.0)
         paired_stderr=sqrt((paired_m2/(double)(paired_samples-1u))/(double)paired_samples);
+    blend_regime=WdnpGameBubbleL3PredictNextRegime(regime,
+        outbound?f->TxL3RegimeAge:f->RxL3RegimeAge,
+        outbound?&f->TxL3DurationTransitions[0][0][0]:&f->RxL3DurationTransitions[0][0][0],
+        regime==2u?8u:32u);
     result=WdnpGameBubbleL3SelectPrediction(candidates,error,samples,
-        &regime_error[0][0],&regime_samples[0][0],regime,min_us,max_us,
+        &regime_error[0][0],&regime_samples[0][0],regime,blend_regime,min_us,max_us,
         forecast,incumbent,
         outbound?f->TxL3RegimeShadowLossEwmaUs[regime]:f->RxL3RegimeShadowLossEwmaUs[regime],
         outbound?f->TxL3RegimeIncumbentLossEwmaUs[regime]:f->RxL3RegimeIncumbentLossEwmaUs[regime],
