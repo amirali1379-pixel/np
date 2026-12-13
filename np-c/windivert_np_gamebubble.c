@@ -904,7 +904,10 @@ static double npgb_l3_predict(WDNP_GAMEBUBBLE *gb, WDNP_GB_FLOW *f,
     if(outbound) f->TxL3LastIncumbentForecastUs=incumbent;
     else f->RxL3LastIncumbentForecastUs=incumbent;
     candidates[0]=holt; candidates[1]=fast; candidates[2]=long_pred;
-    candidates[3]=pll; candidates[4]=ar2; candidates[5]=markov;
+    candidates[3]=pll; candidates[4]=ar2;
+    /* Slot 5 is the existing L3 Cycle expert (historically named markov at
+     * this call boundary). Keep it independently opt-in and L3-only. */
+    candidates[5]=(gb && gb->Cfg && gb->Cfg->GameBubble.L3EnableCycleExpert) ? markov : 0.0;
     candidates[6]=incumbent;
     forecast=outbound?f->TxL3ForecastUs:f->RxL3ForecastUs;
     error=outbound?f->TxL3ErrorEwmaUs:f->RxL3ErrorEwmaUs;
