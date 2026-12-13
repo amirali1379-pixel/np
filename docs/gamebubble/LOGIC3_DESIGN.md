@@ -50,7 +50,7 @@ The production profile enables best-expert override. The current checked-in prof
 
 ## Residual correction
 
-After the blend is selected, Logic 3 may apply an online AR(1) residual-autocorrelation correction, but not in transition regime 2. It requires at least 32 residual samples, variance above 1, and an estimated correlation whose magnitude is at least 0.30 and above the 2.5/sqrt(n) sampling-noise threshold. Confidence is shrunk by n/(n+24). The math helper internally bounds correction to 10% of the base; the production caller applies a stricter final cap of 0.5% of the base. The work order's earlier 1% description is stale and should be treated as 0.5% until changed deliberately.
+After the blend is selected, Logic 3 may apply an online AR(1) residual-autocorrelation correction, but not in transition regime 2. It requires at least 32 residual samples, variance above 1, and an estimated correlation whose magnitude is at least 0.30 and above the 2.5/sqrt(n) sampling-noise threshold. Confidence is shrunk by n/(n+24). The math helper internally bounds correction to 10% of the base; the production caller applies a stricter final cap of 0.5% of the base. The correction is now behind EnableL3ResidualCorrection, default OFF, because ablation changed burst-entry-exit MAE by only -0.05 µs and had no displayed effect on idle/random-jitter. The work order's earlier 1% description was stale; the actual final cap is 0.5%.
 
 ## Quantile scheduler deadline (A3)
 
@@ -76,7 +76,9 @@ A4 constant sensitivity is not complete. The current source contains additional 
 
 The work-order phrase “post-gap age <= 8” is not a production behavior constant in the current source. “First eight packets” is a report-only attribution window; it does not gate the predictor.
 
-The following ±25% sensitivity runs remain required before A4 can be marked DONE: 90% promotion loss limit (same 10% improvement margin, not a second independent constant), paired-evidence z=1.0, 70% expert-share cap, 32/8 promotion sample minima, 4.0 cycle prior-gap multiplier, and the 0.5% production residual cap. The other constants listed above also need either sensitivity evidence or a documented reason they are structural bounds rather than tuning parameters.
+The following ±25% sensitivity matrix was run in GCC CI #1186, with production defaults unchanged: 90% promotion loss limit, paired-evidence z=1.0, 70% expert-share cap, 32/8 promotion sample minima, 4.0 cycle prior-gap multiplier, and 0.5% production residual cap. Results and keep/reject decisions are recorded in the A4 section of logic3_to_10_work_order.md. The paired-z, sample-minima, cycle-gap and residual-cap sweeps changed no displayed aggregate metrics; the share-cap sweep changed only noisy MAE by +1.37 µs at -25%, and had no displayed change at +25%. The promotion loss limit was sensitive: 0.675 worsened noisy MAE by 22.46 µs and burst MAE by 53.31 µs; 1.125 caused a +458.90 µs idle-to-burst MAE regression. Keep the 0.90 baseline.
+
+Other constants are documented as structural guards rather than predictor tuning knobs: the 16-sample latch/streak and 3% deadband provide hysteresis; the 16-sample expert-override minimum, 25% winner separation, and 5 µs floor prevent selection on weak or near-tied evidence; the 0.2/0.5 pp miss tolerances are fail-closed safety limits. The residual significance thresholds are dormant while EnableL3ResidualCorrection is OFF. Phase-PLL alphas and correction limits are dormant because Phase PLL is OFF in the checked-in profile. The 10% internal residual bound is superseded by the stricter 0.5% production cap. The requested post-gap age <=8 is not a production constant; first-eight is report-only.
 
 ## Evidence boundary
 
