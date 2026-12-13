@@ -1071,7 +1071,8 @@ static __inline double WdnpGameBubbleL3SelectPrediction(
         min_us,max_us,next,incumbent);
     if (allow_best_expert_override &&
         WdnpGameBubbleL3BestExpertOverride(candidate,error,samples,
-            regime_error,regime_samples,regime,min_us,max_us,&best_expert))
+            regime_error,regime_samples,
+            blend_regime<4u?blend_regime:regime,min_us,max_us,&best_expert))
         blend = best_expert;
     if (shadow_blend) *shadow_blend = blend;
     latch = WdnpGameBubbleL3UpdateIncumbentLatch(blend_loss,incumbent_loss,
