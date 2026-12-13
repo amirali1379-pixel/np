@@ -129,6 +129,8 @@ typedef struct {
     uint64_t fallback_shadow_n, blend_shadow_n, first8_shadow_n;
     double fallback_first8_delta, fallback_nonfirst8_delta, blend_first8_delta, blend_nonfirst8_delta;
     uint64_t fallback_first8_n, fallback_nonfirst8_n, blend_first8_n, blend_nonfirst8_n;
+    double fallback_expert_abs[2][EXPERTS];
+    uint64_t fallback_expert_n[2][EXPERTS];
     double cap_dilution_sum;
     uint64_t cap_dilution_n, cap_changed_n;
     double idle_gap_mae_contribution, non_idle_mae_contribution;
@@ -1138,6 +1140,8 @@ static METRICS run_intervals(const char *name, const uint64_t *intervals,
     m.fallback_nonfirst8_delta=s.fallback_nonfirst8_delta;m.fallback_nonfirst8_n=s.fallback_nonfirst8_n;
     m.blend_first8_delta=s.blend_first8_delta;m.blend_first8_n=s.blend_first8_n;
     m.blend_nonfirst8_delta=s.blend_nonfirst8_delta;m.blend_nonfirst8_n=s.blend_nonfirst8_n;
+     memcpy(m.fallback_expert_abs,s.fallback_expert_abs,sizeof(m.fallback_expert_abs));
+     memcpy(m.fallback_expert_n,s.fallback_expert_n,sizeof(m.fallback_expert_n));
     m.idle_gap_mae_contribution=mae_n?idle_mae_sum/(double)mae_n:0.0;
     m.non_idle_mae_contribution=mae_n?non_idle_mae_sum/(double)mae_n:0.0;
     m.final_loss=s.final_loss;m.incumbent_loss=s.incumbent_loss;
