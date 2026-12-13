@@ -924,7 +924,7 @@ static double npgb_l3_predict(WDNP_GAMEBUBBLE *gb, WDNP_GB_FLOW *f,
                             f->RxL3RegimePairedDiffSamples[regime];
     if(paired_samples>1u && npgb_double_valid(paired_m2) && paired_m2>=0.0)
         paired_stderr=sqrt((paired_m2/(double)(paired_samples-1u))/(double)paired_samples);
-    result=WdnpGameBubbleL3SelectPredictionEx(candidates,error,samples,
+    result=WdnpGameBubbleL3SelectPrediction(candidates,error,samples,
         &regime_error[0][0],&regime_samples[0][0],regime,min_us,max_us,
         forecast,incumbent,
         outbound?f->TxL3RegimeShadowLossEwmaUs[regime]:f->RxL3RegimeShadowLossEwmaUs[regime],
@@ -940,10 +940,7 @@ static double npgb_l3_predict(WDNP_GAMEBUBBLE *gb, WDNP_GB_FLOW *f,
         outbound?f->TxL3RegimeIncumbentLate[regime]:f->RxL3RegimeIncumbentLate[regime],
         outbound?f->TxL3RegimeSafetySamples[regime]:f->RxL3RegimeSafetySamples[regime],
         paired_mean,paired_stderr,paired_samples,
-        (gb && gb->Cfg && gb->Cfg->GameBubble.L3EnableBestExpertOverride) ? 1 : 0,
-        ((outbound?f->TxL3RegimeAge:f->RxL3RegimeAge)<=8u &&
-         (outbound?f->TxL3PreviousRegime:f->RxL3PreviousRegime)<4u &&
-         (outbound?f->TxL3PreviousRegime:f->RxL3PreviousRegime)!=regime)?8u:0u);
+        (gb && gb->Cfg && gb->Cfg->GameBubble.L3EnableBestExpertOverride) ? 1 : 0);
     /* Apply the online residual-autocorrelation correction to the L3
      * shadow. It can be published only after the existing L3 promotion gate
      * has selected the blend; the incumbent fallback remains untouched. */
