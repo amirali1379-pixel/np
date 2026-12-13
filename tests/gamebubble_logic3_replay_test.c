@@ -1379,6 +1379,7 @@ static int run_ablation_sweep(const char *config_path)
     printf("ABLATION_UNAVAILABLE expert=PLL reason=not modeled in replay harness; production has a Phase-PLL candidate.\n");
     printf("ABLATION_UNAVAILABLE expert=Markov reason=no separate Markov predictor; production candidate 5 is the cycle predictor.\n");
     printf("ABLATION_NOTE Holt/Fast ablations remove only their Logic-3 candidate; the L1 incumbent remains unchanged.\n");
+    printf("ABLATION_NOTE residual correction is forced ON for this ablation; production default is OFF.\n");
     return 0;
 }
 
