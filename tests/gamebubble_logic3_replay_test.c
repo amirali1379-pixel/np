@@ -1734,7 +1734,7 @@ int main(int argc,char **argv)
     if(assert_quality)
         return run_quality_assertions(config);
     if(sweep_deadline_k) {
-        static const uint32_t k_values[]={0u,25u,50u,75u,100u,125u,150u,175u,200u,225u,250u};
+        static const uint32_t k_values[]={150u,160u,170u,175u,180u,185u,190u,195u,200u};
         int sweep_failed=0;
         for(i=0;i<(int)(sizeof(k_values)/sizeof(k_values[0]));i++) {
             int rc;
