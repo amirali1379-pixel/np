@@ -400,6 +400,41 @@ static BOOL npgb_double_valid(double value)
 {
     return value == value && value <= DBL_MAX && value >= -DBL_MAX;
 }
+
+/* Adaptive quantile deadline: k = CV/(1+CV), using the EWMA mean and
+ * second moment of recent absolute prediction errors. The model's published
+ * prediction and stored eligible deadline are never modified. */
+static UINT64 npgb_quantile_deadline(UINT64 base_deadline_us, UINT64 now_us,
+                                     double mean_abs_error_us,
+                                     double mean_sq_abs_error_us2,
+                                     UINT32 samples, UINT32 min_samples)
+{
+    double variance, sigma_hat, cv, k, shift_value;
+    UINT64 available, shift;
+    if (base_deadline_us == 0u || base_deadline_us <= now_us ||
+        samples < min_samples ||
+        !npgb_double_valid(mean_abs_error_us) || mean_abs_error_us <= 0.0 ||
+        !npgb_double_valid(mean_sq_abs_error_us2) ||
+        mean_sq_abs_error_us2 < 0.0)
+        return base_deadline_us;
+    variance = mean_sq_abs_error_us2 -
+               mean_abs_error_us * mean_abs_error_us;
+    if (!npgb_double_valid(variance) || variance <= 0.0)
+        return base_deadline_us;
+    sigma_hat = sqrt(variance);
+    if (!npgb_double_valid(sigma_hat) || sigma_hat <= 0.0)
+        return base_deadline_us;
+    cv = sigma_hat / (mean_abs_error_us > 1.0 ? mean_abs_error_us : 1.0);
+    if (!npgb_double_valid(cv) || cv <= 0.0)
+        return base_deadline_us;
+    k = cv / (1.0 + cv);
+    shift_value = k * sigma_hat;
+    if (!npgb_double_valid(shift_value) || shift_value <= 0.0)
+        return base_deadline_us;
+    available = base_deadline_us - now_us;
+    shift = shift_value >= (double)available ? available : (UINT64)shift_value;
+    return base_deadline_us - shift;
+}
 /* Logic 3 is an isolated contextual online mixture.  It scores only
  * forecasts emitted on the previous observation (prequential learning), so
  * the current interval can never leak into its own forecast. */
@@ -2178,18 +2213,21 @@ static VOID npgb_atomic_min_deadline(volatile LONG64 *target, UINT64 value)
  * this scan removes the obsolete minimum without leaving stale spin targets. */
 static VOID npgb_recompute_deadline_caches_locked(WDNP_GAMEBUBBLE *gb)
 {
-    UINT64 earliest = 0, earliest_tx = 0, earliest_rx = 0;
+    UINT64 earliest = 0, earliest_tx = 0, earliest_rx = 0, now_us;
     UINT32 earliest_idx = 0xFFFFFFFFu;
     UINT32 i, active_count;
+    const WDNP_CFG_GAME_BUBBLE *gc;
 
     if (!gb) return;
+    gc = (gb->Cfg != NULL) ? &gb->Cfg->GameBubble : NULL;
+    now_us = WdnpNowUs();
     active_count = gb->ActiveCount;
     if (active_count > WDNP_GB_BUCKETS)
         active_count = WDNP_GB_BUCKETS;
 
     for (i = 0; i < active_count; i++) {
         UINT32 flow_idx = gb->ActiveIndices[i];
-        const WDNP_GB_FLOW *flow;
+        WDNP_GB_FLOW *flow;
         UINT64 tx_deadline, rx_deadline;
 
         if (flow_idx >= WDNP_GB_BUCKETS) continue;
@@ -2198,6 +2236,21 @@ static VOID npgb_recompute_deadline_caches_locked(WDNP_GAMEBUBBLE *gb)
 
         tx_deadline = flow->TxEligibleDeadlineUs;
         rx_deadline = flow->RxEligibleDeadlineUs;
+        if (gc && gc->EnableQuantileDeadline &&
+            flow->Key.Protocol == WDNP_IPPROTO_UDP) {
+            if (gc->OutboundUseResetBasedModelLogic == 3u)
+                tx_deadline = npgb_quantile_deadline(tx_deadline, now_us,
+                    flow->TxPredErrEwmaUs, flow->TxPredErrSqEwmaUs2,
+                    flow->TxPredErrSqSamples,
+                    gc->OutboundPredictionErrorMinSamples);
+            if (gc->InboundUseResetBasedModelLogic == 3u)
+                rx_deadline = npgb_quantile_deadline(rx_deadline, now_us,
+                    flow->RxPredErrEwmaUs, flow->RxPredErrSqEwmaUs2,
+                    flow->RxPredErrSqSamples,
+                    gc->InboundPredictionErrorMinSamples);
+        }
+        flow->TxQuantileDeadlineUs = tx_deadline;
+        flow->RxQuantileDeadlineUs = rx_deadline;
 
         if (tx_deadline != 0) {
             if (earliest_tx == 0 || tx_deadline < earliest_tx)
@@ -2235,26 +2288,51 @@ static VOID npgb_publish_flow_deadline_locked(WDNP_GAMEBUBBLE *gb,
                                                UINT64 old_deadline,
                                                UINT64 new_deadline)
 {
+    const WDNP_CFG_GAME_BUBBLE *gc;
     volatile LONG64 *directional_cache;
-    UINT64 cached_directional, cached_combined;
+    UINT64 old_effective, new_effective, cached_directional, cached_combined;
 
     if (!gb || !f) return;
+    gc = (gb->Cfg != NULL) ? &gb->Cfg->GameBubble : NULL;
+    old_effective = outbound ? f->TxQuantileDeadlineUs :
+                               f->RxQuantileDeadlineUs;
+    /* Before this field was populated, the cache still held the raw deadline. */
+    if (old_effective == 0u && old_deadline != 0u)
+        old_effective = old_deadline;
+
+    new_effective = new_deadline;
+    if (gc && gc->EnableQuantileDeadline &&
+        f->Key.Protocol == WDNP_IPPROTO_UDP) {
+        if (outbound && gc->OutboundUseResetBasedModelLogic == 3u)
+            new_effective = npgb_quantile_deadline(new_deadline, WdnpNowUs(),
+                f->TxPredErrEwmaUs, f->TxPredErrSqEwmaUs2,
+                f->TxPredErrSqSamples,
+                gc->OutboundPredictionErrorMinSamples);
+        else if (!outbound && gc->InboundUseResetBasedModelLogic == 3u)
+            new_effective = npgb_quantile_deadline(new_deadline, WdnpNowUs(),
+                f->RxPredErrEwmaUs, f->RxPredErrSqEwmaUs2,
+                f->RxPredErrSqSamples,
+                gc->InboundPredictionErrorMinSamples);
+    }
+    if (outbound) f->TxQuantileDeadlineUs = new_effective;
+    else f->RxQuantileDeadlineUs = new_effective;
+
     directional_cache = outbound ?
         (volatile LONG64 *)&gb->TxEarliestNextArrivalUs :
         (volatile LONG64 *)&gb->RxEarliestNextArrivalUs;
 
-    if (new_deadline != 0) {
+    if (new_effective != 0u) {
         if (outbound)
             InterlockedIncrement64(&gb->TxDeadlinePublishCount);
         else
             InterlockedIncrement64(&gb->RxDeadlinePublishCount);
-        npgb_atomic_min_deadline(directional_cache, new_deadline);
+        npgb_atomic_min_deadline(directional_cache, new_effective);
         npgb_atomic_min_deadline(
-            (volatile LONG64 *)&gb->EarliestNextArrivalUs, new_deadline);
+            (volatile LONG64 *)&gb->EarliestNextArrivalUs, new_effective);
     }
 
-    if (old_deadline == 0 ||
-        (new_deadline != 0 && new_deadline <= old_deadline))
+    if (old_effective == 0u ||
+        (new_effective != 0u && new_effective <= old_effective))
         return;
 
     cached_directional = (UINT64)InterlockedCompareExchange64(
@@ -2262,8 +2340,8 @@ static VOID npgb_publish_flow_deadline_locked(WDNP_GAMEBUBBLE *gb,
     cached_combined = (UINT64)InterlockedCompareExchange64(
         (volatile LONG64 *)&gb->EarliestNextArrivalUs, 0, 0);
 
-    if (old_deadline == cached_directional ||
-        old_deadline == cached_combined)
+    if (old_effective == cached_directional ||
+        old_effective == cached_combined)
         npgb_recompute_deadline_caches_locked(gb);
 }
 
@@ -2720,6 +2798,8 @@ static VOID npgb_reset_direction_models(WDNP_GB_FLOW *f, BOOL outbound,
         f->TxPredErrSumUs = f->TxNextArrivalUs = 0;
         f->TxEligibleDeadlineUs = 0;
         f->TxPredErrEwmaUs = 0.0;
+                f->TxPredErrSqEwmaUs2 = 0.0;
+                f->TxPredErrSqSamples = 0u;
         f->TxBurstCount = 0;
         f->TxFastLevelUs = f->TxHoltPredIntervalUs = 0.0;
         f->TxFastPredIntervalUs = 0.0;
@@ -2746,6 +2826,8 @@ static VOID npgb_reset_direction_models(WDNP_GB_FLOW *f, BOOL outbound,
         f->RxPredErrSumUs = f->RxNextArrivalUs = 0;
         f->RxEligibleDeadlineUs = 0;
         f->RxPredErrEwmaUs = 0.0;
+                f->RxPredErrSqEwmaUs2 = 0.0;
+                f->RxPredErrSqSamples = 0u;
         f->RxBurstCount = 0;
         f->RxFastLevelUs = f->RxHoltPredIntervalUs = 0.0;
         f->RxFastPredIntervalUs = 0.0;
@@ -2921,6 +3003,8 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
                 f->TxPredErrSumUs = f->TxNextArrivalUs = 0;
                 f->TxEligibleDeadlineUs = 0;
                 f->TxPredErrEwmaUs = 0.0;
+                f->TxPredErrSqEwmaUs2 = 0.0;
+                f->TxPredErrSqSamples = 0u;
                 f->TxBurstCount = 0;
                 f->TxFastLevelUs = f->TxHoltPredIntervalUs = 0.0;
                 f->TxFastPredIntervalUs = 0.0;
@@ -3032,6 +3116,18 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
                     (double)confidence_ae : ((1.0 - prediction_error_alpha) *
                     f->TxPredErrEwmaUs + prediction_error_alpha * (double)confidence_ae);
                 if (!npgb_double_valid(f->TxPredErrEwmaUs) || f->TxPredErrEwmaUs < 0.0) f->TxPredErrEwmaUs = 0.0;
+                {
+                    double error_value = (double)confidence_ae;
+                    double error_sq = error_value * error_value;
+                    f->TxPredErrSqEwmaUs2 = (f->TxPredErrSqSamples == 0u) ?
+                        error_sq : ((1.0 - prediction_error_alpha) *
+                        f->TxPredErrSqEwmaUs2 + prediction_error_alpha * error_sq);
+                    if (!npgb_double_valid(f->TxPredErrSqEwmaUs2) ||
+                        f->TxPredErrSqEwmaUs2 < 0.0)
+                        f->TxPredErrSqEwmaUs2 = 0.0;
+                    if (f->TxPredErrSqSamples < 0xFFFFFFFFu)
+                        f->TxPredErrSqSamples++;
+                }
             }
             if (f->TxArmed) {
                 UINT64 eff_tx_w = (f->TxEffectiveWindowUs != 0)
@@ -3118,6 +3214,8 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
                     f->TxLongSamples = f->TxLongErrSamples = 0;
                 }
                 f->TxPredErrEwmaUs = 0.0;
+                f->TxPredErrSqEwmaUs2 = 0.0;
+                f->TxPredErrSqSamples = 0u;
                 f->TxShiftUpCount = f->TxShiftDownCount = 0;
             }
             if (do_bayes && key->Protocol == WDNP_IPPROTO_UDP) {
@@ -3452,6 +3550,8 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
                 f->RxPredErrSumUs = f->RxNextArrivalUs = 0;
                 f->RxEligibleDeadlineUs = 0;
                 f->RxPredErrEwmaUs = 0.0;
+                f->RxPredErrSqEwmaUs2 = 0.0;
+                f->RxPredErrSqSamples = 0u;
                 f->RxBurstCount = 0;
                 f->RxFastLevelUs = f->RxHoltPredIntervalUs = 0.0;
                 f->RxFastPredIntervalUs = 0.0;
@@ -3549,6 +3649,18 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
                     (double)confidence_ae : ((1.0 - prediction_error_alpha) *
                     f->RxPredErrEwmaUs + prediction_error_alpha * (double)confidence_ae);
                 if (!npgb_double_valid(f->RxPredErrEwmaUs) || f->RxPredErrEwmaUs < 0.0) f->RxPredErrEwmaUs = 0.0;
+                {
+                    double error_value = (double)confidence_ae;
+                    double error_sq = error_value * error_value;
+                    f->RxPredErrSqEwmaUs2 = (f->RxPredErrSqSamples == 0u) ?
+                        error_sq : ((1.0 - prediction_error_alpha) *
+                        f->RxPredErrSqEwmaUs2 + prediction_error_alpha * error_sq);
+                    if (!npgb_double_valid(f->RxPredErrSqEwmaUs2) ||
+                        f->RxPredErrSqEwmaUs2 < 0.0)
+                        f->RxPredErrSqEwmaUs2 = 0.0;
+                    if (f->RxPredErrSqSamples < 0xFFFFFFFFu)
+                        f->RxPredErrSqSamples++;
+                }
             }
             if (f->RxArmed) {
                 UINT64 eff_rx_w = (f->RxEffectiveWindowUs != 0)
@@ -3634,6 +3746,8 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
                     f->RxLongSamples = f->RxLongErrSamples = 0;
                 }
                 f->RxPredErrEwmaUs = 0.0;
+                f->RxPredErrSqEwmaUs2 = 0.0;
+                f->RxPredErrSqSamples = 0u;
                 f->RxShiftUpCount = f->RxShiftDownCount = 0;
             }
             if (do_bayes && key->Protocol == WDNP_IPPROTO_UDP) {
@@ -4120,6 +4234,8 @@ static VOID WdnpGameBubbleOnPacketPre64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *cor
                     (double)ae : ((1.0 - prediction_error_alpha) *
                     f->TxPredErrEwmaUs + prediction_error_alpha * (double)ae);
                 if (!npgb_double_valid(f->TxPredErrEwmaUs) || f->TxPredErrEwmaUs < 0.0) f->TxPredErrEwmaUs = 0.0;
+                f->TxPredErrSqEwmaUs2 = 0.0;
+                f->TxPredErrSqSamples = 0u;
             }
             if (f->TxArmed) {
                 UINT64 eff_tx_w = (f->TxEffectiveWindowUs != 0)
@@ -4185,6 +4301,8 @@ static VOID WdnpGameBubbleOnPacketPre64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *cor
                     f->TxLongSamples = f->TxLongErrSamples = 0;
                 }
                 f->TxPredErrEwmaUs = 0.0;
+                f->TxPredErrSqEwmaUs2 = 0.0;
+                f->TxPredErrSqSamples = 0u;
                 f->TxShiftUpCount = f->TxShiftDownCount = 0;
             }
             if (do_bayes && key->Protocol == WDNP_IPPROTO_UDP) {
@@ -4538,6 +4656,8 @@ static VOID WdnpGameBubbleOnPacketPre64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *cor
                     (double)ae : ((1.0 - prediction_error_alpha) *
                     f->RxPredErrEwmaUs + prediction_error_alpha * (double)ae);
                 if (!npgb_double_valid(f->RxPredErrEwmaUs) || f->RxPredErrEwmaUs < 0.0) f->RxPredErrEwmaUs = 0.0;
+                f->RxPredErrSqEwmaUs2 = 0.0;
+                f->RxPredErrSqSamples = 0u;
             }
             if (f->RxArmed) {
                 UINT64 eff_rx_w = (f->RxEffectiveWindowUs != 0)
@@ -4602,6 +4722,8 @@ static VOID WdnpGameBubbleOnPacketPre64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *cor
                     f->RxLongSamples = f->RxLongErrSamples = 0;
                 }
                 f->RxPredErrEwmaUs = 0.0;
+                f->RxPredErrSqEwmaUs2 = 0.0;
+                f->RxPredErrSqSamples = 0u;
                 f->RxShiftUpCount = f->RxShiftDownCount = 0;
             }
             if (do_bayes && key->Protocol == WDNP_IPPROTO_UDP) {
@@ -4974,12 +5096,15 @@ static VOID npgb_clear_inbound_state_locked(WDNP_GAMEBUBBLE *gb)
         npgb_l3_reset(f, FALSE);
         f->RxLevelUs = f->RxTrendUs = f->RxVarUs = 0.0;
         f->RxLastArrivalUs = f->RxNextArrivalUs = f->RxEligibleDeadlineUs = 0;
+        f->RxQuantileDeadlineUs = 0;
         f->RxConfidencePct = f->RxSamples = f->RxPredErrors = 0;
         f->RxPredErrSumUs = 0;
         f->RxArmed = FALSE;
         f->RxArmedHits = f->RxArmedMisses = 0;
         f->RxBurstCount = 0;
         f->RxPredErrEwmaUs = f->RxPredErrContributionUs = 0.0;
+        f->RxPredErrSqEwmaUs2 = 0.0;
+        f->RxPredErrSqSamples = 0u;
         f->RxPredErrContributionActive = FALSE;
         f->RxEffectiveWindowUs = base_window;
         f->RxBurstToBurstUs = 0.0;
@@ -5070,12 +5195,15 @@ static VOID npgb_clear_outbound_state_locked(WDNP_GAMEBUBBLE *gb)
         npgb_l3_reset(f, TRUE);
         f->TxLevelUs = f->TxTrendUs = f->TxVarUs = 0.0;
         f->TxLastArrivalUs = f->TxNextArrivalUs = f->TxEligibleDeadlineUs = 0;
+        f->TxQuantileDeadlineUs = 0;
         f->TxConfidencePct = f->TxSamples = f->TxPredErrors = 0;
         f->TxPredErrSumUs = 0;
         f->TxArmed = FALSE;
         f->TxArmedHits = f->TxArmedMisses = 0;
         f->TxBurstCount = 0;
         f->TxPredErrEwmaUs = f->TxPredErrContributionUs = 0.0;
+        f->TxPredErrSqEwmaUs2 = 0.0;
+        f->TxPredErrSqSamples = 0u;
         f->TxPredErrContributionActive = FALSE;
         f->TxEffectiveWindowUs = base_window;
         f->TxBurstToBurstUs = 0.0;
@@ -5178,6 +5306,8 @@ VOID WdnpGameBubbleTick(WDNP_GAMEBUBBLE *gb, UINT64 now_ms)
                 flow->RxArmed = FALSE;
                 flow->TxEligibleDeadlineUs = 0;
                 flow->RxEligibleDeadlineUs = 0;
+                flow->TxQuantileDeadlineUs = 0;
+                flow->RxQuantileDeadlineUs = 0;
             }
         }
         if (gb->CurrentTimerPeriod > 0) {
@@ -5267,6 +5397,8 @@ VOID WdnpGameBubbleTick(WDNP_GAMEBUBBLE *gb, UINT64 now_ms)
                     f->RxNextArrivalUs = 0;
                     f->TxEligibleDeadlineUs = 0;
                     f->RxEligibleDeadlineUs = 0;
+                    f->TxQuantileDeadlineUs = 0;
+                    f->RxQuantileDeadlineUs = 0;
                     continue;
                 }
             }
@@ -5277,12 +5409,14 @@ VOID WdnpGameBubbleTick(WDNP_GAMEBUBBLE *gb, UINT64 now_ms)
                 f->TxArmed = FALSE;
                 f->TxNextArrivalUs = 0;
                 f->TxEligibleDeadlineUs = 0;
+                f->TxQuantileDeadlineUs = 0;
             }
             if (f->RxLastArrivalUs != 0 && now_us >= f->RxLastArrivalUs &&
                 now_us - f->RxLastArrivalUs > (UINT64)gc->InboundIdleResetMs * 1000ULL) {
                 f->RxArmed = FALSE;
                 f->RxNextArrivalUs = 0;
                 f->RxEligibleDeadlineUs = 0;
+                f->RxQuantileDeadlineUs = 0;
                 if (gb->RxLeadErrorFlowIdx == flow_idx) {
                     gb->RxLeadErrorFlowIdx = 0xFFFFFFFFu;
                     gb->RxLeadErrorCacheValid = FALSE;
@@ -5320,8 +5454,32 @@ VOID WdnpGameBubbleTick(WDNP_GAMEBUBBLE *gb, UINT64 now_ms)
 
             /* Expire stale eligibility before it can poison the global
              * earliest-deadline selection for unrelated active flows. */
-            if (gc->EnableOutbound) tx_deadline = f->TxEligibleDeadlineUs;
-            if (gc->EnableInbound) rx_deadline = f->RxEligibleDeadlineUs;
+            if (gc->EnableOutbound) {
+                tx_deadline = f->TxEligibleDeadlineUs;
+                if (gc->EnableQuantileDeadline &&
+                    f->Key.Protocol == WDNP_IPPROTO_UDP &&
+                    gc->OutboundUseResetBasedModelLogic == 3u)
+                    tx_deadline = npgb_quantile_deadline(tx_deadline, now_us,
+                        f->TxPredErrEwmaUs, f->TxPredErrSqEwmaUs2,
+                        f->TxPredErrSqSamples,
+                        gc->OutboundPredictionErrorMinSamples);
+                f->TxQuantileDeadlineUs = tx_deadline;
+            } else {
+                f->TxQuantileDeadlineUs = 0;
+            }
+            if (gc->EnableInbound) {
+                rx_deadline = f->RxEligibleDeadlineUs;
+                if (gc->EnableQuantileDeadline &&
+                    f->Key.Protocol == WDNP_IPPROTO_UDP &&
+                    gc->InboundUseResetBasedModelLogic == 3u)
+                    rx_deadline = npgb_quantile_deadline(rx_deadline, now_us,
+                        f->RxPredErrEwmaUs, f->RxPredErrSqEwmaUs2,
+                        f->RxPredErrSqSamples,
+                        gc->InboundPredictionErrorMinSamples);
+                f->RxQuantileDeadlineUs = rx_deadline;
+            } else {
+                f->RxQuantileDeadlineUs = 0;
+            }
             if (tx_deadline != 0 && now_us > tx_deadline &&
                 now_us - tx_deadline > tx_miss_us) {
                 if (f->TxArmed) {
@@ -5331,6 +5489,7 @@ VOID WdnpGameBubbleTick(WDNP_GAMEBUBBLE *gb, UINT64 now_ms)
                 }
                 f->TxArmed = FALSE;
                 f->TxEligibleDeadlineUs = 0;
+                f->TxQuantileDeadlineUs = 0;
                 tx_deadline = 0;
             }
             if (rx_deadline != 0 && now_us > rx_deadline &&
@@ -5342,6 +5501,7 @@ VOID WdnpGameBubbleTick(WDNP_GAMEBUBBLE *gb, UINT64 now_ms)
                 }
                 f->RxArmed = FALSE;
                 f->RxEligibleDeadlineUs = 0;
+                f->RxQuantileDeadlineUs = 0;
                 rx_deadline = 0;
                 if (gb->RxLeadErrorFlowIdx == flow_idx) {
                     gb->RxLeadErrorFlowIdx = 0xFFFFFFFFu;

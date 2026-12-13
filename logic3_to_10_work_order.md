@@ -15,7 +15,7 @@ Files in scope: `np-c/windivert_np_gamebubble.c`, `include/np/windivert_np_gameb
 | A0 — replay measurement repair | **DONE** | Commit `9660709b4309ffdf8509ab77467d0170b0ddd06a`; GCC and MSVC checks PASS. Idle-gap split now uses the report-only threshold `interval_us >= idle_reset_ms * 1000`; production idle detection is unchanged. |
 | A1 — burst-entry-exit attribution and improvement | **BLOCKED BY CONSTRAINT** | Gap is 5.32 µs (L3 287.88 vs target 282.56). Switch-window fallback is the largest disjoint source. Hazard prior and trained change-point warm-start did not improve it; the 0.90 gate and 70% cap are regression-protected; cap effect is negligible. The remaining work-order option is a new transition-table predictor, which conflicts with the user's no-new-predictor constraint. No such predictor was added. |
 | A2 — idle-to-burst target or floor proof | **DONE** | Merged PR #12, production commit `087919f9cfb221f81799f19c76f6fb8e37a80690`; replay-parity correction `fa03d73477f2660d6d2b7f867a316b2e139c035b`. OUT and IN: L3 MAE 3964.02 (target <=4057.30); L1 5796.14 unchanged. Idle/non-idle L3 MAE 484376.25 (n=8) / 173.79 (n=1014); post-idle first-eight MAE 1172.89 (n=64). All five-scenario OUT/IN non-regression guards PASS; GCC/MSVC PASS. Synthetic replay only. |
-| A3 — random-jitter quantile deadline | **NOT DONE** | No quantile-deadline implementation, validated config key, or five-k trade-off curve yet. |
+| A3 — random-jitter quantile deadline | **DONE (synthetic replay)** | PR #22: opt-in UDP/Logic-3 scheduler deadline offset; adaptive and five-k OUT/IN curves meet A3 replay limits with MAE unchanged. Production GCC/MSVC CI run #1178 PASS at e29e3d2. No real-capture evidence. |
 | A4 — expert ablation, constant sensitivity, design document | **NOT DONE** | No complete ablation/sensitivity matrix or `docs/gamebubble/LOGIC3_DESIGN.md` yet. |
 | A5 — hygiene decisions | **BLOCKED / PARTIAL** | Current math selector has a 70% expert-share cap. D1–D5 decisions are not recorded; validator change for `UseResetBasedModelLogic` is deferred as specified. |
 | B1–B4 — Phase B | **NOT STARTED — approval required** | The work order explicitly requires Phase A to pass and separate user approval before Phase B. |
@@ -132,16 +132,38 @@ The initial previous-level seed trials did not move MAE while production idle de
 
 **Scope note:** this is synthetic replay evidence, not proof of real CS2/Albion improvement. A2's numeric exit criterion is met; hold-out and real captures remain Phase B work.
 
-### A3. random-jitter: lower early without touching MAE
+### A3. random-jitter: lower early without touching MAE — **DONE (synthetic replay only)**
 
-Facts: early 38.03% (OUT), 26.98% (IN); both L3 columns equal L1; gate blocks everything (0 own-blend), which is correct because shadow is not better.
+Production implementation is in PR #22 (branch work/logic3-a3-production). GameBubble.EnableQuantileDeadline is default OFF and validated as a 0/1 key. When enabled, only UDP flows whose direction uses Logic 3 receive a scheduler-cache deadline offset; the published prediction, TxNextArrivalUs/RxNextArrivalUs, and stored eligible-deadline fields remain the unadjusted forecast. OUT and IN maintain separate error moments. The adaptive rule is k = CV / (1 + CV) and the scheduler offset is k * sigma_hat, where sigma_hat comes from the EWMA second moment of recent absolute prediction errors.
 
-1. Implement a quantile deadline behind a config key: fire at `predicted - k * sigma_hat` with `k` adaptive to the coefficient of variation of recent errors, so the early rate is bounded by design.
-2. State the early/late cost ratio assumed in the spin-wait model and justify it from the code (`SpinLeadUs`, `PreemptMissTimeoutUs`).
-3. Report the cov / early / late / no_deadline trade-off curve for 5 values of `k`.
+Production review found and fixed two non-obvious wiring defects before accepting this item:
+1. The first implementation reset the squared-error EWMA and its sample count immediately before every update, so the production helper could never collect its minimum sample count. Those per-packet resets were removed; resets remain at actual model-reset/change-point boundaries.
+2. The adjusted deadline was applied during full cache rebuilds but the ordinary O(1) publish path still atomically published the raw deadline. The publish path now computes/publishes the adjusted value, tracks each direction's effective cached deadline, and keeps that state synchronized through periodic tick, expiration, and clear paths.
 
-Exit criterion: early <= 0.70 x L1 early per direction with cov >= L1 and no_deadline <= L1 + 2 pp, or a documented floor showing why not.
-This item must not change MAE by more than +0.1%.
+**Five fixed-k random-jitter trade-off (GCC CI run #1178; synthetic replay, not real traffic):**
+
+| k (permille) | OUT coverage | OUT early | IN coverage | IN early |
+|---:|---:|---:|---:|---:|
+| 0 | 60.70% | 38.03% | 71.75% | 26.98% |
+| 250 | 72.73% | 26.00% | 78.30% | 20.43% |
+| 500 | 79.37% | 19.35% | 89.64% | 9.09% |
+| 750 | 90.13% | 8.60% | 96.97% | 1.76% |
+| 1000 | 97.07% | 1.66% | 98.53% | 0.20% |
+
+For all five fixed-k values, random-jitter MAE stayed **1246.75 µs** in both directions (delta 0.00), late stayed 0.00%, and no-deadline stayed 1.27%. The adaptive rule produced:
+
+| Direction | L1 early | Adaptive L3 early | L1 coverage | Adaptive L3 coverage | Late | No-deadline | MAE |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| OUT | 38.03% | **20.33%** | 60.70% | **78.40%** | 0.00% | 1.27% | 1246.75 (unchanged) |
+| IN | 26.98% | **9.97%** | 71.75% | **88.76%** | 0.00% | 1.27% | 1246.75 (unchanged) |
+
+Adaptive replay also remained within the frozen L1 safety limits on all five scenarios, both directions. Raw adaptive results:
+- OUT: noisy MAE/cov/early/late/no-deadline = 72.11 / 97.46% / 1.27% / 0.00% / 1.27%; idle-to-burst = 3964.02 / 80.45% / 0.00% / 0.78% / 18.77%; burst-entry-exit = 289.28 / 77.91% / 2.15% / 0.00% / 19.94%; stable-jitter = 3.83 / 98.73% / 0.00% / 0.00% / 1.27%; random-jitter = 1246.75 / 78.40% / 20.33% / 0.00% / 1.27%.
+- IN: noisy = 72.11 / 97.85% / 0.88% / 0.00% / 1.27%; idle-to-burst = 3964.02 / 80.45% / 0.00% / 0.78% / 18.77%; burst-entry-exit = 289.28 / 78.40% / 1.66% / 0.00% / 19.94%; stable-jitter = 3.83 / 98.73% / 0.00% / 0.00% / 1.27%; random-jitter = 1246.75 / 88.76% / 9.97% / 0.00% / 1.27%.
+
+**Early/late cost model:** production/replay code has no separate weighted early:late cost-ratio parameter. The safety score counts one early miss and one late miss as one event each. SpinPollLeadUs defines the early tolerance boundary (forecast minus lead); PreemptMissTimeoutUs defines the late tolerance boundary (forecast plus timeout). Those are asymmetric time windows, not a numeric penalty ratio. No unsupported cost ratio is claimed.
+
+The A3 replay exit criteria pass in OUT and IN: early is below 70% of L1, coverage is at least L1, late is no worse than L1 + 0.2 pp, no-deadline is within L1 + 2 pp, and MAE is unchanged. Existing frozen-L1/L3 assertions were not loosened. No new test cases were added in Phase A; the existing config-validation suite remains at 40 tests. GCC and MSVC production/replay CI both PASS (run #1178). This is synthetic replay evidence only; real CS2/Albion captures remain Phase B work.
 
 ### A4. Simplicity: ablation and sensitivity
 

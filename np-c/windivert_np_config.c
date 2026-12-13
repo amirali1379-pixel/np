@@ -383,6 +383,7 @@ VOID WinDivertNpConfigDefaults(WDNP_CONFIG *out)
     out->GameBubble.IdleResetMs = 2000;
     /* ★ NEW */
     out->GameBubble.EnablePredictiveTimer = TRUE;
+    out->GameBubble.EnableQuantileDeadline = FALSE;
     out->GameBubble.PreemptWindowUs       = 4000;
     out->GameBubble.PreemptMissTimeoutUs  = 10000;
     out->GameBubble.PreemptGraceMs        = 100;
@@ -1736,6 +1737,7 @@ static BOOL npcfg_load_file(const char *path, WDNP_CONFIG *out)
     CFG_U32 (out->GameBubble.AdaptiveTargetHitRatePct,
              "GameBubble", "AdaptiveTargetHitRatePct", 80);
     CFG_BOOL(out->GameBubble.EnablePredictiveTimer, "GameBubble", "EnablePredictiveTimer", 1);
+    CFG_BOOL(out->GameBubble.EnableQuantileDeadline, "GameBubble", "EnableQuantileDeadline", 0);
     out->GameBubble.EnablePredictiveTimerWasSet =
         npcfg_key_present(path, "GameBubble", "EnablePredictiveTimer");
     CFG_U32(out->GameBubble.PreemptWindowUs, "GameBubble", "PreemptWindowUs", 4000);
