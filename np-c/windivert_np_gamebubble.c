@@ -473,7 +473,7 @@ static VOID npgb_l3_reset(WDNP_GB_FLOW *f, BOOL outbound)
         WdnpZero(f->TxL3RegimeTransitions,sizeof(f->TxL3RegimeTransitions));
         WdnpZero(f->TxL3RegimeTransitions2,sizeof(f->TxL3RegimeTransitions2));
         WdnpZero(f->TxL3DurationTransitions,sizeof(f->TxL3DurationTransitions));
-        f->TxL3RegimeAge=0u; f->TxL3PreviousRegime=0xFFu;
+        f->TxL3RegimeAge=0u; f->TxL3PreviousRegime=0xFFu; f->TxL3HasRegimeSwitch=0u;
         f->TxL3WarmStartPending=FALSE;
     } else {
         f->RxL3QuantileOffsetUs=0.0; f->RxL3QuantileSamples=0;
@@ -524,7 +524,7 @@ static VOID npgb_l3_reset(WDNP_GB_FLOW *f, BOOL outbound)
         WdnpZero(f->RxL3RegimeTransitions,sizeof(f->RxL3RegimeTransitions));
         WdnpZero(f->RxL3RegimeTransitions2,sizeof(f->RxL3RegimeTransitions2));
         WdnpZero(f->RxL3DurationTransitions,sizeof(f->RxL3DurationTransitions));
-        f->RxL3RegimeAge=0u; f->RxL3PreviousRegime=0xFFu;
+        f->RxL3RegimeAge=0u; f->RxL3PreviousRegime=0xFFu; f->RxL3HasRegimeSwitch=0u;
         f->RxL3WarmStartPending=FALSE;
     }
 }
@@ -570,6 +570,7 @@ static UINT8 npgb_l3_regime(WDNP_GB_FLOW *f, BOOL outbound,
         UINT32 *transitions2=outbound?&f->TxL3RegimeTransitions2[0][0][0]:&f->RxL3RegimeTransitions2[0][0][0];
         UINT32 *duration=outbound?&f->TxL3DurationTransitions[0][0][0]:&f->RxL3DurationTransitions[0][0][0];
         UINT32 *age=outbound?&f->TxL3RegimeAge:&f->RxL3RegimeAge;
+        UINT8 *has_switch=outbound?&f->TxL3HasRegimeSwitch:&f->RxL3HasRegimeSwitch;
         UINT8 *prior=outbound?&f->TxL3PreviousRegime:&f->RxL3PreviousRegime;
         double *means=outbound?f->TxL3RegimeMeanUs:f->RxL3RegimeMeanUs;
         UINT32 *counts=outbound?f->TxL3RegimeMeanSamples:f->RxL3RegimeMeanSamples;
@@ -586,6 +587,7 @@ static UINT8 npgb_l3_regime(WDNP_GB_FLOW *f, BOOL outbound,
             }
         }
         *prior=previous;
+        if(next!=previous)*has_switch=1u;
         if(next==previous) { if(*age<0xFFFFFFFFu)(*age)++; }
         else *age=1u;
         if(next<4u && actual_us>0u) {
@@ -960,6 +962,19 @@ static double npgb_l3_predict(WDNP_GAMEBUBBLE *gb, WDNP_GB_FLOW *f,
         shadow=corrected;
         if(!using_incumbent)result=corrected;
     }
+    /* Optional A1 exception: during the first eight packets after a regime
+     * switch, use the existing Fast forecast only while the normal Logic 3
+     * promotion gate still selects incumbent fallback. Gate state and shadow
+     * evidence are unchanged; the override is direction-specific and opt-in. */
+    if(using_incumbent && gb && gb->Cfg &&
+       (outbound ? gb->Cfg->GameBubble.OutboundL3UseFastFirst8Fallback :
+                   gb->Cfg->GameBubble.InboundL3UseFastFirst8Fallback)) {
+        UINT32 age=outbound?f->TxL3RegimeAge:f->RxL3RegimeAge;
+        UINT8 has_switch=outbound?f->TxL3HasRegimeSwitch:f->RxL3HasRegimeSwitch;
+        if(has_switch && age>0u && age<=8u &&
+           npgb_double_valid(fast) && fast>=min_us && fast<=max_us)
+            result=fast;
+    }
     /* Quantile offset is intentionally disabled: the published interval is
      * the unshifted production blend (or incumbent fallback). */
     if(!was_using_incumbent && using_incumbent && gb && udp) {
@@ -968,7 +983,7 @@ static double npgb_l3_predict(WDNP_GAMEBUBBLE *gb, WDNP_GB_FLOW *f,
     }
     if(outbound) {
         f->TxL3LastBaseForecastUs=shadow;
-        f->TxL3LastFinalForecastUs=shadow;
+        f->TxL3LastFinalForecastUs=result;
         f->TxL3PendingRegime=regime;
         f->TxL3RegimeUsingIncumbent[regime]=(BOOL)using_incumbent;
         f->TxL3UsingIncumbent=(BOOL)using_incumbent;
@@ -976,7 +991,7 @@ static double npgb_l3_predict(WDNP_GAMEBUBBLE *gb, WDNP_GB_FLOW *f,
         f->TxL3WorseStreak=f->TxL3RegimeWorseStreak[regime];
     } else {
         f->RxL3LastBaseForecastUs=shadow;
-        f->RxL3LastFinalForecastUs=shadow;
+        f->RxL3LastFinalForecastUs=result;
         f->RxL3PendingRegime=regime;
         f->RxL3RegimeUsingIncumbent[regime]=(BOOL)using_incumbent;
         f->RxL3UsingIncumbent=(BOOL)using_incumbent;
