@@ -32,7 +32,8 @@ enum {
     REPLAY_ABLATE_RESIDUAL = 1u << 3,
     REPLAY_ABLATE_BEST_OVERRIDE = 1u << 4,
     REPLAY_ABLATE_HOLT = 1u << 5,
-    REPLAY_ABLATE_FAST = 1u << 6
+    REPLAY_ABLATE_FAST = 1u << 6,
+    REPLAY_ABLATE_PLL = 1u << 7
 };
 static uint32_t replay_ablation_mask;
 static int replay_ablation_enable_long_ar2;
@@ -59,6 +60,7 @@ typedef struct {
     uint32_t l3_robust_enabled, robust_window, robust_mad_pm, l3_best_override;
     uint32_t deadline_cv_reference_permille;
     uint32_t ar2_enabled;
+    uint32_t pll_enabled, pll_frequency_alpha, pll_phase_alpha, pll_max_correction, pll_min_samples;
 } CONFIG;
 
 typedef struct {
@@ -131,6 +133,9 @@ typedef struct {
     double ar2_prev1, ar2_prev2, ar2_xx11, ar2_xx22, ar2_xx12;
     double ar2_xy1, ar2_xy2, ar2_prediction, ar2_error;
     uint32_t ar2_samples, ar2_error_samples;
+    double pll_period, pll_prediction, pll_error_ewma;
+    uint64_t pll_next_arrival;
+    uint32_t pll_samples, pll_error_samples;
     /* Measurement-only paired forecast deltas, grouped by the forecast regime. */
     double paired_d_mean[4], paired_d_m2[4];
     uint32_t paired_d_n[4];
@@ -394,6 +399,66 @@ static double clamp_interval(double x, const CONFIG *c)
     if(x<(double)c->min_interval)x=(double)c->min_interval;
     if(x>(double)c->max_interval)x=(double)c->max_interval;
     return x;
+}
+
+static void replay_pll_clear(STATE *s)
+{
+    s->pll_period=s->pll_prediction=s->pll_error_ewma=0.0;
+    s->pll_next_arrival=0u;
+    s->pll_samples=s->pll_error_samples=0u;
+}
+
+/* Faithful replay mirror of npgb_phase_pll_update(): absolute-time phase
+ * tracking, bounded frequency correction, and prediction-error EWMA. */
+static double replay_pll_update(STATE *s,const CONFIG *c,uint64_t now_us,uint64_t delta_us)
+{
+    double min_us=(double)c->min_interval,max_us=(double)c->max_interval;
+    double fa=(double)c->pll_frequency_alpha/1000.0;
+    double pa=(double)c->pll_phase_alpha/1000.0;
+    double phase_error,correction,next_expected,interval,error;
+    if(!c->pll_enabled || delta_us==0u || c->min_interval==0u ||
+       c->max_interval<=c->min_interval)return 0.0;
+    if(fa<0.001)fa=0.001;
+    if(fa>0.5)fa=0.5;
+    if(pa<0.001)pa=0.001;
+    if(pa>1.0)pa=1.0;
+    if(s->pll_samples==0u || s->pll_next_arrival==0u ||
+       !WdnpGameBubbleMathValid(s->pll_period) || s->pll_period<=0.0) {
+        s->pll_period=clamp_interval((double)delta_us,c);
+        s->pll_next_arrival=now_us+(uint64_t)s->pll_period;
+        s->pll_prediction=s->pll_period;s->pll_error_ewma=0.0;
+        s->pll_samples=1u;s->pll_error_samples=0u;
+        return s->pll_prediction;
+    }
+    if(s->pll_prediction>0.0 && WdnpGameBubbleMathValid(s->pll_prediction)) {
+        error=fabs((double)delta_us-s->pll_prediction);
+        s->pll_error_ewma=s->pll_error_samples==0u?error:
+            (1.0-c->error_alpha)*s->pll_error_ewma+c->error_alpha*error;
+        if(s->pll_error_samples<UINT32_MAX)s->pll_error_samples++;
+    }
+    phase_error=(double)now_us-(double)s->pll_next_arrival;
+    if(!WdnpGameBubbleMathValid(phase_error) || fabs(phase_error)>s->pll_period*2.0) {
+        s->pll_period=clamp_interval((double)delta_us,c);
+        s->pll_next_arrival=now_us+(uint64_t)s->pll_period;
+        s->pll_prediction=s->pll_period;s->pll_error_ewma=0.0;
+        s->pll_samples=1u;s->pll_error_samples=0u;
+        return s->pll_prediction;
+    }
+    s->pll_period+=fa*phase_error;
+    s->pll_period=clamp_interval(s->pll_period,c);
+    correction=pa*phase_error;
+    if(correction>(double)c->pll_max_correction)correction=(double)c->pll_max_correction;
+    if(correction<-(double)c->pll_max_correction)correction=-(double)c->pll_max_correction;
+    if(correction>s->pll_period*0.5)correction=s->pll_period*0.5;
+    if(correction< -s->pll_period*0.5)correction= -s->pll_period*0.5;
+    next_expected=(double)s->pll_next_arrival+s->pll_period+correction;
+    if(!WdnpGameBubbleMathValid(next_expected)||next_expected<=(double)now_us)
+        next_expected=(double)now_us+s->pll_period;
+    interval=clamp_interval(next_expected-(double)now_us,c);
+    s->pll_next_arrival=now_us+(uint64_t)interval;
+    s->pll_prediction=interval;
+    if(s->pll_samples<UINT32_MAX)s->pll_samples++;
+    return interval;
 }
 
 static void replay_ar2_observe(STATE *s, const CONFIG *c, uint64_t interval, int reset)
@@ -868,6 +933,7 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
     model_delta=idle?WdnpGameBubbleBoundIdleReseedInterval(delta,
         c->min_interval,c->max_interval):delta;
     if(change_point) {
+        if(selector==3 && c->pll_enabled)replay_pll_clear(s);
         int seed_warm=(selector==3 && delta>=(uint64_t)c->idle_reset_ms*1000ULL && s->level>0.0);
         int preserve_warm=(selector==3 && s->warm_start_pending &&
                            delta<(uint64_t)c->idle_reset_ms*1000ULL);
@@ -907,6 +973,7 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
         model_delta=replay_robust_clip(s,model_delta,c,reset_robust);
     }
     score_holt_fast_and_calibration(s,(double)delta,c);
+    if(selector==3 && c->pll_enabled)replay_pll_update(s,c,arrival,delta);
     {
         double fast_alpha=c->fast_floor;
         if(fast_alpha<c->alpha)fast_alpha=c->alpha;
@@ -946,6 +1013,7 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
         candidates[1]=(replay_ablation_mask & REPLAY_ABLATE_FAST)?0.0:fast;
         for(i=2;i<6;i++)candidates[i]=0.0;
         if(c->l3_long_enabled && s->regime==3u)candidates[2]=s->long_level;
+        candidates[3]=((replay_ablation_mask & REPLAY_ABLATE_PLL)?0.0:s->pll_prediction);
         candidates[4]=replay_ar2_expert(s,c);
         candidates[5]=(replay_ablation_mask & REPLAY_ABLATE_CYCLE)?0.0:replay_cycle_predict(s,c);
         candidates[6]=incumbent;
@@ -1755,7 +1823,7 @@ static int run_config(const char *config_path,const char *csv_path, int csv_is_s
         CONFIG cfg;
         const char *dir=j?"IN/RX":"OUT/TX";
         load_config(config_path,j==0u,&cfg); /* TX uses Outbound; RX uses Inbound. */
-        if(replay_ablation_enable_long_ar2) { cfg.l3_long_enabled=1u; cfg.ar2_enabled=1u; }
+        if(replay_ablation_enable_long_ar2) { cfg.l3_long_enabled=1u; cfg.ar2_enabled=1u; cfg.pll_enabled=1u; }
         if(ablation_mask & REPLAY_ABLATE_LONG) cfg.l3_long_enabled=0u;
         if(ablation_mask & REPLAY_ABLATE_AR2) cfg.ar2_enabled=0u;
         if(ablation_mask & REPLAY_ABLATE_BEST_OVERRIDE) cfg.l3_best_override=0u;
@@ -1836,10 +1904,11 @@ int main(int argc,char **argv)
             else if(strcmp(name,"best-override")==0) ablation_mask|=REPLAY_ABLATE_BEST_OVERRIDE;
             else if(strcmp(name,"holt")==0) ablation_mask|=REPLAY_ABLATE_HOLT;
             else if(strcmp(name,"fast")==0) ablation_mask|=REPLAY_ABLATE_FAST;
+            else if(strcmp(name,"pll")==0) ablation_mask|=REPLAY_ABLATE_PLL;
             else { fprintf(stderr,"Unknown ablation '%s'\\n",name); return 2; }
         }
         else {
-            fprintf(stderr,"Usage: %s --config <absolute-ini-path> [--csv trace.csv] [--synthetic-input] [--assert-quality] [--assert-outbound-range min max lead] [--assert-inbound-range min max lead] [--ablate holt|fast|long|ar2|cycle|residual|best-override] [--ablation-suite]\n",argv[0]);
+            fprintf(stderr,"Usage: %s --config <absolute-ini-path> [--csv trace.csv] [--synthetic-input] [--assert-quality] [--assert-outbound-range min max lead] [--assert-inbound-range min max lead] [--ablate holt|fast|long|pll|ar2|cycle|residual|best-override] [--ablation-suite]\n",argv[0]);
             return 2;
         }
     }
@@ -1939,15 +2008,15 @@ int main(int argc,char **argv)
     }
     if(ablation_suite) {
         static const uint32_t masks[]={REPLAY_ABLATE_HOLT,REPLAY_ABLATE_FAST,
-            REPLAY_ABLATE_LONG,REPLAY_ABLATE_AR2,REPLAY_ABLATE_CYCLE,
+            REPLAY_ABLATE_LONG,REPLAY_ABLATE_PLL,REPLAY_ABLATE_AR2,REPLAY_ABLATE_CYCLE,
             REPLAY_ABLATE_RESIDUAL,REPLAY_ABLATE_BEST_OVERRIDE};
-        static const char *labels[]={"holt","fast","long","ar2","cycle","residual","best-override"};
+        static const char *labels[]={"holt","fast","long","pll","ar2","cycle","residual","best-override"};
         int rc=0; uint32_t k;
         replay_ablation_enable_long_ar2=1;
         printf("A4_ABLATION_EXPERIMENT: long and AR2 enabled in replay; each run disables one expert.\\n");
         printf("\\n===== A4 ABLATION: long+AR2-enabled reference (disable none) =====\\n");
         { int one=run_config(config,csv,csv_is_synthetic,0u); if(one>=2)rc=2; }
-        for(k=0u;k<7u;k++) {
+        for(k=0u;k<8u;k++) {
             printf("\\n===== A4 ABLATION: disable %s (OUT and IN) =====\\n",labels[k]);
             { int one=run_config(config,csv,csv_is_synthetic,masks[k]); if(one>=2)rc=2; }
         }
