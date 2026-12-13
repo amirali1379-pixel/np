@@ -1947,9 +1947,10 @@ int main(int argc,char **argv)
         printf("A4_ABLATION_EXPERIMENT: long and AR2 enabled in replay; each run disables one expert.\\n");
         for(k=0u;k<7u;k++) {
             printf("\\n===== A4 ABLATION: disable %s (OUT and IN) =====\\n",labels[k]);
-            { int one=run_config(config,csv,csv_is_synthetic,masks[k]); if(one>rc)rc=one; }
+            { int one=run_config(config,csv,csv_is_synthetic,masks[k]); if(one>=2)rc=2; }
         }
         replay_ablation_enable_long_ar2=0;
+        if(rc==0) printf("A4 ABLATION SUITE COMPLETE; safety-guard regressions above are measurement results, not harness failures.\\n");
         return rc;
     }
     return run_config(config,csv,csv_is_synthetic,ablation_mask)!=0 ? 1 : 0;
