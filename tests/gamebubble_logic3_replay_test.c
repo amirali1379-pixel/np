@@ -78,6 +78,7 @@ typedef struct {
     uint64_t fallback_packets, blend_published_packets;
     uint64_t gate_blocked_packets, first8_regime_packets;
     uint8_t warm_start_pending;
+    uint32_t warm_start_seed_count, warm_start_preserve_count;
     uint64_t production_idle_gaps, change_point_resets;
     uint32_t last_confidence;
     uint8_t regime;
@@ -115,6 +116,7 @@ typedef struct {
     uint64_t production_idle_gaps, change_point_resets;
     double post_idle_mae;
     uint32_t post_idle_samples;
+    uint32_t warm_start_seed_count, warm_start_preserve_count;
     double fallback_abs_error, blend_abs_error, gate_blocked_abs_error, first8_abs_error;
     uint64_t fallback_error_n, blend_error_n, gate_blocked_error_n, first8_error_n;
     double fallback_shadow_delta, blend_shadow_delta, first8_shadow_delta;
@@ -819,7 +821,9 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
         if(seed_warm) {
             model_delta=(uint64_t)clamp_interval(s->level,c);
             s->warm_start_pending=1u;
+            s->warm_start_seed_count++;
         }
+        if(preserve_warm)s->warm_start_preserve_count++;
         s->change_point_resets++;
         s->residual_previous=s->residual_covariance=s->residual_variance=0.0;
         s->residual_samples=0u;
@@ -1067,6 +1071,8 @@ static METRICS run_intervals(const char *name, const uint64_t *intervals,
     m.post_idle_samples=post_idle_n;
     m.production_idle_gaps=s.production_idle_gaps;
     m.change_point_resets=s.change_point_resets;
+    m.warm_start_seed_count=s.warm_start_seed_count;
+    m.warm_start_preserve_count=s.warm_start_preserve_count;
     for(i=0u;i<4u;i++) {
         m.paired_d_n[i]=s.paired_d_n[i];
         m.paired_d_mean[i]=s.paired_d_mean[i];
@@ -1327,6 +1333,8 @@ static void print_pair(const char *trace,METRICS a,METRICS b)
     printf("  POST_IDLE_FIRST8 L1=%.2f(n=%u) L3=%.2f(n=%u) L3_production_idle_gaps=%llu change_point_resets=%llu\n",
         a.post_idle_mae,a.post_idle_samples,b.post_idle_mae,b.post_idle_samples,
         (unsigned long long)b.production_idle_gaps,(unsigned long long)b.change_point_resets);
+    printf("  L3_WARM_START seed_events=%u preserve_first_post_gap=%u\n",
+        b.warm_start_seed_count,b.warm_start_preserve_count);
     printf("  L3 decision packets incumbent_fallback=%llu own_blend=%llu gate_blocked=%llu first8_after_regime_switch=%llu\n",
         (unsigned long long)b.fallback_count,(unsigned long long)b.blend_published_count,
         (unsigned long long)b.gate_blocked_count,(unsigned long long)b.first8_regime_count);
