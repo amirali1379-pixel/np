@@ -981,7 +981,8 @@ static double npgb_l3_predict(WDNP_GAMEBUBBLE *gb, WDNP_GB_FLOW *f,
      * has selected the blend; the incumbent fallback remains untouched. */
     /* Residual autocorrelation is not stationary during transition regime 2;
      * use the raw online blend there and retain correction for other regimes. */
-    if(regime!=2u && npgb_double_valid(shadow) && shadow>0.0) {
+    if(gb && gb->Cfg && gb->Cfg->GameBubble.EnableL3ResidualCorrection &&
+       regime!=2u && npgb_double_valid(shadow) && shadow>0.0) {
         double corrected=WdnpGameBubbleL3ResidualCorrection(
             shadow,
             outbound?f->TxL3RegimeResidualPreviousUs[regime]:f->RxL3RegimeResidualPreviousUs[regime],
@@ -989,8 +990,7 @@ static double npgb_l3_predict(WDNP_GAMEBUBBLE *gb, WDNP_GB_FLOW *f,
             outbound?f->TxL3RegimeResidualVariance[regime]:f->RxL3RegimeResidualVariance[regime],
             outbound?f->TxL3RegimeResidualSamples[regime]:f->RxL3RegimeResidualSamples[regime],
             min_us,max_us);
-        /* Do not let a residual estimate move the L3 forecast by more
-         * than 1% of its base interval without stronger evidence. */
+        /* Keep the production residual adjustment within its 0.5% cap. */
         if(fabs(corrected-shadow)>fabs(shadow)*WDNP_GB_L3_RESIDUAL_PUBLISH_CAP) corrected=shadow;
         shadow=corrected;
         if(!using_incumbent)result=corrected;
