@@ -1230,11 +1230,11 @@ static void print_pair(const char *trace,METRICS a,METRICS b)
     printf("  L3 decision packets incumbent_fallback=%llu own_blend=%llu gate_blocked=%llu first8_after_regime_switch=%llu\n",
         (unsigned long long)b.fallback_count,(unsigned long long)b.blend_published_count,
         (unsigned long long)b.gate_blocked_count,(unsigned long long)b.first8_regime_count);
-    printf("  PUBLISHED_ERROR fallback=%.2f(n=%llu) own_blend=%.2f(n=%llu) gate_blocked=%.2f(n=%llu) first8=%.2f(n=%llu) [overlapping categories]\n",
-        b.fallback_error_n?b.fallback_abs_error/(double)b.fallback_error_n:0.0,(unsigned long long)b.fallback_error_n,
-        b.blend_error_n?b.blend_abs_error/(double)b.blend_error_n:0.0,(unsigned long long)b.blend_error_n,
-        b.gate_blocked_error_n?b.gate_blocked_abs_error/(double)b.gate_blocked_error_n:0.0,(unsigned long long)b.gate_blocked_error_n,
-        b.first8_error_n?b.first8_abs_error/(double)b.first8_error_n:0.0,(unsigned long long)b.first8_error_n);
+    printf("  PUBLISHED_ERROR fallback_mae=%.2f sum=%.2f(n=%llu) own_blend_mae=%.2f sum=%.2f(n=%llu) gate_blocked_mae=%.2f sum=%.2f(n=%llu) first8_mae=%.2f sum=%.2f(n=%llu) [overlapping categories]\n",
+        b.fallback_error_n?b.fallback_abs_error/(double)b.fallback_error_n:0.0,b.fallback_abs_error,(unsigned long long)b.fallback_error_n,
+        b.blend_error_n?b.blend_abs_error/(double)b.blend_error_n:0.0,b.blend_abs_error,(unsigned long long)b.blend_error_n,
+        b.gate_blocked_error_n?b.gate_blocked_abs_error/(double)b.gate_blocked_error_n:0.0,b.gate_blocked_abs_error,(unsigned long long)b.gate_blocked_error_n,
+        b.first8_error_n?b.first8_abs_error/(double)b.first8_error_n:0.0,b.first8_abs_error,(unsigned long long)b.first8_error_n);
     {
         uint32_t r;
         for(r=0u;r<4u;r++) if(b.paired_d_n[r])
