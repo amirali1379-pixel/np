@@ -2950,6 +2950,9 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
         model_delta = delta;
         idle_gap = WdnpGameBubbleIsIdleGap(
             delta, now_us, f->TxNextArrivalUs, idle_limit_us);
+        if (!idle_gap && model_logic == 3u &&
+            f->TxSamples >= dc->PredictionErrorMinSamples && delta >= idle_limit_us)
+            idle_gap = TRUE;
         /* Score the forecast even when this arrival is classified as an idle gap.
          * It is still the outcome of the pending deadline; discarding it prevents
          * the recurrence expert from learning whether its gap forecast was right. */
@@ -3480,6 +3483,9 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
         f->RxLastIntervalUs = delta;
         idle_gap = WdnpGameBubbleIsIdleGap(
             delta, now_us, f->RxNextArrivalUs, idle_limit_us);
+        if (!idle_gap && model_logic == 3u &&
+            f->RxSamples >= dc->PredictionErrorMinSamples && delta >= idle_limit_us)
+            idle_gap = TRUE;
         /* Inbound idle gaps are scored against the pending prediction too. */
         if (model_logic == 3u) npgb_l3_score(f, FALSE, delta, dc);
         else npgb_l3_discard_pending(f, FALSE, delta, dc, FALSE);

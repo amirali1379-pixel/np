@@ -748,6 +748,8 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
     delta=arrival-s->last_arrival;
     idle=WdnpGameBubbleIsIdleGap(delta,arrival,s->TxEligibleDeadlineUs,
                                   (uint64_t)c->idle_reset_ms*1000ULL);
+    if(!idle && selector==3 && s->samples>=c->prediction_error_min &&
+       delta>=(uint64_t)c->idle_reset_ms*1000ULL)idle=1;
     if(idle)s->production_idle_gaps++;
     if(m) {
         m->packets++;
