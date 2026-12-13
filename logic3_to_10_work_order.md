@@ -14,7 +14,7 @@ Files in scope: `np-c/windivert_np_gamebubble.c`, `include/np/windivert_np_gameb
 |---|---|---|
 | A0 — replay measurement repair | **DONE** | Commit `9660709b4309ffdf8509ab77467d0170b0ddd06a`; GCC and MSVC checks PASS. Idle-gap split now uses the report-only threshold `interval_us >= idle_reset_ms * 1000`; production idle detection is unchanged. |
 | A1 — burst-entry-exit attribution and improvement | **IN PROGRESS** | Disjoint paired attribution identifies switch-window fallback as largest: +6,474.76 µs (16); fallback outside first-eight +4,304.45 µs (53); own-blend first-eight +63.76 µs (160); own-blend outside first-eight +265.46 µs (793). Hazard prior had no MAE effect; 1.00 promotion margin and 95% cap each failed existing regressions. Direct 70%-vs-100% cap attribution is only +9.29 µs across 32 eligible samples (5 blends changed), negligible versus the +11,108 µs published/shadow gap. L3 MAE remains 287.88, 5.32 µs above target. |
-| A2 — idle-to-burst target or floor proof | **IN PROGRESS** | A0 split: L1 idle 484376.25 (n=8), non-idle 2020.36 (n=1014); L3 idle 484376.25 (n=8), non-idle 388.69 (n=1014). A formal generator/floor calculation and the best reachable total remain to be documented. |
+| A2 — idle-to-burst target or floor proof | **DONE** | Merged PR #12, commit `087919f9cfb221f81799f19c76f6fb8e37a80690`. OUT and IN: L3 MAE 3978.39 (target <=4057.30); L1 5796.14 unchanged. Idle/non-idle L3 MAE 484376.25 (n=8) / 188.27 (n=1014); post-idle first-eight MAE 1172.89 (n=64). All five-scenario OUT/IN non-regression guards PASS; GCC/MSVC PASS. Synthetic replay only. |
 | A3 — random-jitter quantile deadline | **NOT DONE** | No quantile-deadline implementation, validated config key, or five-k trade-off curve yet. |
 | A4 — expert ablation, constant sensitivity, design document | **NOT DONE** | No complete ablation/sensitivity matrix or `docs/gamebubble/LOGIC3_DESIGN.md` yet. |
 | A5 — hygiene decisions | **BLOCKED / PARTIAL** | Current math selector has a 70% expert-share cap. D1–D5 decisions are not recorded; validator change for `UseResetBasedModelLogic` is deferred as specified. |
@@ -49,9 +49,6 @@ Rules for reading this table:
 - `random-jitter` MAE is at the mathematical floor for iid uniform noise (width/4 = 1250; L1 is 1246.75).
   MAE cannot be improved there. Only `early` and `cov` can move.
 - The L1 columns must stay bit-identical in every run (the existing `assert_frozen_l1_and_l3_safety` enforces it).
-
-Known measurement defect (fix first, see A0): in every scenario the replay prints
-`MAE split idle-gap ... n=0`, so the idle-gap versus non-idle split classifies **zero** idle gaps and is useless.
 
 ---
 
@@ -110,15 +107,30 @@ Facts (synthetic replay, OUT and IN): shadow MAE is 277.01 but applied L3 is 287
 
 Exit criterion: MAE <= 282.56 in both OUT and IN, early <= L1, cov >= L1.
 
-### A2. idle-to-burst: reach <= 4057.30 or prove the floor
+### A2. idle-to-burst: reach <= 4057.30 or prove the floor — **DONE**
 
-Facts: shadow MAE 5803.78 is worse than L1 (5795.81). The gain at 7b3618e comes from the post-idle warm start (Holt candidate seeded from the first interval after a long gap) via a handful of regime-2 packets (53 own-blend).
+Merged implementation: `087919f9cfb221f81799f19c76f6fb8e37a80690` (PR #12).
 
-1. Using the fixed split from A0, report: MAE of idle-gap packets, MAE of all other packets, for L1 and L3.
-2. If the non-idle part is already close to its floor (iid noise width/4 of the post-idle level), state the floor and compute the best reachable total with the idle gaps unpredicted. If that total is above 4057.30, record "-30% is unreachable without predicting the idle gap" and stop this item.
-3. Otherwise try, one at a time and measured: (a) warm start of the burst interval from the *previous burst's steady interval* (not only the first post-gap interval); (b) a higher gain for the first N samples after a reset that decays to the normal alpha; (c) a recurrence model for idle gaps, which must learn the period from data and must not assume 128 packets or 500001 us.
+Root cause: the production idle predicate required the packet to be later than a prior predicted deadline by an additional idle grace. In this replay, the long pause could exceed `IdleResetMs` while that predicate still returned false. Once Logic 3 has at least `PredictionErrorMinSamples`, a measured interval >= `IdleResetMs` is now treated as an idle transition. This is scoped to Logic 3 and applied symmetrically to OUT/TX and IN/RX. At that transition, Holt/Fast are seeded from the previous burst's learned level, and the seed is retained as one prior observation across the first post-gap sample. No new predictor, generator-specific constants, packet drops, or relaxed assertions were added.
 
-Exit criterion: either MAE <= 4057.30 or a written floor proof with the split numbers.
+**Final raw replay evidence (CI, synthetic; OUT/TX and IN/RX produce the same idle-to-burst values):**
+
+| Metric | L1 | L3 |
+|---|---:|---:|
+| Total MAE | 5796.14 | **3978.39** |
+| Idle-gap MAE (n=8) | 484376.25 | 484376.25 |
+| Non-idle MAE (n=1014) | 2020.36 | **188.27** |
+| Weighted idle contribution | 3791.59 | 3791.59 |
+| Weighted non-idle contribution | 2004.55 | **186.80** |
+| Post-idle first-eight MAE (n=64) | 30152.02 | **1172.89** |
+| Coverage | 78.10% | **80.45%** |
+| Early / late | 0.00% / 0.78% | 0.00% / 0.78% |
+
+Weighted sum check: L1 `3791.59 + 2004.55 = 5796.14`; L3 `3791.59 + 186.80 = 3978.39`. Logic 3 recorded 8 production idle-gap detections and 15 change-point resets. The L3 total meets the pre-set <=4057.30 target in both directions.
+
+The initial previous-level seed trials did not move MAE while production idle detection still reported zero gaps. The final change above fixed that missing classification; with it active, the target was reached. The CI frozen-L1/non-regression guard passed all 5 scenarios x OUT/IN. GCC and MSVC jobs passed; config validation (40 tests), Logic 3 online-expert tests, and production loader integration passed. No test threshold was changed.
+
+**Scope note:** this is synthetic replay evidence, not proof of real CS2/Albion improvement. A2's numeric exit criterion is met; hold-out and real captures remain Phase B work.
 
 ### A3. random-jitter: lower early without touching MAE
 
