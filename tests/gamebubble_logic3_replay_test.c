@@ -70,7 +70,7 @@ typedef struct {
     uint64_t shadow_better_packets, shadow_worse_packets, shadow_tie_packets;
     uint64_t regime_shadow_better[4], regime_shadow_worse[4];
     uint64_t override_correct, override_wrong, latch_promotions, latch_demotions;
-    uint64_t last_arrival, TxNextArrivalUs, TxEligibleDeadlineUs;
+    uint64_t last_arrival, TxNextArrivalUs, TxEligibleDeadlineUs, TxBaseEligibleDeadlineUs;
     uint32_t TxConfidencePct;
     uint32_t last_no_deadline_reason;
     double last_forecast_interval, incumbent_mae_sum, shadow_mae_sum;
@@ -747,13 +747,14 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
     double candidates[EXPERTS],next[EXPERTS];
     uint32_t i,confidence,confidence_before_guard,paired_samples;
     uint64_t old_deadline=s->TxEligibleDeadlineUs;
+    uint64_t idle_deadline=s->TxBaseEligibleDeadlineUs;
     if(s->last_arrival==0u) {
         s->last_arrival=arrival;
         return 0.0;
     }
     if(arrival<=s->last_arrival)return 0.0;
     delta=arrival-s->last_arrival;
-    idle=WdnpGameBubbleIsIdleGap(delta,arrival,s->TxEligibleDeadlineUs,
+    idle=WdnpGameBubbleIsIdleGap(delta,arrival,idle_deadline,
                                   (uint64_t)c->idle_reset_ms*1000ULL);
     if(!idle && selector==3 && s->samples>=c->prediction_error_min &&
        delta>=(uint64_t)c->idle_reset_ms*1000ULL)idle=1;
@@ -1017,6 +1018,7 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
                      s->TxConfidencePct!=0u &&
                      s->TxConfidencePct>=min_confidence)?
             s->TxNextArrivalUs:0u;
+        s->TxBaseEligibleDeadlineUs=s->TxEligibleDeadlineUs;
         /* Measurement-only quantile deadline: MAE remains tied to TxNextArrivalUs. */
         if(selector==3 && s->TxEligibleDeadlineUs>arrival &&
            s->prediction_errors>=c->confidence_error_min) {
