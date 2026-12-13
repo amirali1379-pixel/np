@@ -30,6 +30,8 @@ typedef struct {
     UINT64        TxLastArrivalUs, TxNextArrivalUs;
     UINT64        RxLastArrivalUs, RxNextArrivalUs;
     UINT64        TxEligibleDeadlineUs, RxEligibleDeadlineUs;
+    /* Scheduler-only deadlines after the optional Logic 3 quantile offset. */
+    UINT64        TxQuantileDeadlineUs, RxQuantileDeadlineUs;
     UINT32        TxConfidencePct, RxConfidencePct;
     UINT32        TxSamples, TxPredErrors;
     UINT32        RxSamples, RxPredErrors;
