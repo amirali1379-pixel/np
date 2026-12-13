@@ -1302,7 +1302,7 @@ static METRICS run_timestamps(const char *name,const uint64_t *timestamps,
 
 static void run_a3_quantile_sweep(const CONFIG *cfg, const char *direction)
 {
-    static const double k_values[5]={0.0,0.25,0.50,0.75,1.00};
+    static const double k_values[5]={0.0,2.0,4.0,8.0,12.0};
     uint64_t intervals[1024];
     uint32_t i,j;
     for(i=0u;i<1024u;i++) intervals[i]=synthetic_interval("random-jitter",i);
