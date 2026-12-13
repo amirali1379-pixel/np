@@ -1010,6 +1010,17 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
                      s->TxConfidencePct!=0u &&
                      s->TxConfidencePct>=min_confidence)?
             s->TxNextArrivalUs:0u;
+        /* sigma_hat = CV * level, so the offset adapts to observed jitter. */
+        if (selector==3 && s->TxEligibleDeadlineUs>0u && replay_quantile_k>0.0) {
+            double sigma_hat=(s->variance>0.0 && isfinite(s->variance))?sqrt(s->variance):0.0;
+            double shift_value=replay_quantile_k*sigma_hat;
+            uint64_t shift_us=(shift_value>0.0 && isfinite(shift_value))?
+                (uint64_t)(shift_value+0.5):0u;
+            if (shift_us>=s->TxEligibleDeadlineUs)
+                s->TxEligibleDeadlineUs=1u;
+            else
+                s->TxEligibleDeadlineUs-=shift_us;
+        }
         s->last_no_deadline_reason=NO_DL_OTHER;
         if(s->TxEligibleDeadlineUs==0u) {
             if(idle || change_point) s->last_no_deadline_reason=NO_DL_IDLE_RESET;
@@ -1286,7 +1297,25 @@ static METRICS run_timestamps(const char *name,const uint64_t *timestamps,
     return m;
 }
 
+static void run_a3_quantile_sweep(const CONFIG *cfg, const char *direction)
+{
+    static const double k_values[5]={0.0,0.25,0.50,0.75,1.00};
+    uint64_t intervals[1024];
+    uint32_t i,j;
+    for(i=0u;i<1024u;i++) intervals[i]=synthetic_interval("random-jitter",i);
+    for(j=0u;j<5u;j++) {
+        METRICS m;
+        replay_quantile_k=k_values[j];
+        m=run_intervals("random-jitter",intervals,1024u,3,cfg);
+        printf("A3_SWEEP %-5s k=%.2f L3_MAE=%.2f cov=%.2f%% early=%.2f%% late=%.2f%% no_deadline=%.2f%%\\n",
+            direction,k_values[j],m.mae,m.coverage,m.early_miss,m.late_miss,m.no_deadline);
+    }
+    replay_quantile_k=0.0;
+}
+
 static int safety_failed;
+/* Measurement-only A3 sweep: shifts the eligible spin deadline, not the forecast. */
+static double replay_quantile_k;
 
 static void print_promotion_gate(const char *trace, const char *direction,
                                   const METRICS *m)
@@ -1657,6 +1686,7 @@ static int run_config(const char *config_path,const char *csv_path, int csv_is_s
                     print_promotion_gate(names[i],dir,&b);
                 }
             }
+            run_a3_quantile_sweep(&cfg,dir);
         }
     }
     free(tx);free(rx);
