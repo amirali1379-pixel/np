@@ -1457,12 +1457,15 @@ static int assert_frozen_l1_and_l3_safety(const char *config_path)
         METRICS l1_random={0}, l3_random={0};
         load_config(config_path, direction == 0u, &cfg);
         for (scenario = 0u; scenario < 5u; ++scenario) {
-            METRICS l1, l3;
+            METRICS l1, l3, q_adaptive;
+            CONFIG adaptive_cfg=cfg;
             double actual_l1[4];
             for (i = 0u; i < 1024u; ++i)
                 intervals[i] = synthetic_interval(names[scenario], i);
             l1 = run_intervals(names[scenario], intervals, 1024u, 1, &cfg);
             l3 = run_intervals(names[scenario], intervals, 1024u, 3, &cfg);
+            adaptive_cfg.quantile_deadline_adaptive=1u;
+            q_adaptive = run_intervals(names[scenario], intervals, 1024u, 3, &adaptive_cfg);
             actual_l1[0] = l1.mae;
             actual_l1[1] = l1.coverage;
             actual_l1[2] = l1.early_miss;
@@ -1482,6 +1485,27 @@ static int assert_frozen_l1_and_l3_safety(const char *config_path)
                     actual_l1[3], frozen_l1[direction][scenario][3]);
                 failed = 1;
             }
+            if (q_adaptive.mae > l3.mae + 0.01 || q_adaptive.mae < l3.mae - 0.01 ||
+                q_adaptive.coverage < l1.coverage - 0.2 ||
+                q_adaptive.early_miss > l1.early_miss + 0.2 ||
+                q_adaptive.late_miss > l1.late_miss + 0.2 ||
+                q_adaptive.no_deadline > l1.no_deadline + 2.0 ||
+                (scenario==4u && q_adaptive.early_miss > 0.70*l1.early_miss)) {
+                fprintf(stderr,"QUANTILE ADAPTIVE SAFETY FAILED %s %s: cov %.2f/%.2f early %.2f/%.2f late %.2f/%.2f no_deadline %.2f/%.2f MAE %.2f/%.2f\n",
+                    direction==0u?"OUT":"IN",names[scenario],q_adaptive.coverage,l1.coverage,
+                    q_adaptive.early_miss,l1.early_miss,q_adaptive.late_miss,l1.late_miss,
+                    q_adaptive.no_deadline,l1.no_deadline,q_adaptive.mae,l3.mae);
+                failed=1;
+            }
+            printf("QUANTILE_ADAPTIVE_SCENARIO direction=%s trace=%s MAE=%.2f cov=%.2f%% early=%.2f%% late=%.2f%% no_deadline=%.2f%% pass=%d\n",
+                direction==0u?"OUT":"IN",names[scenario],q_adaptive.mae,q_adaptive.coverage,
+                q_adaptive.early_miss,q_adaptive.late_miss,q_adaptive.no_deadline,
+                (q_adaptive.mae<=l3.mae+0.01 && q_adaptive.mae>=l3.mae-0.01 &&
+                 q_adaptive.coverage>=l1.coverage-0.2 &&
+                 q_adaptive.early_miss<=l1.early_miss+0.2 &&
+                 q_adaptive.late_miss<=l1.late_miss+0.2 &&
+                 q_adaptive.no_deadline<=l1.no_deadline+2.0 &&
+                 (scenario!=4u || q_adaptive.early_miss<=0.70*l1.early_miss)));
             if (l3.mae > l1.mae * 1.001 ||
                 l3.early_miss > l1.early_miss + 0.2 ||
                 l3.late_miss > l1.late_miss + 0.2 ||
