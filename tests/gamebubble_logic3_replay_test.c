@@ -573,9 +573,9 @@ static void score_previous(STATE *s, double interval,
         }
         for(i=0u;i<EXPERTS;i++) {
             if(s->pending[i]<=0.0)continue;
-            WdnpGameBubbleL3ScoreMeanLoss(s->pending[i],interval,
+            WdnpGameBubbleL3ScoreEwmaLoss(s->pending[i],interval,score_alpha,
                 &s->expert_error[i],&s->expert_n[i]);
-            WdnpGameBubbleL3ScoreMeanLoss(s->pending[i],interval,
+            WdnpGameBubbleL3ScoreEwmaLoss(s->pending[i],interval,score_alpha,
                 &s->regime_error[sr][i],&s->regime_n[sr][i]);
         }
     }
