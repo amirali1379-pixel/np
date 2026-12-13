@@ -49,6 +49,8 @@ jobs:
         run: gcc -std=c11 -O2 -Wall -Wextra -Werror -pedantic tests/gamebubble_logic3_replay_test.c -lm -o gamebubble_logic3_replay_test
       - name: Measure Logic 3 quantile-deadline sweep (synthetic scenarios)
         run: ./gamebubble_logic3_replay_test --config "$GITHUB_WORKSPACE/PacketConfig/np_config.ini" --sweep-deadline-k
+      - name: Measure A4 constant sensitivity (synthetic scenarios; OUT and IN)
+        run: ./gamebubble_logic3_replay_test --config "$GITHUB_WORKSPACE/PacketConfig/np_config.ini" --sensitivity-suite
       - name: Assert checked-in profile ranges and quality
         run: |
           ./gamebubble_logic3_replay_test --config "$GITHUB_WORKSPACE/PacketConfig/np_config.ini" --assert-outbound-range 1 1000 800
