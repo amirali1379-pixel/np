@@ -1011,6 +1011,8 @@ typedef struct {
     BOOL   L3EnableRobustStatistics;
     /* L3-only regime-3 winner selection when one trained expert clearly dominates. */
     BOOL   L3EnableBestExpertOverride;
+    /* L3-only earlier eligibility deadline: k/1000 of regime residual sigma; 0 disables. */
+    UINT32 L3DeadlineSigmaKPermille;
     UINT32 RobustStatisticsWindowSamples;
     UINT32 RobustOutlierMadMultiplierPermille;
 

@@ -347,6 +347,7 @@ VOID WinDivertNpConfigDefaults(WDNP_CONFIG *out)
     out->GameBubble.EnableRobustStatistics = FALSE;
     out->GameBubble.L3EnableRobustStatistics = FALSE;
     out->GameBubble.L3EnableBestExpertOverride = FALSE;
+    out->GameBubble.L3DeadlineSigmaKPermille = 0;
     out->GameBubble.RobustStatisticsWindowSamples = 9;
     out->GameBubble.RobustOutlierMadMultiplierPermille = 3500;
     out->GameBubble.EnableConfidenceLead = FALSE;
@@ -1668,6 +1669,7 @@ static BOOL npcfg_load_file(const char *path, WDNP_CONFIG *out)
     CFG_BOOL(out->GameBubble.EnableRobustStatistics, "GameBubble", "EnableRobustStatistics", 0);
     CFG_BOOL(out->GameBubble.L3EnableRobustStatistics, "GameBubble", "L3EnableRobustStatistics", 0);
     CFG_BOOL(out->GameBubble.L3EnableBestExpertOverride, "GameBubble", "L3EnableBestExpertOverride", 0);
+    CFG_U32(out->GameBubble.L3DeadlineSigmaKPermille, "GameBubble", "L3DeadlineSigmaKPermille", 0);
     CFG_U32(out->GameBubble.RobustStatisticsWindowSamples, "GameBubble", "RobustStatisticsWindowSamples", 9);
     CFG_U32(out->GameBubble.RobustOutlierMadMultiplierPermille, "GameBubble", "RobustOutlierMadMultiplierPermille", 3500);
     CFG_BOOL(out->GameBubble.EnableConfidenceLead, "GameBubble", "EnableConfidenceLead", 0);
@@ -2728,6 +2730,8 @@ BOOL WinDivertNpConfigValidate(WDNP_CONFIG *io)
     NPGB_CLAMP_DIR(io->GameBubble.OutboundIdleResetMs, 100, 120000, io->GameBubble.IdleResetMs);
     NPGB_CLAMP_DIR(io->GameBubble.InboundPreemptMissTimeoutUs, 100, 2000000, io->GameBubble.PreemptMissTimeoutUs);
     NPGB_CLAMP_DIR(io->GameBubble.OutboundPreemptMissTimeoutUs, 100, 2000000, io->GameBubble.PreemptMissTimeoutUs);
+    if (io->GameBubble.L3DeadlineSigmaKPermille > 1000u)
+        io->GameBubble.L3DeadlineSigmaKPermille = 1000u;
     NPGB_CLAMP_DIR(io->GameBubble.InboundBurstIntervalThresholdUs, 100, 200000, io->GameBubble.BurstIntervalThresholdUs);
     NPGB_CLAMP_DIR(io->GameBubble.OutboundBurstIntervalThresholdUs, 100, 200000, io->GameBubble.BurstIntervalThresholdUs);
     NPGB_CLAMP_DIR(io->GameBubble.InboundBurstMinConsecutiveIntervals, 1, 200, io->GameBubble.BurstMinConsecutiveIntervals);

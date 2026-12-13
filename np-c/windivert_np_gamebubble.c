@@ -2570,6 +2570,25 @@ static UINT32 npgb_apply_disagreement_guard(UINT32 confidence,
         gc->EnsembleDisagreementMaxPenaltyPermille);
 }
 
+static UINT64 npgb_l3_shift_deadline_by_residual_sigma(
+    UINT64 deadline_us, UINT64 now_us, double residual_variance,
+    UINT32 residual_samples, UINT32 k_permille)
+{
+    double sigma, shift;
+    UINT64 max_shift_us, shift_us;
+    if (deadline_us <= now_us || deadline_us - now_us <= 1u ||
+        residual_samples < 4u || k_permille == 0u ||
+        !npgb_double_valid(residual_variance) || residual_variance <= 0.0)
+        return deadline_us;
+    sigma = sqrt(residual_variance);
+    shift = sigma * (double)k_permille / 1000.0;
+    if (!npgb_double_valid(shift) || shift <= 0.0)
+        return deadline_us;
+    max_shift_us = deadline_us - now_us - 1u;
+    shift_us = shift >= (double)max_shift_us ? max_shift_us : (UINT64)shift;
+    return deadline_us - shift_us;
+}
+
 static VOID npgb_update_flow_schedule_locked(WDNP_GAMEBUBBLE *gb,
                                                WDNP_GB_FLOW *f,
                                                BOOL outbound,
@@ -2622,6 +2641,14 @@ static VOID npgb_update_flow_schedule_locked(WDNP_GAMEBUBBLE *gb,
         f->TxEligibleDeadlineUs =
             (gc->EnableOutbound && prediction_allowed && confidence != 0 &&
              confidence >= min_confidence) ? f->TxNextArrivalUs : 0;
+        if (model_logic == 3u && f->TxEligibleDeadlineUs != 0u &&
+            f->TxL3Regime < 4u && gc->L3DeadlineSigmaKPermille != 0u) {
+            f->TxEligibleDeadlineUs = npgb_l3_shift_deadline_by_residual_sigma(
+                f->TxEligibleDeadlineUs, WdnpNowUs(),
+                f->TxL3RegimeResidualVariance[f->TxL3Regime],
+                f->TxL3RegimeResidualSamples[f->TxL3Regime],
+                gc->L3DeadlineSigmaKPermille);
+        }
 
         base_window = gc->EnableAdaptiveWindow ?
             gb->TxAdaptiveWindowUs : gc->OutboundPreemptWindowUs;
@@ -2672,6 +2699,14 @@ static VOID npgb_update_flow_schedule_locked(WDNP_GAMEBUBBLE *gb,
         f->RxEligibleDeadlineUs =
             (gc->EnableInbound && confidence != 0 &&
              confidence >= min_confidence) ? f->RxNextArrivalUs : 0;
+        if (model_logic == 3u && f->RxEligibleDeadlineUs != 0u &&
+            f->RxL3Regime < 4u && gc->L3DeadlineSigmaKPermille != 0u) {
+            f->RxEligibleDeadlineUs = npgb_l3_shift_deadline_by_residual_sigma(
+                f->RxEligibleDeadlineUs, WdnpNowUs(),
+                f->RxL3RegimeResidualVariance[f->RxL3Regime],
+                f->RxL3RegimeResidualSamples[f->RxL3Regime],
+                gc->L3DeadlineSigmaKPermille);
+        }
 
         base_window = gc->EnableAdaptiveWindow ?
             gb->RxAdaptiveWindowUs : gc->InboundPreemptWindowUs;
