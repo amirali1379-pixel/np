@@ -852,8 +852,7 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
         int was_using_incumbent=s->regime_using_incumbent[active_regime];
         gate_blocked_before=s->gate_blocked_packets;
         blend_regime=WdnpGameBubbleL3PredictNextRegime((uint8_t)active_regime,
-            s->regime_age,&s->duration_transitions[0][0][0],
-            1u);
+            s->regime_age,&s->duration_transitions[0][0][0]);
         if(blend_regime!=active_regime) {
             s->hazard_anticipations++;
             s->hazard_anticipated_to[blend_regime]++;

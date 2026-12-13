@@ -777,33 +777,43 @@ static __inline double WdnpGameBubbleL3ApplyQuantileOffset(
  * transition counts. Anticipate only when observed switches outnumber stays
  * for this run-length bucket and the bucket has enough prior observations. */
 static __inline uint8_t WdnpGameBubbleL3PredictNextRegime(
-    uint8_t current, uint32_t age, const uint32_t *duration_transitions,
-    uint32_t min_samples)
+    uint8_t current, uint32_t age, const uint32_t *duration_transitions)
 {
-    uint32_t bucket, i;
-    uint64_t total = 0u, stay = 0u, changes = 0u, best_count = 0u;
+    uint32_t bucket, b, i;
+    double all_total = 0.0, all_changes = 0.0;
+    double bucket_total = 0.0, bucket_changes = 0.0;
+    uint64_t best_count = 0u;
     uint8_t best_regime = current;
-    if (current >= 4u || !duration_transitions || min_samples == 0u)
-        return current;
+    if (current >= 4u || !duration_transitions) return current;
     bucket = age <= 1u ? 0u : (age <= 3u ? 1u :
              (age <= 7u ? 2u : (age <= 15u ? 3u : 4u)));
-    for (i = 0u; i < 4u; ++i) {
-        uint32_t count = duration_transitions[(current * 5u + bucket) * 4u + i];
-        total += (uint64_t)count;
-        if (i == current) stay = (uint64_t)count;
-        else {
-            changes += (uint64_t)count;
-            if ((uint64_t)count > best_count) {
-                best_count = (uint64_t)count;
-                best_regime = (uint8_t)i;
+    for (b = 0u; b < 5u; ++b) {
+        for (i = 0u; i < 4u; ++i) {
+            uint32_t count = duration_transitions[(current * 5u + b) * 4u + i];
+            all_total += (double)count;
+            if (i != current) all_changes += (double)count;
+            if (b == bucket) {
+                bucket_total += (double)count;
+                if (i != current) {
+                    bucket_changes += (double)count;
+                    if ((uint64_t)count > best_count) {
+                        best_count = (uint64_t)count;
+                        best_regime = (uint8_t)i;
+                    }
+                }
             }
         }
     }
-    if (total < (uint64_t)min_samples || changes <= stay ||
+    /* Use the next regime only when this run-length bucket has an empirically
+     * higher switch hazard than the regime's overall duration baseline. */
+    if (bucket_total <= 0.0 || all_total <= 0.0 ||
+        bucket_changes <= 0.0 ||
+        bucket_changes / bucket_total <= all_changes / all_total ||
         best_regime == current)
         return current;
     return best_regime;
 }
+
 
 /* Platform-independent core of Logic 3's contextual online mixture.  Errors
  * are prequential EWMA absolute errors; signed and one-sided residual EWMAs

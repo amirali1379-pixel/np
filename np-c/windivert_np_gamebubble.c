@@ -925,8 +925,7 @@ static double npgb_l3_predict(WDNP_GAMEBUBBLE *gb, WDNP_GB_FLOW *f,
         paired_stderr=sqrt((paired_m2/(double)(paired_samples-1u))/(double)paired_samples);
     blend_regime=WdnpGameBubbleL3PredictNextRegime(regime,
         outbound?f->TxL3RegimeAge:f->RxL3RegimeAge,
-        outbound?&f->TxL3DurationTransitions[0][0][0]:&f->RxL3DurationTransitions[0][0][0],
-        1u);
+        outbound?&f->TxL3DurationTransitions[0][0][0]:&f->RxL3DurationTransitions[0][0][0]);
     result=WdnpGameBubbleL3SelectPrediction(candidates,error,samples,
         &regime_error[0][0],&regime_samples[0][0],regime,blend_regime,min_us,max_us,
         forecast,incumbent,
