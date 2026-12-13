@@ -639,6 +639,25 @@ static __inline void WdnpGameBubbleL3ScoreMeanLoss(
     if (*samples < 0xFFFFFFFFu) (*samples)++;
 }
 
+/* Recent per-expert loss for adaptive blend weights. Keep the cumulative
+ * mean helper above for promotion evidence; weighting should react to the
+ * forecast's pending regime instead of averaging the entire flow lifetime. */
+static __inline void WdnpGameBubbleL3ScoreEwmaLoss(
+    double forecast, double actual, double alpha,
+    double *ewma_loss, uint32_t *samples)
+{
+    double error;
+    if (!ewma_loss || !samples || !WdnpGameBubbleMathValid(forecast) ||
+        !WdnpGameBubbleMathValid(actual) || !WdnpGameBubbleMathValid(alpha) ||
+        forecast <= 0.0 || actual <= 0.0 || alpha <= 0.0 || alpha > 1.0)
+        return;
+    error = fabs(actual - forecast);
+    if (!WdnpGameBubbleMathValid(error)) return;
+    if (*samples == 0u) *ewma_loss = error;
+    else *ewma_loss = (1.0 - alpha) * *ewma_loss + alpha * error;
+    if (*samples < 0xFFFFFFFFu) (*samples)++;
+}
+
 static __inline int WdnpGameBubbleL3ShouldUseIncumbent(
     double final_loss, double incumbent_loss,
     uint32_t final_samples, uint32_t incumbent_samples)
