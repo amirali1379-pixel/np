@@ -1094,7 +1094,8 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
         }
         /* A1 counterfactual only: keep the production promotion gate intact,
          * but measure existing Fast as a first-eight fallback alternative. */
-        if(c->l3_fast_first8_fallback && first8_now && s->using_incumbent && fast>0.0) {
+        if(c->l3_fast_first8_fallback && first8_now && s->using_incumbent && fast>0.0 &&
+           !(replay_ablation_mask & REPLAY_ABLATE_FAST)) {
             published=fast;
             fast_fallback_override_now=1;
             s->fast_fallback_override_packets++;
