@@ -1853,8 +1853,8 @@ static int run_config(const char *config_path,const char *csv_path, int csv_is_s
         if(ablation_mask & REPLAY_ABLATE_LONG) cfg.l3_long_enabled=0u;
         if(ablation_mask & REPLAY_ABLATE_AR2) cfg.ar2_enabled=0u;
         if(ablation_mask & REPLAY_ABLATE_BEST_OVERRIDE) cfg.l3_best_override=0u;
-        printf("Direction %s: alpha=%.3f beta=%.3f variance_alpha=%.3f min=%u max=%u lead=%u miss=%u min_conf=%u\n",
-            dir,cfg.alpha,cfg.beta,cfg.variance_alpha,cfg.min_interval,cfg.max_interval,
+        printf("Direction %s: L3Cycle=%s alpha=%.3f beta=%.3f variance_alpha=%.3f min=%u max=%u lead=%u miss=%u min_conf=%u\n",
+            dir,cfg.l3_cycle_enabled ? "ON" : "OFF",cfg.alpha,cfg.beta,cfg.variance_alpha,cfg.min_interval,cfg.max_interval,
             cfg.spin_lead,cfg.miss_timeout,cfg.min_confidence);
         if(csv_path) {
             uint64_t *ts=j?rx:tx;uint32_t n=j?nrx:ntx;
