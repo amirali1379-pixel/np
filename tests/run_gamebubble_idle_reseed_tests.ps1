@@ -161,9 +161,20 @@ BOOL WinDivertPortInRanges(unsigned short port, const void *ranges, unsigned int
     if ($LASTEXITCODE -ne 0) {
         throw "np_config.ini inbound alpha range assertion failed with exit code $LASTEXITCODE"
     }
-    & $replayExe --config $defaultConfig --assert-quality
+    # The frozen synthetic quality baseline was measured with Cycle available.
+    # Keep the checked-in profile OFF by default, but validate the historical
+    # all-experts quality guard against a disposable Cycle-enabled copy.
+    $cycleQualityConfig = Join-Path $buildDir "np_config_cycle_quality.ini"
+    $cycleQualityText = [System.IO.File]::ReadAllText($defaultConfig)
+    $cycleKeyPattern = "(?m)^(\\s*L3EnableCycleExpert\\s*=\\s*)[01](\\s*(?:[;#].*)?)$"
+    if ([regex]::Matches($cycleQualityText, $cycleKeyPattern).Count -ne 1) {
+        throw "Expected exactly one L3EnableCycleExpert key in $defaultConfig"
+    }
+    $cycleQualityText = [regex]::Replace($cycleQualityText, $cycleKeyPattern, '11$2')
+    [System.IO.File]::WriteAllText($cycleQualityConfig, $cycleQualityText)
+    & $replayExe --config $cycleQualityConfig --assert-quality
     if ($LASTEXITCODE -ne 0) {
-        throw "np_config.ini Logic 3 quality assertions failed with exit code $LASTEXITCODE"
+        throw "Cycle-enabled synthetic Logic 3 quality assertions failed with exit code $LASTEXITCODE"
     }
     & $replayExe --config $defaultConfig
     if ($LASTEXITCODE -ne 0) {
