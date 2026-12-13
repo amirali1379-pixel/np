@@ -1162,6 +1162,20 @@ static METRICS run_intervals(const char *name, const uint64_t *intervals,
         m.early_miss=100.0*m.early_miss/(double)m.packets;
         m.late_miss=100.0*m.late_miss/(double)m.packets;
     }
+    if(replay_deadline_k_permille!=0u) {
+        for(i=0u;i<4u;i++) {
+            if(s.regime_residual_samples[i]>=4u &&
+               s.regime_mean_n[i]!=0u && s.regime_mean[i]>0.0 &&
+               isfinite(s.regime_residual_variance[i]) &&
+               s.regime_residual_variance[i]>0.0) {
+                double sigma=sqrt(s.regime_residual_variance[i]);
+                printf("DEADLINE_CV k=%u scenario=%s regime=%u samples=%u sigma=%.3f mean_interval=%.3f cv=%.6f\\n",
+                    replay_deadline_k_permille,name,i,
+                    s.regime_residual_samples[i],sigma,
+                    s.regime_mean[i],sigma/s.regime_mean[i]);
+            }
+        }
+    }
     return m;
 }
 
