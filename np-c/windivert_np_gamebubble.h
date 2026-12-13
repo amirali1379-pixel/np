@@ -47,6 +47,8 @@ typedef struct {
     UINT64        LastIntervalUs;    /* legacy/reserved; not used */
     double        TxPredErrEwmaUs;
     double        RxPredErrEwmaUs;
+    double        TxPredErrSqEwmaUs2, RxPredErrSqEwmaUs2;
+    UINT32        TxPredErrSqSamples, RxPredErrSqSamples;
     double        TxPredErrContributionUs, RxPredErrContributionUs;
     BOOL          TxPredErrContributionActive, RxPredErrContributionActive;
 

@@ -32,6 +32,7 @@ typedef struct {
     uint32_t disagreement_max_penalty, l3_long_enabled;
     uint32_t l3_robust_enabled, robust_window, robust_mad_pm, l3_best_override;
     uint32_t ar2_enabled;
+    uint32_t quantile_deadline_enabled, quantile_deadline_k_permille, quantile_deadline_adaptive;
 } CONFIG;
 
 typedef struct {
@@ -41,8 +42,8 @@ typedef struct {
     double holt_error, fast_error, holt_hit_rate, fast_hit_rate;
     double ensemble_hit_rate;
     uint32_t holt_error_n, fast_error_n, holt_hit_n, fast_hit_n, ensemble_hit_n;
-    double prediction_error;
-    uint32_t prediction_errors;
+    double prediction_error, prediction_error_sq;
+    uint32_t prediction_errors, prediction_error_sq_samples;
     double expert_error[EXPERTS], regime_error[4][EXPERTS];
     uint32_t expert_n[EXPERTS], regime_n[4][EXPERTS];
     double pending[EXPERTS], pending_shadow, pending_incumbent;
@@ -69,7 +70,7 @@ typedef struct {
     uint64_t shadow_better_packets, shadow_worse_packets, shadow_tie_packets;
     uint64_t regime_shadow_better[4], regime_shadow_worse[4];
     uint64_t override_correct, override_wrong, latch_promotions, latch_demotions;
-    uint64_t last_arrival, TxNextArrivalUs, TxEligibleDeadlineUs;
+    uint64_t last_arrival, TxNextArrivalUs, TxEligibleDeadlineUs, TxBaseEligibleDeadlineUs;
     uint32_t TxConfidencePct;
     uint32_t last_no_deadline_reason;
     double last_forecast_interval, incumbent_mae_sum, shadow_mae_sum;
@@ -441,9 +442,17 @@ static void score_previous(STATE *s, double interval,
             s->pending_incumbent:s->last_forecast_interval;
         if(confidence_forecast>0.0 && s->samples>=c->prediction_error_min) {
         ae=fabs(interval-confidence_forecast);
-        if(s->prediction_errors==0u)s->prediction_error=ae;
-        else s->prediction_error=(1.0-c->error_alpha)*s->prediction_error+
-                                  c->error_alpha*ae;
+        if(s->prediction_error_sq_samples==0u) {
+            s->prediction_error=ae;
+            s->prediction_error_sq=ae*ae;
+        } else {
+            s->prediction_error=(1.0-c->error_alpha)*s->prediction_error+
+                                c->error_alpha*ae;
+            s->prediction_error_sq=(1.0-c->error_alpha)*s->prediction_error_sq+
+                                   c->error_alpha*ae*ae;
+        }
+        if(s->prediction_error_sq_samples<0xFFFFFFFFu)
+            s->prediction_error_sq_samples++;
         if(s->prediction_errors<0xFFFFFFFFu)s->prediction_errors++;
         }
     }
@@ -740,13 +749,14 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
     double candidates[EXPERTS],next[EXPERTS];
     uint32_t i,confidence,confidence_before_guard,paired_samples;
     uint64_t old_deadline=s->TxEligibleDeadlineUs;
+    uint64_t idle_deadline=s->TxBaseEligibleDeadlineUs;
     if(s->last_arrival==0u) {
         s->last_arrival=arrival;
         return 0.0;
     }
     if(arrival<=s->last_arrival)return 0.0;
     delta=arrival-s->last_arrival;
-    idle=WdnpGameBubbleIsIdleGap(delta,arrival,s->TxEligibleDeadlineUs,
+    idle=WdnpGameBubbleIsIdleGap(delta,arrival,idle_deadline,
                                   (uint64_t)c->idle_reset_ms*1000ULL);
     if(!idle && selector==3 && s->samples>=c->prediction_error_min &&
        delta>=(uint64_t)c->idle_reset_ms*1000ULL)idle=1;
@@ -845,7 +855,8 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
         s->holt_error_n=s->fast_error_n=0u;
         s->holt_hit_rate=s->fast_hit_rate=s->ensemble_hit_rate=0.0;
         s->holt_hit_n=s->fast_hit_n=s->ensemble_hit_n=0u;
-        s->prediction_error=0.0;
+        s->prediction_error=0.0;s->prediction_error_sq=0.0;
+        s->prediction_error_sq_samples=0u;
         s->shift_up=s->shift_down=0u;
     }
     if(idle)s->regime_streak=0u;
@@ -1010,6 +1021,26 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
                      s->TxConfidencePct!=0u &&
                      s->TxConfidencePct>=min_confidence)?
             s->TxNextArrivalUs:0u;
+        s->TxBaseEligibleDeadlineUs=s->TxEligibleDeadlineUs;
+        /* Measurement-only quantile deadline: MAE remains tied to TxNextArrivalUs. */
+        if(selector==3 && c->quantile_deadline_enabled &&
+           s->TxEligibleDeadlineUs>arrival &&
+           s->prediction_error_sq_samples>=c->prediction_error_min) {
+            double error_variance=s->prediction_error_sq-
+                                  s->prediction_error*s->prediction_error;
+            double sigma_hat=error_variance>0.0?sqrt(error_variance):0.0;
+            double k=(double)c->quantile_deadline_k_permille/1000.0;
+            if(c->quantile_deadline_adaptive) {
+                double cv=sigma_hat/(s->prediction_error>1.0?s->prediction_error:1.0);
+                k=cv/(1.0+cv);
+            }
+            if(k>0.0 && sigma_hat>0.0) {
+                uint64_t shift=(uint64_t)(k*sigma_hat);
+                uint64_t available=s->TxEligibleDeadlineUs-arrival;
+                if(shift>available)shift=available;
+                s->TxEligibleDeadlineUs-=shift;
+            }
+        }
         s->last_no_deadline_reason=NO_DL_OTHER;
         if(s->TxEligibleDeadlineUs==0u) {
             if(idle || change_point) s->last_no_deadline_reason=NO_DL_IDLE_RESET;
@@ -1423,23 +1454,30 @@ static int assert_frozen_l1_and_l3_safety(const char *config_path)
         }
     };
     uint64_t intervals[1024];
-    uint32_t direction, scenario, i;
+    uint32_t direction, scenario, i, ki;
+    static const uint32_t k_values[5]={0u,250u,500u,750u,1000u};
     int failed = 0;
 
     for (direction = 0u; direction < 2u; ++direction) {
         CONFIG cfg;
+        METRICS l1_random={0}, l3_random={0};
         load_config(config_path, direction == 0u, &cfg);
         for (scenario = 0u; scenario < 5u; ++scenario) {
-            METRICS l1, l3;
+            METRICS l1, l3, q_adaptive;
+            CONFIG adaptive_cfg=cfg;
             double actual_l1[4];
             for (i = 0u; i < 1024u; ++i)
                 intervals[i] = synthetic_interval(names[scenario], i);
             l1 = run_intervals(names[scenario], intervals, 1024u, 1, &cfg);
             l3 = run_intervals(names[scenario], intervals, 1024u, 3, &cfg);
+            adaptive_cfg.quantile_deadline_enabled=1u;
+            adaptive_cfg.quantile_deadline_adaptive=1u;
+            q_adaptive = run_intervals(names[scenario], intervals, 1024u, 3, &adaptive_cfg);
             actual_l1[0] = l1.mae;
             actual_l1[1] = l1.coverage;
             actual_l1[2] = l1.early_miss;
             actual_l1[3] = l1.late_miss;
+            if(scenario==4u) { l1_random=l1; l3_random=l3; }
 
             if (fabs(actual_l1[0] - frozen_l1[direction][scenario][0]) > 0.01 ||
                 fabs(actual_l1[1] - frozen_l1[direction][scenario][1]) > 0.01 ||
@@ -1454,6 +1492,27 @@ static int assert_frozen_l1_and_l3_safety(const char *config_path)
                     actual_l1[3], frozen_l1[direction][scenario][3]);
                 failed = 1;
             }
+            if (q_adaptive.mae > l3.mae + 0.01 || q_adaptive.mae < l3.mae - 0.01 ||
+                q_adaptive.coverage < l1.coverage - 0.2 ||
+                q_adaptive.early_miss > l1.early_miss + 0.2 ||
+                q_adaptive.late_miss > l1.late_miss + 0.2 ||
+                q_adaptive.no_deadline > l1.no_deadline + 2.0 ||
+                (scenario==4u && q_adaptive.early_miss > 0.70*l1.early_miss)) {
+                fprintf(stderr,"QUANTILE ADAPTIVE SAFETY FAILED %s %s: cov %.2f/%.2f early %.2f/%.2f late %.2f/%.2f no_deadline %.2f/%.2f MAE %.2f/%.2f\n",
+                    direction==0u?"OUT":"IN",names[scenario],q_adaptive.coverage,l1.coverage,
+                    q_adaptive.early_miss,l1.early_miss,q_adaptive.late_miss,l1.late_miss,
+                    q_adaptive.no_deadline,l1.no_deadline,q_adaptive.mae,l3.mae);
+                failed=1;
+            }
+            printf("QUANTILE_ADAPTIVE_SCENARIO direction=%s trace=%s MAE=%.2f cov=%.2f%% early=%.2f%% late=%.2f%% no_deadline=%.2f%% pass=%d\n",
+                direction==0u?"OUT":"IN",names[scenario],q_adaptive.mae,q_adaptive.coverage,
+                q_adaptive.early_miss,q_adaptive.late_miss,q_adaptive.no_deadline,
+                (q_adaptive.mae<=l3.mae+0.01 && q_adaptive.mae>=l3.mae-0.01 &&
+                 q_adaptive.coverage>=l1.coverage-0.2 &&
+                 q_adaptive.early_miss<=l1.early_miss+0.2 &&
+                 q_adaptive.late_miss<=l1.late_miss+0.2 &&
+                 q_adaptive.no_deadline<=l1.no_deadline+2.0 &&
+                 (scenario!=4u || q_adaptive.early_miss<=0.70*l1.early_miss)));
             if (l3.mae > l1.mae * 1.001 ||
                 l3.early_miss > l1.early_miss + 0.2 ||
                 l3.late_miss > l1.late_miss + 0.2 ||
@@ -1471,6 +1530,35 @@ static int assert_frozen_l1_and_l3_safety(const char *config_path)
                    direction == 0u ? "OUT" : "IN", names[scenario],
                    l1.mae, l3.mae, l1.coverage, l3.coverage,
                    l1.early_miss, l3.early_miss, l1.late_miss, l3.late_miss);
+        }
+        for(ki=0u;ki<5u;ki++) {
+            CONFIG sweep_cfg=cfg;
+            METRICS q;
+            double early_target;
+            int pass;
+            sweep_cfg.quantile_deadline_enabled=1u;
+            sweep_cfg.quantile_deadline_k_permille=k_values[ki];
+            sweep_cfg.quantile_deadline_adaptive=0u;
+            for(i=0u;i<1024u;i++)intervals[i]=synthetic_interval("random-jitter",i);
+            q=run_intervals("random-jitter",intervals,1024u,3,&sweep_cfg);
+            early_target=0.70*l1_random.early_miss;
+            pass=(q.early_miss<=early_target && q.coverage+0.2>=l1_random.coverage &&
+                  q.late_miss<=l1_random.late_miss+0.2 &&
+                  q.no_deadline<=l1_random.no_deadline+2.0);
+            printf("QUANTILE direction=%s k_permille=%u MAE=%.2f(delta=%.2f) cov=%.2f%% early=%.2f%%(target<=%.2f) late=%.2f%% no_deadline=%.2f%% pass=%d\n",
+                direction==0u?"OUT":"IN",k_values[ki],q.mae,q.mae-l3_random.mae,
+                q.coverage,q.early_miss,early_target,q.late_miss,q.no_deadline,pass);
+        }
+        {
+            CONFIG adaptive_cfg=cfg;
+            METRICS q;
+            adaptive_cfg.quantile_deadline_enabled=1u;
+            adaptive_cfg.quantile_deadline_adaptive=1u;
+            for(i=0u;i<1024u;i++)intervals[i]=synthetic_interval("random-jitter",i);
+            q=run_intervals("random-jitter",intervals,1024u,3,&adaptive_cfg);
+            printf("QUANTILE_ADAPTIVE direction=%s MAE=%.2f(delta=%.2f) cov=%.2f%% early=%.2f%% late=%.2f%% no_deadline=%.2f%%\n",
+                direction==0u?"OUT":"IN",q.mae,q.mae-l3_random.mae,
+                q.coverage,q.early_miss,q.late_miss,q.no_deadline);
         }
     }
     if (!failed)
