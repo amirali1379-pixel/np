@@ -2227,7 +2227,7 @@ static VOID npgb_recompute_deadline_caches_locked(WDNP_GAMEBUBBLE *gb)
 
     for (i = 0; i < active_count; i++) {
         UINT32 flow_idx = gb->ActiveIndices[i];
-        const WDNP_GB_FLOW *flow;
+        WDNP_GB_FLOW *flow;
         UINT64 tx_deadline, rx_deadline;
 
         if (flow_idx >= WDNP_GB_BUCKETS) continue;
@@ -2249,6 +2249,8 @@ static VOID npgb_recompute_deadline_caches_locked(WDNP_GAMEBUBBLE *gb)
                     flow->RxPredErrSqSamples,
                     gc->InboundPredictionErrorMinSamples);
         }
+        flow->TxQuantileDeadlineUs = tx_deadline;
+        flow->RxQuantileDeadlineUs = rx_deadline;
 
         if (tx_deadline != 0) {
             if (earliest_tx == 0 || tx_deadline < earliest_tx)
@@ -2286,26 +2288,51 @@ static VOID npgb_publish_flow_deadline_locked(WDNP_GAMEBUBBLE *gb,
                                                UINT64 old_deadline,
                                                UINT64 new_deadline)
 {
+    const WDNP_CFG_GAME_BUBBLE *gc;
     volatile LONG64 *directional_cache;
-    UINT64 cached_directional, cached_combined;
+    UINT64 old_effective, new_effective, cached_directional, cached_combined;
 
     if (!gb || !f) return;
+    gc = (gb->Cfg != NULL) ? &gb->Cfg->GameBubble : NULL;
+    old_effective = outbound ? f->TxQuantileDeadlineUs :
+                               f->RxQuantileDeadlineUs;
+    /* Before this field was populated, the cache still held the raw deadline. */
+    if (old_effective == 0u && old_deadline != 0u)
+        old_effective = old_deadline;
+
+    new_effective = new_deadline;
+    if (gc && gc->EnableQuantileDeadline &&
+        f->Key.Protocol == WDNP_IPPROTO_UDP) {
+        if (outbound && gc->OutboundUseResetBasedModelLogic == 3u)
+            new_effective = npgb_quantile_deadline(new_deadline, WdnpNowUs(),
+                f->TxPredErrEwmaUs, f->TxPredErrSqEwmaUs2,
+                f->TxPredErrSqSamples,
+                gc->OutboundPredictionErrorMinSamples);
+        else if (!outbound && gc->InboundUseResetBasedModelLogic == 3u)
+            new_effective = npgb_quantile_deadline(new_deadline, WdnpNowUs(),
+                f->RxPredErrEwmaUs, f->RxPredErrSqEwmaUs2,
+                f->RxPredErrSqSamples,
+                gc->InboundPredictionErrorMinSamples);
+    }
+    if (outbound) f->TxQuantileDeadlineUs = new_effective;
+    else f->RxQuantileDeadlineUs = new_effective;
+
     directional_cache = outbound ?
         (volatile LONG64 *)&gb->TxEarliestNextArrivalUs :
         (volatile LONG64 *)&gb->RxEarliestNextArrivalUs;
 
-    if (new_deadline != 0) {
+    if (new_effective != 0u) {
         if (outbound)
             InterlockedIncrement64(&gb->TxDeadlinePublishCount);
         else
             InterlockedIncrement64(&gb->RxDeadlinePublishCount);
-        npgb_atomic_min_deadline(directional_cache, new_deadline);
+        npgb_atomic_min_deadline(directional_cache, new_effective);
         npgb_atomic_min_deadline(
-            (volatile LONG64 *)&gb->EarliestNextArrivalUs, new_deadline);
+            (volatile LONG64 *)&gb->EarliestNextArrivalUs, new_effective);
     }
 
-    if (old_deadline == 0 ||
-        (new_deadline != 0 && new_deadline <= old_deadline))
+    if (old_effective == 0u ||
+        (new_effective != 0u && new_effective <= old_effective))
         return;
 
     cached_directional = (UINT64)InterlockedCompareExchange64(
@@ -2313,8 +2340,8 @@ static VOID npgb_publish_flow_deadline_locked(WDNP_GAMEBUBBLE *gb,
     cached_combined = (UINT64)InterlockedCompareExchange64(
         (volatile LONG64 *)&gb->EarliestNextArrivalUs, 0, 0);
 
-    if (old_deadline == cached_directional ||
-        old_deadline == cached_combined)
+    if (old_effective == cached_directional ||
+        old_effective == cached_combined)
         npgb_recompute_deadline_caches_locked(gb);
 }
 
