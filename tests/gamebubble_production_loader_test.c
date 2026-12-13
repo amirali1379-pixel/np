@@ -91,8 +91,8 @@ int main(void)
 
     {
         static const char cycle_on_ini[] =
-            "[NP]\\r\\nEnabled=1\\r\\n"
-            "[GameBubble]\\r\\n"
+            "[NP]\r\nEnabled=1\r\n"
+            "[GameBubble]\r\n"
             "L3EnableCycleExpert=1\r\n";
         if (!write_ini(ini_path, cycle_on_ini)) {
             fprintf(stderr, "FAIL: cannot write Cycle-enabled INI\n");
