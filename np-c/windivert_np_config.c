@@ -347,6 +347,7 @@ VOID WinDivertNpConfigDefaults(WDNP_CONFIG *out)
     out->GameBubble.EnableRobustStatistics = FALSE;
     out->GameBubble.L3EnableRobustStatistics = FALSE;
     out->GameBubble.L3EnableBestExpertOverride = FALSE;
+    out->GameBubble.L3EnableCycleExpert = FALSE;
     out->GameBubble.InboundL3UseFastFirst8Fallback = FALSE;
     out->GameBubble.OutboundL3UseFastFirst8Fallback = FALSE;
     out->GameBubble.L3DeadlineSigmaKPermille = 0;
@@ -1672,6 +1673,7 @@ static BOOL npcfg_load_file(const char *path, WDNP_CONFIG *out)
     CFG_BOOL(out->GameBubble.EnableRobustStatistics, "GameBubble", "EnableRobustStatistics", 0);
     CFG_BOOL(out->GameBubble.L3EnableRobustStatistics, "GameBubble", "L3EnableRobustStatistics", 0);
     CFG_BOOL(out->GameBubble.L3EnableBestExpertOverride, "GameBubble", "L3EnableBestExpertOverride", 0);
+    CFG_BOOL(out->GameBubble.L3EnableCycleExpert, "GameBubble", "L3EnableCycleExpert", 0);
     CFG_BOOL(out->GameBubble.InboundL3UseFastFirst8Fallback, "GameBubble", "InboundL3UseFastFirst8Fallback", 0);
     CFG_BOOL(out->GameBubble.OutboundL3UseFastFirst8Fallback, "GameBubble", "OutboundL3UseFastFirst8Fallback", 0);
     CFG_U32(out->GameBubble.L3DeadlineSigmaKPermille, "GameBubble", "L3DeadlineSigmaKPermille", 0);
