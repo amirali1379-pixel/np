@@ -887,7 +887,7 @@ static double npgb_l3_predict(WDNP_GAMEBUBBLE *gb, WDNP_GB_FLOW *f,
                                 BOOL outbound, BOOL udp,
                                 double incumbent, double holt, double fast,
                                 double long_pred, double pll, double ar2,
-                                double markov, UINT8 regime,
+                                double cycle, UINT8 regime,
                                 UINT32 min_us, UINT32 max_us)
 {
     double candidates[NPGB_L3_EXPERTS], *forecast, *error;
@@ -907,7 +907,7 @@ static double npgb_l3_predict(WDNP_GAMEBUBBLE *gb, WDNP_GB_FLOW *f,
     candidates[3]=pll; candidates[4]=ar2;
     /* Slot 5 is the existing L3 Cycle expert (historically named markov at
      * this call boundary). Keep it independently opt-in and L3-only. */
-    candidates[5]=(gb && gb->Cfg && gb->Cfg->GameBubble.L3EnableCycleExpert) ? markov : 0.0;
+    candidates[5]=(gb && gb->Cfg && gb->Cfg->GameBubble.L3EnableCycleExpert) ? cycle : 0.0;
     candidates[6]=incumbent;
     forecast=outbound?f->TxL3ForecastUs:f->RxL3ForecastUs;
     error=outbound?f->TxL3ErrorEwmaUs:f->RxL3ErrorEwmaUs;
@@ -3455,7 +3455,7 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
                     (do_long_state && regime == 3u) ? f->TxLongPredIntervalUs : 0.0,
                     do_pll ? f->TxPllPredIntervalUs : 0.0,
                     gc->EnableAr2Prediction ? f->TxAr2PredIntervalUs : 0.0,
-                    npgb_l3_cycle_predict(f,TRUE,regime,dc->PredictionMinIntervalUs,dc->PredictionMaxIntervalUs), regime, dc->PredictionMinIntervalUs,
+                    gc->L3EnableCycleExpert ? npgb_l3_cycle_predict(f,TRUE,regime,dc->PredictionMinIntervalUs,dc->PredictionMaxIntervalUs) : 0.0, regime, dc->PredictionMinIntervalUs,
                     dc->PredictionMaxIntervalUs);
             }
             f->TxEnsemblePredIntervalUs = p;
@@ -3973,7 +3973,7 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
                     (do_long_state && regime == 3u) ? f->RxLongPredIntervalUs : 0.0,
                     do_pll ? f->RxPllPredIntervalUs : 0.0,
                     gc->EnableAr2Prediction ? f->RxAr2PredIntervalUs : 0.0,
-                    npgb_l3_cycle_predict(f,FALSE,regime,dc->PredictionMinIntervalUs,dc->PredictionMaxIntervalUs),
+                    gc->L3EnableCycleExpert ? npgb_l3_cycle_predict(f,FALSE,regime,dc->PredictionMinIntervalUs,dc->PredictionMaxIntervalUs) : 0.0,
                     regime, dc->PredictionMinIntervalUs,
                     dc->PredictionMaxIntervalUs);
             }
