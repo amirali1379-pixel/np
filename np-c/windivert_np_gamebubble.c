@@ -3089,8 +3089,6 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
                     (double)confidence_ae : ((1.0 - prediction_error_alpha) *
                     f->TxPredErrEwmaUs + prediction_error_alpha * (double)confidence_ae);
                 if (!npgb_double_valid(f->TxPredErrEwmaUs) || f->TxPredErrEwmaUs < 0.0) f->TxPredErrEwmaUs = 0.0;
-                f->TxPredErrSqEwmaUs2 = 0.0;
-                f->TxPredErrSqSamples = 0u;
                 {
                     double error_value = (double)confidence_ae;
                     double error_sq = error_value * error_value;
@@ -3624,8 +3622,6 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
                     (double)confidence_ae : ((1.0 - prediction_error_alpha) *
                     f->RxPredErrEwmaUs + prediction_error_alpha * (double)confidence_ae);
                 if (!npgb_double_valid(f->RxPredErrEwmaUs) || f->RxPredErrEwmaUs < 0.0) f->RxPredErrEwmaUs = 0.0;
-                f->RxPredErrSqEwmaUs2 = 0.0;
-                f->RxPredErrSqSamples = 0u;
                 {
                     double error_value = (double)confidence_ae;
                     double error_sq = error_value * error_value;
