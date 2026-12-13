@@ -991,16 +991,16 @@ static __inline int WdnpGameBubbleL3BestExpertOverride(
     return 1;
 }
 
-static __inline int WdnpGameBubbleL3ShouldPromoteBestExpertWithMinSamples(
+static __inline int WdnpGameBubbleL3ShouldPromoteBestExpert(
     uint8_t regime,
     double blend_loss, double incumbent_loss,
     uint32_t blend_samples, uint32_t incumbent_samples,
     uint64_t shadow_better_packets, uint64_t shadow_worse_packets,
     double shadow_early, double incumbent_early,
     double shadow_late, double incumbent_late, uint32_t safety_samples,
-    double paired_mean, double paired_stderr, uint32_t paired_samples,
-    uint32_t min_samples)
+    double paired_mean, double paired_stderr, uint32_t paired_samples)
 {
+    const uint32_t min_samples = regime==2u ? 8u : 32u;
     const double miss_tolerance = regime==2u ? 0.005 : 0.002;
     const double loss_limit = 0.90;
     (void)shadow_better_packets;
@@ -1016,65 +1016,6 @@ static __inline int WdnpGameBubbleL3ShouldPromoteBestExpertWithMinSamples(
         return 0;
     if(shadow_early>incumbent_early+miss_tolerance || shadow_late>incumbent_late+miss_tolerance)return 0;
     return blend_loss<=incumbent_loss*loss_limit;
-}
-
-static __inline int WdnpGameBubbleL3ShouldPromoteBestExpert(
-    uint8_t regime,
-    double blend_loss, double incumbent_loss,
-    uint32_t blend_samples, uint32_t incumbent_samples,
-    uint64_t shadow_better_packets, uint64_t shadow_worse_packets,
-    double shadow_early, double incumbent_early,
-    double shadow_late, double incumbent_late, uint32_t safety_samples,
-    double paired_mean, double paired_stderr, uint32_t paired_samples)
-{
-    return WdnpGameBubbleL3ShouldPromoteBestExpertWithMinSamples(
-        regime,blend_loss,incumbent_loss,blend_samples,incumbent_samples,
-        shadow_better_packets,shadow_worse_packets,shadow_early,incumbent_early,
-        shadow_late,incumbent_late,safety_samples,paired_mean,paired_stderr,
-        paired_samples,regime==2u?8u:32u);
-}
-
-static __inline double WdnpGameBubbleL3SelectPredictionEx(
-    const double candidate[WDNP_GB_L3_EXPERT_COUNT],
-    const double error[WDNP_GB_L3_EXPERT_COUNT],
-    const uint32_t samples[WDNP_GB_L3_EXPERT_COUNT],
-    const double *regime_error, const uint32_t *regime_samples,
-    uint8_t regime, uint32_t min_us, uint32_t max_us,
-    double next[WDNP_GB_L3_EXPERT_COUNT], double incumbent,
-    double blend_loss, double incumbent_loss,
-    uint32_t blend_samples, uint32_t incumbent_samples,
-    int *using_incumbent, const uint32_t *better_streak,
-    const uint32_t *worse_streak, double *shadow_blend,
-    uint64_t shadow_better_packets, uint64_t shadow_worse_packets,
-    double shadow_early, double incumbent_early,
-    double shadow_late, double incumbent_late, uint32_t safety_samples,
-    double paired_mean, double paired_stderr, uint32_t paired_samples,
-    int allow_best_expert_override, uint32_t promotion_min_samples)
-{
-    double blend, best_expert;
-    int latch;
-    if (!using_incumbent) return incumbent;
-    blend = WdnpGameBubbleL3Blend(candidate,error,samples,regime_error,
-        regime_samples,regime,min_us,max_us,next,incumbent);
-    if (allow_best_expert_override &&
-        WdnpGameBubbleL3BestExpertOverride(candidate,error,samples,
-            regime_error,regime_samples,regime,min_us,max_us,&best_expert))
-        blend = best_expert;
-    if (shadow_blend) *shadow_blend = blend;
-    latch = WdnpGameBubbleL3UpdateIncumbentLatch(blend_loss,incumbent_loss,
-        blend_samples,incumbent_samples,*using_incumbent,
-        better_streak,worse_streak,shadow_better_packets,shadow_worse_packets);
-    /* Promotion is regime-local: MAE must improve and paired deadline risk
-     * must remain within 0.2 percentage points. No regime is categorically blocked. */
-    if (allow_best_expert_override)
-        latch = WdnpGameBubbleL3ShouldPromoteBestExpertWithMinSamples(
-            regime,blend_loss,incumbent_loss,blend_samples,incumbent_samples,
-            shadow_better_packets,shadow_worse_packets,
-            shadow_early,incumbent_early,shadow_late,incumbent_late,safety_samples,
-            paired_mean,paired_stderr,paired_samples,
-            promotion_min_samples?promotion_min_samples:(regime==2u?8u:32u)) ? 0 : 1;
-    *using_incumbent = latch;
-    return latch ? incumbent : blend;
 }
 
 static __inline double WdnpGameBubbleL3SelectPrediction(
@@ -1094,13 +1035,29 @@ static __inline double WdnpGameBubbleL3SelectPrediction(
     double paired_mean, double paired_stderr, uint32_t paired_samples,
     int allow_best_expert_override)
 {
-    return WdnpGameBubbleL3SelectPredictionEx(candidate,error,samples,
-        regime_error,regime_samples,regime,min_us,max_us,next,incumbent,
-        blend_loss,incumbent_loss,blend_samples,incumbent_samples,
-        using_incumbent,better_streak,worse_streak,shadow_blend,
-        shadow_better_packets,shadow_worse_packets,shadow_early,incumbent_early,
-        shadow_late,incumbent_late,safety_samples,paired_mean,paired_stderr,
-        paired_samples,allow_best_expert_override,0u);
+    double blend, best_expert;
+    int latch;
+    if (!using_incumbent) return incumbent;
+    blend = WdnpGameBubbleL3Blend(candidate,error,samples,regime_error,
+        regime_samples,regime,min_us,max_us,next,incumbent);
+    if (allow_best_expert_override &&
+        WdnpGameBubbleL3BestExpertOverride(candidate,error,samples,
+            regime_error,regime_samples,regime,min_us,max_us,&best_expert))
+        blend = best_expert;
+    if (shadow_blend) *shadow_blend = blend;
+    latch = WdnpGameBubbleL3UpdateIncumbentLatch(blend_loss,incumbent_loss,
+        blend_samples,incumbent_samples,*using_incumbent,
+        better_streak,worse_streak,shadow_better_packets,shadow_worse_packets);
+    /* Promotion is regime-local: MAE must improve and paired deadline risk
+     * must remain within 0.2 percentage points. No regime is categorically blocked. */
+    if (allow_best_expert_override)
+        latch = WdnpGameBubbleL3ShouldPromoteBestExpert(
+            regime,blend_loss,incumbent_loss,blend_samples,incumbent_samples,
+            shadow_better_packets,shadow_worse_packets,
+            shadow_early,incumbent_early,shadow_late,incumbent_late,safety_samples,
+            paired_mean,paired_stderr,paired_samples) ? 0 : 1;
+    *using_incumbent = latch;
+    return latch ? incumbent : blend;
 }
 
 
