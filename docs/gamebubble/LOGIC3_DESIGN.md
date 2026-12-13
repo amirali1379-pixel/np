@@ -1,12 +1,12 @@
 # Logic 3 design and A4 evidence (replay-only)
 
-**Status: A4 partial.** All numbers below are deterministic synthetic replay, not real CS2/Albion captures. The sensitivity and ablation harness is replay-only; production defaults and the L1 path were not changed. CI: [run 49103020513](https://github.com/amirali1379-pixel/np/actions/runs/49103020513) (GCC + MSVC PASS).
+**Status: A4 evidence complete for active production experts/constants.** All numbers below are deterministic synthetic replay, not real CS2/Albion captures. The sensitivity and ablation harness is replay-only; production defaults and the L1 path were not changed. CI: [run 49103531246](https://github.com/amirali1379-pixel/np/actions/runs/49103531246) (GCC + MSVC PASS).
 
 ## Prediction path
 
 Logic 3 retains the pre-existing Holt/Fast incumbent as a separate fallback. The L3 candidate set currently represented by the replay is Holt, Fast, Long-timescale, AR(2), Cycle, and the incumbent. Per-regime and global prequential absolute-error estimates feed inverse-loss mixture weights; the per-expert share is capped at 70%. Sparse regime-local errors are shrunk toward cross-regime errors. The candidate blend is published only after the regime-local promotion gate accepts it; otherwise the incumbent remains published. The best-expert override can replace the blend before that gate. The incumbent latch demotes after at least 16 consecutive packets where shadow error is at least 3% worse than incumbent error and cumulative shadow loss is at least 3% worse. Recovery requires at least 16 consecutive packets at least 3% better, more shadow-better than shadow-worse packets, and cumulative shadow loss at most 97% of incumbent loss.
 
-The production predictor also has a PLL input. The current replay harness does not model PLL state or its update path, so PLL ablation is **not measured**. In the production call site, the argument named `markov` is populated by `npgb_l3_cycle_predict`; there is no separate Markov candidate in this path. Cycle and Markov therefore cannot honestly be reported as two independent experts. This is an A4 blocker, not a zero-effect result.
+The replay now mirrors production `npgb_phase_pll_update()` with absolute arrival timestamps, frequency/phase correction, bounded correction, reset behavior, and error EWMA. The ablation experiment explicitly enables PLL, Long and AR(2) before measuring their individual removal; this is isolated replay instrumentation and does not change production defaults. Production passes `npgb_l3_cycle_predict()` through the parameter named `markov`; it is one Cycle candidate, not a second Markov expert. The replay labels it `Cycle` only. No independent Markov predictor exists in this production path, so there is no distinct Markov candidate to ablate.
 
 ## Regimes and gating
 
@@ -39,18 +39,19 @@ The paired-z, cap, sample-minimum, prior-gap and residual sweeps also reported a
 
 ## A4 expert ablation
 
-The ablation suite enables Long and AR(2) in the replay experiment, records an enabled reference, then disables one represented component at a time. The enabled reference L3 MAE (OUT/IN) is: burst 296.26/296.26, idle 3982.74/3982.74, random 1246.75/1246.75, stable 3.83/3.83, noisy 62.49/62.49.
+The ablation suite enables Long and AR(2) in the replay experiment, records an enabled reference, then disables one represented component at a time. The enabled reference L3 MAE (OUT/IN) is: burst 296.29/296.29, idle 3982.74/3982.74, random 1138.52/1126.24, stable 3.83/3.83, noisy 62.07/62.07.
 
 - **Holt disabled:** burst 308.24/308.24, idle 4048.42/4048.42, random 1353.75/1362.45. Material regression; retain.
 - **Fast disabled:** burst 583.45/583.45, idle 4059.10/4059.10, random 1358.98/1357.37. Large regression; retain.
 - **Long disabled:** no measured change from the enabled reference across the five fixtures; default-off is supported for this synthetic set.
-- **AR(2) disabled:** burst 289.28/289.28, idle 3964.02/3964.02, random unchanged. Enabling AR(2) did not improve these fixtures; its ablation slightly improved burst and idle MAE.
+- **PLL disabled:** burst 296.26/296.26, idle 3982.74/3982.74, stable 3.83/3.83; random worsens from 1138.52/1126.24 to 1246.75/1246.75, with coverage falling from 67.55%/75.95% to 60.70%/71.75%. PLL materially helps the synthetic random-jitter fixture; retain as optional, but this is not evidence for real traffic.
+- **AR(2) disabled:** burst 293.10/293.10, idle 3964.24/3964.24, random unchanged. Enabling AR(2) improves burst and idle slightly on this enabled-expert reference.
 - **Cycle disabled:** stable-jitter falls from 3.83 to 73.82 and noisy from 62.49 to 1485.56; these fixtures are arithmetic/modular generators and are not evidence of real traffic. Follow D2: do not claim real-traffic value from these gains.
 - **Residual correction disabled:** burst changes 296.26 to 296.32, idle and random unchanged; effect is negligible on these fixtures.
 - **Best-expert override disabled:** burst 403.66, stable 25.64, noisy 475.73; it is a selector override, not a separate predictor expert, and its removal materially regresses these fixtures.
 
-The full OUT/IN MAE, coverage, early and late rows are in the raw log for CI run 49103020513. The replay has no separate PLL or Markov candidate, so the ablation matrix is not complete and A4 remains open.
+The full OUT/IN MAE, coverage, early and late rows are in the raw log for CI run 49103531246. All active production L3 experts are now represented and ablated independently. `markov` is only a legacy parameter name for Cycle output, not a distinct expert. A4's active-expert ablation and sensitivity evidence is complete; real-trace validation remains Phase B.
 
 ## Current conclusion
 
-The 0.90 promotion limit is sensitive and should remain fixed; the other measured constants meet the ±25% <3% MAE criterion on burst and idle. Long and residual show negligible contribution on this replay; AR(2) did not improve the fixtures. Holt/Fast and the best-expert override are material. Cycle's synthetic gains cannot justify a real-traffic default. No production code, config defaults, or tests were changed in this A4 measurement work.
+The 0.90 promotion limit is sensitive and should remain fixed; the other measured constants meet the ±25% <3% MAE criterion on burst and idle. Long and residual show negligible contribution on this replay; AR(2) gives small gains on these fixtures; PLL helps random-jitter; Holt/Fast and best-expert override are material. Cycle's synthetic gains cannot justify a real-traffic default. No production code, config defaults, or assertions were changed in this A4 measurement work.
