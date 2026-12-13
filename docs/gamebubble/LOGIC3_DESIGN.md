@@ -46,7 +46,7 @@ The cycle predictor first tries the global gap-aware estimate, then local regime
 5. The incumbent latch has a 16-sample minimum and 16-packet better/worse streaks. It uses 3% relative improvement/worsening thresholds and requires more shadow-better than shadow-worse packets to leave fallback.
 6. When best-expert override is enabled, the regime-local promotion gate is authoritative: minimum evidence is 32 samples (8 in transition regime 2); early/late rates may not exceed incumbent by 0.2 percentage points (0.5 pp in regime 2); paired mean improvement must exceed one paired standard error; blend loss must be at most 90% of incumbent loss. If any condition fails, the incumbent remains published. No regime is categorically excluded.
 
-The production profile enables best-expert override. The current checked-in profile leaves Long, Phase PLL, and AR2 disabled.
+The production profile enables best-expert override. The current checked-in profile leaves Long, Phase PLL, AR2, and residual correction disabled by default.
 
 ## Residual correction
 
@@ -66,13 +66,13 @@ The current early/late score has no separate weighted cost-ratio parameter: it c
 
 ## A4 ablation findings (synthetic only)
 
-Disabling Fast adds 561.98 µs burst-entry-exit MAE and 7.62 pp early OUT (7.33 pp IN); it also worsens idle-to-burst by 73.28 µs and random-jitter by 107 µs. Disabling Holt adds 44.66 µs idle-to-burst and about 20.86 µs burst-entry-exit, but improves noisy MAE by 7.33 µs. Disabling Cycle adds 1413.44 µs noisy MAE and 69.99 µs stable-jitter MAE, while its effect on burst, idle, and random-jitter is below 0.5%. Residual-correction ablation changes only burst-entry-exit MAE by -0.05 µs in these fixtures. Long, AR2, and Phase PLL are disabled in the checked-in profile, so their ablations do not establish value when enabled.
+Disabling Fast adds 561.98 µs burst-entry-exit MAE and 7.62 pp early OUT (7.33 pp IN); it also worsens idle-to-burst by 73.28 µs and random-jitter by 107 µs. Disabling Holt adds 44.66 µs idle-to-burst and about 20.86 µs burst-entry-exit, but improves noisy MAE by 7.33 µs. Disabling Cycle adds 1413.44 µs noisy MAE and 69.99 µs stable-jitter MAE, while its effect on burst, idle, and random-jitter is below 0.5%. Residual-correction ablation changes only burst-entry-exit MAE by -0.05 µs in these fixtures; the production feature is therefore now default-OFF behind EnableL3ResidualCorrection. Long, AR2, and Phase PLL are disabled in the checked-in profile, so their ablations do not establish value when enabled.
 
-The cycle default decision remains open: the work order recommends OFF until real CS2/Albion captures demonstrate value. No production default was changed based on synthetic-only evidence.
+The cycle default decision remains open: the work order recommends OFF until real CS2/Albion captures demonstrate value. No cycle default change was made; D2 still needs the user's decision.
 
 ## Sensitivity status and known constants
 
-A4 constant sensitivity is not complete. The current source contains additional constants beyond the original work-order list: 16-sample latch minima, 3% streak margins, 16-sample expert-override evidence, 25% winner separation / single-expert improvement, 5 µs small-loss separation, 2.5-sigma residual significance, 0.30 minimum residual correlation, 10% internal residual bound, 0.2/0.5 pp safety tolerances, and 50/200 permille PLL frequency/phase alphas. The current production final residual cap is 0.5%, not 1%.
+The requested A4 sensitivity matrix is complete for the listed tunable constants. The current source contains additional constants beyond the original work-order list: 16-sample latch minima, 3% streak margins, 16-sample expert-override evidence, 25% winner separation / single-expert improvement, 5 µs small-loss separation, 2.5-sigma residual significance, 0.30 minimum residual correlation, 10% internal residual bound, 0.2/0.5 pp safety tolerances, and 50/200 permille PLL frequency/phase alphas. The current production final residual cap is 0.5%, not 1%. The shared config validator now rejects any GameBubble key containing Enable unless its value is 0 or 1.
 
 The work-order phrase “post-gap age <= 8” is not a production behavior constant in the current source. “First eight packets” is a report-only attribution window; it does not gate the predictor.
 
