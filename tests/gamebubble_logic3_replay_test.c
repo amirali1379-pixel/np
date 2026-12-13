@@ -60,6 +60,7 @@ typedef struct {
     uint32_t disagreement_min_spread, disagreement_penalty_scale;
     uint32_t disagreement_max_penalty, l3_long_enabled;
     uint32_t l3_robust_enabled, robust_window, robust_mad_pm, l3_best_override;
+    uint32_t l3_cycle_enabled;
     uint32_t l3_fast_first8_fallback, deadline_sigma_k_permille;
     uint32_t deadline_cv_reference_permille;
     uint32_t ar2_enabled;
@@ -340,6 +341,7 @@ static void load_config(const char *path, int outbound, CONFIG *c)
     c->pll_min_samples=GET_GLOBAL("PhasePllMinSamples",24u); printf("%u [FILE]\n",c->pll_min_samples);
     c->l3_robust_enabled=GET_GLOBAL("EnableRobustStatistics",0u); printf("%u [FILE]\n",c->l3_robust_enabled);
     c->l3_best_override=GET_GLOBAL("L3EnableBestExpertOverride",0u); printf("%u [FILE]\n",c->l3_best_override);
+    c->l3_cycle_enabled=GET_GLOBAL("L3EnableCycleExpert",0u); printf("%u [FILE]\n",c->l3_cycle_enabled);
     c->l3_fast_first8_fallback=GET("L3UseFastFirst8Fallback",0u); printf("%u [FILE]\n",c->l3_fast_first8_fallback);
     c->deadline_sigma_k_permille=GET_GLOBAL("L3DeadlineSigmaKPermille",0u); printf("%u [FILE]\n",c->deadline_sigma_k_permille);
     c->deadline_cv_reference_permille=GET_GLOBAL("L3DeadlineCvReferencePermille",88u); printf("%u [FILE]\n",c->deadline_cv_reference_permille);
@@ -1024,7 +1026,7 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
         if(c->l3_long_enabled && s->regime==3u)candidates[2]=s->long_level;
         candidates[3]=((replay_ablation_mask & REPLAY_ABLATE_PLL)?0.0:s->pll_prediction);
         candidates[4]=replay_ar2_expert(s,c);
-        candidates[5]=(replay_ablation_mask & REPLAY_ABLATE_CYCLE)?0.0:replay_cycle_predict(s,c);
+        candidates[5]=(!c->l3_cycle_enabled || (replay_ablation_mask & REPLAY_ABLATE_CYCLE))?0.0:replay_cycle_predict(s,c);
         candidates[6]=incumbent;
         paired_samples=s->paired_d_n[active_regime];
         if(paired_samples>1u)
