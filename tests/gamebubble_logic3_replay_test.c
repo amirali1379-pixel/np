@@ -77,6 +77,7 @@ typedef struct {
     uint64_t shadow_packets, shadow_coverage, shadow_early_miss, shadow_late_miss;
     uint64_t fallback_packets, blend_published_packets;
     uint64_t gate_blocked_packets, first8_regime_packets;
+    uint8_t warm_start_pending;
     uint64_t production_idle_gaps, change_point_resets;
     uint32_t last_confidence;
     uint8_t regime;
@@ -812,11 +813,23 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
     model_delta=idle?WdnpGameBubbleBoundIdleReseedInterval(delta,
         c->min_interval,c->max_interval):delta;
     if(change_point) {
+        int seed_warm=(selector==3 && delta>=(uint64_t)c->idle_reset_ms*1000ULL && s->level>0.0);
+        int preserve_warm=(selector==3 && s->warm_start_pending &&
+                           delta<(uint64_t)c->idle_reset_ms*1000ULL);
+        if(seed_warm) {
+            model_delta=(uint64_t)clamp_interval(s->level,c);
+            s->warm_start_pending=1u;
+        }
         s->change_point_resets++;
         s->residual_previous=s->residual_covariance=s->residual_variance=0.0;
         s->residual_samples=0u;
-        s->level=(double)model_delta;s->trend=0.0;s->variance=0.0;s->samples=0u;
-        s->fast_level=(double)model_delta;s->fast_samples=0u;
+        if(!preserve_warm) {
+            s->level=(double)model_delta;
+            s->fast_level=(double)model_delta;
+            s->samples=seed_warm?1u:0u;
+            s->fast_samples=seed_warm?1u:0u;
+        }
+        s->trend=0.0;s->variance=0.0;
         s->robust_count=0u;s->robust_next=0u;
         s->long_level=0.0;s->long_samples=0u;
         s->ar2_prev1=s->ar2_prev2=s->ar2_xx11=s->ar2_xx22=s->ar2_xx12=0.0;
@@ -845,6 +858,8 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
     }
     WdnpGameBubbleHoltStep(&s->level,&s->trend,&s->variance,&s->samples,
         c->alpha,c->beta,c->variance_alpha,model_delta);
+    if(selector==3 && s->warm_start_pending &&
+       delta<(uint64_t)c->idle_reset_ms*1000ULL)s->warm_start_pending=0u;
     if(selector==3 && c->l3_long_enabled) {
         if(s->burst_count>=c->burst_min) {
             s->long_level=0.0;s->long_samples=0u;
