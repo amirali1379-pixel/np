@@ -330,6 +330,11 @@ static void load_config(const char *path, int outbound, CONFIG *c)
     c->long_alpha=(double)GET_GLOBAL("LongTimescaleAlphaPermille",25u)/1000.0; printf("%.3f [FILE]\n",c->long_alpha);
      c->ar2_alpha=(double)GET_GLOBAL("Ar2AlphaPermille",100u)/1000.0; printf("%.3f [FILE]\n",c->ar2_alpha);
     c->ar2_enabled=GET_GLOBAL("EnableAr2Prediction",0u); printf("%u [FILE]\n",c->ar2_enabled);
+    c->pll_enabled=GET_GLOBAL("EnablePhaseLockedPrediction",0u); printf("%u [FILE]\n",c->pll_enabled);
+    c->pll_frequency_alpha=GET_GLOBAL("PhasePllFrequencyAlphaPermille",50u); printf("%u [FILE]\n",c->pll_frequency_alpha);
+    c->pll_phase_alpha=GET_GLOBAL("PhasePllPhaseAlphaPermille",200u); printf("%u [FILE]\n",c->pll_phase_alpha);
+    c->pll_max_correction=GET_GLOBAL("PhasePllMaxCorrectionUs",2000u); printf("%u [FILE]\n",c->pll_max_correction);
+    c->pll_min_samples=GET_GLOBAL("PhasePllMinSamples",24u); printf("%u [FILE]\n",c->pll_min_samples);
     c->l3_robust_enabled=GET_GLOBAL("EnableRobustStatistics",0u); printf("%u [FILE]\n",c->l3_robust_enabled);
     c->l3_best_override=GET_GLOBAL("L3EnableBestExpertOverride",0u); printf("%u [FILE]\n",c->l3_best_override);
     c->deadline_cv_reference_permille=GET_GLOBAL("L3DeadlineCvReferencePermille",88u); printf("%u [FILE]\n",c->deadline_cv_reference_permille);
