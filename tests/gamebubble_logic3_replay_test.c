@@ -35,6 +35,7 @@ enum {
     REPLAY_ABLATE_FAST = 1u << 6
 };
 static uint32_t replay_ablation_mask;
+static int replay_ablation_enable_long_ar2;
 
 enum {
     NO_DL_CONFIDENCE_SAMPLES=0, NO_DL_PREDICTION_ERROR_MIN,
@@ -1754,6 +1755,7 @@ static int run_config(const char *config_path,const char *csv_path, int csv_is_s
         CONFIG cfg;
         const char *dir=j?"IN/RX":"OUT/TX";
         load_config(config_path,j==0u,&cfg); /* TX uses Outbound; RX uses Inbound. */
+        if(replay_ablation_enable_long_ar2) { cfg.l3_long_enabled=1u; cfg.ar2_enabled=1u; }
         if(ablation_mask & REPLAY_ABLATE_LONG) cfg.l3_long_enabled=0u;
         if(ablation_mask & REPLAY_ABLATE_AR2) cfg.ar2_enabled=0u;
         if(ablation_mask & REPLAY_ABLATE_BEST_OVERRIDE) cfg.l3_best_override=0u;
@@ -1941,10 +1943,13 @@ int main(int argc,char **argv)
             REPLAY_ABLATE_RESIDUAL,REPLAY_ABLATE_BEST_OVERRIDE};
         static const char *labels[]={"holt","fast","long","ar2","cycle","residual","best-override"};
         int rc=0; uint32_t k;
+        replay_ablation_enable_long_ar2=1;
+        printf("A4_ABLATION_EXPERIMENT: long and AR2 enabled in replay; each run disables one expert.\\n");
         for(k=0u;k<7u;k++) {
             printf("\\n===== A4 ABLATION: disable %s (OUT and IN) =====\\n",labels[k]);
             { int one=run_config(config,csv,csv_is_synthetic,masks[k]); if(one>rc)rc=one; }
         }
+        replay_ablation_enable_long_ar2=0;
         return rc;
     }
     return run_config(config,csv,csv_is_synthetic,ablation_mask)!=0 ? 1 : 0;
