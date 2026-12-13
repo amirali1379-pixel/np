@@ -417,7 +417,6 @@ static void replay_pll_clear(STATE *s)
  * tracking, bounded frequency correction, and prediction-error EWMA. */
 static double replay_pll_update(STATE *s,const CONFIG *c,uint64_t now_us,uint64_t delta_us)
 {
-    double min_us=(double)c->min_interval,max_us=(double)c->max_interval;
     double fa=(double)c->pll_frequency_alpha/1000.0;
     double pa=(double)c->pll_phase_alpha/1000.0;
     double phase_error,correction,next_expected,interval,error;
