@@ -61,6 +61,8 @@ typedef struct {
     uint64_t fallback_shadow_n, blend_shadow_n, first8_shadow_n;
     double fallback_first8_delta, fallback_nonfirst8_delta, blend_first8_delta, blend_nonfirst8_delta;
     uint64_t fallback_first8_n, fallback_nonfirst8_n, blend_first8_n, blend_nonfirst8_n;
+    double fallback_expert_abs[2][EXPERTS];
+    uint64_t fallback_expert_n[2][EXPERTS];
     double final_loss, incumbent_loss;
     uint32_t final_n, incumbent_n;
     double regime_final_loss[4], regime_incumbent_loss[4];
@@ -488,6 +490,15 @@ static void score_previous(STATE *s, double interval,
                 }
                 if(s->pending_first8) {
                     s->first8_shadow_delta+=published_minus_shadow;s->first8_shadow_n++;
+                }
+                if(s->pending_is_fallback) {
+                    uint32_t bucket=s->pending_first8?0u:1u, ei;
+                    for(ei=0u;ei<EXPERTS;ei++) {
+                        if(s->pending[ei]>0.0 && WdnpGameBubbleMathValid(s->pending[ei])) {
+                            s->fallback_expert_abs[bucket][ei]+=fabs(interval-s->pending[ei]);
+                            s->fallback_expert_n[bucket][ei]++;
+                        }
+                    }
                 }
             }
         }
@@ -1329,6 +1340,23 @@ static METRICS run_timestamps(const char *name,const uint64_t *timestamps,
 
 static int safety_failed;
 
+static void print_fallback_expert_attribution(const char *trace,const char *direction,const METRICS *m)
+{
+    static const char *names[EXPERTS]={"holt","fast","long","pll","ar2","cycle/markov","incumbent"};
+    uint32_t bucket,i;
+    for(bucket=0u;bucket<2u;bucket++) {
+        printf("FALLBACK_EXPERT trace=%s direction=%s bucket=%s",
+            trace,direction,bucket==0u?"first8":"after_first8");
+        for(i=0u;i<EXPERTS;i++) {
+            double mae=m->fallback_expert_n[bucket][i]?
+                m->fallback_expert_abs[bucket][i]/(double)m->fallback_expert_n[bucket][i]:0.0;
+            printf(" %s=%.2f(n=%llu)",names[i],mae,
+                (unsigned long long)m->fallback_expert_n[bucket][i]);
+        }
+        printf("\\n");
+    }
+}
+
 static void print_promotion_gate(const char *trace, const char *direction,
                                   const METRICS *m)
 {
@@ -1696,6 +1724,7 @@ static int run_config(const char *config_path,const char *csv_path, int csv_is_s
                     METRICS b=run_intervals(names[i],intervals,1024,3,&cfg);
                     print_pair(names[i],a,b);
                     print_promotion_gate(names[i],dir,&b);
+     print_fallback_expert_attribution(names[i],dir,&b);
                 }
             }
         }
