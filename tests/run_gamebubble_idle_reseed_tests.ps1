@@ -185,7 +185,7 @@ BOOL WinDivertPortInRanges(unsigned short port, const void *ranges, unsigned int
     if ([regex]::Matches($cs2CycleText, $cycleKeyPattern).Count -ne 1) {
         throw "Expected exactly one L3EnableCycleExpert key in $cs2Config"
     }
-    $cs2CycleText = [regex]::Replace($cs2CycleText, $cycleKeyPattern, '11$2')
+    $cs2CycleText = [regex]::Replace($cs2CycleText, $cycleKeyPattern, '${1}1$2')
     [System.IO.File]::WriteAllText($cs2CycleConfig, $cs2CycleText)
     & $replayExe --config $cs2CycleConfig
     if ($LASTEXITCODE -ne 0) {
