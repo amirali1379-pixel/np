@@ -11,6 +11,9 @@
 #define MAX_TRACE 100000u
 #define EXPERTS WDNP_GB_L3_EXPERT_COUNT
 
+/* Measurement-only deadline sweep; production and Logic 1 are untouched. */
+static uint32_t replay_deadline_k_permille;
+
 enum {
     NO_DL_CONFIDENCE_SAMPLES=0, NO_DL_PREDICTION_ERROR_MIN,
     NO_DL_CONFIDENCE_ERROR_SAMPLES, NO_DL_LOW_CONFIDENCE, NO_DL_DISAGREEMENT_GUARD,
@@ -1010,6 +1013,19 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
                      s->TxConfidencePct!=0u &&
                      s->TxConfidencePct>=min_confidence)?
             s->TxNextArrivalUs:0u;
+        /* Shift only the eligibility deadline, never the forecast used for
+         * MAE. sigma_hat is the existing online residual standard deviation
+         * for the active regime; k=0 is the frozen baseline. */
+        if(s->TxEligibleDeadlineUs!=0u && replay_deadline_k_permille!=0u &&
+           s->regime<4u && s->regime_residual_samples[s->regime]>=4u &&
+           isfinite(s->regime_residual_variance[s->regime]) &&
+           s->regime_residual_variance[s->regime]>0.0) {
+            double sigma_hat=sqrt(s->regime_residual_variance[s->regime]);
+            double shift=sigma_hat*(double)replay_deadline_k_permille/1000.0;
+            uint64_t shift_us=(shift>=(double)UINT64_MAX)?UINT64_MAX:(uint64_t)shift;
+            s->TxEligibleDeadlineUs=(s->TxEligibleDeadlineUs>shift_us)?
+                s->TxEligibleDeadlineUs-shift_us:1u;
+        }
         s->last_no_deadline_reason=NO_DL_OTHER;
         if(s->TxEligibleDeadlineUs==0u) {
             if(idle || change_point) s->last_no_deadline_reason=NO_DL_IDLE_RESET;
@@ -1674,6 +1690,7 @@ int main(int argc,char **argv)
     uint32_t expected_alpha=0u, expected_lead=0u;
     uint32_t min_alpha=0u, max_alpha=0u, range_lead=0u;
     int i, verify=0, verify_range=0, assert_quality=0, csv_is_synthetic=0;
+    int sweep_deadline_k=0;
     for(i=1;i<argc;i++) {
         if(strcmp(argv[i],"--csv")==0 && i+1<argc)csv=argv[++i];
         else if(strcmp(argv[i],"--config")==0 && i+1<argc)config=argv[++i];
@@ -1696,6 +1713,7 @@ int main(int argc,char **argv)
         }
         else if(strcmp(argv[i],"--assert-quality")==0) assert_quality=1;
         else if(strcmp(argv[i],"--synthetic-input")==0) csv_is_synthetic=1;
+        else if(strcmp(argv[i],"--sweep-deadline-k")==0) sweep_deadline_k=1;
         else {
             fprintf(stderr,"Usage: %s --config <absolute-ini-path> [--csv trace.csv] [--synthetic-input] [--assert-quality] [--assert-outbound-range min max lead] [--assert-inbound-range min max lead]\n",argv[0]);
             return 2;
@@ -1715,6 +1733,19 @@ int main(int argc,char **argv)
     }
     if(assert_quality)
         return run_quality_assertions(config);
+    if(sweep_deadline_k) {
+        static const uint32_t k_values[]={0u,250u,500u,750u,1000u};
+        int sweep_failed=0;
+        for(i=0;i<(int)(sizeof(k_values)/sizeof(k_values[0]));i++) {
+            int rc;
+            replay_deadline_k_permille=k_values[i];
+            printf("\\nQUANTILE-DEADLINE SWEEP k=%u/1000\\n",replay_deadline_k_permille);
+            rc=run_config(config,csv,csv_is_synthetic);
+            if(rc!=0)sweep_failed=1;
+        }
+        replay_deadline_k_permille=0u;
+        return sweep_failed?1:0;
+    }
     if(verify_range) {
         CONFIG cfg;
         uint32_t actual_alpha;
