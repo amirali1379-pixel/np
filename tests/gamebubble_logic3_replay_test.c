@@ -104,6 +104,7 @@ typedef struct {
     uint32_t regime_residual_samples[4];
     uint64_t gate_checks[4], gate_pass[4], gate_was_incumbent[4], gate_was_blend[4];
     uint64_t gate_reject[4][9];
+    uint64_t gate_bucket_checks[2], gate_bucket_reject[2][9];
     double ar2_prev1, ar2_prev2, ar2_xx11, ar2_xx22, ar2_xx12;
     double ar2_xy1, ar2_xy2, ar2_prediction, ar2_error;
     uint32_t ar2_samples, ar2_error_samples;
@@ -711,7 +712,7 @@ static double replay_cycle_predict(const STATE *s,const CONFIG *c)
  * Each rejection counter is independent (not first-failure-only), and this
  * function never changes the prediction or any gate input. */
 static void replay_count_promotion_gate(STATE *s, const CONFIG *c,
-                                        uint32_t r, int was_incumbent)
+                                        uint32_t r, int was_incumbent, int first8_now)
 {
     int invalid, fail[9], any=0;
     double paired_stderr=0.0;
@@ -739,8 +740,16 @@ static void replay_count_promotion_gate(STATE *s, const CONFIG *c,
     s->gate_checks[r]++;
     if(was_incumbent)s->gate_was_incumbent[r]++;
     else s->gate_was_blend[r]++;
-    for(int i=0;i<9;i++) {
-        if(fail[i]) { s->gate_reject[r][i]++; any=1; }
+    {
+        uint32_t bucket=first8_now?0u:1u;
+        s->gate_bucket_checks[bucket]++;
+        for(int i=0;i<9;i++) {
+            if(fail[i]) {
+                s->gate_reject[r][i]++;
+                s->gate_bucket_reject[bucket][i]++;
+                any=1;
+            }
+        }
     }
     if(!any)s->gate_pass[r]++;
     else s->gate_blocked_packets++;
@@ -908,7 +917,7 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
         int was_using_incumbent=s->regime_using_incumbent[active_regime];
         gate_blocked_before=s->gate_blocked_packets;
         s->using_incumbent=was_using_incumbent;
-        replay_count_promotion_gate(s,c,active_regime,was_using_incumbent);
+        replay_count_promotion_gate(s,c,active_regime,was_using_incumbent,first8_now);
         candidates[0]=holt;candidates[1]=fast;
         for(i=2;i<6;i++)candidates[i]=0.0;
         if(c->l3_long_enabled && s->regime==3u)candidates[2]=s->long_level;
@@ -1159,6 +1168,8 @@ static METRICS run_intervals(const char *name, const uint64_t *intervals,
     memcpy(m.gate_was_incumbent,s.gate_was_incumbent,sizeof(m.gate_was_incumbent));
     memcpy(m.gate_was_blend,s.gate_was_blend,sizeof(m.gate_was_blend));
     memcpy(m.gate_reject,s.gate_reject,sizeof(m.gate_reject));
+    memcpy(m.gate_bucket_checks,s.gate_bucket_checks,sizeof(m.gate_bucket_checks));
+    memcpy(m.gate_bucket_reject,s.gate_bucket_reject,sizeof(m.gate_bucket_reject));
     for(i=0u;i<4u;i++){
         uint32_t e;
         m.cycle_obs[i]=s.cycle[i].observations;m.cycle_pos[i]=s.cycle[i].positive_samples;m.cycle_neg[i]=s.cycle[i].negative_samples;
@@ -1380,6 +1391,15 @@ static void print_promotion_gate(const char *trace, const char *direction,
             (unsigned long long)m->gate_was_blend[r]);
         for(i=0u;i<9u;i++)
             printf(" %s=%llu",names[i],(unsigned long long)m->gate_reject[r][i]);
+        printf("\\n");
+    }
+    for(i=0u;i<2u;i++) {
+        uint32_t j;
+        printf("GATE_BUCKET %-18s %-5s bucket=%s checks=%llu",
+            trace,direction,i==0u?"first8":"after_first8",
+            (unsigned long long)m->gate_bucket_checks[i]);
+        for(j=0u;j<9u;j++)
+            printf(" %s=%llu",names[j],(unsigned long long)m->gate_bucket_reject[i][j]);
         printf("\\n");
     }
 }
