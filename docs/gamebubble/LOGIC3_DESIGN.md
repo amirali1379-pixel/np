@@ -8,6 +8,18 @@ Logic 3 retains the pre-existing Holt/Fast incumbent as a separate fallback. The
 
 The replay now mirrors production `npgb_phase_pll_update()` with absolute arrival timestamps, frequency/phase correction, bounded correction, reset behavior, and error EWMA. The ablation experiment explicitly enables PLL, Long and AR(2) before measuring their individual removal; this is isolated replay instrumentation and does not change production defaults. Production passes `npgb_l3_cycle_predict()` through the parameter named `markov`; it is one Cycle candidate, not a second Markov expert. The replay labels it `Cycle` only. No independent Markov predictor exists in this production path, so there is no distinct Markov candidate to ablate.
 
+## Logic 3 Cycle expert switch
+
+The existing modular-cadence Cycle predictor now has an independent Logic-3-only configuration gate:
+
+- `L3EnableCycleExpert = 0` — default OFF; Cycle state continues to be learned by Logic 3, but its forecast is excluded from the L3 candidate set.
+- `L3EnableCycleExpert = 1` — include the trained Cycle forecast as the existing L3 expert candidate.
+- This is a global GameBubble setting for both TX/OUT and RX/IN. It does not turn on a separate Markov model.
+- The gate is applied only inside `npgb_l3_predict()`; Logic 0/1/2 selection, prediction, state, and forwarding paths are not changed.
+- The replay reads the same INI key and masks Cycle identically. Its direction banner prints `L3Cycle=ON/OFF`.
+
+For real-game testing, change only this key in the active `[GameBubble]` section, restart/reload the application so the INI is read again, and compare OFF versus ON using the same game/session conditions. The checked-in profiles intentionally remain OFF until CS2/Albion traces establish a gain.
+
 ## Regimes and gating
 
 The online classifier produces four regime IDs (0–3); regime 2 is the transition regime. The promotion gate requires valid finite loss and miss-rate evidence, minimum blend/incumbent/safety/paired samples (32 normally, 8 in regime 2), paired mean improvement greater than z times paired standard error, and no early/late risk increase beyond the regime tolerance. Promotion additionally requires blend loss at or below 0.90 of incumbent loss. If rejected, the incumbent remains selected. Residual autocorrelation correction is applied outside regime 2; production's outer caller clamp limits the actual forecast adjustment to 0.5% of base.
