@@ -70,6 +70,7 @@ typedef struct {
     uint64_t regime_shadow_better[4], regime_shadow_worse[4];
     uint64_t override_correct, override_wrong, latch_promotions, latch_demotions;
     uint64_t last_arrival, TxNextArrivalUs, TxEligibleDeadlineUs;
+    double pending_quantile_shift;
     uint32_t TxConfidencePct;
     uint32_t last_no_deadline_reason;
     double last_forecast_interval, incumbent_mae_sum, shadow_mae_sum;
@@ -149,6 +150,9 @@ typedef struct {
     double regime_expert_mae[4][EXPERTS];
     uint32_t regime_expert_samples[4][EXPERTS];
 } METRICS;
+
+ /* Measurement-only A3 sweep: changes deadline scoring only, not forecasts or production. */
+ static double replay_quantile_k = 0.0;
 
 static int iequals(const char *a,const char *b)
 {
@@ -740,6 +744,13 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
     double candidates[EXPERTS],next[EXPERTS];
     uint32_t i,confidence,confidence_before_guard,paired_samples;
     uint64_t old_deadline=s->TxEligibleDeadlineUs;
+    uint64_t metric_deadline=old_deadline;
+    double old_quantile_shift=s->pending_quantile_shift;
+    if(selector==3 && metric_deadline>0u && old_quantile_shift>0.0 &&
+       isfinite(old_quantile_shift)) {
+        uint64_t shift=(uint64_t)(old_quantile_shift+0.5);
+        metric_deadline=metric_deadline>shift?metric_deadline-shift:1u;
+    }
     if(s->last_arrival==0u) {
         s->last_arrival=arrival;
         return 0.0;
@@ -759,9 +770,9 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
                 m->no_deadline_reason[s->last_no_deadline_reason]++;
         }
         else {
-            uint64_t lower=old_deadline>(uint64_t)c->spin_lead?
-                           old_deadline-(uint64_t)c->spin_lead:0u;
-            uint64_t upper=old_deadline+(uint64_t)c->miss_timeout;
+            uint64_t lower=metric_deadline>(uint64_t)c->spin_lead?
+                           metric_deadline-(uint64_t)c->spin_lead:0u;
+            uint64_t upper=metric_deadline+(uint64_t)c->miss_timeout;
             if(arrival>=lower && arrival<=upper)m->coverage++;
             else if(arrival<lower)m->early_miss++;
             else m->late_miss++;
@@ -1010,6 +1021,9 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
                      s->TxConfidencePct!=0u &&
                      s->TxConfidencePct>=min_confidence)?
             s->TxNextArrivalUs:0u;
+        s->pending_quantile_shift=(selector==3 && replay_quantile_k>0.0 &&
+            s->TxEligibleDeadlineUs!=0u && s->variance>0.0 &&
+            isfinite(s->variance))?replay_quantile_k*sqrt(s->variance):0.0;
         s->last_no_deadline_reason=NO_DL_OTHER;
         if(s->TxEligibleDeadlineUs==0u) {
             if(idle || change_point) s->last_no_deadline_reason=NO_DL_IDLE_RESET;
@@ -1284,6 +1298,43 @@ static METRICS run_timestamps(const char *name,const uint64_t *timestamps,
         m.late_miss=100.0*m.late_miss/(double)m.packets;
     }
     return m;
+}
+
+static int run_quantile_sweep(const char *config_path)
+{
+    static const double k_values[5]={0.0,0.10,0.20,0.30,0.40};
+    uint64_t intervals[1024];
+    CONFIG cfg;
+    uint32_t i,j;
+    int direction;
+    for(i=0u;i<1024u;i++)
+        intervals[i]=synthetic_interval("random-jitter",i);
+    for(direction=0;direction<2;direction++) {
+        const char *name=direction==0?"OUT":"IN";
+        METRICS l1,baseline;
+        load_config(config_path,direction==0,&cfg);
+        replay_quantile_k=0.0;
+        l1=run_intervals("random-jitter",intervals,1024u,1,&cfg);
+        baseline=run_intervals("random-jitter",intervals,1024u,3,&cfg);
+        for(j=0u;j<5u;j++) {
+            METRICS l3;
+            replay_quantile_k=k_values[j];
+            l3=run_intervals("random-jitter",intervals,1024u,3,&cfg);
+            printf("A3_QUANTILE dir=%s k=%.2f "
+                   "L1_MAE=%.2f L3_MAE=%.2f L3_MAE_delta=%.2f "
+                   "L1_cov=%.2f L3_cov=%.2f "
+                   "L1_no_deadline=%.2f L3_no_deadline=%.2f "
+                   "L1_early=%.2f L3_early=%.2f "
+                   "L1_late=%.2f L3_late=%.2f "
+                   "SpinPollLeadUs=%u PreemptMissTimeoutUs=%u\n",
+                   name,k_values[j],l1.mae,l3.mae,l3.mae-baseline.mae,
+                   l1.coverage,l3.coverage,l1.no_deadline,l3.no_deadline,
+                   l1.early_miss,l3.early_miss,l1.late_miss,l3.late_miss,
+                   cfg.spin_lead,cfg.miss_timeout);
+        }
+    }
+    replay_quantile_k=0.0;
+    return 0;
 }
 
 static int safety_failed;
@@ -1673,7 +1724,7 @@ int main(int argc,char **argv)
     const char *config=NULL,*csv=NULL;
     uint32_t expected_alpha=0u, expected_lead=0u;
     uint32_t min_alpha=0u, max_alpha=0u, range_lead=0u;
-    int i, verify=0, verify_range=0, assert_quality=0, csv_is_synthetic=0;
+    int i, verify=0, verify_range=0, assert_quality=0, csv_is_synthetic=0, quantile_sweep=0;
     for(i=1;i<argc;i++) {
         if(strcmp(argv[i],"--csv")==0 && i+1<argc)csv=argv[++i];
         else if(strcmp(argv[i],"--config")==0 && i+1<argc)config=argv[++i];
@@ -1695,6 +1746,7 @@ int main(int argc,char **argv)
             verify_range=2;
         }
         else if(strcmp(argv[i],"--assert-quality")==0) assert_quality=1;
+        else if(strcmp(argv[i],"--quantile-sweep")==0) quantile_sweep=1;
         else if(strcmp(argv[i],"--synthetic-input")==0) csv_is_synthetic=1;
         else {
             fprintf(stderr,"Usage: %s --config <absolute-ini-path> [--csv trace.csv] [--synthetic-input] [--assert-quality] [--assert-outbound-range min max lead] [--assert-inbound-range min max lead]\n",argv[0]);
@@ -1713,6 +1765,8 @@ int main(int argc,char **argv)
             return 4;
         }
     }
+    if(quantile_sweep)
+        return run_quantile_sweep(config);
     if(assert_quality)
         return run_quality_assertions(config);
     if(verify_range) {
