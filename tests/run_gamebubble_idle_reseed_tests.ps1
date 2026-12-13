@@ -176,25 +176,32 @@ BOOL WinDivertPortInRanges(unsigned short port, const void *ranges, unsigned int
     if ($LASTEXITCODE -ne 0) {
         throw "Cycle-enabled synthetic Logic 3 quality assertions failed with exit code $LASTEXITCODE"
     }
-    & $replayExe --config $defaultConfig
+    & $replayExe --config $cycleQualityConfig
     if ($LASTEXITCODE -ne 0) {
-        throw "GameBubble Logic 3 np_config.ini replay failed with exit code $LASTEXITCODE"
+        throw "GameBubble Logic 3 Cycle-enabled np_config.ini replay failed with exit code $LASTEXITCODE"
     }
-    & $replayExe --config $cs2Config
+    $cs2CycleConfig = Join-Path $buildDir "np_config_cs2_cycle_enabled.ini"
+    $cs2CycleText = [System.IO.File]::ReadAllText($cs2Config)
+    if ([regex]::Matches($cs2CycleText, $cycleKeyPattern).Count -ne 1) {
+        throw "Expected exactly one L3EnableCycleExpert key in $cs2Config"
+    }
+    $cs2CycleText = [regex]::Replace($cs2CycleText, $cycleKeyPattern, '11$2')
+    [System.IO.File]::WriteAllText($cs2CycleConfig, $cs2CycleText)
+    & $replayExe --config $cs2CycleConfig
     if ($LASTEXITCODE -ne 0) {
-        throw "GameBubble Logic 3 CS2 profile replay failed with exit code $LASTEXITCODE"
+        throw "GameBubble Logic 3 Cycle-enabled CS2 profile replay failed with exit code $LASTEXITCODE"
     }
 
     $csvFixture = Join-Path $PSScriptRoot "gamebubble_trace_sample.csv"
     Write-Warning "gamebubble_trace_sample.csv is a bundled synthetic periodic trace; it is not a real IN/OUT capture."
-    & $replayExe --csv $csvFixture --config $defaultConfig --synthetic-input
+    & $replayExe --csv $csvFixture --config $cycleQualityConfig --synthetic-input
     if ($LASTEXITCODE -ne 0) {
         throw "GameBubble Logic 3 CSV replay tests failed with exit code $LASTEXITCODE"
     }
 
     $traceLogFixture = Join-Path $PSScriptRoot "gamebubble_trace_sample.log"
     Write-Warning "gamebubble_trace_sample.log is a bundled synthetic GB_TRACE fixture; it is not a real IN/OUT capture."
-    & $replayExe --csv $traceLogFixture --config $defaultConfig --synthetic-input
+    & $replayExe --csv $traceLogFixture --config $cycleQualityConfig --synthetic-input
     if ($LASTEXITCODE -ne 0) {
         throw "GameBubble Logic 3 GB_TRACE replay tests failed with exit code $LASTEXITCODE"
     }
