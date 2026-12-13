@@ -166,11 +166,11 @@ BOOL WinDivertPortInRanges(unsigned short port, const void *ranges, unsigned int
     # all-experts quality guard against a disposable Cycle-enabled copy.
     $cycleQualityConfig = Join-Path $buildDir "np_config_cycle_quality.ini"
     $cycleQualityText = [System.IO.File]::ReadAllText($defaultConfig)
-    $cycleKeyPattern = "(?m)^(\\s*L3EnableCycleExpert\\s*=\\s*)[01](\\s*(?:[;#].*)?)$"
+    $cycleKeyPattern = "(?m)^(\s*L3EnableCycleExpert\s*=\s*)[01](\s*(?:[;#].*)?)$"
     if ([regex]::Matches($cycleQualityText, $cycleKeyPattern).Count -ne 1) {
         throw "Expected exactly one L3EnableCycleExpert key in $defaultConfig"
     }
-    $cycleQualityText = [regex]::Replace($cycleQualityText, $cycleKeyPattern, '11$2')
+    $cycleQualityText = [regex]::Replace($cycleQualityText, $cycleKeyPattern, '${1}1$2')
     [System.IO.File]::WriteAllText($cycleQualityConfig, $cycleQualityText)
     & $replayExe --config $cycleQualityConfig --assert-quality
     if ($LASTEXITCODE -ne 0) {
