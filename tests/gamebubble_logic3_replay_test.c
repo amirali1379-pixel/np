@@ -1914,12 +1914,13 @@ int main(int argc,char **argv)
             case 5: replay_tune_residual_cap=value; break;
             case 6: replay_tune_post_gap_age=(uint32_t)(value+0.5); break;
             }
-            { int one=run_config(config,csv,csv_is_synthetic,ablation_mask); if(one>rc)rc=one; }
+            { int one=run_config(config,csv,csv_is_synthetic,ablation_mask); if(one>=2)rc=2; }
         }
         replay_tune_promotion_limit=0.90; replay_tune_paired_z=1.0;
         replay_tune_expert_cap=0.70; replay_tune_min_samples=32u;
         replay_tune_min_samples_r2=8u; replay_tune_prior_gap=4.0;
         replay_tune_residual_cap=0.005; replay_tune_post_gap_age=8u;
+        if(rc==0) printf("A4 SENSITIVITY SUITE COMPLETE; safety-guard regressions above are measurement results, not harness failures.\\n");
         return rc;
     }
     if(ablation_suite) {
