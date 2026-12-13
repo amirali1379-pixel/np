@@ -77,6 +77,7 @@ typedef struct {
     uint64_t shadow_packets, shadow_coverage, shadow_early_miss, shadow_late_miss;
     uint64_t fallback_packets, blend_published_packets;
     uint64_t gate_blocked_packets, first8_regime_packets;
+    uint64_t production_idle_gaps, change_point_resets;
     uint32_t last_confidence;
     uint8_t regime;
     uint32_t regime_streak, burst_count, shift_up, shift_down;
@@ -110,6 +111,9 @@ typedef struct {
     double shadow_mae, shadow_coverage, shadow_early_miss, shadow_late_miss;
     uint64_t packets, fallback_count, blend_published_count;
     uint64_t gate_blocked_count, first8_regime_count;
+    uint64_t production_idle_gaps, change_point_resets;
+    double post_idle_mae;
+    uint32_t post_idle_samples;
     double fallback_abs_error, blend_abs_error, gate_blocked_abs_error, first8_abs_error;
     uint64_t fallback_error_n, blend_error_n, gate_blocked_error_n, first8_error_n;
     double fallback_shadow_delta, blend_shadow_delta, first8_shadow_delta;
@@ -741,6 +745,7 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
     delta=arrival-s->last_arrival;
     idle=WdnpGameBubbleIsIdleGap(delta,arrival,s->TxEligibleDeadlineUs,
                                   (uint64_t)c->idle_reset_ms*1000ULL);
+    if(idle)s->production_idle_gaps++;
     if(m) {
         m->packets++;
         if(old_deadline==0u) {
@@ -807,6 +812,7 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
     model_delta=idle?WdnpGameBubbleBoundIdleReseedInterval(delta,
         c->min_interval,c->max_interval):delta;
     if(change_point) {
+        s->change_point_resets++;
         s->residual_previous=s->residual_covariance=s->residual_variance=0.0;
         s->residual_samples=0u;
         s->level=(double)model_delta;s->trend=0.0;s->variance=0.0;s->samples=0u;
@@ -1016,8 +1022,8 @@ static METRICS run_intervals(const char *name, const uint64_t *intervals,
     STATE s;
     METRICS m;
     uint64_t now=1000000u;
-    double mae_sum=0.0, idle_mae_sum=0.0, non_idle_mae_sum=0.0;
-    uint32_t mae_n=0u, idle_mae_n=0u, non_idle_mae_n=0u,i;
+    double mae_sum=0.0, idle_mae_sum=0.0, non_idle_mae_sum=0.0, post_idle_mae_sum=0.0;
+    uint32_t mae_n=0u, idle_mae_n=0u, non_idle_mae_n=0u, post_idle_n=0u, post_idle_remaining=0u,i;
     memset(&s,0,sizeof(s));memset(&m,0,sizeof(m));s.previous_regime=0xFFu;m.name=name;
     s.using_incumbent=(selector==3)?1:0;for(i=0u;i<4u;i++)s.regime_using_incumbent[i]=(selector==3)?1:0;
     for(i=0;i<n;i++) {
@@ -1034,12 +1040,18 @@ static METRICS run_intervals(const char *name, const uint64_t *intervals,
             mae_sum+=ae; mae_n++;
             if(idle_gap) { idle_mae_sum+=ae; idle_mae_n++; }
             else { non_idle_mae_sum+=ae; non_idle_mae_n++; }
+            if(post_idle_remaining>0u) { post_idle_mae_sum+=ae;post_idle_n++;post_idle_remaining--; }
         }
+        if(intervals[i]>=(uint64_t)c->idle_reset_ms*1000ULL)post_idle_remaining=8u;
     }
     m.mae=mae_n?mae_sum/(double)mae_n:0.0;
     m.idle_gap_mae=idle_mae_n?idle_mae_sum/(double)idle_mae_n:0.0;
     m.non_idle_mae=non_idle_mae_n?non_idle_mae_sum/(double)non_idle_mae_n:0.0;
     m.idle_gap_samples=idle_mae_n; m.non_idle_samples=non_idle_mae_n;
+    m.post_idle_mae=post_idle_n?post_idle_mae_sum/(double)post_idle_n:0.0;
+    m.post_idle_samples=post_idle_n;
+    m.production_idle_gaps=s.production_idle_gaps;
+    m.change_point_resets=s.change_point_resets;
     for(i=0u;i<4u;i++) {
         m.paired_d_n[i]=s.paired_d_n[i];
         m.paired_d_mean[i]=s.paired_d_mean[i];
@@ -1051,6 +1063,7 @@ static METRICS run_intervals(const char *name, const uint64_t *intervals,
     m.blend_published_count=s.blend_published_packets;
     m.gate_blocked_count=s.gate_blocked_packets;
     m.first8_regime_count=s.first8_regime_packets;
+    m.production_idle_gaps=s.production_idle_gaps;m.change_point_resets=s.change_point_resets;
     m.cap_dilution_sum=s.cap_dilution_sum;
     m.cap_dilution_n=s.cap_dilution_n;m.cap_changed_n=s.cap_changed_n;
     m.fallback_abs_error=s.fallback_abs_error;m.fallback_error_n=s.fallback_error_n;
@@ -1226,6 +1239,7 @@ static METRICS run_timestamps(const char *name,const uint64_t *timestamps,
     m.blend_published_count=s.blend_published_packets;
     m.gate_blocked_count=s.gate_blocked_packets;
     m.first8_regime_count=s.first8_regime_packets;
+    m.production_idle_gaps=s.production_idle_gaps;m.change_point_resets=s.change_point_resets;
     m.cap_dilution_sum=s.cap_dilution_sum;
     m.cap_dilution_n=s.cap_dilution_n;m.cap_changed_n=s.cap_changed_n;
     m.idle_gap_mae_contribution=mae_n?idle_mae_sum/(double)mae_n:0.0;
@@ -1295,6 +1309,9 @@ static void print_pair(const char *trace,METRICS a,METRICS b)
     printf("  MAE contribution L1 idle=%.2f + non_idle=%.2f = %.2f; L3 idle=%.2f + non_idle=%.2f = %.2f\n",
         a.idle_gap_mae_contribution,a.non_idle_mae_contribution,a.mae,
         b.idle_gap_mae_contribution,b.non_idle_mae_contribution,b.mae);
+    printf("  POST_IDLE_FIRST8 L1=%.2f(n=%u) L3=%.2f(n=%u) L3_production_idle_gaps=%llu change_point_resets=%llu\n",
+        a.post_idle_mae,a.post_idle_samples,b.post_idle_mae,b.post_idle_samples,
+        (unsigned long long)b.production_idle_gaps,(unsigned long long)b.change_point_resets);
     printf("  L3 decision packets incumbent_fallback=%llu own_blend=%llu gate_blocked=%llu first8_after_regime_switch=%llu\n",
         (unsigned long long)b.fallback_count,(unsigned long long)b.blend_published_count,
         (unsigned long long)b.gate_blocked_count,(unsigned long long)b.first8_regime_count);
