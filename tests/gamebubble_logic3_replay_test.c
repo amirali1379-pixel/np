@@ -100,7 +100,7 @@ typedef struct {
     double shadow_mae, shadow_coverage, shadow_early_miss, shadow_late_miss;
     uint64_t packets, fallback_count, blend_published_count;
     uint64_t gate_blocked_count, first8_regime_count;
-    double idle_gap_error_sum, non_idle_error_sum;
+    double idle_gap_mae_contribution, non_idle_mae_contribution;
     uint64_t no_deadline_reason[NO_DL_REASON_COUNT];
     double final_loss, incumbent_loss, incumbent_mae;
     uint32_t final_samples, incumbent_samples;
@@ -976,8 +976,8 @@ static METRICS run_intervals(const char *name, const uint64_t *intervals,
     m.blend_published_count=s.blend_published_packets;
     m.gate_blocked_count=s.gate_blocked_packets;
     m.first8_regime_count=s.first8_regime_packets;
-    m.idle_gap_error_sum=mae_n?idle_mae_sum/(double)mae_n:0.0;
-    m.non_idle_error_sum=mae_n?non_idle_mae_sum/(double)mae_n:0.0;
+    m.idle_gap_mae_contribution=mae_n?idle_mae_sum/(double)mae_n:0.0;
+    m.non_idle_mae_contribution=mae_n?non_idle_mae_sum/(double)mae_n:0.0;
     m.final_loss=s.final_loss;m.incumbent_loss=s.incumbent_loss;
     m.final_samples=s.final_n;m.incumbent_samples=s.incumbent_n;
     m.better_streak=s.better_streak;m.worse_streak=s.worse_streak;
@@ -1138,8 +1138,8 @@ static METRICS run_timestamps(const char *name,const uint64_t *timestamps,
     m.blend_published_count=s.blend_published_packets;
     m.gate_blocked_count=s.gate_blocked_packets;
     m.first8_regime_count=s.first8_regime_packets;
-    m.idle_gap_error_sum=mae_n?idle_mae_sum/(double)mae_n:0.0;
-    m.non_idle_error_sum=mae_n?non_idle_mae_sum/(double)mae_n:0.0;
+    m.idle_gap_mae_contribution=mae_n?idle_mae_sum/(double)mae_n:0.0;
+    m.non_idle_mae_contribution=mae_n?non_idle_mae_sum/(double)mae_n:0.0;
     m.better_streak=s.better_streak;m.worse_streak=s.worse_streak;
     m.max_better_streak=s.max_better_streak;m.max_worse_streak=s.max_worse_streak;
     m.shadow_better_packets=s.shadow_better_packets;m.shadow_worse_packets=s.shadow_worse_packets;
@@ -1203,8 +1203,8 @@ static void print_pair(const char *trace,METRICS a,METRICS b)
         a.idle_gap_mae,a.idle_gap_samples,b.idle_gap_mae,b.idle_gap_samples,
         a.non_idle_mae,a.non_idle_samples,b.non_idle_mae,b.non_idle_samples);
     printf("  MAE contribution L1 idle=%.2f + non_idle=%.2f = %.2f; L3 idle=%.2f + non_idle=%.2f = %.2f\n",
-        a.idle_gap_error_sum,a.non_idle_error_sum,a.mae,
-        b.idle_gap_error_sum,b.non_idle_error_sum,b.mae);
+        a.idle_gap_mae_contribution,a.non_idle_mae_contribution,a.mae,
+        b.idle_gap_mae_contribution,b.non_idle_mae_contribution,b.mae);
     printf("  L3 decision packets incumbent_fallback=%llu own_blend=%llu gate_blocked=%llu first8_after_regime_switch=%llu\n",
         (unsigned long long)b.fallback_count,(unsigned long long)b.blend_published_count,
         (unsigned long long)b.gate_blocked_count,(unsigned long long)b.first8_regime_count);
