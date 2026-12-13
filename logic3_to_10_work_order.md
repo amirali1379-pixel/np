@@ -13,7 +13,7 @@ Files in scope: `np-c/windivert_np_gamebubble.c`, `include/np/windivert_np_gameb
 | Item | Status | Evidence / blocker |
 |---|---|---|
 | A0 — replay measurement repair | **DONE** | Commit `9660709b4309ffdf8509ab77467d0170b0ddd06a`; GCC and MSVC checks PASS. Idle-gap split now uses the report-only threshold `interval_us >= idle_reset_ms * 1000`; production idle detection is unchanged. |
-| A1 — burst-entry-exit attribution and improvement | **NOT DONE** | A0 reports 69 fallback, 954 own-blend, 69 gate-blocked, and 176 first-eight-after-switch packets. Per-category summed absolute-error attribution and the <=282.56 result have not been established. |
+| A1 — burst-entry-exit attribution and improvement | **IN PROGRESS** | Decision-path attribution is now measured on the exact integer deadline used by MAE. OUT and IN: fallback/gate-blocked 69 packets, absolute-error sum 39,121 µs (MAE 566.97); own-blend 953 packets, sum 255,094 µs (MAE 267.67); first-eight 176 packets, sum 27,140 µs (MAE 154.20). Categories overlap: gate-blocked is the fallback subset; first-eight overlaps both. L3 MAE remains 287.88, 5.32 µs above target. Expert-cap dilution is not yet isolated. |
 | A2 — idle-to-burst target or floor proof | **IN PROGRESS** | A0 split: L1 idle 484376.25 (n=8), non-idle 2020.36 (n=1014); L3 idle 484376.25 (n=8), non-idle 388.69 (n=1014). A formal generator/floor calculation and the best reachable total remain to be documented. |
 | A3 — random-jitter quantile deadline | **NOT DONE** | No quantile-deadline implementation, validated config key, or five-k trade-off curve yet. |
 | A4 — expert ablation, constant sensitivity, design document | **NOT DONE** | No complete ablation/sensitivity matrix or `docs/gamebubble/LOGIC3_DESIGN.md` yet. |
@@ -99,7 +99,7 @@ Exit criterion: the split sums back to total MAE (idle-gap share + non-idle shar
 
 ### A1. burst-entry-exit: close 287.88 to <= 282.56
 
-Facts: shadow MAE is 276.94 but applied L3 is 287.88. Gate regime 0 passes 914/975 checks. `override_correct/wrong = 475/465`.
+Facts (synthetic replay, OUT and IN): shadow MAE is 277.01 but applied L3 is 287.88 (gap 10.87); target is 282.56 (remaining 5.32). Gate regime 0 passes 914/975 checks. `override_correct/wrong = 475/465`. Measured published-error attribution: fallback/gate-blocked 69 packets, sum 39,121 µs; own-blend 953 packets, sum 255,094 µs; first-eight-after-switch 176 packets, sum 27,140 µs. First-eight overlaps the other categories; do not add its sum to the fallback/own-blend sums. The current helper source caps an expert at 70%, despite the older A1 line below saying 95%; resolve this inconsistency through A5 before any cap experiment.
 
 1. Report where the 10.94 gap (287.88 - 276.94) comes from: gate-blocked packets, the first packets after each regime switch, or blend dilution by the expert weight cap. Show counts and summed absolute error per category.
 2. Remove the largest category of the three. Try in this order, one at a time:
