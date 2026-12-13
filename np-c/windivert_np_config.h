@@ -759,6 +759,7 @@ typedef struct {
     /* ★ NEW — Predictive timer management */
     BOOL   EnablePredictiveTimer;   /* default 1 */
     BOOL   EnableQuantileDeadline;  /* default 0; Logic 3 deadline-only offset */
+    BOOL   EnableL3ResidualCorrection; /* default 0; opt-in post-blend correction */
     BOOL   EnablePredictiveTimerWasSet; /* internal INI presence sentinel */
 
     /* Independent direction gates and adaptive-window controls.
