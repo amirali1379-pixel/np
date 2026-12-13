@@ -1454,7 +1454,7 @@ static int assert_frozen_l1_and_l3_safety(const char *config_path)
 
     for (direction = 0u; direction < 2u; ++direction) {
         CONFIG cfg;
-        METRICS l1_random, l3_random;
+        METRICS l1_random={0}, l3_random={0};
         load_config(config_path, direction == 0u, &cfg);
         for (scenario = 0u; scenario < 5u; ++scenario) {
             METRICS l1, l3;
