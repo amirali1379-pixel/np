@@ -17,7 +17,7 @@ Files in scope: `np-c/windivert_np_gamebubble.c`, `include/np/windivert_np_gameb
 | A2 — idle-to-burst target or floor proof | **DONE** | Merged PR #12, production commit `087919f9cfb221f81799f19c76f6fb8e37a80690`; replay-parity correction `fa03d73477f2660d6d2b7f867a316b2e139c035b`. OUT and IN: L3 MAE 3964.02 (target <=4057.30); L1 5796.14 unchanged. Idle/non-idle L3 MAE 484376.25 (n=8) / 173.79 (n=1014); post-idle first-eight MAE 1172.89 (n=64). All five-scenario OUT/IN non-regression guards PASS; GCC/MSVC PASS. Synthetic replay only. |
 | A3 — random-jitter quantile deadline | **DONE (synthetic replay)** | Adaptive residual-CV deadline shift implemented behind `L3DeadlineSigmaKPermille` / `L3DeadlineCvReferencePermille`; five-point trade-off curve and OUT/IN targets pass at max k=180. CI run `49096230043` passed GCC + MSVC. No real capture claim. |
 | A4 — expert ablation, constant sensitivity, design document | **DONE for active production experts/constants** | PLL replay mirror added; ablation now covers Holt, Fast, Long, PLL, AR2, Cycle, Residual and Best-expert override. `markov` is a legacy argument name carrying Cycle output, not a separate production expert. Sensitivity suite covers all listed tunables; 0.90 promotion threshold is sensitive and retained. CI run `49103531246` GCC + MSVC PASS. Real capture validation remains Phase B. |
-| A5 — hygiene decisions | **BLOCKED / PARTIAL** | Current math selector has a 70% expert-share cap. D1–D5 decisions are not recorded; validator change for `UseResetBasedModelLogic` is deferred as specified. |
+| A5 — hygiene decisions | **DECISIONS RECORDED; implementation/evidence items remain open** | D1 explicitly preserves Logic 0/1/2 untouched; D2 Cycle stays off-by-default as a requirement pending a Logic-3-only control and real-trace evidence; D3 retains the existing 70% cap; D4 accepts the proposed B3 cost budget; D5 selects the existing `GB_TRACE` timestamp format, but production capture enablement and real sessions remain Phase B work. No Phase B work is authorized or started. |
 | B1–B4 — Phase B | **NOT STARTED — approval required** | The work order explicitly requires Phase A to pass and separate user approval before Phase B. |
 
 **Current scorecard:** A1–A4 are complete on synthetic replay; A5 remains blocked pending the user's D1–D5 decisions. Phase B has not started and still requires separate explicit approval. No hold-out or real CS2/Albion capture evidence exists; do not describe the overall work order as DONE.
@@ -176,11 +176,15 @@ Validation: CI run [49096230043](https://github.com/amirali1379-pixel/np/actions
 
 A4 evidence (CI run `49103531246`): sensitivity suite independently sweeps promotion limit / 10% margin, paired z, 70% cap, 32/8 samples, Cycle prior-gap 4.0, current effective residual cap 0.5%, proposed 1% cap, and report-only post-gap window 8. The 0.90 promotion threshold is sensitive: -25% increases burst MAE 18.4%; +25% increases idle-to-burst MAE 11.6%. Other measured constants satisfy the ±25% <3% burst/idle criterion. Ablation covers every active production expert; PLL measurably improves synthetic random-jitter, Long and Residual are negligible, and Cycle is material only on stable/noisy synthetic fixtures. Production has no distinct Markov expert: the legacy `markov` argument carries Cycle prediction. The work-order's 1% residual cap differs from the effective 0.5% production clamp; both current and proposed values were measured, without changing production. Full five-scenario OUT/IN MAE, coverage, early and late values are in `docs/gamebubble/LOGIC3_DESIGN.md` and the CI log.\n\nExit criterion met for Phase A4. The later A1 change is separately documented above; A4's ablation/sensitivity instrumentation itself did not alter production constants or thresholds.
 
-### A5. Hygiene decisions (need the user's answers, see section 7)
+### A5. Hygiene decisions
 
-- Per-expert weight cap: revert 95% back to 70% and report the replay numbers. If a scenario depends on 95%, name it and justify it for real traffic.
-- `UseResetBasedModelLogic` is silently clamped to 3 (`np-c/windivert_np_config.c` lines ~2735-2738). Proposed: reject values other than {0, 1, 3} in the shared validator, with key, value, file and allowed range in the error. (This needs one validator test, so it waits for Phase B approval.)
+The user has clarified that Logic 0, Logic 1, and Logic 2 must remain completely untouched. No selector, predictor, validation, shared-state, or forwarding-path edits may change their behavior. The earlier D1 proposal to remove/reject Logic 2 is withdrawn; D1 is resolved as **no Logic 0/1/2 changes**. The `UseResetBasedModelLogic` clamp/validator issue is out of scope for this work.
 
+- **D2 — Cycle:** accepted policy is Cycle OFF by default until real CS2/Albion captures demonstrate value. Current production passes Cycle predictions into Logic 3 unconditionally and has no independent Cycle enable key. Do not claim this policy is implemented: a Logic-3-only switch plus replay validation is still required. This is not permission to change Logic 0/1/2.
+- **D3 — expert cap:** retain 70%. Production math header already defines `WDNP_GB_L3_TUNE_EXPERT_CAP 0.70`; the A4 ±25% cap sweep measured identical Burst and idle MAE at 0.525 / 0.70 / 0.875. No cap code change is needed.
+- **D4 — cost budget:** accept the proposed B3 limits (L3 <= 3x L1, median <= 2 us, p99 <= 10 us). Measurement remains Phase B3 work; no performance result is claimed.
+- **D5 — capture source:** use the existing `GB_TRACE` record format (`arrival_us`, `direction=tx|rx`, `selector`). The logger is guarded by `WDNP_GB_TRACE_ARRIVALS`; the current workflow compiles a logger-enabled translation unit but does not produce a production capture. No real CS2/Albion captures are currently available in evidence. Production capture enablement/session collection remains Phase B2 work.
+- No D1 validator change, new validator test, Cycle production switch, or capture instrumentation is made here: these require the separate Phase B approval and measured validation.
 ---
 
 ## 5. Phase B: evidence and production readiness (start only after Phase A passes and the user approves)
@@ -245,11 +249,11 @@ Do not claim an improvement that is not in the pasted numbers. Do not report "al
 
 | ID | Question | Recommended default |
 |---|---|---|
-| D1 | Logic 2 has no code path. Remove it from the allowed range or define it? | Reject 2 in the validator (allowed: 0, 1, 3). |
-| D2 | Keep the cycle expert on by default? It explains the ~95% gain on the two modular generators and may do nothing on real traffic. | Default ON only if a real trace (B2) shows a gain; until then default OFF. |
-| D3 | Per-expert weight cap 95% or 70%? | 70% unless a real-traffic argument is documented. |
-| D4 | Performance budget (median 2 us, p99 10 us, <= 3x L1). | Accept unless the spin path needs tighter. |
-| D5 | Is a capture of CS2 and Albion available, or must a capture tool be written first? | Use the existing `GB_TRACE` logging if it records arrival timestamps. |
+| D1 | Preserve Logic 0/1/2 without edits. | **Resolved:** do not change Logic 0, 1, or 2; no Logic 2 validator/range change. |
+| D2 | Keep the Cycle expert on by default? | **Resolved policy:** OFF until real CS2/Albion traces show a gain; implementation needs a Logic-3-only switch and replay validation. |
+| D3 | Per-expert weight cap 95% or 70%? | **Resolved:** retain 70%; already the production constant, no code change. |
+| D4 | Performance budget (median 2 us, p99 10 us, <= 3x L1). | **Resolved:** accept; measure in Phase B3. |
+| D5 | Is a capture of CS2 and Albion available, or must a capture tool be written first? | **Resolved:** use existing `GB_TRACE` timestamp format; production capture enablement and real sessions remain Phase B2. |
 
 ---
 
