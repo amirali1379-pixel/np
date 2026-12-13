@@ -53,6 +53,8 @@ jobs:
           ./gamebubble_logic3_replay_test --config "$GITHUB_WORKSPACE/PacketConfig/np_config.ini" --assert-inbound-range 1 1000 1000
           ./gamebubble_logic3_replay_test --config "$GITHUB_WORKSPACE/PacketConfig/np_config.ini" --assert-quality
           ./gamebubble_logic3_replay_test --config "$GITHUB_WORKSPACE/np_config_cs2_low_latency.ini" --assert-outbound-range 1 1000 800
+      - name: A3 random-jitter quantile deadline trade-off sweep (measurement only)
+        run: ./gamebubble_logic3_replay_test --config "$GITHUB_WORKSPACE/PacketConfig/np_config.ini" --quantile-sweep
       - name: Replay synthetic traces with both checked-in configs
         run: |
           ./gamebubble_logic3_replay_test --config "$GITHUB_WORKSPACE/PacketConfig/np_config.ini"
