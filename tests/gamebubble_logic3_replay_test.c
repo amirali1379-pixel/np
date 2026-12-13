@@ -1745,7 +1745,8 @@ static int run_config(const char *config_path,const char *csv_path, int csv_is_s
         fprintf(stderr,"Invalid CSV. Expected timestamp_us,direction with direction tx/rx or outbound/inbound.\n");
         free(tx);free(rx);return 2;
     }
-    printf("\nCONFIG: %s\nA4_ABLATION_MASK=0x%02x (0=frozen baseline)\n",config_path,ablation_mask);\n    printf("A4_TUNING promotion=%.3f paired_z=%.3f min_samples=%u/%u cap=%.3f prior_gap=%.3f residual_effective_cap=%.4f post_gap_age=%u\n",replay_tune_promotion_limit,replay_tune_paired_z,replay_tune_min_samples,replay_tune_min_samples_r2,replay_tune_expert_cap,replay_tune_prior_gap,replay_tune_residual_cap,replay_tune_post_gap_age);
+    printf("\nCONFIG: %s\nA4_ABLATION_MASK=0x%02x (0=frozen baseline)\n",config_path,ablation_mask);
+    printf("A4_TUNING promotion=%.3f paired_z=%.3f min_samples=%u/%u cap=%.3f prior_gap=%.3f residual_effective_cap=%.4f post_gap_age=%u\n",replay_tune_promotion_limit,replay_tune_paired_z,replay_tune_min_samples,replay_tune_min_samples_r2,replay_tune_expert_cap,replay_tune_prior_gap,replay_tune_residual_cap,replay_tune_post_gap_age);
     for(j=0;j<2;j++) {
         CONFIG cfg;
         const char *dir=j?"IN/RX":"OUT/TX";
