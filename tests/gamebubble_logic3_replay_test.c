@@ -14,6 +14,16 @@
 /* Measurement-only deadline sweep; production and Logic 1 are untouched. */
 static uint32_t replay_deadline_k_permille;
 
+/* Replay-only A4 ablation controls. Zero preserves the frozen baseline. */
+enum {
+    REPLAY_ABLATE_LONG = 1u << 0,
+    REPLAY_ABLATE_AR2 = 1u << 1,
+    REPLAY_ABLATE_CYCLE = 1u << 2,
+    REPLAY_ABLATE_RESIDUAL = 1u << 3,
+    REPLAY_ABLATE_BEST_OVERRIDE = 1u << 4
+};
+static uint32_t replay_ablation_mask;
+
 enum {
     NO_DL_CONFIDENCE_SAMPLES=0, NO_DL_PREDICTION_ERROR_MIN,
     NO_DL_CONFIDENCE_ERROR_SAMPLES, NO_DL_LOW_CONFIDENCE, NO_DL_DISAGREEMENT_GUARD,
@@ -923,7 +933,7 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
         for(i=2;i<6;i++)candidates[i]=0.0;
         if(c->l3_long_enabled && s->regime==3u)candidates[2]=s->long_level;
         candidates[4]=replay_ar2_expert(s,c);
-        candidates[5]=replay_cycle_predict(s,c);
+        candidates[5]=(replay_ablation_mask & REPLAY_ABLATE_CYCLE)?0.0:replay_cycle_predict(s,c);
         candidates[6]=incumbent;
         paired_samples=s->paired_d_n[active_regime];
         if(paired_samples>1u)
@@ -980,7 +990,7 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
         s->worse_streak=s->regime_worse_streak[active_regime];
         /* Do not apply stationary residual correction while the cadence is
          * changing in transition regime 2. */
-        if(active_regime!=2u && shadow>0.0) {
+        if(!(replay_ablation_mask & REPLAY_ABLATE_RESIDUAL) && active_regime!=2u && shadow>0.0) {
             double corrected=WdnpGameBubbleL3ResidualCorrection(
                 shadow,s->regime_residual_previous[active_regime],
                 s->regime_residual_covariance[active_regime],
@@ -1710,7 +1720,8 @@ static int run_quality_assertions(const char *config_path)
     return failed ? 1 : 0;
 }
 
-static int run_config(const char *config_path,const char *csv_path, int csv_is_synthetic)
+static int run_config(const char *config_path,const char *csv_path, int csv_is_synthetic,
+                      uint32_t ablation_mask)
 {
     const char *names[]={"noisy","idle-to-burst","burst-entry-exit","stable-jitter","random-jitter"};
     uint32_t i,j;
@@ -1718,6 +1729,7 @@ static int run_config(const char *config_path,const char *csv_path, int csv_is_s
     uint64_t *rx=(uint64_t*)calloc(MAX_TRACE,sizeof(uint64_t));
     uint32_t ntx=0u,nrx=0u;
     safety_failed = 0;
+    replay_ablation_mask=ablation_mask;
     if(!tx||!rx){free(tx);free(rx);return 2;}
     if(csv_path && !load_csv(csv_path,tx,&ntx,rx,&nrx)) {
         fprintf(stderr,"Invalid CSV. Expected timestamp_us,direction with direction tx/rx or outbound/inbound.\n");
@@ -1728,6 +1740,9 @@ static int run_config(const char *config_path,const char *csv_path, int csv_is_s
         CONFIG cfg;
         const char *dir=j?"IN/RX":"OUT/TX";
         load_config(config_path,j==0u,&cfg); /* TX uses Outbound; RX uses Inbound. */
+        if(ablation_mask & REPLAY_ABLATE_LONG) cfg.l3_long_enabled=0u;
+        if(ablation_mask & REPLAY_ABLATE_AR2) cfg.ar2_enabled=0u;
+        if(ablation_mask & REPLAY_ABLATE_BEST_OVERRIDE) cfg.l3_best_override=0u;
         printf("Direction %s: alpha=%.3f beta=%.3f variance_alpha=%.3f min=%u max=%u lead=%u miss=%u min_conf=%u\n",
             dir,cfg.alpha,cfg.beta,cfg.variance_alpha,cfg.min_interval,cfg.max_interval,
             cfg.spin_lead,cfg.miss_timeout,cfg.min_confidence);
@@ -1769,7 +1784,8 @@ int main(int argc,char **argv)
     uint32_t expected_alpha=0u, expected_lead=0u;
     uint32_t min_alpha=0u, max_alpha=0u, range_lead=0u;
     int i, verify=0, verify_range=0, assert_quality=0, csv_is_synthetic=0;
-    int sweep_deadline_k=0;
+    int sweep_deadline_k=0, ablation_suite=0;
+    uint32_t ablation_mask=0u;
     for(i=1;i<argc;i++) {
         if(strcmp(argv[i],"--csv")==0 && i+1<argc)csv=argv[++i];
         else if(strcmp(argv[i],"--config")==0 && i+1<argc)config=argv[++i];
@@ -1793,8 +1809,18 @@ int main(int argc,char **argv)
         else if(strcmp(argv[i],"--assert-quality")==0) assert_quality=1;
         else if(strcmp(argv[i],"--synthetic-input")==0) csv_is_synthetic=1;
         else if(strcmp(argv[i],"--sweep-deadline-k")==0) sweep_deadline_k=1;
+        else if(strcmp(argv[i],"--ablation-suite")==0) ablation_suite=1;
+        else if(strcmp(argv[i],"--ablate")==0 && i+1<argc) {
+            const char *name=argv[++i];
+            if(strcmp(name,"long")==0) ablation_mask|=REPLAY_ABLATE_LONG;
+            else if(strcmp(name,"ar2")==0) ablation_mask|=REPLAY_ABLATE_AR2;
+            else if(strcmp(name,"cycle")==0) ablation_mask|=REPLAY_ABLATE_CYCLE;
+            else if(strcmp(name,"residual")==0) ablation_mask|=REPLAY_ABLATE_RESIDUAL;
+            else if(strcmp(name,"best-override")==0) ablation_mask|=REPLAY_ABLATE_BEST_OVERRIDE;
+            else { fprintf(stderr,"Unknown ablation '%s'\\n",name); return 2; }
+        }
         else {
-            fprintf(stderr,"Usage: %s --config <absolute-ini-path> [--csv trace.csv] [--synthetic-input] [--assert-quality] [--assert-outbound-range min max lead] [--assert-inbound-range min max lead]\n",argv[0]);
+            fprintf(stderr,"Usage: %s --config <absolute-ini-path> [--csv trace.csv] [--synthetic-input] [--assert-quality] [--assert-outbound-range min max lead] [--assert-inbound-range min max lead] [--ablate long|ar2|cycle|residual|best-override] [--ablation-suite]\n",argv[0]);
             return 2;
         }
     }
@@ -1851,5 +1877,16 @@ int main(int argc,char **argv)
         printf("PROFILE ASSERTION PASS: %s alpha=%u lead=%u\n",config,expected_alpha,expected_lead);
         return 0;
     }
-    return run_config(config,csv,csv_is_synthetic)!=0 ? 1 : 0;
+    if(ablation_suite) {
+        static const uint32_t masks[]={REPLAY_ABLATE_LONG,REPLAY_ABLATE_AR2,
+            REPLAY_ABLATE_CYCLE,REPLAY_ABLATE_RESIDUAL,REPLAY_ABLATE_BEST_OVERRIDE};
+        static const char *labels[]={"long","ar2","cycle","residual","best-override"};
+        int rc=0; uint32_t k;
+        for(k=0u;k<5u;k++) {
+            printf("\\n===== A4 ABLATION: disable %s (OUT and IN) =====\\n",labels[k]);
+            { int one=run_config(config,csv,csv_is_synthetic,masks[k]); if(one>rc)rc=one; }
+        }
+        return rc;
+    }
+    return run_config(config,csv,csv_is_synthetic,ablation_mask)!=0 ? 1 : 0;
 }
