@@ -1749,7 +1749,7 @@ int main(int argc,char **argv)
         else if(strcmp(argv[i],"--quantile-sweep")==0) quantile_sweep=1;
         else if(strcmp(argv[i],"--synthetic-input")==0) csv_is_synthetic=1;
         else {
-            fprintf(stderr,"Usage: %s --config <absolute-ini-path> [--csv trace.csv] [--synthetic-input] [--assert-quality] [--assert-outbound-range min max lead] [--assert-inbound-range min max lead]\n",argv[0]);
+            fprintf(stderr,"Usage: %s --config <absolute-ini-path> [--csv trace.csv] [--synthetic-input] [--assert-quality] [--quantile-sweep] [--assert-outbound-range min max lead] [--assert-inbound-range min max lead]\n",argv[0]);
             return 2;
         }
     }
