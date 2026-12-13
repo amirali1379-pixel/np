@@ -54,7 +54,7 @@ jobs:
       - name: Measure A4 expert ablation (synthetic scenarios; OUT and IN)
         run: ./gamebubble_logic3_replay_test --config "$GITHUB_WORKSPACE/PacketConfig/np_config.ini" --ablation-suite
       - name: Measure A1 Fast first-eight fallback counterfactual (synthetic scenarios; OUT and IN)
-        run: ./gamebubble_logic3_replay_test --config "$GITHUB_WORKSPACE/PacketConfig/np_config.ini" --switch-fast-fallback
+        run: ./gamebubble_logic3_replay_test --config "$GITHUB_WORKSPACE/PacketConfig/np_config.ini" --switch-fast-fallback --sweep-deadline-k
       - name: Assert checked-in profile ranges and quality
         run: |
           ./gamebubble_logic3_replay_test --config "$GITHUB_WORKSPACE/PacketConfig/np_config.ini" --assert-outbound-range 1 1000 800
