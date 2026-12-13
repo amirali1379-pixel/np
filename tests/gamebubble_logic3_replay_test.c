@@ -11,6 +11,9 @@
 #define MAX_TRACE 100000u
 #define EXPERTS WDNP_GB_L3_EXPERT_COUNT
 
+/* Measurement-only A3 sweep: shifts the eligible spin deadline, not the forecast. */
+static double replay_quantile_k;
+
 enum {
     NO_DL_CONFIDENCE_SAMPLES=0, NO_DL_PREDICTION_ERROR_MIN,
     NO_DL_CONFIDENCE_ERROR_SAMPLES, NO_DL_LOW_CONFIDENCE, NO_DL_DISAGREEMENT_GUARD,
@@ -1010,6 +1013,17 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
                      s->TxConfidencePct!=0u &&
                      s->TxConfidencePct>=min_confidence)?
             s->TxNextArrivalUs:0u;
+        /* sigma_hat = CV * level, so the offset adapts to observed jitter. */
+        if (selector==3 && s->TxEligibleDeadlineUs>0u && replay_quantile_k>0.0) {
+            double sigma_hat=(s->variance>0.0 && isfinite(s->variance))?sqrt(s->variance):0.0;
+            double shift_value=replay_quantile_k*sigma_hat;
+            uint64_t shift_us=(shift_value>0.0 && isfinite(shift_value))?
+                (uint64_t)(shift_value+0.5):0u;
+            if (shift_us>=s->TxEligibleDeadlineUs)
+                s->TxEligibleDeadlineUs=1u;
+            else
+                s->TxEligibleDeadlineUs-=shift_us;
+        }
         s->last_no_deadline_reason=NO_DL_OTHER;
         if(s->TxEligibleDeadlineUs==0u) {
             if(idle || change_point) s->last_no_deadline_reason=NO_DL_IDLE_RESET;
@@ -1284,6 +1298,39 @@ static METRICS run_timestamps(const char *name,const uint64_t *timestamps,
         m.late_miss=100.0*m.late_miss/(double)m.packets;
     }
     return m;
+}
+
+static void run_a3_quantile_sweep(const CONFIG *cfg, const char *direction)
+{
+    static const double k_values[5]={0.0,2.0,4.0,8.0,12.0};
+    uint64_t intervals[1024];
+    uint32_t i,j;
+    for(i=0u;i<1024u;i++) intervals[i]=synthetic_interval("random-jitter",i);
+    for(j=0u;j<5u;j++) {
+        METRICS m;
+        replay_quantile_k=k_values[j];
+        m=run_intervals("random-jitter",intervals,1024u,3,cfg);
+        printf("A3_SWEEP %-5s k=%.2f L3_MAE=%.2f cov=%.2f%% early=%.2f%% late=%.2f%% no_deadline=%.2f%%\\n",
+            direction,k_values[j],m.mae,m.coverage,m.early_miss,m.late_miss,m.no_deadline);
+    }
+    replay_quantile_k=0.0;
+}
+
+static void run_a3_all_scenarios_at_k12(const CONFIG *cfg, const char *direction)
+{
+    static const char *names[5]={"noisy","idle-to-burst","burst-entry-exit","stable-jitter","random-jitter"};
+    uint64_t intervals[1024];
+    uint32_t i,j;
+    replay_quantile_k=12.0;
+    for(i=0u;i<5u;i++) {
+        METRICS l1,l3;
+        for(j=0u;j<1024u;j++) intervals[j]=synthetic_interval(names[i],j);
+        l1=run_intervals(names[i],intervals,1024u,1,cfg);
+        l3=run_intervals(names[i],intervals,1024u,3,cfg);
+        printf("A3_K12_GUARD %-5s %-18s L1_MAE=%.2f L3_MAE=%.2f L1_cov=%.2f%% L3_cov=%.2f%% L1_early=%.2f%% L3_early=%.2f%% L1_late=%.2f%% L3_late=%.2f%% L1_no_deadline=%.2f%% L3_no_deadline=%.2f%%\\n",
+            direction,names[i],l1.mae,l3.mae,l1.coverage,l3.coverage,l1.early_miss,l3.early_miss,l1.late_miss,l3.late_miss,l1.no_deadline,l3.no_deadline);
+    }
+    replay_quantile_k=0.0;
 }
 
 static int safety_failed;
@@ -1657,6 +1704,8 @@ static int run_config(const char *config_path,const char *csv_path, int csv_is_s
                     print_promotion_gate(names[i],dir,&b);
                 }
             }
+            run_a3_quantile_sweep(&cfg,dir);
+            run_a3_all_scenarios_at_k12(&cfg,dir);
         }
     }
     free(tx);free(rx);
