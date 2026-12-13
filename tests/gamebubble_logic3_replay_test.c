@@ -11,6 +11,9 @@
 #define MAX_TRACE 100000u
 #define EXPERTS WDNP_GB_L3_EXPERT_COUNT
 
+/* Measurement-only A3 sweep: shifts the eligible spin deadline, not the forecast. */
+static double replay_quantile_k;
+
 enum {
     NO_DL_CONFIDENCE_SAMPLES=0, NO_DL_PREDICTION_ERROR_MIN,
     NO_DL_CONFIDENCE_ERROR_SAMPLES, NO_DL_LOW_CONFIDENCE, NO_DL_DISAGREEMENT_GUARD,
@@ -1314,8 +1317,6 @@ static void run_a3_quantile_sweep(const CONFIG *cfg, const char *direction)
 }
 
 static int safety_failed;
-/* Measurement-only A3 sweep: shifts the eligible spin deadline, not the forecast. */
-static double replay_quantile_k;
 
 static void print_promotion_gate(const char *trace, const char *direction,
                                   const METRICS *m)
