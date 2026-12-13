@@ -8,6 +8,20 @@ Files in scope: `np-c/windivert_np_gamebubble.c`, `include/np/windivert_np_gameb
 
 ---
 
+## Execution status (updated 2026-12-13)
+
+| Item | Status | Evidence / blocker |
+|---|---|---|
+| A0 — replay measurement repair | **DONE** | Commit `9660709b4309ffdf8509ab77467d0170b0ddd06a`; GCC and MSVC checks PASS. Idle-gap split now uses the report-only threshold `interval_us >= idle_reset_ms * 1000`; production idle detection is unchanged. |
+| A1 — burst-entry-exit attribution and improvement | **NOT DONE** | A0 reports 69 fallback, 954 own-blend, 69 gate-blocked, and 176 first-eight-after-switch packets. Per-category summed absolute-error attribution and the <=282.56 result have not been established. |
+| A2 — idle-to-burst target or floor proof | **IN PROGRESS** | A0 split: L1 idle 484376.25 (n=8), non-idle 2020.36 (n=1014); L3 idle 484376.25 (n=8), non-idle 388.69 (n=1014). A formal generator/floor calculation and the best reachable total remain to be documented. |
+| A3 — random-jitter quantile deadline | **NOT DONE** | No quantile-deadline implementation, validated config key, or five-k trade-off curve yet. |
+| A4 — expert ablation, constant sensitivity, design document | **NOT DONE** | No complete ablation/sensitivity matrix or `docs/gamebubble/LOGIC3_DESIGN.md` yet. |
+| A5 — hygiene decisions | **BLOCKED / PARTIAL** | Current math selector has a 70% expert-share cap. D1–D5 decisions are not recorded; validator change for `UseResetBasedModelLogic` is deferred as specified. |
+| B1–B4 — Phase B | **NOT STARTED — approval required** | The work order explicitly requires Phase A to pass and separate user approval before Phase B. |
+
+**Current scorecard:** not 10/10. Phase A is incomplete; no hold-out or real CS2/Albion capture evidence exists in this execution record. Do not describe the overall work order as DONE.
+
 ## 0. How to run the measurement (reference)
 
 - Windows: `.\tests\run_gamebubble_idle_reseed_tests.ps1`
@@ -74,7 +88,7 @@ Without Phase B the maximum honest score is 8/10.
 
 ## 4. Phase A: code quality (replay only, no new tests)
 
-### A0. Fix the measurement first (reporting only, no behaviour change)
+### A0. Fix the measurement first (reporting only, no behaviour change) — **DONE** (commit `9660709b4309ffdf8509ab77467d0170b0ddd06a`)
 
 - The idle-gap / non-idle MAE split prints `n=0`. Classify an interval as an idle gap in the **replay report** when `interval_us >= idle_reset_ms * 1000`.
   Do not change `WdnpGameBubbleIsIdleGap` in production.
