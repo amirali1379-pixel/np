@@ -1013,6 +1013,8 @@ typedef struct {
     BOOL   L3EnableBestExpertOverride;
     /* L3-only earlier eligibility deadline: k/1000 of regime residual sigma; 0 disables. */
     UINT32 L3DeadlineSigmaKPermille;
+    /* CV reference in permille; k scales linearly below this residual CV. */
+    UINT32 L3DeadlineCvReferencePermille;
     UINT32 RobustStatisticsWindowSamples;
     UINT32 RobustOutlierMadMultiplierPermille;
 

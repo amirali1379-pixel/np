@@ -298,7 +298,7 @@ static void load_config(const char *path, int outbound, CONFIG *c)
     c->ar2_enabled=GET_GLOBAL("EnableAr2Prediction",0u); printf("%u [FILE]\n",c->ar2_enabled);
     c->l3_robust_enabled=GET_GLOBAL("EnableRobustStatistics",0u); printf("%u [FILE]\n",c->l3_robust_enabled);
     c->l3_best_override=GET_GLOBAL("L3EnableBestExpertOverride",0u); printf("%u [FILE]\n",c->l3_best_override);
-    c->deadline_cv_reference_permille=GET_GLOBAL("L3DeadlineCvReferencePermille",88u); printf("%u [FILE]\\n",c->deadline_cv_reference_permille);
+    c->deadline_cv_reference_permille=GET_GLOBAL("L3DeadlineCvReferencePermille",88u); printf("%u [FILE]\n",c->deadline_cv_reference_permille);
     c->robust_window=GET_GLOBAL("RobustStatisticsWindowSamples",9u); printf("%u [FILE]\n",c->robust_window);
     c->robust_mad_pm=GET_GLOBAL("RobustOutlierMadMultiplierPermille",3500u); printf("%u [FILE]\n",c->robust_mad_pm);
 #undef GET_GLOBAL
@@ -1180,7 +1180,7 @@ static METRICS run_intervals(const char *name, const uint64_t *intervals,
                isfinite(s.regime_residual_variance[i]) &&
                s.regime_residual_variance[i]>0.0) {
                 double sigma=sqrt(s.regime_residual_variance[i]);
-                printf("DEADLINE_CV k=%u scenario=%s regime=%u samples=%u sigma=%.3f mean_interval=%.3f cv=%.6f\\n",
+                printf("DEADLINE_CV k=%u scenario=%s regime=%u samples=%u sigma=%.3f mean_interval=%.3f cv=%.6f\n",
                     replay_deadline_k_permille,name,i,
                     s.regime_residual_samples[i],sigma,
                     s.regime_mean[i],sigma/s.regime_mean[i]);

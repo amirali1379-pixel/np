@@ -2572,16 +2572,28 @@ static UINT32 npgb_apply_disagreement_guard(UINT32 confidence,
 
 static UINT64 npgb_l3_shift_deadline_by_residual_sigma(
     UINT64 deadline_us, UINT64 now_us, double residual_variance,
-    UINT32 residual_samples, UINT32 k_permille)
+    UINT32 residual_samples, double regime_mean_us, UINT32 regime_mean_samples,
+    UINT32 k_permille, UINT32 cv_reference_permille)
 {
-    double sigma, shift;
+    double sigma, cv, cv_reference, cv_scale, effective_k, shift;
     UINT64 max_shift_us, shift_us;
     if (deadline_us <= now_us || deadline_us - now_us <= 1u ||
-        residual_samples < 4u || k_permille == 0u ||
-        !npgb_double_valid(residual_variance) || residual_variance <= 0.0)
+        residual_samples < 4u || regime_mean_samples == 0u ||
+        k_permille == 0u || cv_reference_permille == 0u ||
+        !npgb_double_valid(residual_variance) || residual_variance <= 0.0 ||
+        !npgb_double_valid(regime_mean_us) || regime_mean_us <= 0.0)
         return deadline_us;
     sigma = sqrt(residual_variance);
-    shift = sigma * (double)k_permille / 1000.0;
+    cv = sigma / regime_mean_us;
+    cv_reference = (double)cv_reference_permille / 1000.0;
+    if (!npgb_double_valid(cv) || cv <= 0.0 ||
+        !npgb_double_valid(cv_reference) || cv_reference <= 0.0)
+        return deadline_us;
+    cv_scale = cv / cv_reference;
+    if (cv_scale > 1.0) cv_scale = 1.0;
+    if (cv_scale < 0.0) cv_scale = 0.0;
+    effective_k = (double)k_permille * cv_scale;
+    shift = sigma * effective_k / 1000.0;
     if (!npgb_double_valid(shift) || shift <= 0.0)
         return deadline_us;
     max_shift_us = deadline_us - now_us - 1u;
@@ -2647,7 +2659,10 @@ static VOID npgb_update_flow_schedule_locked(WDNP_GAMEBUBBLE *gb,
                 f->TxEligibleDeadlineUs, WdnpNowUs(),
                 f->TxL3RegimeResidualVariance[f->TxL3Regime],
                 f->TxL3RegimeResidualSamples[f->TxL3Regime],
-                gc->L3DeadlineSigmaKPermille);
+                f->TxL3RegimeMeanUs[f->TxL3Regime],
+                f->TxL3RegimeMeanSamples[f->TxL3Regime],
+                gc->L3DeadlineSigmaKPermille,
+                gc->L3DeadlineCvReferencePermille);
         }
 
         base_window = gc->EnableAdaptiveWindow ?
@@ -2705,7 +2720,10 @@ static VOID npgb_update_flow_schedule_locked(WDNP_GAMEBUBBLE *gb,
                 f->RxEligibleDeadlineUs, WdnpNowUs(),
                 f->RxL3RegimeResidualVariance[f->RxL3Regime],
                 f->RxL3RegimeResidualSamples[f->RxL3Regime],
-                gc->L3DeadlineSigmaKPermille);
+                f->RxL3RegimeMeanUs[f->RxL3Regime],
+                f->RxL3RegimeMeanSamples[f->RxL3Regime],
+                gc->L3DeadlineSigmaKPermille,
+                gc->L3DeadlineCvReferencePermille);
         }
 
         base_window = gc->EnableAdaptiveWindow ?
