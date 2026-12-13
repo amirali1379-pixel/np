@@ -52,6 +52,17 @@ The ablation suite enables Long and AR(2) in the replay experiment, records an e
 
 The full OUT/IN MAE, coverage, early and late rows are in the raw log for CI run 49103531246. All active production L3 experts are now represented and ablated independently. `markov` is only a legacy parameter name for Cycle output, not a distinct expert. A4's active-expert ablation and sensitivity evidence is complete; real-trace validation remains Phase B.
 
+## A1: Fast fallback during the first eight packets after a switch
+
+The parity-correct Burst baseline was 289.28 µs in both directions. The measured replay counterfactual showed that the existing Fast expert could replace incumbent fallback for the first eight packets after a regime switch without relaxing the promotion gate. This is now implemented behind direction-specific keys:
+
+- `InboundL3UseFastFirst8Fallback` (default 0)
+- `OutboundL3UseFastFirst8Fallback` (default 0)
+
+When enabled, the override requires a previously observed regime switch, age 1–8, incumbent fallback still selected by the normal gate, and a valid Fast forecast within configured interval bounds. Gate state, shadow evidence, training, and L1/L2 remain unchanged. `PacketConfig/np_config.ini` enables both directions; root and CS2 low-latency profiles preserve the default-off behavior.
+
+At deadline k=180, CI run [49104942868](https://github.com/amirali1379-pixel/np/actions/runs/49104942868) measured Burst L3 MAE 281.13 µs OUT and IN (target <=282.56). Burst OUT coverage/early were 78.20%/1.86% versus L1 76.25%/3.81%; IN were 78.40%/1.66% versus L1 76.93%/3.13%. All five scenarios in both directions met coverage >= L1, early <= L1, and late <= L1 + 0.2 pp. Idle-to-burst late was 0.98% versus L1 0.78%, exactly the allowed +0.20 pp. GCC and MSVC passed. These remain synthetic replay results, not real-game evidence.
+
 ## Current conclusion
 
-The 0.90 promotion limit is sensitive and should remain fixed; the other measured constants meet the ±25% <3% MAE criterion on burst and idle. Long and residual show negligible contribution on this replay; AR(2) gives small gains on these fixtures; PLL helps random-jitter; Holt/Fast and best-expert override are material. Cycle's synthetic gains cannot justify a real-traffic default. No production code, config defaults, or assertions were changed in this A4 measurement work.
+The A1 Burst target is met on synthetic replay using the existing Fast expert; no new predictor was introduced and the 0.90 promotion limit and 70% cap remain unchanged. The 0.90 promotion limit is sensitive and should remain fixed; the other A4-measured constants meet the ±25% <3% MAE criterion on burst and idle. Long and residual show negligible contribution on the A4 replay; AR(2) gives small gains on those fixtures; PLL helps random-jitter; Holt/Fast and best-expert override are material. Cycle's synthetic gains cannot justify a real-traffic default. A5 decisions remain open, Phase B has not been approved, and no real CS2/Albion capture evidence exists.
