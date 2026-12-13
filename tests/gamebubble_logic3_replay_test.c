@@ -1902,7 +1902,13 @@ int main(int argc,char **argv)
             {"post-gap-age-report-only",8.0,6}
         };
         int rc=0; size_t k; int d;
-        for(k=0;k<sizeof(sweeps)/sizeof(sweeps[0]);k++) for(d=-1;d<=1;d++) {
+        for(k=0;k<sizeof(sweeps)/sizeof(sweeps[0]);k++) {
+            /* Each constant is measured independently from the frozen baseline. */
+            replay_tune_promotion_limit=0.90; replay_tune_paired_z=1.0;
+            replay_tune_expert_cap=0.70; replay_tune_min_samples=32u;
+            replay_tune_min_samples_r2=8u; replay_tune_prior_gap=4.0;
+            replay_tune_residual_cap=0.005; replay_tune_post_gap_age=8u;
+            for(d=-1;d<=1;d++) {
             double value=sweeps[k].base*(1.0+0.25*(double)d);
             printf("\n===== A4 SENSITIVITY %s delta=%+d%% value=%.6f =====\n",sweeps[k].name,d*25,value);
             switch(sweeps[k].kind) {
@@ -1915,6 +1921,7 @@ int main(int argc,char **argv)
             case 6: replay_tune_post_gap_age=(uint32_t)(value+0.5); break;
             }
             { int one=run_config(config,csv,csv_is_synthetic,ablation_mask); if(one>=2)rc=2; }
+            }
         }
         replay_tune_promotion_limit=0.90; replay_tune_paired_z=1.0;
         replay_tune_expert_cap=0.70; replay_tune_min_samples=32u;
