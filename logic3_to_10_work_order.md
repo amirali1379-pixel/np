@@ -158,8 +158,8 @@ For all five fixed-k values, random-jitter MAE stayed **1246.75 µs** in both di
 | IN | 26.98% | **9.97%** | 71.75% | **88.76%** | 0.00% | 1.27% | 1246.75 (unchanged) |
 
 Adaptive replay also remained within the frozen L1 safety limits on all five scenarios, both directions. Raw adaptive results:
-- OUT: noisy MAE/cov/early/late/no-deadline = 72.11 / 97.46% / 1.27% / 0.00% / 1.27%; idle-to-burst = 3964.02 / 80.45% / 0.00% / 0.78% / 18.77%; burst-entry-exit = 289.28 / 77.91% / 2.15% / 0.00% / 19.94%; stable-jitter = 3.83 / 98.73% / 0.00% / 0.00% / 1.27%; random-jitter = 1246.75 / 78.40% / 20.33% / 0.00% / 1.27%.
-- IN: noisy = 72.11 / 97.85% / 0.88% / 0.00% / 1.27%; idle-to-burst = 3964.02 / 80.45% / 0.00% / 0.78% / 18.77%; burst-entry-exit = 289.28 / 78.40% / 1.66% / 0.00% / 19.94%; stable-jitter = 3.83 / 98.73% / 0.00% / 0.00% / 1.27%; random-jitter = 1246.75 / 88.76% / 9.97% / 0.00% / 1.27%.
+- OUT: noisy MAE/cov/early/late/no-deadline = 72.11 / 97.46% / 1.27% / 0.00% / 1.27%; idle-to-burst = 3964.02 / 80.45% / 0.00% / 0.78% / 18.77%; burst-entry-exit = 289.23 / 77.91% / 2.15% / 0.00% / 19.94%; stable-jitter = 3.83 / 98.73% / 0.00% / 0.00% / 1.27%; random-jitter = 1246.75 / 78.40% / 20.33% / 0.00% / 1.27%.
+- IN: noisy = 72.11 / 97.85% / 0.88% / 0.00% / 1.27%; idle-to-burst = 3964.02 / 80.45% / 0.00% / 0.78% / 18.77%; burst-entry-exit = 289.23 / 78.40% / 1.66% / 0.00% / 19.94%; stable-jitter = 3.83 / 98.73% / 0.00% / 0.00% / 1.27%; random-jitter = 1246.75 / 88.76% / 9.97% / 0.00% / 1.27%.
 
 **Early/late cost model:** production/replay code has no separate weighted early:late cost-ratio parameter. The safety score counts one early miss and one late miss as one event each. SpinPollLeadUs defines the early tolerance boundary (forecast minus lead); PreemptMissTimeoutUs defines the late tolerance boundary (forecast plus timeout). Those are asymmetric time windows, not a numeric penalty ratio. No unsupported cost ratio is claimed.
 
