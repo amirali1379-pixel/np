@@ -16,7 +16,7 @@ Files in scope: `np-c/windivert_np_gamebubble.c`, `include/np/windivert_np_gameb
 | A1 — burst-entry-exit attribution and improvement | **BLOCKED BY CONSTRAINT** | Gap is 5.32 µs (L3 287.88 vs target 282.56). Switch-window fallback is the largest disjoint source. Hazard prior and trained change-point warm-start did not improve it; the 0.90 gate and 70% cap are regression-protected; cap effect is negligible. The remaining work-order option is a new transition-table predictor, which conflicts with the user's no-new-predictor constraint. No such predictor was added. |
 | A2 — idle-to-burst target or floor proof | **DONE** | Merged PR #12, production commit `087919f9cfb221f81799f19c76f6fb8e37a80690`; replay-parity correction `fa03d73477f2660d6d2b7f867a316b2e139c035b`. OUT and IN: L3 MAE 3964.02 (target <=4057.30); L1 5796.14 unchanged. Idle/non-idle L3 MAE 484376.25 (n=8) / 173.79 (n=1014); post-idle first-eight MAE 1172.89 (n=64). All five-scenario OUT/IN non-regression guards PASS; GCC/MSVC PASS. Synthetic replay only. |
 | A3 — random-jitter quantile deadline | **DONE (synthetic replay)** | PR #22: opt-in UDP/Logic-3 scheduler deadline offset; adaptive and five-k OUT/IN curves meet A3 replay limits with MAE unchanged. Production GCC/MSVC CI run #1178 PASS at e29e3d2. No real-capture evidence. |
-| A4 — expert ablation, constant sensitivity, design document | **NOT DONE** | No complete ablation/sensitivity matrix or `docs/gamebubble/LOGIC3_DESIGN.md` yet. |
+| A4 — expert ablation, constant sensitivity, design document | **IN PROGRESS** | Replay ablation matrix is recorded in PR #24 / CI #1180 and design document docs/gamebubble/LOGIC3_DESIGN.md is created. Long, AR2 and PLL are OFF in the checked-in profile; no separate Markov expert exists. Constant sensitivity remains. |
 | A5 — hygiene decisions | **BLOCKED / PARTIAL** | Current math selector has a 70% expert-share cap. D1–D5 decisions are not recorded; validator change for `UseResetBasedModelLogic` is deferred as specified. |
 | B1–B4 — Phase B | **NOT STARTED — approval required** | The work order explicitly requires Phase A to pass and separate user approval before Phase B. |
 
@@ -165,16 +165,35 @@ Adaptive replay also remained within the frozen L1 safety limits on all five sce
 
 The A3 replay exit criteria pass in OUT and IN: early is below 70% of L1, coverage is at least L1, late is no worse than L1 + 0.2 pp, no-deadline is within L1 + 2 pp, and MAE is unchanged. Existing frozen-L1/L3 assertions were not loosened. No new test cases were added in Phase A; the existing config-validation suite remains at 40 tests. GCC and MSVC production/replay CI both PASS (run #1178). This is synthetic replay evidence only; real CS2/Albion captures remain Phase B work.
 
-### A4. Simplicity: ablation and sensitivity
+### A4. Simplicity: ablation and sensitivity — **IN PROGRESS**
 
-1. Ablation table: for each expert (Holt, fast, long, PLL, AR2, Markov, cycle, residual correction) report the change in MAE, cov and early when that single expert is disabled, on all five scenarios. Remove or default-off any expert whose removal changes burst, idle and random-jitter by less than 0.5% (the cycle expert may only matter on stable/noisy; see D2).
-2. Constant sensitivity: for each constant below, sweep -25% / baseline / +25% and report MAE and early on all five scenarios.
-   - promotion loss limit 0.90, paired evidence z = 1.0, minimum improvement margin 10%, per-expert weight cap 70% (95% trial rejected by zero-MAE expert regression),
-   - minimum samples 32 and 8 (regime 2), prior-gap multiplier 4.0, post-gap age <= 8, residual correction cap 1%.
-3. A constant is accepted only if +-25% changes burst and idle MAE by less than 3%. Otherwise the constant is overfit: make it adaptive or expose it as a validated config key.
-4. Write one page `docs/gamebubble/LOGIC3_DESIGN.md`: what each expert predicts, the gate conditions, the regime definitions, the demotion rule, and every constant with its sensitivity result.
+**Expert ablation method:** measurement-only replay; one Logic-3 candidate removed at a time. Delta is (ablated L3 minus baseline L3); positive MAE means removal worsened MAE. Values below are percentage-point deltas for coverage and early. All five scenarios were run in both directions. GCC and MSVC CI run #1180 PASS. No production source, thresholds, or test assertions changed in PR #24.
 
-Exit criterion: no expert or constant remains without ablation or sensitivity evidence.
+**OUT ablation deltas (ΔMAE µs / Δcoverage pp / Δearly pp):**
+
+| Disabled candidate | Noisy | Idle-to-burst | Burst-entry-exit | Stable-jitter | Random-jitter |
+|---|---:|---:|---:|---:|---:|
+| Holt | -7.33 / +0.19 / -0.19 | +44.66 / +1.37 / 0.00 | +20.86 / +0.20 / +0.88 | +0.21 / 0.00 / 0.00 | +109.30 / +2.35 / -2.35 |
+| Fast | -15.77 / +0.49 / -0.49 | +73.28 / +1.37 / 0.00 | +561.98 / -6.55 / +7.62 | +0.21 / 0.00 / 0.00 | +107.00 / +2.55 / -2.55 |
+| Cycle | +1413.44 / -32.46 / +32.45 | -0.38 / 0.00 / 0.00 | 0.00 / 0.00 / 0.00 | +69.99 / 0.00 / 0.00 | 0.00 / 0.00 / 0.00 |
+| Residual correction | 0.00 / 0.00 / 0.00 | 0.00 / 0.00 / 0.00 | -0.05 / 0.00 / 0.00 | 0.00 / 0.00 / 0.00 | 0.00 / 0.00 / 0.00 |
+
+**IN ablation deltas (ΔMAE µs / Δcoverage pp / Δearly pp):**
+
+| Disabled candidate | Noisy | Idle-to-burst | Burst-entry-exit | Stable-jitter | Random-jitter |
+|---|---:|---:|---:|---:|---:|
+| Holt | -7.33 / 0.00 / 0.00 | +44.66 / +1.37 / 0.00 | +20.86 / +0.29 / +0.78 | +0.21 / 0.00 / 0.00 | +106.11 / 0.00 / 0.00 |
+| Fast | -15.77 / +0.30 / -0.30 | +73.28 / +1.37 / 0.00 | +561.98 / -6.26 / +7.33 | +0.21 / 0.00 / 0.00 | +107.00 / 0.00 / 0.00 |
+| Cycle | +1413.44 / -31.77 / +31.76 | -0.38 / 0.00 / 0.00 | 0.00 / 0.00 / 0.00 | +69.99 / 0.00 / 0.00 | 0.00 / 0.00 / 0.00 |
+| Residual correction | 0.00 / 0.00 / 0.00 | 0.00 / 0.00 / 0.00 | -0.05 / 0.00 / 0.00 | 0.00 / 0.00 / 0.00 | 0.00 / 0.00 / 0.00 |
+
+**Inactive/unavailable candidates:** Long-timescale and AR2 are configured OFF in PacketConfig/np_config.ini, so their ablations are no-ops (0 delta) and do not establish their value when enabled. Phase PLL is also configured OFF and is not modeled by the replay harness. There is no separate Markov predictor in production; the sixth candidate passed to the L3 selector is the cycle predictor. Do not report the cycle predictor as Markov.
+
+**Findings:** Holt and Fast contribute to burst/idle/random-jitter results, although removing either improves noisy MAE. Fast is especially important in burst-entry-exit: removing it adds 561.98 µs MAE and 7.62 pp early OUT (561.98 µs and 7.33 pp IN). Cycle is dominant in the noisy and stable synthetic generators: removing it adds 1413.44 µs noisy MAE and 69.99 µs stable-jitter MAE, but changes burst, idle and random-jitter by less than 0.5%. Residual correction is negligible in these fixtures (best observed removal delta is -0.05 µs in burst-entry-exit). These are synthetic-only findings.
+
+**Decision D2 remains open:** the work order's recommended default is cycle OFF until real captures demonstrate value. The synthetic ablation proves value only on noisy/stable fixtures, not CS2/Albion traffic. No default change was made without the user's decision.
+
+**Constant sensitivity is NOT DONE.** The design document docs/gamebubble/LOGIC3_DESIGN.md is now created. Required ±25% sweeps remain for promotion loss limit 0.90 (same as the 10% minimum improvement margin), paired evidence z=1.0, expert-share cap 70%, sample minima 32/8, prior-gap multiplier 4.0, and the actual production residual-correction cap 0.5%. The requested post-gap age <=8 is not a production constant; first-eight is report-only. Additional structural constants listed in LOGIC3_DESIGN.md still need sensitivity evidence or a documented reason. A4 cannot be marked DONE until this is resolved.
 
 ### A5. Hygiene decisions (need the user's answers, see section 7)
 
