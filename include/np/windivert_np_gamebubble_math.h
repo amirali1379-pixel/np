@@ -777,14 +777,15 @@ static __inline double WdnpGameBubbleL3ApplyQuantileOffset(
  * are prequential EWMA absolute errors; signed and one-sided residual EWMAs
  * calibrate the asymmetric cost of a late versus early deadline.  next[] is
  * populated with the candidates that must be scored on the next arrival. */
-static __inline double WdnpGameBubbleL3Blend(
+static __inline double WdnpGameBubbleL3BlendWithCap(
     const double candidate[WDNP_GB_L3_EXPERT_COUNT],
     const double error[WDNP_GB_L3_EXPERT_COUNT],
     const uint32_t samples[WDNP_GB_L3_EXPERT_COUNT],
     const double *regime_error,
     const uint32_t *regime_samples,
     uint8_t regime, uint32_t min_us, uint32_t max_us,
-    double next[WDNP_GB_L3_EXPERT_COUNT], double incumbent)
+    double next[WDNP_GB_L3_EXPERT_COUNT], double incumbent,
+    double max_expert_share)
 {
     double weights[WDNP_GB_L3_EXPERT_COUNT];
     double losses[WDNP_GB_L3_EXPERT_COUNT];
@@ -869,7 +870,8 @@ static __inline double WdnpGameBubbleL3Blend(
     {
         /* A trained expert may dominate the blend, but never completely
          * suppress the remaining independent evidence. */
-        const double max_expert_share = 0.70;
+        if (max_expert_share < 0.0) max_expert_share = 0.0;
+        if (max_expert_share > 1.0) max_expert_share = 1.0;
         if (largest_index < WDNP_GB_L3_EXPERT_COUNT &&
             largest_weight > max_expert_share) {
             excess = largest_weight - max_expert_share;
@@ -894,6 +896,18 @@ static __inline double WdnpGameBubbleL3Blend(
     if (weighted < (double)min_us) weighted = (double)min_us;
     if (weighted > (double)max_us) weighted = (double)max_us;
     return weighted;
+}
+
+static __inline double WdnpGameBubbleL3Blend(
+    const double candidate[WDNP_GB_L3_EXPERT_COUNT],
+    const double error[WDNP_GB_L3_EXPERT_COUNT],
+    const uint32_t samples[WDNP_GB_L3_EXPERT_COUNT],
+    const double *regime_error, const uint32_t *regime_samples,
+    uint8_t regime, uint32_t min_us, uint32_t max_us,
+    double next[WDNP_GB_L3_EXPERT_COUNT], double incumbent)
+{
+    return WdnpGameBubbleL3BlendWithCap(candidate,error,samples,
+        regime_error,regime_samples,regime,min_us,max_us,next,incumbent,0.70);
 }
 
 /* Exact production final-prediction selector, separated from Win32 flow state.

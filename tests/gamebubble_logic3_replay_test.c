@@ -46,6 +46,9 @@ typedef struct {
     double expert_error[EXPERTS], regime_error[4][EXPERTS];
     uint32_t expert_n[EXPERTS], regime_n[4][EXPERTS];
     double pending[EXPERTS], pending_shadow, pending_incumbent;
+    double pending_cap70, pending_cap100, cap_dilution_sum;
+    uint8_t pending_cap_valid;
+    uint64_t cap_dilution_n, cap_changed_n;
     uint32_t pending_regime;
     uint8_t pending_is_fallback, pending_gate_blocked, pending_first8;
     double fallback_abs_error, blend_abs_error, gate_blocked_abs_error, first8_abs_error;
@@ -113,6 +116,8 @@ typedef struct {
     uint64_t fallback_shadow_n, blend_shadow_n, first8_shadow_n;
     double fallback_first8_delta, fallback_nonfirst8_delta, blend_first8_delta, blend_nonfirst8_delta;
     uint64_t fallback_first8_n, fallback_nonfirst8_n, blend_first8_n, blend_nonfirst8_n;
+    double cap_dilution_sum;
+    uint64_t cap_dilution_n, cap_changed_n;
     double idle_gap_mae_contribution, non_idle_mae_contribution;
     uint64_t no_deadline_reason[NO_DL_REASON_COUNT];
     double final_loss, incumbent_loss, incumbent_mae;
@@ -439,6 +444,13 @@ static void score_previous(STATE *s, double interval,
     /* Match production npgb_l3_score(): score the pending forecast in its
      * issuing regime on every arrival, including idle-gap outcomes. */
     if(selector==3) {
+        if(s->pending_cap_valid) {
+            double e70=fabs(interval-s->pending_cap70);
+            double e100=fabs(interval-s->pending_cap100);
+            s->cap_dilution_sum+=(e70-e100);
+            s->cap_dilution_n++;
+            if(fabs(s->pending_cap70-s->pending_cap100)>0.01)s->cap_changed_n++;
+        }
         /* Match run_intervals() exactly: score the integer interval encoded
          * by the published deadline, not the pre-deadline double forecast. */
         double published_interval=(s->TxNextArrivalUs>s->last_arrival)?
@@ -716,6 +728,8 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
     int idle=0, change_point=0, first8_now=0;
     uint64_t gate_blocked_before=0u;
     double holt,fast,incumbent,published,shadow=0.0,paired_stderr=0.0;
+    double cap70=0.0,cap100=0.0,cap_next70[EXPERTS],cap_next100[EXPERTS],best_for_cap=0.0;
+    int cap_override_active=0;
     double candidates[EXPERTS],next[EXPERTS];
     uint32_t i,confidence,confidence_before_guard,paired_samples;
     uint64_t old_deadline=s->TxEligibleDeadlineUs;
@@ -878,6 +892,19 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
             s->safety_n[active_regime],
             s->paired_d_mean[active_regime],paired_stderr,paired_samples,
             c->l3_best_override ? 1 : 0);
+        if(c->l3_best_override)
+            cap_override_active=WdnpGameBubbleL3BestExpertOverride(candidates,
+                s->expert_error,s->expert_n,&s->regime_error[0][0],
+                &s->regime_n[0][0],s->regime,c->min_interval,c->max_interval,
+                &best_for_cap);
+        if(!cap_override_active) {
+            cap70=WdnpGameBubbleL3BlendWithCap(candidates,s->expert_error,
+                s->expert_n,&s->regime_error[0][0],&s->regime_n[0][0],
+                s->regime,c->min_interval,c->max_interval,cap_next70,incumbent,0.70);
+            cap100=WdnpGameBubbleL3BlendWithCap(candidates,s->expert_error,
+                s->expert_n,&s->regime_error[0][0],&s->regime_n[0][0],
+                s->regime,c->min_interval,c->max_interval,cap_next100,incumbent,1.0);
+        }
         if(c->l3_best_override) {
             double best=0.0;
             if(WdnpGameBubbleL3BestExpertOverride(candidates,s->expert_error,
@@ -915,6 +942,8 @@ static double replay_one(STATE *s, uint64_t arrival, int selector,
         s->pending_shadow=shadow;
         s->pending_incumbent=incumbent;
         s->pending_regime=s->regime;
+        s->pending_cap_valid=(uint8_t)(!cap_override_active && cap70>0.0 && cap100>0.0);
+        s->pending_cap70=cap70;s->pending_cap100=cap100;
         s->pending_is_fallback=(uint8_t)(s->using_incumbent!=0);
         s->pending_gate_blocked=(uint8_t)(s->gate_blocked_packets>gate_blocked_before);
         s->pending_first8=(uint8_t)(first8_now!=0);
@@ -1022,6 +1051,8 @@ static METRICS run_intervals(const char *name, const uint64_t *intervals,
     m.blend_published_count=s.blend_published_packets;
     m.gate_blocked_count=s.gate_blocked_packets;
     m.first8_regime_count=s.first8_regime_packets;
+    m.cap_dilution_sum=s.cap_dilution_sum;
+    m.cap_dilution_n=s.cap_dilution_n;m.cap_changed_n=s.cap_changed_n;
     m.fallback_abs_error=s.fallback_abs_error;m.fallback_error_n=s.fallback_error_n;
     m.blend_abs_error=s.blend_abs_error;m.blend_error_n=s.blend_error_n;
     m.gate_blocked_abs_error=s.gate_blocked_abs_error;m.gate_blocked_error_n=s.gate_blocked_error_n;
@@ -1195,6 +1226,8 @@ static METRICS run_timestamps(const char *name,const uint64_t *timestamps,
     m.blend_published_count=s.blend_published_packets;
     m.gate_blocked_count=s.gate_blocked_packets;
     m.first8_regime_count=s.first8_regime_packets;
+    m.cap_dilution_sum=s.cap_dilution_sum;
+    m.cap_dilution_n=s.cap_dilution_n;m.cap_changed_n=s.cap_changed_n;
     m.idle_gap_mae_contribution=mae_n?idle_mae_sum/(double)mae_n:0.0;
     m.non_idle_mae_contribution=mae_n?non_idle_mae_sum/(double)mae_n:0.0;
     m.better_streak=s.better_streak;m.worse_streak=s.worse_streak;
@@ -1265,6 +1298,9 @@ static void print_pair(const char *trace,METRICS a,METRICS b)
     printf("  L3 decision packets incumbent_fallback=%llu own_blend=%llu gate_blocked=%llu first8_after_regime_switch=%llu\n",
         (unsigned long long)b.fallback_count,(unsigned long long)b.blend_published_count,
         (unsigned long long)b.gate_blocked_count,(unsigned long long)b.first8_regime_count);
+    printf("  CAP_DILUTION 70pct_minus_100pct_error_sum=%.2f(n=%llu) changed_blends=%llu [positive means 70pct cap worsens error; excludes best-expert override packets]\n",
+        b.cap_dilution_sum,(unsigned long long)b.cap_dilution_n,
+        (unsigned long long)b.cap_changed_n);
     printf("  PUBLISHED_ERROR fallback_mae=%.2f sum=%.2f(n=%llu) own_blend_mae=%.2f sum=%.2f(n=%llu) gate_blocked_mae=%.2f sum=%.2f(n=%llu) first8_mae=%.2f sum=%.2f(n=%llu) [overlapping categories]\n",
         b.fallback_error_n?b.fallback_abs_error/(double)b.fallback_error_n:0.0,b.fallback_abs_error,(unsigned long long)b.fallback_error_n,
         b.blend_error_n?b.blend_abs_error/(double)b.blend_error_n:0.0,b.blend_abs_error,(unsigned long long)b.blend_error_n,
