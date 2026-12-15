@@ -399,6 +399,22 @@ typedef struct {
     UINT32 TxL2BiasSamples[4], RxL2BiasSamples[4];
     double TxL2BiasPendingForecastUs, RxL2BiasPendingForecastUs;
     UINT8 TxL2BiasPendingRegime, RxL2BiasPendingRegime;
+    /* L2-only idle cadence and post-gap Holt state (TX/RX independent). */
+    double TxL2IdleCadenceMeanUs, RxL2IdleCadenceMeanUs;
+    UINT32 TxL2IdleCadenceSamples, RxL2IdleCadenceSamples;
+    UINT32 TxL2IdleFastAdaptRemaining, RxL2IdleFastAdaptRemaining;
+    UINT32 TxL2IdleWarmStartUsed, RxL2IdleWarmStartUsed;
+    UINT32 TxL2IdleFastAdaptUsed, RxL2IdleFastAdaptUsed;
+    double TxL2GapMeanUs, RxL2GapMeanUs;
+    UINT32 TxL2GapSamples, RxL2GapSamples;
+    double TxL2PostGapHoltLevelUs, RxL2PostGapHoltLevelUs;
+    double TxL2PostGapHoltTrendUs, RxL2PostGapHoltTrendUs;
+    double TxL2PostGapHoltVarianceUs2, RxL2PostGapHoltVarianceUs2;
+    double TxL2PostGapHoltPredictionUs, RxL2PostGapHoltPredictionUs;
+    UINT32 TxL2PostGapHoltSamples, RxL2PostGapHoltSamples;
+    UINT32 TxL2PostGapHoltAge, RxL2PostGapHoltAge;
+    UINT8 TxL2PostGapPending, RxL2PostGapPending;
+    UINT8 TxL2PostGapActive, RxL2PostGapActive;
     double TxL2RegimeResidualPreviousUs[4], RxL2RegimeResidualPreviousUs[4];
     double TxL2RegimeResidualCovariance[4], RxL2RegimeResidualCovariance[4];
     double TxL2RegimeResidualVariance[4], RxL2RegimeResidualVariance[4];

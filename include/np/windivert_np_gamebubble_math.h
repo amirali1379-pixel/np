@@ -279,7 +279,7 @@ static __inline int WdnpGameBubbleShouldUseDisagreementGuard(
 
 #define WDNP_GB_L3_EXPERT_COUNT 7u
 
-#define WDNP_GB_L2_EXPERT_COUNT 14u
+#define WDNP_GB_L2_EXPERT_COUNT 15u
 
 static __inline int WdnpGameBubbleMathValid(double x)
 {
