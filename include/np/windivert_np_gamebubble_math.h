@@ -293,10 +293,10 @@ static __inline int WdnpGameBubbleMathValid(double x)
 /* Variable-count unrestricted mixture used only by Logic 2.  The L3 helper
  * above remains frozen at seven experts and retains its incumbent semantics.
  * composite_index may be UINT32_MAX when every slot is an independent voter. */
-static __inline double WdnpGameBubbleL3BlendWithCapN(
+static __inline double WdnpGameBubbleL3BlendWithEvidenceMinN(
     const double *candidate, const double *error, const uint32_t *samples,
     const double *regime_error, const uint32_t *regime_samples,
-    uint32_t expert_count, uint32_t composite_index,
+    uint32_t expert_count, uint32_t evidence_minimum, uint32_t composite_index,
     uint8_t regime, uint32_t min_us, uint32_t max_us,
     double *next, double fallback, double max_expert_share)
 {
@@ -309,6 +309,7 @@ static __inline double WdnpGameBubbleL3BlendWithCapN(
     if (!candidate || !error || !samples || !next ||
         expert_count==0u || expert_count>WDNP_GB_L2_EXPERT_COUNT)
         return fallback;
+    if (evidence_minimum==0u) evidence_minimum=1u;
     if (min_us==0u) min_us=1u;
     if (max_us<min_us) max_us=min_us;
     if (composite_index>=expert_count) composite_index=0xFFFFFFFFu;
@@ -322,17 +323,17 @@ static __inline double WdnpGameBubbleL3BlendWithCapN(
             continue;
         next[i]=candidate[i];
         if (regime<4u && regime_error && regime_samples &&
-            regime_samples[regime*expert_count+i]>=3u) {
+            regime_samples[regime*expert_count+i]>=evidence_minimum) {
             uint32_t local_n=regime_samples[regime*expert_count+i];
             double local_e=regime_error[regime*expert_count+i];
-            if(samples[i]>=3u && WdnpGameBubbleMathValid(e) && e>=0.0 &&
+            if(samples[i]>=evidence_minimum && WdnpGameBubbleMathValid(e) && e>=0.0 &&
                WdnpGameBubbleMathValid(local_e) && local_e>=0.0) {
                 double local_weight=(double)local_n/((double)local_n+8.0);
                 e=local_weight*local_e+(1.0-local_weight)*e;
             } else e=local_e;
             if(local_n>evidence)evidence=local_n;
         }
-        if(evidence<3u || !WdnpGameBubbleMathValid(e) || e<0.0 || e>1.0e300)
+        if(evidence<evidence_minimum || !WdnpGameBubbleMathValid(e) || e<0.0 || e>1.0e300)
             continue;
         losses[i]=e;
         if(e<minimum_loss)minimum_loss=e;
@@ -392,6 +393,21 @@ static __inline double WdnpGameBubbleL3BlendWithCapN(
     if(weighted<(double)min_us)weighted=(double)min_us;
     if(weighted>(double)max_us)weighted=(double)max_us;
     return weighted;
+}
+
+/* Production Logic 2 retains the owner-approved three-observation evidence
+ * minimum. The parameterized form exists for controlled ablation tests only. */
+static __inline double WdnpGameBubbleL3BlendWithCapN(
+    const double *candidate, const double *error, const uint32_t *samples,
+    const double *regime_error, const uint32_t *regime_samples,
+    uint32_t expert_count, uint32_t composite_index,
+    uint8_t regime, uint32_t min_us, uint32_t max_us,
+    double *next, double fallback, double max_expert_share)
+{
+    return WdnpGameBubbleL3BlendWithEvidenceMinN(
+        candidate,error,samples,regime_error,regime_samples,
+        expert_count,3u,composite_index,regime,min_us,max_us,
+        next,fallback,max_expert_share);
 }
 
 

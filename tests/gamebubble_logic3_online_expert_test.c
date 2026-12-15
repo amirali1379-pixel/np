@@ -509,6 +509,51 @@ static void test_l2_variable_expert_blend_is_uncapped_and_accepts_one_expert(voi
 }
 
 
+static void test_l2_evidence_minimum_three_vs_one_ablation(void)
+{
+    double c[WDNP_GB_L2_EXPERT_COUNT]={0};
+    double e[WDNP_GB_L2_EXPERT_COUNT]={0};
+    double next_three[WDNP_GB_L2_EXPERT_COUNT]={0};
+    double next_one[WDNP_GB_L2_EXPERT_COUNT]={0};
+    uint32_t n[WDNP_GB_L2_EXPERT_COUNT]={0};
+    double fallback=1800.0, production, three, one;
+    c[0]=1000.0; c[1]=2000.0;
+    e[0]=10.0; e[1]=100.0;
+    n[0]=1u; n[1]=1u;
+
+    production=WdnpGameBubbleL3BlendWithCapN(c,e,n,NULL,NULL,
+        WDNP_GB_L2_EXPERT_COUNT,0xFFFFFFFFu,0u,100u,3000u,
+        next_three,fallback,1.0);
+    three=WdnpGameBubbleL3BlendWithEvidenceMinN(c,e,n,NULL,NULL,
+        WDNP_GB_L2_EXPERT_COUNT,3u,0xFFFFFFFFu,0u,100u,3000u,
+        next_three,fallback,1.0);
+    one=WdnpGameBubbleL3BlendWithEvidenceMinN(c,e,n,NULL,NULL,
+        WDNP_GB_L2_EXPERT_COUNT,1u,0xFFFFFFFFu,0u,100u,3000u,
+        next_one,fallback,1.0);
+
+    assert(production==fallback);
+    assert(three==fallback);
+    assert(one>1000.0 && one<2000.0);
+    assert(one!=three);
+    assert(next_one[0]==1000.0 && next_one[1]==2000.0);
+    assert(next_three[0]==0.0 && next_three[1]==0.0);
+    printf("L2-EVIDENCE-ABLATION samples=1,1 min3=%.6f min1=%.6f production=%.6f\\n",
+        three,one,production);
+
+    n[0]=2u; n[1]=2u;
+    one=WdnpGameBubbleL3BlendWithEvidenceMinN(c,e,n,NULL,NULL,
+        WDNP_GB_L2_EXPERT_COUNT,1u,0xFFFFFFFFu,0u,100u,3000u,
+        next_one,fallback,1.0);
+    three=WdnpGameBubbleL3BlendWithEvidenceMinN(c,e,n,NULL,NULL,
+        WDNP_GB_L2_EXPERT_COUNT,3u,0xFFFFFFFFu,0u,100u,3000u,
+        next_three,fallback,1.0);
+    assert(one>1000.0 && one<2000.0);
+    assert(three==fallback);
+    printf("L2-EVIDENCE-ABLATION samples=2,2 min3=%.6f min1=%.6f\\n",
+        three,one);
+}
+
+
 static void test_l2_best_expert_override_uses_clear_pair_gap_without_incumbent(void)
 {
     double c[WDNP_GB_L2_EXPERT_COUNT]={0};
@@ -660,6 +705,7 @@ int main(void)
     test_prequential_early_late_miss_rates();
     test_invalid_candidates_and_bounds();
     test_l2_variable_expert_blend_is_uncapped_and_accepts_one_expert();
+    test_l2_evidence_minimum_three_vs_one_ablation();
     test_l2_best_expert_override_uses_clear_pair_gap_without_incumbent();
     test_l3_recurrent_idle_gap_forecast();
     test_l3_modular_cadence_predictor();
