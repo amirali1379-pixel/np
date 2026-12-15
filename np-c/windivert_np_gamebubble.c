@@ -2656,7 +2656,8 @@ static VOID npgb_l2_apply_sigma_deadline(WDNP_GAMEBUBBLE *gb,
 static VOID npgb_update_flow_schedule_locked(WDNP_GAMEBUBBLE *gb,
                                                WDNP_GB_FLOW *f,
                                                BOOL outbound,
-                                               UINT32 model_logic)
+                                               UINT32 model_logic,
+                                               const WDNP_CFG_GAME_BUBBLE *config_override)
 {
     const WDNP_CFG_GAME_BUBBLE *gc;
     UINT32 confidence = 0, min_confidence, base_window, window, ceiling_us;
@@ -2666,7 +2667,7 @@ static VOID npgb_update_flow_schedule_locked(WDNP_GAMEBUBBLE *gb,
     if (!gb || !f || !gb->Cfg) return;
     old_deadline = outbound ? f->TxEligibleDeadlineUs :
                               f->RxEligibleDeadlineUs;
-    gc = &gb->Cfg->GameBubble;
+    gc = config_override ? config_override : &gb->Cfg->GameBubble;
     if (!gc->EnablePredictiveTimer) {
         f->TxEligibleDeadlineUs = 0;
         f->RxEligibleDeadlineUs = 0;
@@ -4546,7 +4547,7 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
     }
 
     /* Cache the current direction's scheduling decision and publish its deadline. */
-    npgb_update_flow_schedule_locked(gb, f, dir == 0, model_logic);
+    npgb_update_flow_schedule_locked(gb, f, dir == 0, model_logic, gc);
     if (model_logic == 2u)
         npgb_l2_apply_sigma_deadline(gb, f, dir == 0, gc);
     npgb_update_error_contribution_locked(gb, f, dir == 0);
@@ -6321,7 +6322,7 @@ static VOID WdnpGameBubbleOnPacketPre64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *cor
     }
 
     /* Cache the current direction's scheduling decision and publish its deadline. */
-    npgb_update_flow_schedule_locked(gb, f, dir == 0, 0u);
+    npgb_update_flow_schedule_locked(gb, f, dir == 0, 0u, NULL);
     npgb_update_error_contribution_locked(gb, f, dir == 0);
     npgb_update_compensation_from_cached_errors_locked(gb, f->LastSeenMs);
 

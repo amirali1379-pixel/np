@@ -529,6 +529,7 @@ static BOOL run_l2_effective_shadow_differential(const char *name,
     key.SrcIP[0]=0x0A000001u; key.DstIP[0]=0x0A000002u;
     key.SrcPort=40000; key.DstPort=27015;
     init_config(&cfg0,0u,-1); init_config(&cfg2,2u,-1);
+    set_l2_shared_toggles(&cfg0.GameBubble,TRUE);
     set_l2_shared_toggles(&cfg2.GameBubble,FALSE);
     gb0=(WDNP_GAMEBUBBLE *)HeapAlloc(GetProcessHeap(),HEAP_ZERO_MEMORY,sizeof(*gb0));
     gb2=(WDNP_GAMEBUBBLE *)HeapAlloc(GetProcessHeap(),HEAP_ZERO_MEMORY,sizeof(*gb2));
