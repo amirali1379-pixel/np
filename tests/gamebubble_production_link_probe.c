@@ -768,10 +768,10 @@ static BOOL run_l2_metrics(const char *name,
         UINT32 rx_bias_n=final_flow->RxL2BiasSamples[0]+final_flow->RxL2BiasSamples[1]+
             final_flow->RxL2BiasSamples[2]+final_flow->RxL2BiasSamples[3];
         if(tx_bias_n==0u||rx_bias_n==0u) {
-            printf("FAIL Logic2 bit11 signed-bias did not learn scenario=%s OUT/IN=%u/%u\\n",name,tx_bias_n,rx_bias_n);
+            printf("FAIL Logic2 bit11 signed-bias did not learn scenario=%s OUT/IN=%u/%u\n",name,tx_bias_n,rx_bias_n);
             WdnpGameBubbleDestroy(gb); HeapFree(GetProcessHeap(),0,gb); return FALSE;
         }
-        if(print_output)printf("PASS Logic2 bit11 signed-bias active scenario=%s OUT/IN=%u/%u\\n",name,tx_bias_n,rx_bias_n);
+        if(print_output)printf("PASS Logic2 bit11 signed-bias active scenario=%s OUT/IN=%u/%u\n",name,tx_bias_n,rx_bias_n);
     }
     for(d=0u;d<2u;d++) {
         double denom=packets[d]?(double)packets[d]:1.0;
@@ -831,7 +831,7 @@ static BOOL run_l2_ablation_suite(void)
        !run_l2_ablation_scenario("stable-jitter",g_l2_stable,(UINT32)(sizeof(g_l2_stable)/sizeof(g_l2_stable[0]))) ||
        !run_l2_ablation_scenario("random-jitter",g_l2_random,(UINT32)(sizeof(g_l2_random)/sizeof(g_l2_random[0]))))
         return FALSE;
-    printf("L2-ABLATION bit=11 signed-forecast-bias NOT MEASURED (unwired)\n");
+    printf("L2-ABLATION bit=11 signed-forecast-bias WIRED; short fixture remains below 8-sample activation floor\n");
     printf("L2-ABLATION bit=12 idle-warm-start-fast-adapt NOT MEASURED (unwired)\n");
     printf("L2-ABLATION bit=13 post-gap-holt-warm-candidate NOT MEASURED (unwired)\n");
     printf("L2-ABLATION bit=16 N1-absolute-arrival-grid NOT MEASURED (unwired)\n");
