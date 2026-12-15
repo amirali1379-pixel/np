@@ -684,3 +684,14 @@ The production-linked sigma regression tests the zero-K default, explicit K=360 
 The effective-config audit found that Logic 2 was forcing `EnablePredictionErrorRecovery` and `EnableStableTickFallback` to TRUE. Section 2.4 classifies both as shared scheduling/recovery features, not predictor experts: they must retain the caller's existing configuration and consume Logic 2's published forecast when enabled. Removed those two overrides from the Logic 2 private effective config. Predictor toggles listed by D2 remain force-enabled unless their own D7 mask bit disables them; selectors 0/1/3 are unchanged.
 
 Added a production-linked test hook and regression covering both OFF and ON caller settings for recovery/stable-tick while verifying an unmasked predictor (Bayesian) is still force-enabled. The shared-toggle force-enable comparison now covers predictor toggles only. CI run 49481236761 passed both GCC and MSVC jobs, including the production-linked regression script.
+
+
+## Follow-up — reset the complete Logic 2 direction state on runtime disable (2026-12-15)
+
+A lifecycle audit found that the inbound/outbound runtime-disable handlers reset the independent Legacy shadow and several L2 subsystems, but did not call the existing comprehensive `npgb_l2_union_reset`. Consequently, union expert evidence and N1–N5 learning state could survive a direction being disabled and later re-enabled.
+
+- Added the comprehensive direction-local union reset to both runtime-disable handlers.
+- The reset clears that direction's expert forecasts/losses, regime state, bias, idle/post-gap state, N1 grid, N2 length clusters, N3 modes, N4 reverse-lag ownership, and N5 empirical residual state.
+- The opposite direction remains intact. RX reset also invalidates TX reverse-lag state because that predictor depends on RX timestamps; TX reset does not erase RX-owned state.
+- Added a production-linked regression covering OUT and IN reset isolation and representative state from the legacy expert union and N1–N5.
+- This is a reset-lifecycle correction only; no predictor, config key, mask bit, selector behavior, or existing test threshold was removed or changed.
