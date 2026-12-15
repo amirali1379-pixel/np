@@ -336,7 +336,7 @@ static __inline double WdnpGameBubbleL3BlendWithCapN(
         valid++;
         if(i!=composite_index)independent_valid++;
     }
-    if(composite_index<expert_count && independent_valid>=2u &&
+    if(composite_index<expert_count && independent_valid>=1u &&
        losses[composite_index]<1.0e300) {
         losses[composite_index]=1.7976931348623157e308;
         valid--;

@@ -2959,7 +2959,8 @@ static UINT8 npgb_l2_union_regime(WDNP_GB_FLOW *f, BOOL outbound,
 static double npgb_l2_union_predict(WDNP_GB_FLOW *f, BOOL outbound,
     double post, UINT32 min_us, UINT32 max_us)
 {
-    double candidate[WDNP_GB_L2_EXPERT_COUNT]={0},selected,result;
+    double candidate[WDNP_GB_L2_EXPERT_COUNT]={0},override_candidates[WDNP_GB_L2_EXPERT_COUNT];
+    double selected,result;
     double *error,*forecast,(*regime_error)[WDNP_GB_L2_EXPERT_COUNT];
     UINT32 *samples,(*regime_samples)[WDNP_GB_L2_EXPERT_COUNT];
     UINT8 regime; double previous,covariance,variance; UINT32 residual_samples;
@@ -2998,7 +2999,11 @@ static double npgb_l2_union_predict(WDNP_GB_FLOW *f, BOOL outbound,
     result=WdnpGameBubbleL3BlendWithCapN(candidate,error,samples,
         &regime_error[0][0],&regime_samples[0][0],WDNP_GB_L2_EXPERT_COUNT,
         9u,regime,min_us,max_us,forecast,post,1.0);
-    if(WdnpGameBubbleL3BestExpertOverrideN(candidate,error,samples,
+    /* Slot 9 is the Post-path composite fallback, not an independent
+     * voter. Do not let its lower aggregate loss override a trained expert. */
+    memcpy(override_candidates,candidate,sizeof(override_candidates));
+    override_candidates[9]=0.0;
+    if(WdnpGameBubbleL3BestExpertOverrideN(override_candidates,error,samples,
         &regime_error[0][0],&regime_samples[0][0],WDNP_GB_L2_EXPERT_COUNT,
         regime,min_us,max_us,&selected))result=selected;
     /* Unlike L3, Logic 2 applies residual correction in all four regimes and

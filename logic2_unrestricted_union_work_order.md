@@ -157,8 +157,9 @@ prove they read Logic 2's **published** forecast (`TxEnsemblePredIntervalUs`/`Rx
   output, and MAD-clipped Holt/Fast.
 - Weights come only from measured per-regime loss (global loss as warm-start prior) as in Logic 3.
 - Publish the blend **every packet**. No incumbent latch, no promotion gate, no 70% cap, no
-  "fewer than 2 experts → incumbent": with one usable expert, publish that expert; with none, publish
-  the existing Post-path ensemble forecast.
+  "fewer than 2 experts → incumbent": with one usable independent expert, publish that expert; with none,
+  publish the existing Post-path ensemble forecast. The Post-path composite is fallback-only and must not
+  compete against a trained independent expert or win the best-expert override.
 - Quantile offset: apply the existing helpers to the final Logic 2 forecast. It is the one technique that is implemented but
   unused today, so Step 4 must report it separately (it was disabled in Logic 3 on purpose).
 - Residual-autocorrelation correction: applied in every regime including regime 2, without the 0.5% clamp,

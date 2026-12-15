@@ -498,9 +498,14 @@ static void test_l2_variable_expert_blend_is_uncapped_and_accepts_one_expert(voi
     c[1]=1000.0; e[1]=1.0; n[1]=32u;
     c[9]=1800.0; e[9]=1000.0; n[9]=32u;
     p=WdnpGameBubbleL3BlendWithCapN(c,e,n,re,rn,
-        WDNP_GB_L2_EXPERT_COUNT,0xFFFFFFFFu,0u,100u,2000u,
+        WDNP_GB_L2_EXPERT_COUNT,9u,0u,100u,2000u,
         next,1500.0,1.0);
-    assert(p<1100.0); /* max share 1.0 does not impose the L3 70% cap. */
+    assert(p==1000.0); /* One independent expert wins; Post is fallback-only. */
+    c[1]=0.0; n[1]=0u; e[1]=0.0;
+    p=WdnpGameBubbleL3BlendWithCapN(c,e,n,re,rn,
+        WDNP_GB_L2_EXPERT_COUNT,9u,0u,100u,2000u,
+        next,1500.0,1.0);
+    assert(p==1800.0); /* With no independent voter, publish the Post forecast. */
 }
 
 static void test_l3_recurrent_idle_gap_forecast(void)
