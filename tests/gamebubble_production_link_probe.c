@@ -823,6 +823,98 @@ static BOOL run_l2_ablation_scenario(const char *name,
     return TRUE;
 }
 
+static BOOL run_l2_idle_warm_start_and_postgap_check(void)
+{
+    GB_TRACE_EVENT events[48];
+    UINT32 count=0u,i;
+    UINT64 timestamp=1000000ULL;
+    WDNP_CONFIG on_cfg,off_cfg;
+    WDNP_GAMEBUBBLE *on_gb=NULL,*off_gb=NULL;
+    WDNP_FLOW_KEY key;
+    WDNP_GB_FLOW *on_flow,*off_flow;
+    L2_METRICS baseline,no_warm,no_postgap;
+    memset(&key,0,sizeof(key));
+    key.Protocol=WDNP_IPPROTO_UDP; key.Family=4;
+    key.SrcIP[0]=0x0A000001u; key.DstIP[0]=0x0A000002u;
+    key.SrcPort=40000; key.DstPort=27015;
+
+    /* Eleven qualified stable intervals, one long idle gap, then a stable
+     * return. Both directions receive the same absolute-arrival fixture. */
+    for(i=0u;i<12u;i++) {
+        events[count].timestamp_us=timestamp; events[count++].direction=0u;
+        events[count].timestamp_us=timestamp; events[count++].direction=1u;
+        timestamp+=16667ULL;
+    }
+    timestamp+=3000000ULL;
+    for(i=0u;i<12u;i++) {
+        events[count].timestamp_us=timestamp; events[count++].direction=0u;
+        events[count].timestamp_us=timestamp; events[count++].direction=1u;
+        timestamp+=16667ULL;
+    }
+
+    init_config(&on_cfg,2u,-1);
+    init_config(&off_cfg,2u,-1);
+    on_cfg.GameBubble.L2TechniqueDisableMask=0u;
+    off_cfg.GameBubble.L2TechniqueDisableMask=
+        WDNP_GB_L2_DISABLE_IDLE_WARM_START|WDNP_GB_L2_DISABLE_POST_GAP_HOLT;
+    on_cfg.GameBubble.OutboundMinConfidencePct=0u;
+    on_cfg.GameBubble.InboundMinConfidencePct=0u;
+    off_cfg.GameBubble.OutboundMinConfidencePct=0u;
+    off_cfg.GameBubble.InboundMinConfidencePct=0u;
+    on_gb=(WDNP_GAMEBUBBLE *)HeapAlloc(GetProcessHeap(),HEAP_ZERO_MEMORY,sizeof(*on_gb));
+    off_gb=(WDNP_GAMEBUBBLE *)HeapAlloc(GetProcessHeap(),HEAP_ZERO_MEMORY,sizeof(*off_gb));
+    if(!on_gb||!off_gb||!WdnpGameBubbleInit(on_gb,&on_cfg)||!WdnpGameBubbleInit(off_gb,&off_cfg)) {
+        printf("FAIL Logic2 historical-capability init\\n");
+        if(on_gb){WdnpGameBubbleDestroy(on_gb);HeapFree(GetProcessHeap(),0,on_gb);}
+        if(off_gb){WdnpGameBubbleDestroy(off_gb);HeapFree(GetProcessHeap(),0,off_gb);}
+        return FALSE;
+    }
+    for(i=0u;i<count;i++) {
+        WdnpGameBubbleOnPacket(on_gb,NULL,&key,&key,events[i].direction,100u,events[i].timestamp_us);
+        WdnpGameBubbleOnPacket(off_gb,NULL,&key,&key,events[i].direction,100u,events[i].timestamp_us);
+    }
+    on_flow=find_flow(on_gb,&key); off_flow=find_flow(off_gb,&key);
+    if(!on_flow||!off_flow||
+       on_flow->TxL2IdleWarmStartUsed==0u||on_flow->RxL2IdleWarmStartUsed==0u||
+       on_flow->TxL2IdleFastAdaptUsed==0u||on_flow->RxL2IdleFastAdaptUsed==0u||
+       on_flow->TxL2ExpertSamples[14]==0u||on_flow->RxL2ExpertSamples[14]==0u||
+       off_flow->TxL2IdleWarmStartUsed!=0u||off_flow->RxL2IdleWarmStartUsed!=0u||
+       off_flow->TxL2IdleFastAdaptUsed!=0u||off_flow->RxL2IdleFastAdaptUsed!=0u||
+       off_flow->TxL2ExpertSamples[14]!=0u||off_flow->RxL2ExpertSamples[14]!=0u) {
+        printf("FAIL Logic2 bits12/13 activation OUT warm/fast/post=%u/%u/%u IN=%u/%u/%u\\n",
+            on_flow?on_flow->TxL2IdleWarmStartUsed:0u,
+            on_flow?on_flow->TxL2IdleFastAdaptUsed:0u,
+            on_flow?on_flow->TxL2ExpertSamples[14]:0u,
+            on_flow?on_flow->RxL2IdleWarmStartUsed:0u,
+            on_flow?on_flow->RxL2IdleFastAdaptUsed:0u,
+            on_flow?on_flow->RxL2ExpertSamples[14]:0u);
+        WdnpGameBubbleDestroy(on_gb); WdnpGameBubbleDestroy(off_gb);
+        HeapFree(GetProcessHeap(),0,on_gb); HeapFree(GetProcessHeap(),0,off_gb);
+        return FALSE;
+    }
+    printf("PASS Logic2 bits12/13 isolated activation OUT warm/fast/post=%u/%u/%u IN=%u/%u/%u\\n",
+        on_flow->TxL2IdleWarmStartUsed,on_flow->TxL2IdleFastAdaptUsed,on_flow->TxL2ExpertSamples[14],
+        on_flow->RxL2IdleWarmStartUsed,on_flow->RxL2IdleFastAdaptUsed,on_flow->RxL2ExpertSamples[14]);
+    WdnpGameBubbleDestroy(on_gb); WdnpGameBubbleDestroy(off_gb);
+    HeapFree(GetProcessHeap(),0,on_gb); HeapFree(GetProcessHeap(),0,off_gb);
+
+    if(!run_l2_metrics("idle-warm-long-gap",events,count,0u,&baseline,FALSE)||
+       !run_l2_metrics("idle-warm-long-gap",events,count,WDNP_GB_L2_DISABLE_IDLE_WARM_START,&no_warm,FALSE)||
+       !run_l2_metrics("idle-warm-long-gap",events,count,WDNP_GB_L2_DISABLE_POST_GAP_HOLT,&no_postgap,FALSE))
+        return FALSE;
+    for(i=0u;i<2u;i++) {
+        printf("L2-ABLATION scenario=idle-warm-long-gap bit=12 %s dMAE=%+.2f dCoverage=%+.2f dEarly=%+.2f dLate=%+.2f\\n",
+            i==0u?"OUT":"IN",no_warm.mae[i]-baseline.mae[i],
+            no_warm.coverage[i]-baseline.coverage[i],no_warm.early[i]-baseline.early[i],
+            no_warm.late[i]-baseline.late[i]);
+        printf("L2-ABLATION scenario=idle-warm-long-gap bit=13 %s dMAE=%+.2f dCoverage=%+.2f dEarly=%+.2f dLate=%+.2f\\n",
+            i==0u?"OUT":"IN",no_postgap.mae[i]-baseline.mae[i],
+            no_postgap.coverage[i]-baseline.coverage[i],no_postgap.early[i]-baseline.early[i],
+            no_postgap.late[i]-baseline.late[i]);
+    }
+    return TRUE;
+}
+
 static BOOL run_l2_ablation_suite(void)
 {
     if(!run_l2_ablation_scenario("noisy",g_l2_noisy,(UINT32)(sizeof(g_l2_noisy)/sizeof(g_l2_noisy[0]))) ||
@@ -887,6 +979,7 @@ int main(void)
         !run_l2_metrics("random-jitter",g_l2_random,(UINT32)(sizeof(g_l2_random)/sizeof(g_l2_random[0])),0u,NULL,TRUE))
         return 1;
     if (!run_l2_ablation_suite()) return 1;
+    if (!run_l2_idle_warm_start_and_postgap_check()) return 1;
     printf("PASS: raw-config Logic 0 vs independent legacy shadow; comparisons=%llu\n",
         (unsigned long long)comparisons);
     return 0;
