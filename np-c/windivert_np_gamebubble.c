@@ -4090,9 +4090,6 @@ static BOOL npgb_l2_legacy_shadow_step(const WDNP_CFG_GAME_BUBBLE *gc, const WDN
             FALSE, dc->PredictionMinIntervalUs, dc->PredictionMaxIntervalUs);
         f->TxLastIntervalUs = delta;
         f->TxIntervalObservedAtUs = now_us;
-        if (gc->EnablePredictionErrorRecovery && f->TxRecoveryActive)
-            npgb_recovery_observe(TRUE, &f->TxRecoveryActive, &f->TxRecoverySamples,
-                f->TxEnsemblePredIntervalUs, delta, gc);
         if (delta < dc->BurstIntervalThresholdUs) {
             if (f->TxBurstCount < dc->BurstMinConsecutiveIntervals) f->TxBurstCount++;
         }
@@ -4459,9 +4456,6 @@ static BOOL npgb_l2_legacy_shadow_step(const WDNP_CFG_GAME_BUBBLE *gc, const WDN
             FALSE, dc->PredictionMinIntervalUs, dc->PredictionMaxIntervalUs);
         npgb_lag_pattern_observe(f, gc, now_us, delta,
             dc->PredictionMinIntervalUs, dc->PredictionMaxIntervalUs);
-        if (gc->EnablePredictionErrorRecovery && f->RxRecoveryActive)
-            npgb_recovery_observe(TRUE, &f->RxRecoveryActive, &f->RxRecoverySamples,
-                f->RxEnsemblePredIntervalUs, delta, gc);
         if (delta < dc->BurstIntervalThresholdUs) {
             if (f->RxBurstCount < dc->BurstMinConsecutiveIntervals) f->RxBurstCount++;
         }

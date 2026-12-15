@@ -77,8 +77,6 @@ typedef struct WDNP_CORE WDNP_CORE;
     X(UINT32, RxAr2ErrorSamples) \
     X(UINT32, TxChallengerStreak) \
     X(UINT32, RxChallengerStreak) \
-    X(UINT32, TxRecoverySamples) \
-    X(UINT32, RxRecoverySamples) \
     X(UINT32, LagPatternPairCount) \
     X(UINT32, LagPatternErrorSamples) \
     X(double, TxLevelUs) \
@@ -153,9 +151,7 @@ typedef struct WDNP_CORE WDNP_CORE;
     X(UINT8, TxSelectedModel) \
     X(UINT8, RxSelectedModel) \
     X(UINT8, TxChallengerModel) \
-    X(UINT8, RxChallengerModel) \
-    X(BOOL, TxRecoveryActive) \
-    X(BOOL, RxRecoveryActive)
+    X(UINT8, RxChallengerModel) 
 
 typedef struct {
 #define NPGB_L2_DECLARE_FIELD(type, name) type name;
