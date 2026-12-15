@@ -678,3 +678,9 @@ The production-linked sigma regression tests the zero-K default, explicit K=360 
 - First CI run 49479475497: GCC passed; MSVC reached the production-linked runner and exposed a test-isolation issue: the N5 deadline test counted the newly default-enabled sigma shift as an N5 shift. Updated that test to disable bit 15 in both arms while toggling bit 20, so it isolates the empirical-quantile deadline adjustment. Rerun required.
 
 - CI follow-up: run 49479475497 passed GCC but exposed the N5 isolation issue; the test was corrected to disable bit 15 in both N5 comparison arms. Rerun 49479675952 passed GCC and MSVC.
+
+## Follow-up — preserve shared scheduling toggles in Logic 2 (2026-12-15)
+
+The effective-config audit found that Logic 2 was forcing `EnablePredictionErrorRecovery` and `EnableStableTickFallback` to TRUE. Section 2.4 classifies both as shared scheduling/recovery features, not predictor experts: they must retain the caller's existing configuration and consume Logic 2's published forecast when enabled. Removed those two overrides from the Logic 2 private effective config. Predictor toggles listed by D2 remain force-enabled unless their own D7 mask bit disables them; selectors 0/1/3 are unchanged.
+
+Added a production-linked test hook and regression covering both OFF and ON caller settings for recovery/stable-tick while verifying an unmasked predictor (Bayesian) is still force-enabled. The shared-toggle force-enable comparison now covers predictor toggles only. CI run 49481236761 passed both GCC and MSVC jobs, including the production-linked regression script.
