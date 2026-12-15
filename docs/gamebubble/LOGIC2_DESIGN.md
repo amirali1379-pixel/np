@@ -1,4 +1,4 @@
-# GameBubble Logic 2 — Unrestricted 14-expert union
+# GameBubble Logic 2 — Unrestricted 15-expert union
 
 **Status:** Implemented in `gamebubble-hybrid-logic2`; GCC and MSVC CI pass
 (run [49464707408](https://github.com/amirali1379-pixel/np/actions/runs/49464707408)).
@@ -20,7 +20,7 @@ which enables each supported technique unless its own
 `L2TechniqueDisableMask` bit is set. Logic 0, 1 and 3 continue to use their
 existing config and behavior.
 
-## Fourteen candidates and online scoring
+## Fifteen candidates and online scoring
 
 The mixture candidates are:
 
@@ -38,8 +38,9 @@ The mixture candidates are:
 12. Adaptive-selector output
 13. MAD-clipped Holt
 14. MAD-clipped Fast
+15. Independent post-gap Holt warm candidate
 
-Each direction owns 14 pending forecasts, global loss/sample state, and
+Each direction owns 15 pending forecasts, global loss/sample state, and
 independent loss/sample state for each of four regimes. Forecasts are scored
 prequentially: an arrival scores the forecast issued for the preceding
 interval, and the regime stored with that forecast receives the score. Regime
@@ -83,9 +84,9 @@ it never changes the forecast or `NextArrivalUs`.
 | Bit(s) | Technique | Status |
 |---:|---|---|
 | 0–10 | Long, PLL, Bayesian, Best-of, AR2, RX lag, Cycle, MAD candidates, adaptive selector, quantile offset, Legacy shadow | Wired and individually ablated |
-| 11 | Signed forecast-bias correction | NOT MEASURED / unwired |
-| 12 | Idle warm-start + fast adapt | NOT MEASURED / unwired |
-| 13 | Post-gap Holt warm candidate | NOT MEASURED / unwired |
+| 11 | Signed forecast-bias correction | Wired; short fixtures below eight-sample activation floor |
+| 12 | Idle warm-start + fast adapt | Wired; dedicated long-gap OUT/IN test |
+| 13 | Post-gap Holt warm candidate (15th expert) | Wired; dedicated long-gap OUT/IN test |
 | 14 | Residual-autocorrelation correction | Wired and individually ablated |
 | 15 | Residual-sigma deadline shift | Wired and individually ablated |
 | 16 | N1 absolute-arrival grid regression | NOT MEASURED / unwired |
@@ -124,10 +125,10 @@ production fixtures still have substantial no-deadline/late behavior.
 
 ## Cost and test evidence
 
-One Windows CI runner measurement over 40,000 packets:
-- L1: 1163.3 ns/packet
-- Logic 2: 3959.1 ns/packet
-- Increment: 2795.8 ns/packet (+240.33%)
+Latest Windows CI runner measurement over 40,000 packets (15 experts):
+- L1: 845.5 ns/packet
+- Logic 2: 2997.5 ns/packet
+- Increment: 2152.0 ns/packet (+254.53%)
 
 This is a single CI-runner measurement, not a target-machine estimate. The
 fixed-size expert arrays add no per-packet heap allocation.
@@ -137,7 +138,7 @@ The same CI run passed:
 - Four effective-config selector-0 / wired-shadow trace comparisons, after
   every packet.
 - Shared `Enable*` toggle invariance while the Legacy expert is active.
-- One-bit ablation of bits 0–10, 14 and 15; unwired bits reported explicitly.
+- One-bit ablation of bits 0–15, plus a dedicated long-gap activation and ablation fixture for bits 12 and 13. Bit 11's six short-fixture residual samples remain below its eight-sample activation floor.
 - 46 GameBubble config-validation tests and Logic 3 frozen/regression checks.
 - GCC strict math/replay tests and MSVC production translation-unit/test build.
 

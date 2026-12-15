@@ -881,7 +881,7 @@ static BOOL run_l2_idle_warm_start_and_postgap_check(void)
        off_flow->TxL2IdleWarmStartUsed!=0u||off_flow->RxL2IdleWarmStartUsed!=0u||
        off_flow->TxL2IdleFastAdaptUsed!=0u||off_flow->RxL2IdleFastAdaptUsed!=0u||
        off_flow->TxL2ExpertSamples[14]!=0u||off_flow->RxL2ExpertSamples[14]!=0u) {
-        printf("FAIL Logic2 bits12/13 activation OUT warm/fast/post=%u/%u/%u IN=%u/%u/%u\\n",
+        printf("FAIL Logic2 bits12/13 activation OUT warm/fast/post=%u/%u/%u IN=%u/%u/%u\n",
             on_flow?on_flow->TxL2IdleWarmStartUsed:0u,
             on_flow?on_flow->TxL2IdleFastAdaptUsed:0u,
             on_flow?on_flow->TxL2ExpertSamples[14]:0u,
@@ -892,7 +892,7 @@ static BOOL run_l2_idle_warm_start_and_postgap_check(void)
         HeapFree(GetProcessHeap(),0,on_gb); HeapFree(GetProcessHeap(),0,off_gb);
         return FALSE;
     }
-    printf("PASS Logic2 bits12/13 isolated activation OUT warm/fast/post=%u/%u/%u IN=%u/%u/%u\\n",
+    printf("PASS Logic2 bits12/13 isolated activation OUT warm/fast/post=%u/%u/%u IN=%u/%u/%u\n",
         on_flow->TxL2IdleWarmStartUsed,on_flow->TxL2IdleFastAdaptUsed,on_flow->TxL2ExpertSamples[14],
         on_flow->RxL2IdleWarmStartUsed,on_flow->RxL2IdleFastAdaptUsed,on_flow->RxL2ExpertSamples[14]);
     WdnpGameBubbleDestroy(on_gb); WdnpGameBubbleDestroy(off_gb);
@@ -903,11 +903,11 @@ static BOOL run_l2_idle_warm_start_and_postgap_check(void)
        !run_l2_metrics("idle-warm-long-gap",events,count,WDNP_GB_L2_DISABLE_POST_GAP_HOLT,&no_postgap,FALSE))
         return FALSE;
     for(i=0u;i<2u;i++) {
-        printf("L2-ABLATION scenario=idle-warm-long-gap bit=12 %s dMAE=%+.2f dCoverage=%+.2f dEarly=%+.2f dLate=%+.2f\\n",
+        printf("L2-ABLATION scenario=idle-warm-long-gap bit=12 %s dMAE=%+.2f dCoverage=%+.2f dEarly=%+.2f dLate=%+.2f\n",
             i==0u?"OUT":"IN",no_warm.mae[i]-baseline.mae[i],
             no_warm.coverage[i]-baseline.coverage[i],no_warm.early[i]-baseline.early[i],
             no_warm.late[i]-baseline.late[i]);
-        printf("L2-ABLATION scenario=idle-warm-long-gap bit=13 %s dMAE=%+.2f dCoverage=%+.2f dEarly=%+.2f dLate=%+.2f\\n",
+        printf("L2-ABLATION scenario=idle-warm-long-gap bit=13 %s dMAE=%+.2f dCoverage=%+.2f dEarly=%+.2f dLate=%+.2f\n",
             i==0u?"OUT":"IN",no_postgap.mae[i]-baseline.mae[i],
             no_postgap.coverage[i]-baseline.coverage[i],no_postgap.early[i]-baseline.early[i],
             no_postgap.late[i]-baseline.late[i]);
