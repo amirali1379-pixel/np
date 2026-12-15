@@ -4046,7 +4046,7 @@ static BOOL npgb_l2_legacy_shadow_step(const WDNP_CFG_GAME_BUBBLE *gc, const WDN
     do_robust = gc->EnableRobustStatistics && key->Protocol == WDNP_IPPROTO_UDP;
     if ((dir == 0 && !gc->EnableOutbound) ||
         (dir != 0 && !gc->EnableInbound))
-    NPGB_L2_LEGACY_RETURN();
+        return FALSE;
     npgb_get_direction_cfg(gc, dir == 0, &direction_cfg);
     dc = &direction_cfg;
     idle_limit_us = (UINT64)dc->IdleResetMs * 1000ULL;
