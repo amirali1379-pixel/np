@@ -863,7 +863,7 @@ static BOOL run_l2_metrics(const char *name,
 static BOOL run_l2_ablation_scenario(const char *name,
     const GB_TRACE_EVENT *events, UINT32 count)
 {
-    static const UINT32 bits[]={0u,1u,2u,3u,4u,5u,6u,7u,8u,9u,10u,11u,12u,13u,14u,15u,16u,17u,18u,19u};
+    static const UINT32 bits[]={0u,1u,2u,3u,4u,5u,6u,7u,8u,9u,10u,11u,12u,13u,14u,15u,16u,17u,18u,19u,20u};
     L2_METRICS baseline,current;
     UINT32 i;
     if(!run_l2_metrics(name,events,count,0u,&baseline,FALSE))return FALSE;
@@ -1020,6 +1020,71 @@ static BOOL run_l2_reverse_lag_check(void)
     return run_l2_ablation_scenario("reverse-lag",events,count);
 }
 
+static BOOL run_l2_empirical_quantile_check(void)
+{
+    GB_TRACE_EVENT events[100];
+    UINT32 count=0u,i,shifted_on=0u,shifted_off=0u;
+    UINT64 timestamp=1000000ULL;
+    WDNP_CONFIG on_cfg,off_cfg;
+    WDNP_GAMEBUBBLE *on_gb=NULL,*off_gb=NULL;
+    WDNP_FLOW_KEY key;
+    WDNP_GB_FLOW *a,*b;
+    memset(&key,0,sizeof(key));
+    key.Protocol=WDNP_IPPROTO_UDP; key.Family=4;
+    key.SrcIP[0]=0x0A000001u; key.DstIP[0]=0x0A000002u;
+    key.SrcPort=40000; key.DstPort=27015;
+    for(i=0u;i<50u;i++) {
+        if(i!=0u)timestamp+=(i<15u)?30000ULL:((i<35u)?5000ULL:30000ULL);
+        events[count].timestamp_us=timestamp; events[count].direction=0u; events[count++].packet_len=100u;
+        events[count].timestamp_us=timestamp; events[count].direction=1u; events[count++].packet_len=100u;
+    }
+    init_config(&on_cfg,2u,-1); init_config(&off_cfg,2u,-1);
+    on_cfg.GameBubble.OutboundMinConfidencePct=0u; on_cfg.GameBubble.InboundMinConfidencePct=0u;
+    off_cfg.GameBubble.OutboundMinConfidencePct=0u; off_cfg.GameBubble.InboundMinConfidencePct=0u;
+    off_cfg.GameBubble.L2TechniqueDisableMask=WDNP_GB_L2_DISABLE_N5_EMPIRICAL_QUANTILE;
+    on_gb=(WDNP_GAMEBUBBLE *)HeapAlloc(GetProcessHeap(),HEAP_ZERO_MEMORY,sizeof(*on_gb));
+    off_gb=(WDNP_GAMEBUBBLE *)HeapAlloc(GetProcessHeap(),HEAP_ZERO_MEMORY,sizeof(*off_gb));
+    if(!on_gb||!off_gb||!WdnpGameBubbleInit(on_gb,&on_cfg)||!WdnpGameBubbleInit(off_gb,&off_cfg)) {
+        if(on_gb){WdnpGameBubbleDestroy(on_gb);HeapFree(GetProcessHeap(),0,on_gb);}
+        if(off_gb){WdnpGameBubbleDestroy(off_gb);HeapFree(GetProcessHeap(),0,off_gb);}
+        printf("FAIL Logic2 N5 init\n"); return FALSE;
+    }
+    for(i=0u;i<count;i++) {
+        WdnpGameBubbleOnPacket(on_gb,NULL,&key,&key,events[i].direction,events[i].packet_len,events[i].timestamp_us);
+        WdnpGameBubbleOnPacket(off_gb,NULL,&key,&key,events[i].direction,events[i].packet_len,events[i].timestamp_us);
+        a=find_flow(on_gb,&key); b=find_flow(off_gb,&key);
+        if(!a||!b||
+           memcmp(&a->TxEnsemblePredIntervalUs,&b->TxEnsemblePredIntervalUs,sizeof(double))!=0||
+           memcmp(&a->RxEnsemblePredIntervalUs,&b->RxEnsemblePredIntervalUs,sizeof(double))!=0||
+           a->TxNextArrivalUs!=b->TxNextArrivalUs||a->RxNextArrivalUs!=b->RxNextArrivalUs) {
+            printf("FAIL Logic2 bit20 changed forecast or NextArrivalUs packet=%u\n",i);
+            WdnpGameBubbleDestroy(on_gb); WdnpGameBubbleDestroy(off_gb);
+            HeapFree(GetProcessHeap(),0,on_gb); HeapFree(GetProcessHeap(),0,off_gb);
+            return FALSE;
+        }
+        if(a->TxEligibleDeadlineUs!=0u&&a->TxNextArrivalUs!=0u&&a->TxEligibleDeadlineUs<a->TxNextArrivalUs)shifted_on++;
+        if(a->RxEligibleDeadlineUs!=0u&&a->RxNextArrivalUs!=0u&&a->RxEligibleDeadlineUs<a->RxNextArrivalUs)shifted_on++;
+        if(b->TxEligibleDeadlineUs!=0u&&b->TxNextArrivalUs!=0u&&b->TxEligibleDeadlineUs<b->TxNextArrivalUs)shifted_off++;
+        if(b->RxEligibleDeadlineUs!=0u&&b->RxNextArrivalUs!=0u&&b->RxEligibleDeadlineUs<b->RxNextArrivalUs)shifted_off++;
+    }
+    a=find_flow(on_gb,&key);
+    if(shifted_on==0u||shifted_off!=0u||!a||
+       (a->TxL2EmpiricalOffsetUs[0]==0.0&&a->TxL2EmpiricalOffsetUs[1]==0.0&&
+        a->TxL2EmpiricalOffsetUs[2]==0.0&&a->TxL2EmpiricalOffsetUs[3]==0.0)||
+       (a->RxL2EmpiricalOffsetUs[0]==0.0&&a->RxL2EmpiricalOffsetUs[1]==0.0&&
+        a->RxL2EmpiricalOffsetUs[2]==0.0&&a->RxL2EmpiricalOffsetUs[3]==0.0)) {
+        printf("FAIL Logic2 bit20 empirical deadline shift on/off=%u/%u\n",shifted_on,shifted_off);
+        WdnpGameBubbleDestroy(on_gb); WdnpGameBubbleDestroy(off_gb);
+        HeapFree(GetProcessHeap(),0,on_gb); HeapFree(GetProcessHeap(),0,off_gb);
+        return FALSE;
+    }
+    WdnpGameBubbleDestroy(on_gb); WdnpGameBubbleDestroy(off_gb);
+    HeapFree(GetProcessHeap(),0,on_gb); HeapFree(GetProcessHeap(),0,off_gb);
+    printf("PASS Logic2 bit20 empirical quantile shifts only eligible deadline; shifted=%u disabled=%u\n",
+        shifted_on,shifted_off);
+    return TRUE;
+}
+
 static BOOL run_l2_ablation_suite(void)
 {
     if(!run_l2_ablation_scenario("noisy",g_l2_noisy,(UINT32)(sizeof(g_l2_noisy)/sizeof(g_l2_noisy[0]))) ||
@@ -1088,6 +1153,7 @@ int main(void)
     if (!run_l2_packet_length_check()) return 1;
     if (!run_l2_multi_mode_check()) return 1;
     if (!run_l2_reverse_lag_check()) return 1;
+    if (!run_l2_empirical_quantile_check()) return 1;
     printf("PASS: raw-config Logic 0 vs independent legacy shadow; comparisons=%llu\n",
         (unsigned long long)comparisons);
     return 0;

@@ -438,6 +438,13 @@ typedef struct {
     /* N4: TX prediction derived from RX's next-arrival grid plus learned lag. */
     double TxL2ReverseLagMeanUs, TxL2ReverseLagPredictionUs;
     UINT32 TxL2ReverseLagSamples;
+    /* N5: distribution-free lower-tail residual ring; deadline-only output. */
+    double TxL2EmpiricalResidualRing[4][32], RxL2EmpiricalResidualRing[4][32];
+    UINT32 TxL2EmpiricalResidualCount[4], RxL2EmpiricalResidualCount[4];
+    UINT32 TxL2EmpiricalResidualNext[4], RxL2EmpiricalResidualNext[4];
+    double TxL2EmpiricalOffsetUs[4], RxL2EmpiricalOffsetUs[4];
+    double TxL2EmpiricalPendingForecastUs, RxL2EmpiricalPendingForecastUs;
+    UINT8 TxL2EmpiricalPendingRegime, RxL2EmpiricalPendingRegime;
     double TxL2RegimeResidualPreviousUs[4], RxL2RegimeResidualPreviousUs[4];
     double TxL2RegimeResidualCovariance[4], RxL2RegimeResidualCovariance[4];
     double TxL2RegimeResidualVariance[4], RxL2RegimeResidualVariance[4];
