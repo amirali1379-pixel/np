@@ -1209,6 +1209,217 @@ static BOOL run_l2_confidence_gate_bypass_check(void)
     return TRUE;
 }
 
+
+typedef struct {
+    UINT32 total, eligible, warmup, missing_next, invalid_forecast, out_of_bounds;
+    UINT32 confidence_gate, direction_disabled, timer_disabled, other;
+} L2_DEADLINE_REASONS;
+
+static VOID l2_count_deadline_reason(
+    const WDNP_CFG_GAME_BUBBLE *gc, const WDNP_GB_FLOW *flow,
+    UINT8 direction, L2_DEADLINE_REASONS *r)
+{
+    BOOL outbound=(direction==0u);
+    UINT64 next,last,deadline;
+    UINT32 samples,confidence,min_confidence;
+    double forecast;
+    UINT32 min_interval,max_interval;
+    if(!gc||!r)return;
+    r->total++;
+    if(!gc->EnablePredictiveTimer){r->timer_disabled++;return;}
+    if((outbound&&!gc->EnableOutbound)||(!outbound&&!gc->EnableInbound)){
+        r->direction_disabled++;return;
+    }
+    if(!flow){r->warmup++;return;}
+    if(outbound){
+        next=flow->TxNextArrivalUs;last=flow->TxLastArrivalUs;
+        deadline=flow->TxEligibleDeadlineUs;samples=flow->TxSamples;
+        confidence=flow->TxConfidencePct;forecast=flow->TxEnsemblePredIntervalUs;
+        min_confidence=gc->OutboundMinConfidencePct;
+        min_interval=gc->OutboundPredictionMinIntervalUs;
+        max_interval=gc->OutboundPredictionMaxIntervalUs;
+        if(flow->TxPredErrEwmaUs>NPGB_CONF_HIGH_ERROR_US&&
+           min_confidence>NPGB_CONF_HIGH_ERROR_MIN_PCT)
+            min_confidence=NPGB_CONF_HIGH_ERROR_MIN_PCT;
+        else if(flow->TxPredErrEwmaUs>NPGB_CONF_MED_ERROR_US&&
+                min_confidence>NPGB_CONF_MED_ERROR_MIN_PCT)
+            min_confidence=NPGB_CONF_MED_ERROR_MIN_PCT;
+    }else{
+        next=flow->RxNextArrivalUs;last=flow->RxLastArrivalUs;
+        deadline=flow->RxEligibleDeadlineUs;samples=flow->RxSamples;
+        confidence=flow->RxConfidencePct;forecast=flow->RxEnsemblePredIntervalUs;
+        min_confidence=gc->InboundMinConfidencePct;
+        min_interval=gc->InboundPredictionMinIntervalUs;
+        max_interval=gc->InboundPredictionMaxIntervalUs;
+        if(flow->RxPredErrEwmaUs>NPGB_CONF_HIGH_ERROR_US&&
+           min_confidence>NPGB_CONF_HIGH_ERROR_MIN_PCT)
+            min_confidence=NPGB_CONF_HIGH_ERROR_MIN_PCT;
+        else if(flow->RxPredErrEwmaUs>NPGB_CONF_MED_ERROR_US&&
+                min_confidence>NPGB_CONF_MED_ERROR_MIN_PCT)
+            min_confidence=NPGB_CONF_MED_ERROR_MIN_PCT;
+    }
+    if(next==0u){
+        if(last==0u||samples<2u)r->warmup++;
+        else r->missing_next++;
+        return;
+    }
+    if(!isfinite(forecast)||forecast<=0.0){r->invalid_forecast++;return;}
+    if(forecast<(double)min_interval||forecast>(double)max_interval){
+        r->out_of_bounds++;return;
+    }
+    if(deadline!=0u){r->eligible++;return;}
+    if((gc->L2TechniqueDisableMask&WDNP_GB_L2_DISABLE_GATE_BYPASS)!=0u&&
+       (confidence==0u||confidence<min_confidence)){
+        r->confidence_gate++;return;
+    }
+    r->other++;
+}
+
+static VOID l2_print_deadline_reasons(
+    const char *scenario,const char *arm,const char *direction,
+    const L2_DEADLINE_REASONS *r)
+{
+    printf("L2-DEADLINE-REASONS scenario=%s arm=%s dir=%s total=%u eligible=%u confidence_gate=%u warmup=%u missing_next=%u invalid=%u out_of_bounds=%u direction_disabled=%u timer_disabled=%u other=%u\n",
+        scenario,arm,direction,r->total,r->eligible,r->confidence_gate,
+        r->warmup,r->missing_next,r->invalid_forecast,r->out_of_bounds,
+        r->direction_disabled,r->timer_disabled,r->other);
+}
+
+static BOOL run_l2_deadline_reason_arm(
+    const char *scenario,const GB_TRACE_EVENT *events,UINT32 count,
+    BOOL bypass,BOOL confidence_stress,
+    L2_DEADLINE_REASONS reasons[2])
+{
+    WDNP_CONFIG cfg;
+    WDNP_GAMEBUBBLE *gb=NULL;
+    WDNP_FLOW_KEY key;
+    UINT32 i,d;
+    memset(&key,0,sizeof(key));
+    key.Protocol=WDNP_IPPROTO_UDP;key.Family=4;
+    key.SrcIP[0]=0x0A000001u;key.DstIP[0]=0x0A000002u;
+    key.SrcPort=40000;key.DstPort=27015;
+    init_config(&cfg,2u,-1);
+    cfg.GameBubble.L2TechniqueDisableMask=
+        bypass?0u:WDNP_GB_L2_DISABLE_GATE_BYPASS;
+    if(confidence_stress){
+        cfg.GameBubble.OutboundConfidenceMinSamples=0xFFFFFFFFu;
+        cfg.GameBubble.InboundConfidenceMinSamples=0xFFFFFFFFu;
+        cfg.GameBubble.OutboundMinConfidencePct=100u;
+        cfg.GameBubble.InboundMinConfidencePct=100u;
+    }
+    memset(reasons,0,sizeof(L2_DEADLINE_REASONS)*2u);
+    gb=(WDNP_GAMEBUBBLE *)HeapAlloc(GetProcessHeap(),HEAP_ZERO_MEMORY,sizeof(*gb));
+    if(!gb||!WdnpGameBubbleInit(gb,&cfg)){
+        if(gb){WdnpGameBubbleDestroy(gb);HeapFree(GetProcessHeap(),0,gb);}
+        printf("FAIL Logic2 deadline-reason init scenario=%s bypass=%u stress=%u\n",
+            scenario,bypass,confidence_stress);
+        return FALSE;
+    }
+    for(i=0u;i<count;i++){
+        WDNP_GB_FLOW *flow=find_flow(gb,&key);
+        d=(UINT32)events[i].direction;
+        l2_count_deadline_reason(&cfg.GameBubble,flow,events[i].direction,&reasons[d]);
+        WdnpGameBubbleOnPacket(gb,NULL,&key,&key,events[i].direction,
+            events[i].packet_len?events[i].packet_len:100u,events[i].timestamp_us);
+    }
+    for(d=0u;d<2u;d++)
+        l2_print_deadline_reasons(scenario,
+            bypass?(confidence_stress?"bypass-stress":"bypass-default"):
+                   (confidence_stress?"gated-stress":"gated-default"),
+            d==0u?"TX":"RX",&reasons[d]);
+    WdnpGameBubbleDestroy(gb);HeapFree(GetProcessHeap(),0,gb);
+    return TRUE;
+}
+
+static BOOL run_l2_deadline_reason_control(
+    const char *scenario,const GB_TRACE_EVENT *events,UINT32 count,
+    BOOL disable_timer,BOOL disable_outbound,
+    L2_DEADLINE_REASONS reasons[2])
+{
+    WDNP_CONFIG cfg;
+    WDNP_GAMEBUBBLE *gb=NULL;
+    WDNP_FLOW_KEY key;
+    UINT32 i,d;
+    memset(&key,0,sizeof(key));
+    key.Protocol=WDNP_IPPROTO_UDP;key.Family=4;
+    key.SrcIP[0]=0x0A000001u;key.DstIP[0]=0x0A000002u;
+    key.SrcPort=40000;key.DstPort=27015;
+    init_config(&cfg,2u,-1);
+    cfg.GameBubble.EnablePredictiveTimer=disable_timer?FALSE:TRUE;
+    cfg.GameBubble.EnableOutbound=disable_outbound?FALSE:TRUE;
+    memset(reasons,0,sizeof(L2_DEADLINE_REASONS)*2u);
+    gb=(WDNP_GAMEBUBBLE *)HeapAlloc(GetProcessHeap(),HEAP_ZERO_MEMORY,sizeof(*gb));
+    if(!gb||!WdnpGameBubbleInit(gb,&cfg)){
+        if(gb){WdnpGameBubbleDestroy(gb);HeapFree(GetProcessHeap(),0,gb);}
+        printf("FAIL Logic2 deadline-reason control init scenario=%s\n",scenario);
+        return FALSE;
+    }
+    for(i=0u;i<count;i++){
+        WDNP_GB_FLOW *flow=find_flow(gb,&key);
+        d=(UINT32)events[i].direction;
+        l2_count_deadline_reason(&cfg.GameBubble,flow,events[i].direction,&reasons[d]);
+        WdnpGameBubbleOnPacket(gb,NULL,&key,&key,events[i].direction,
+            events[i].packet_len?events[i].packet_len:100u,events[i].timestamp_us);
+    }
+    for(d=0u;d<2u;d++)
+        l2_print_deadline_reasons(scenario,disable_timer?"timer-off":"outbound-off",
+            d==0u?"TX":"RX",&reasons[d]);
+    WdnpGameBubbleDestroy(gb);HeapFree(GetProcessHeap(),0,gb);
+    return TRUE;
+}
+
+static BOOL run_l2_deadline_reason_replay(void)
+{
+    L2_DEADLINE_REASONS bypass[2],gated[2],control[2];
+    const GB_TRACE_EVENT *traces[]={g_idle_gap,g_rollback,g_bursts,
+        g_change_point,g_l2_noisy,g_l2_stable,g_l2_random};
+    const UINT32 counts[]={
+        (UINT32)(sizeof(g_idle_gap)/sizeof(g_idle_gap[0])),
+        (UINT32)(sizeof(g_rollback)/sizeof(g_rollback[0])),
+        (UINT32)(sizeof(g_bursts)/sizeof(g_bursts[0])),
+        (UINT32)(sizeof(g_change_point)/sizeof(g_change_point[0])),
+        (UINT32)(sizeof(g_l2_noisy)/sizeof(g_l2_noisy[0])),
+        (UINT32)(sizeof(g_l2_stable)/sizeof(g_l2_stable[0])),
+        (UINT32)(sizeof(g_l2_random)/sizeof(g_l2_random[0]))};
+    const char *names[]={"idle-gaps","timestamp-rollback","bursts",
+        "change-points","noisy","stable-jitter","random-jitter"};
+    UINT32 i,d;
+    for(i=0u;i<7u;i++){
+        if(!run_l2_deadline_reason_arm(names[i],traces[i],counts[i],TRUE,FALSE,bypass)||
+           !run_l2_deadline_reason_arm(names[i],traces[i],counts[i],FALSE,FALSE,gated)||
+           !run_l2_deadline_reason_arm(names[i],traces[i],counts[i],TRUE,TRUE,bypass)||
+           !run_l2_deadline_reason_arm(names[i],traces[i],counts[i],FALSE,TRUE,gated))
+            return FALSE;
+        for(d=0u;d<2u;d++){
+            if(bypass[d].total!=gated[d].total||
+               bypass[d].confidence_gate!=0u||
+               (bypass[d].eligible+bypass[d].warmup+bypass[d].missing_next+
+                bypass[d].invalid_forecast+bypass[d].out_of_bounds+
+                bypass[d].direction_disabled+bypass[d].timer_disabled+
+                bypass[d].other)!=bypass[d].total||
+               (gated[d].eligible+gated[d].warmup+gated[d].missing_next+
+                gated[d].invalid_forecast+gated[d].out_of_bounds+
+                gated[d].direction_disabled+gated[d].timer_disabled+
+                gated[d].confidence_gate+gated[d].other)!=gated[d].total){
+                printf("FAIL Logic2 deadline-reason accounting scenario=%s dir=%s\n",
+                    names[i],d==0u?"TX":"RX");
+                return FALSE;
+            }
+        }
+    }
+    if(!run_l2_deadline_reason_control("guard-controls",g_l2_stable,
+            (UINT32)(sizeof(g_l2_stable)/sizeof(g_l2_stable[0])),FALSE,TRUE,control)||
+       control[0].direction_disabled==0u||
+       !run_l2_deadline_reason_control("guard-controls",g_l2_stable,
+            (UINT32)(sizeof(g_l2_stable)/sizeof(g_l2_stable[0])),TRUE,FALSE,control)||
+       control[0].timer_disabled==0u||control[1].timer_disabled==0u){
+        puts("FAIL Logic2 genuine direction/timer guard accounting");
+        return FALSE;
+    }
+    puts("PASS Logic2 deadline-reason replay: bypass removes only confidence suppression; warm-up, invalid/bounds, direction and timer reasons remain distinct");
+    return TRUE;
+}
+
 static BOOL run_l2_n5_sigma_composition_check(void)
 {
     enum { ARM_NONE=0, ARM_N5_ONLY=1, ARM_SIGMA_ONLY=2, ARM_BOTH=3, ARM_COUNT=4 };
@@ -1652,6 +1863,7 @@ int main(void)
     if (!run_l2_sigma_mask_check(g_l2_stable,(UINT32)(sizeof(g_l2_stable)/sizeof(g_l2_stable[0])))) return 1;
     if (!run_l2_confidence_gate_bypass_check()) return 1;
     if (!run_l2_n5_sigma_composition_check()) return 1;
+    if (!run_l2_deadline_reason_replay()) return 1;
     if (!run_l2_metrics("noisy",g_l2_noisy,(UINT32)(sizeof(g_l2_noisy)/sizeof(g_l2_noisy[0])),0u,NULL,TRUE) ||
         !run_l2_metrics("idle-to-burst",g_idle_gap,(UINT32)(sizeof(g_idle_gap)/sizeof(g_idle_gap[0])),0u,NULL,TRUE) ||
         !run_l2_metrics("burst-entry-exit",g_bursts,(UINT32)(sizeof(g_bursts)/sizeof(g_bursts[0])),0u,NULL,TRUE) ||
