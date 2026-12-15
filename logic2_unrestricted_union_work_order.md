@@ -674,3 +674,5 @@ The 45 inline math helpers were cross-checked against production C and replay te
 The config defaults set `L3DeadlineSigmaKPermille=0`, which silently disabled the selector-2 sigma deadline adjustment even though D7 bit 15 was clear and the owner approved it ON by default. The Logic 2 private effective config now supplies K=180 and CV reference=88 only when those values are zero; explicit nonzero user values are preserved. Bit 15 remains the independent OFF switch. Selector 0/1/3 config and behavior are unchanged.
 
 The production-linked sigma regression now tests the zero-K default, explicit K=360 preservation, bit-15 disable, and that forecasts/NextArrivalUs are unchanged. CI validation pending.
+
+- First CI run 49479475497: GCC passed; MSVC reached the production-linked runner and exposed a test-isolation issue: the N5 deadline test counted the newly default-enabled sigma shift as an N5 shift. Updated that test to disable bit 15 in both arms while toggling bit 20, so it isolates the empirical-quantile deadline adjustment. Rerun required.

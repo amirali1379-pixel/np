@@ -1077,7 +1077,11 @@ static BOOL run_l2_empirical_quantile_check(void)
     init_config(&on_cfg,2u,-1); init_config(&off_cfg,2u,-1);
     on_cfg.GameBubble.OutboundMinConfidencePct=0u; on_cfg.GameBubble.InboundMinConfidencePct=0u;
     off_cfg.GameBubble.OutboundMinConfidencePct=0u; off_cfg.GameBubble.InboundMinConfidencePct=0u;
-    off_cfg.GameBubble.L2TechniqueDisableMask=WDNP_GB_L2_DISABLE_N5_EMPIRICAL_QUANTILE;
+    /* Isolate N5 from the now-default sigma shift (bit 15). */
+    on_cfg.GameBubble.L2TechniqueDisableMask=WDNP_GB_L2_DISABLE_SIGMA_DEADLINE_SHIFT;
+    off_cfg.GameBubble.L2TechniqueDisableMask=
+        WDNP_GB_L2_DISABLE_N5_EMPIRICAL_QUANTILE |
+        WDNP_GB_L2_DISABLE_SIGMA_DEADLINE_SHIFT;
     on_gb=(WDNP_GAMEBUBBLE *)HeapAlloc(GetProcessHeap(),HEAP_ZERO_MEMORY,sizeof(*on_gb));
     off_gb=(WDNP_GAMEBUBBLE *)HeapAlloc(GetProcessHeap(),HEAP_ZERO_MEMORY,sizeof(*off_gb));
     if(!on_gb||!off_gb||!WdnpGameBubbleInit(on_gb,&on_cfg)||!WdnpGameBubbleInit(off_gb,&off_cfg)) {

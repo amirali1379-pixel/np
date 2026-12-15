@@ -147,3 +147,5 @@ The 45 inline math helpers were cross-checked against production C and replay te
 ## Follow-up — sigma deadline shift default
 
 The config loader's historical default is K=0, so merely leaving D7 bit 15 clear did not activate the approved Logic 2 sigma shift. The selector-2 effective config now defaults unset K/CV-reference values to 180/88, preserving explicit nonzero user values. D7 bit 15 still disables it independently; Logic 0/1/3 are unaffected. The production-linked test compares default K=180 with explicit K=360, checks bit-15 disable, and proves the forecast and NextArrivalUs remain unchanged. CI validation pending.
+
+The first CI attempt (49479475497) caught an N5 test-isolation issue after sigma became default-on: the N5 test also counted sigma shifts. The test now disables bit 15 in both comparison arms while independently toggling bit 20; production behavior is unchanged. Rerun pending.
