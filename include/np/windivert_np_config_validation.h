@@ -190,8 +190,8 @@ static int NpConfigValidateGameBubbleIni(const char *path,
 
         if (npcfgv_iequals(key, "L2TechniqueDisableMask")) {
             minimum = 0;
-            maximum = 0x001FFFFFu;
-            range = "0..2097151 (bits 0..20)";
+            maximum = 0x003FFFFFu;
+            range = "0..4194303 (bits 0..21)";
         }
 
         if (value < minimum || value > maximum) {

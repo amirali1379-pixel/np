@@ -108,10 +108,12 @@ static void test_numeric_ranges(void)
     expect_accepted("Logic 2 mask all techniques enabled",
         "[GameBubble]\nL2TechniqueDisableMask=0\n");
     expect_accepted("Logic 2 mask all documented bits",
-        "[GameBubble]\nL2TechniqueDisableMask=2097151\n");
-    expect_rejected("Logic 2 mask rejects bit 21",
-        "[GameBubble]\nL2TechniqueDisableMask=2097152\n",
-        "L2TechniqueDisableMask", "0..2097151");
+        "[GameBubble]\nL2TechniqueDisableMask=4194303\n");
+    expect_accepted("Logic 2 mask accepts bit 21 gate bypass disable",
+        "[GameBubble]\nL2TechniqueDisableMask=2097152\n");
+    expect_rejected("Logic 2 mask rejects bit 22",
+        "[GameBubble]\nL2TechniqueDisableMask=4194304\n",
+        "L2TechniqueDisableMask", "0..4194303");
     expect_rejected("Logic 2 mask malformed",
         "[GameBubble]\nL2TechniqueDisableMask=0x10\n",
         "L2TechniqueDisableMask", "invalid unsigned integer");

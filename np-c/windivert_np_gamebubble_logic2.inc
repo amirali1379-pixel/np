@@ -1128,8 +1128,10 @@ static VOID npgb_update_flow_schedule_l2_locked(WDNP_GAMEBUBBLE *gb,
 
         f->TxConfidencePct = confidence;
         f->TxEligibleDeadlineUs =
-            (gc->EnableOutbound && confidence != 0 &&
-             confidence >= min_confidence) ? f->TxNextArrivalUs : 0;
+            (gc->EnableOutbound && f->TxNextArrivalUs != 0u &&
+             (((gc->L2TechniqueDisableMask & WDNP_GB_L2_DISABLE_GATE_BYPASS) == 0u) ||
+              (confidence != 0u && confidence >= min_confidence))) ?
+                f->TxNextArrivalUs : 0u;
         if (model_logic == 3u && f->TxEligibleDeadlineUs != 0u &&
             f->TxL3Regime < 4u && gc->L3DeadlineSigmaKPermille != 0u) {
             f->TxEligibleDeadlineUs = npgb_l3_shift_deadline_by_residual_sigma(
@@ -1200,8 +1202,10 @@ static VOID npgb_update_flow_schedule_l2_locked(WDNP_GAMEBUBBLE *gb,
 
         f->RxConfidencePct = confidence;
         f->RxEligibleDeadlineUs =
-            (gc->EnableInbound && confidence != 0 &&
-             confidence >= min_confidence) ? f->RxNextArrivalUs : 0;
+            (gc->EnableInbound && f->RxNextArrivalUs != 0u &&
+             (((gc->L2TechniqueDisableMask & WDNP_GB_L2_DISABLE_GATE_BYPASS) == 0u) ||
+              (confidence != 0u && confidence >= min_confidence))) ?
+                f->RxNextArrivalUs : 0u;
         if (model_logic == 3u && f->RxEligibleDeadlineUs != 0u &&
             f->RxL3Regime < 4u && gc->L3DeadlineSigmaKPermille != 0u) {
             f->RxEligibleDeadlineUs = npgb_l3_shift_deadline_by_residual_sigma(

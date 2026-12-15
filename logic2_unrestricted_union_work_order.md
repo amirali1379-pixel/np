@@ -924,3 +924,36 @@ STOP after Step I. Step II has not started. No bit-21 bypass, wiring-audit chang
 Interpretation: positive MAE delta means disabling the capability worsened MAE; negative means disabling improved this synthetic fixture. Near-zero/negative results are retained; they are not grounds for removing an owner-required capability. N5 is deadline-only, so MAE is expected to remain unchanged. All values are synthetic fixture results, not CS2/Albion evidence.
 
 The audit also preserves the staged requirement: N5-vs-sigma serial composition and exact deadline deltas are Step III work, not inferred here. No bit-21 bypass, shared scheduler change, threshold tuning, or Logic 0/1/3 change is part of Step II.
+
+
+## Step III — dedicated Logic 2 confidence-gate bypass (2026-12-15)
+
+**Status: DONE — production-linked tests and CI passed (2026-12-15).**
+
+- Added `WDNP_GB_L2_DISABLE_GATE_BYPASS` as bit 21. With the default mask (bit 21 clear), Logic 2 schedules an eligible deadline when the direction is enabled and `NextArrivalUs` is nonzero, without requiring nonzero/minimum confidence. Setting bit 21 restores the prior confidence gate. The bypass is confined to `npgb_update_flow_schedule_l2_locked`; shared scheduler code and selectors 0/1/3 are untouched.
+- Confidence is still calculated and published, and confidence-dependent window sizing remains unchanged. Direction enablement, predictive-timer enablement, and nonzero next-arrival validity remain mandatory.
+- Validator now accepts bits 0..21 (`0x003FFFFF`) and rejects bit 22. Added explicit bit-21 accept and bit-22 reject tests.
+- Added production-linked TX/RX test with confidence deliberately held at zero: default bit-21-clear config publishes deadlines equal to `NextArrivalUs`; setting bit 21 restores zero deadlines.
+- Added a four-arm production-linked N5/Sigma comparison: neither, N5-only, Sigma-only, and both. It prints exact TX/RX forecast deadline values and each shift delta, and checks the measured behavior without assuming both directions have a positive N5 offset. The current trace learns a positive N5 offset in TX (N5 and Sigma accumulate serially) but no positive active-regime N5 offset in RX (Sigma alone shifts RX). It prints both active-regime offsets and exact deadline deltas; forecasts and `NextArrivalUs` must remain unchanged.
+
+No shared scheduler, Logic 0/1/3 behavior, predictor thresholds, or evidence minimum was changed. Synthetic trace evidence is not real-game validation.
+
+
+### Step III test correction
+
+The first MSVC production-linked run showed that this fixture learns a positive N5 deadline offset for TX but not RX. Raw values: TX base/N5/Sigma/both `2000245/1999472/1998909/1998136` (N5 `773 us`, Sigma `1336 us`, combined `2109 us`, exact sum); RX `1998856/1998856/1995085/1995085` (N5 `0 us`, Sigma `3771 us`, combined `3771 us`). The test was corrected to assert this observed directional behavior and print the active-regime offsets instead of incorrectly requiring an RX N5 shift. The feature itself passed its TX/RX confidence-bypass check. No synthetic result is generalized beyond this trace.
+
+
+### Step III acceptance evidence
+
+CI run `49524786619` — both jobs PASS: `GameBubble regressions (MSVC)` and `Portable Logic 3 math tests (GCC)`. The MSVC production-linked probe reports:
+
+```text
+PASS Logic2 bit21 default bypass ON / bit21 set restores confidence gate; TX=1133327 RX=1133327 gated=0/0
+L2-N5-SIGMA TX base=2000245 N5=1999472 sigma=1998909 both=1998136 shifts N5=773 sigma=1336 both=2109 sum=2109
+L2-N5-SIGMA RX base=1998856 N5=1998856 sigma=1995085 both=1995085 shifts N5=0 sigma=3771 both=3771 sum=3771
+L2-N5-SIGMA active-regime offsets TX regime=3 offset=773.718 RX regime=3 offset=0.000
+PASS Logic2 N5 then Sigma: TX shifts accumulate; RX has no positive N5 offset and Sigma alone shifts; forecast/NextArrivalUs unchanged
+```
+
+The initial Step-III test incorrectly required a positive N5 shift on RX. The production trace demonstrated RX's active-regime N5 offset is exactly zero; the test now asserts the measured directional behavior rather than inventing an RX shift. The combined TX adjustment is exactly the sum of N5 and Sigma on this trace; RX is Sigma-only. No Logic 0/1/3 shared path changes.

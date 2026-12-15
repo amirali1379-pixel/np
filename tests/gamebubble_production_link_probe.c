@@ -1143,6 +1143,178 @@ static BOOL run_l2_reverse_lag_check(void)
     return run_l2_ablation_scenario("reverse-lag",events,count);
 }
 
+
+static BOOL run_l2_confidence_gate_bypass_check(void)
+{
+    WDNP_CONFIG bypass_cfg, gated_cfg;
+    WDNP_GAMEBUBBLE *bypass_gb=NULL,*gated_gb=NULL;
+    WDNP_FLOW_KEY key;
+    WDNP_GB_FLOW *a,*b;
+    UINT32 i;
+    memset(&key,0,sizeof(key));
+    key.Protocol=WDNP_IPPROTO_UDP; key.Family=4;
+    key.SrcIP[0]=0x0A000001u; key.DstIP[0]=0x0A000002u;
+    key.SrcPort=40000; key.DstPort=27015;
+    init_config(&bypass_cfg,2u,-1); init_config(&gated_cfg,2u,-1);
+    bypass_cfg.GameBubble.L2TechniqueDisableMask=
+        WDNP_GB_L2_DISABLE_SIGMA_DEADLINE_SHIFT |
+        WDNP_GB_L2_DISABLE_N5_EMPIRICAL_QUANTILE;
+    gated_cfg.GameBubble.L2TechniqueDisableMask=
+        bypass_cfg.GameBubble.L2TechniqueDisableMask |
+        WDNP_GB_L2_DISABLE_GATE_BYPASS;
+    bypass_cfg.GameBubble.OutboundConfidenceMinSamples=0xFFFFFFFFu;
+    bypass_cfg.GameBubble.InboundConfidenceMinSamples=0xFFFFFFFFu;
+    gated_cfg.GameBubble.OutboundConfidenceMinSamples=0xFFFFFFFFu;
+    gated_cfg.GameBubble.InboundConfidenceMinSamples=0xFFFFFFFFu;
+    bypass_cfg.GameBubble.OutboundMinConfidencePct=100u;
+    bypass_cfg.GameBubble.InboundMinConfidencePct=100u;
+    gated_cfg.GameBubble.OutboundMinConfidencePct=100u;
+    gated_cfg.GameBubble.InboundMinConfidencePct=100u;
+    bypass_gb=(WDNP_GAMEBUBBLE *)HeapAlloc(GetProcessHeap(),HEAP_ZERO_MEMORY,sizeof(*bypass_gb));
+    gated_gb=(WDNP_GAMEBUBBLE *)HeapAlloc(GetProcessHeap(),HEAP_ZERO_MEMORY,sizeof(*gated_gb));
+    if(!bypass_gb||!gated_gb||
+       !WdnpGameBubbleInit(bypass_gb,&bypass_cfg)||
+       !WdnpGameBubbleInit(gated_gb,&gated_cfg)) {
+        if(bypass_gb){WdnpGameBubbleDestroy(bypass_gb);HeapFree(GetProcessHeap(),0,bypass_gb);}
+        if(gated_gb){WdnpGameBubbleDestroy(gated_gb);HeapFree(GetProcessHeap(),0,gated_gb);}
+        puts("FAIL Logic2 confidence gate bypass init");
+        return FALSE;
+    }
+    for(i=0u;i<(UINT32)(sizeof(g_l2_stable)/sizeof(g_l2_stable[0]));i++) {
+        WdnpGameBubbleOnPacket(bypass_gb,NULL,&key,&key,g_l2_stable[i].direction,100u,g_l2_stable[i].timestamp_us);
+        WdnpGameBubbleOnPacket(gated_gb,NULL,&key,&key,g_l2_stable[i].direction,100u,g_l2_stable[i].timestamp_us);
+    }
+    a=find_flow(bypass_gb,&key); b=find_flow(gated_gb,&key);
+    if(!a||!b||a->TxNextArrivalUs==0u||a->RxNextArrivalUs==0u||
+       a->TxConfidencePct!=0u||a->RxConfidencePct!=0u||
+       a->TxEligibleDeadlineUs!=a->TxNextArrivalUs||
+       a->RxEligibleDeadlineUs!=a->RxNextArrivalUs||
+       b->TxEligibleDeadlineUs!=0u||b->RxEligibleDeadlineUs!=0u) {
+        printf("FAIL Logic2 gate bypass TX next/deadline/conf=%llu/%llu/%u RX=%llu/%llu/%u gated=%llu/%llu\n",
+            (unsigned long long)(a?a->TxNextArrivalUs:0u),
+            (unsigned long long)(a?a->TxEligibleDeadlineUs:0u),a?a->TxConfidencePct:0u,
+            (unsigned long long)(a?a->RxNextArrivalUs:0u),
+            (unsigned long long)(a?a->RxEligibleDeadlineUs:0u),a?a->RxConfidencePct:0u,
+            (unsigned long long)(b?b->TxEligibleDeadlineUs:0u),
+            (unsigned long long)(b?b->RxEligibleDeadlineUs:0u));
+        WdnpGameBubbleDestroy(bypass_gb); WdnpGameBubbleDestroy(gated_gb);
+        HeapFree(GetProcessHeap(),0,bypass_gb); HeapFree(GetProcessHeap(),0,gated_gb);
+        return FALSE;
+    }
+    printf("PASS Logic2 bit21 default bypass ON / bit21 set restores confidence gate; TX=%llu RX=%llu gated=0/0\n",
+        (unsigned long long)a->TxEligibleDeadlineUs,
+        (unsigned long long)a->RxEligibleDeadlineUs);
+    WdnpGameBubbleDestroy(bypass_gb); WdnpGameBubbleDestroy(gated_gb);
+    HeapFree(GetProcessHeap(),0,bypass_gb); HeapFree(GetProcessHeap(),0,gated_gb);
+    return TRUE;
+}
+
+static BOOL run_l2_n5_sigma_composition_check(void)
+{
+    enum { ARM_NONE=0, ARM_N5_ONLY=1, ARM_SIGMA_ONLY=2, ARM_BOTH=3, ARM_COUNT=4 };
+    const char *arm_names[ARM_COUNT]={"neither","N5-only","sigma-only","N5+sigma"};
+    WDNP_CONFIG cfg[ARM_COUNT];
+    WDNP_GAMEBUBBLE *gb[ARM_COUNT]={NULL,NULL,NULL,NULL};
+    WDNP_FLOW_KEY key;
+    GB_TRACE_EVENT events[100];
+    UINT32 count=0u,i,arm;
+    UINT64 timestamp=1000000ULL;
+    WDNP_GB_FLOW *flow[ARM_COUNT];
+    UINT64 tx_deadline[ARM_COUNT],rx_deadline[ARM_COUNT];
+    UINT64 tx_next[ARM_COUNT],rx_next[ARM_COUNT];
+    UINT64 tx_n5,rx_n5,tx_sigma,rx_sigma,tx_both,rx_both;
+    memset(&key,0,sizeof(key));
+    key.Protocol=WDNP_IPPROTO_UDP; key.Family=4;
+    key.SrcIP[0]=0x0A000001u; key.DstIP[0]=0x0A000002u;
+    key.SrcPort=40000; key.DstPort=27015;
+    for(i=0u;i<50u;i++) {
+        if(i!=0u)timestamp+=(i<15u)?30000ULL:((i<35u)?5000ULL:30000ULL);
+        events[count].timestamp_us=timestamp; events[count].direction=0u; events[count++].packet_len=100u;
+        events[count].timestamp_us=timestamp; events[count].direction=1u; events[count++].packet_len=100u;
+    }
+    for(arm=0u;arm<ARM_COUNT;arm++) {
+        init_config(&cfg[arm],2u,-1);
+        cfg[arm].GameBubble.OutboundMinConfidencePct=0u;
+        cfg[arm].GameBubble.InboundMinConfidencePct=0u;
+        cfg[arm].GameBubble.L3DeadlineSigmaKPermille=180u;
+        cfg[arm].GameBubble.L3DeadlineCvReferencePermille=88u;
+        if(arm==ARM_NONE)
+            cfg[arm].GameBubble.L2TechniqueDisableMask=
+                WDNP_GB_L2_DISABLE_N5_EMPIRICAL_QUANTILE |
+                WDNP_GB_L2_DISABLE_SIGMA_DEADLINE_SHIFT;
+        else if(arm==ARM_N5_ONLY)
+            cfg[arm].GameBubble.L2TechniqueDisableMask=
+                WDNP_GB_L2_DISABLE_SIGMA_DEADLINE_SHIFT;
+        else if(arm==ARM_SIGMA_ONLY)
+            cfg[arm].GameBubble.L2TechniqueDisableMask=
+                WDNP_GB_L2_DISABLE_N5_EMPIRICAL_QUANTILE;
+        else cfg[arm].GameBubble.L2TechniqueDisableMask=0u;
+        gb[arm]=(WDNP_GAMEBUBBLE *)HeapAlloc(GetProcessHeap(),HEAP_ZERO_MEMORY,sizeof(*gb[arm]));
+        if(!gb[arm]||!WdnpGameBubbleInit(gb[arm],&cfg[arm])) {
+            printf("FAIL Logic2 N5/Sigma arm init=%s\n",arm_names[arm]);
+            for(i=0u;i<ARM_COUNT;i++)if(gb[i]){WdnpGameBubbleDestroy(gb[i]);HeapFree(GetProcessHeap(),0,gb[i]);}
+            return FALSE;
+        }
+    }
+    for(i=0u;i<count;i++)
+        for(arm=0u;arm<ARM_COUNT;arm++)
+            WdnpGameBubbleOnPacket(gb[arm],NULL,&key,&key,events[i].direction,events[i].packet_len,events[i].timestamp_us);
+    for(arm=0u;arm<ARM_COUNT;arm++) {
+        flow[arm]=find_flow(gb[arm],&key);
+        if(!flow[arm]) {
+            printf("FAIL Logic2 N5/Sigma missing flow arm=%s\n",arm_names[arm]);
+            for(i=0u;i<ARM_COUNT;i++){WdnpGameBubbleDestroy(gb[i]);HeapFree(GetProcessHeap(),0,gb[i]);}
+            return FALSE;
+        }
+        tx_deadline[arm]=flow[arm]->TxEligibleDeadlineUs;
+        rx_deadline[arm]=flow[arm]->RxEligibleDeadlineUs;
+        tx_next[arm]=flow[arm]->TxNextArrivalUs;
+        rx_next[arm]=flow[arm]->RxNextArrivalUs;
+        if(tx_next[arm]==0u||rx_next[arm]==0u||
+           memcmp(&flow[arm]->TxEnsemblePredIntervalUs,&flow[0]->TxEnsemblePredIntervalUs,sizeof(double))!=0||
+           memcmp(&flow[arm]->RxEnsemblePredIntervalUs,&flow[0]->RxEnsemblePredIntervalUs,sizeof(double))!=0||
+           tx_next[arm]!=tx_next[0]||rx_next[arm]!=rx_next[0]) {
+            printf("FAIL Logic2 N5/Sigma changed forecast/NextArrivalUs arm=%s\n",arm_names[arm]);
+            for(i=0u;i<ARM_COUNT;i++){WdnpGameBubbleDestroy(gb[i]);HeapFree(GetProcessHeap(),0,gb[i]);}
+            return FALSE;
+        }
+    }
+    tx_n5=tx_deadline[0]-tx_deadline[1];
+    rx_n5=rx_deadline[0]-rx_deadline[1];
+    tx_sigma=tx_deadline[0]-tx_deadline[2];
+    rx_sigma=rx_deadline[0]-rx_deadline[2];
+    tx_both=tx_deadline[0]-tx_deadline[3];
+    rx_both=rx_deadline[0]-rx_deadline[3];
+    printf("L2-N5-SIGMA TX base=%llu N5=%llu sigma=%llu both=%llu shifts N5=%llu sigma=%llu both=%llu sum=%llu\n",
+        (unsigned long long)tx_deadline[0],(unsigned long long)tx_deadline[1],
+        (unsigned long long)tx_deadline[2],(unsigned long long)tx_deadline[3],
+        (unsigned long long)tx_n5,(unsigned long long)tx_sigma,
+        (unsigned long long)tx_both,(unsigned long long)(tx_n5+tx_sigma));
+    printf("L2-N5-SIGMA RX base=%llu N5=%llu sigma=%llu both=%llu shifts N5=%llu sigma=%llu both=%llu sum=%llu\\n",
+        (unsigned long long)rx_deadline[0],(unsigned long long)rx_deadline[1],
+        (unsigned long long)rx_deadline[2],(unsigned long long)rx_deadline[3],
+        (unsigned long long)rx_n5,(unsigned long long)rx_sigma,
+        (unsigned long long)rx_both,(unsigned long long)(rx_n5+rx_sigma));
+    printf("L2-N5-SIGMA active-regime offsets TX regime=%u offset=%.3f RX regime=%u offset=%.3f\n",
+        flow[1]->TxL2Regime,flow[1]->TxL2EmpiricalOffsetUs[flow[1]->TxL2Regime<4u?flow[1]->TxL2Regime:0u],
+        flow[1]->RxL2Regime,flow[1]->RxL2EmpiricalOffsetUs[flow[1]->RxL2Regime<4u?flow[1]->RxL2Regime:0u]);
+    /* Trace-specific observed directional N5 effect: positive TX offset, no RX offset. */
+    /* This trace learns a positive N5 deadline offset for TX, but not RX.
+     * Sigma is active in both directions. Do not manufacture an RX N5 delta. */
+    if(tx_deadline[0]==0u||rx_deadline[0]==0u||
+       tx_n5==0u||tx_sigma==0u||rx_sigma==0u||rx_n5!=0u||
+       tx_deadline[3]>=tx_deadline[1]||tx_deadline[3]>=tx_deadline[2]||
+       rx_deadline[3]!=rx_deadline[2]||
+       (tx_both+2u<tx_n5+tx_sigma)||(tx_both>tx_n5+tx_sigma+2u)) {
+        puts("FAIL Logic2 N5/Sigma composition: expected TX N5+Sigma accumulation and RX Sigma-only on this trace");
+        for(i=0u;i<ARM_COUNT;i++){WdnpGameBubbleDestroy(gb[i]);HeapFree(GetProcessHeap(),0,gb[i]);}
+        return FALSE;
+    }
+    puts("PASS Logic2 N5 then Sigma: TX shifts accumulate; RX has no positive N5 offset and Sigma alone shifts; forecast/NextArrivalUs unchanged");
+    for(i=0u;i<ARM_COUNT;i++){WdnpGameBubbleDestroy(gb[i]);HeapFree(GetProcessHeap(),0,gb[i]);}
+    return TRUE;
+}
+
 static BOOL run_l2_empirical_quantile_check(void)
 {
     GB_TRACE_EVENT events[100];
@@ -1478,6 +1650,8 @@ int main(void)
         return 1;
     if (!run_l2_per_packet_cost()) return 1;
     if (!run_l2_sigma_mask_check(g_l2_stable,(UINT32)(sizeof(g_l2_stable)/sizeof(g_l2_stable[0])))) return 1;
+    if (!run_l2_confidence_gate_bypass_check()) return 1;
+    if (!run_l2_n5_sigma_composition_check()) return 1;
     if (!run_l2_metrics("noisy",g_l2_noisy,(UINT32)(sizeof(g_l2_noisy)/sizeof(g_l2_noisy[0])),0u,NULL,TRUE) ||
         !run_l2_metrics("idle-to-burst",g_idle_gap,(UINT32)(sizeof(g_idle_gap)/sizeof(g_idle_gap[0])),0u,NULL,TRUE) ||
         !run_l2_metrics("burst-entry-exit",g_bursts,(UINT32)(sizeof(g_bursts)/sizeof(g_bursts[0])),0u,NULL,TRUE) ||
