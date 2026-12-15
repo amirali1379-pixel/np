@@ -571,11 +571,12 @@ L2-ABLATION bit=19 N4-reverse-lag NOT MEASURED (unwired)
 L2-ABLATION bit=20 N5-empirical-quantile-deadline NOT MEASURED (unwired)
 ```
 
-**Step 5 — Tests and docs.**
-Unit tests: selector 2 accepted for both directions; mask validation; no NaN/Inf and all forecasts inside
-[min,max] on all five scenarios; Logic 3 unchanged. Update `HYBRID_MODEL_LOGIC_3.md` selector contract and
-`tests/README.md`; add `docs/gamebubble/LOGIC2_DESIGN.md` (technique list, conflict decisions, kept guards).
-GCC strict and MSVC CI must pass.
+**Step 5 — Tests and docs. [DONE — 2026-12-15]**
+- Updated the selector-2 contract in `docs/gamebubble/HYBRID_MODEL_LOGIC_3.md`.
+- Expanded `tests/README.md` with the production-linked Logic 2 test coverage and its limitations.
+- Added `docs/gamebubble/LOGIC2_DESIGN.md` with the 14-expert design, D4 config contract, mask status, synthetic measurements, ablation status, cost and unverified items.
+- GCC strict tests and MSVC production-linked regression runner passed in CI run `49464707408`.
+- No Logic 0/1/3 code path or existing test threshold was changed.
 
 ## 7. Reporting rules
 

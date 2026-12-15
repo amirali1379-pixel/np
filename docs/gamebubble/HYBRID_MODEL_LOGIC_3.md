@@ -100,10 +100,10 @@ The IN/RX and OUT/TX selectors remain independent.
 |---:|---|
 | 0 | Legacy / Pre64641ad |
 | 1 | Reset-based / Post64641ad |
-| 2 | Existing OUT burst/change-point scheduling gate; IN retains the prior nonzero/reset-based alias behavior |
+| 2 | Symmetric unrestricted 14-expert union (Logic 2); techniques are controlled by `L2TechniqueDisableMask`, not shared `Enable*` toggles |
 | 3 | Reset-based packet-observation path plus the independent contextual online expert model described below |
 
-Values 0, 1 and 2 retain their previous dispatch behavior. Logic 3 is selected only by value 3; it retains the Post-path's timestamp-rollback continuity policy from the earlier Hybrid implementation. The new expert state is per-flow and direction-specific.
+Values 0, 1 and 3 retain their existing behavior. Logic 2 is a separate symmetric selector: it builds an all-techniques-on effective config unless an individual `L2TechniqueDisableMask` bit disables a technique, and it publishes the unrestricted 14-expert union. Its in-mixture Legacy shadow uses that effective config. Logic 3 remains selected only by value 3 and retains the Post-path timestamp-rollback continuity policy described below. Logic 2 and Logic 3 maintain separate per-flow, per-direction expert state.
 
 ## What Logic 3 does
 

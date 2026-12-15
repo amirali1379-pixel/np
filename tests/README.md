@@ -33,6 +33,37 @@ and replay validation.
   deadline miss categories, but does not invoke WdnpGameBubbleOnPacket.
 
 
+## Logic 2 production-linked union tests
+
+The same Windows regression runner also compiles the actual production
+`np-c/windivert_np_gamebubble.c` translation unit with a test-only wrapper
+around the config-parametrized Legacy shadow. It exercises selector 0 and
+selector 2 through the real `WdnpGameBubbleOnPacket` entry point.
+
+The Logic 2 checks cover:
+- Raw-config selector-0 vs independent Legacy-shadow equivalence: both receive
+  the same raw config; 832 TX/RX forecast and next-arrival comparisons.
+- Production Logic 2 shadow vs selector 0 configured with the all-techniques-on
+  effective config: bitwise forecast and next-arrival comparison after every
+  packet across idle gaps, timestamp rollback, bursts and change points.
+- Shared `Enable*` toggle invariance while the Legacy candidate participates
+  in the published mixture.
+- One-independent-expert publication, Post-path composite fallback behavior,
+  and the best-expert override's pairwise loss separation.
+- Per-bit ablation for wired bits 0–10, 14 and 15, with OUT/IN MAE, coverage,
+  early and late deltas. Bits 11–13 and 16–20 are explicitly reported
+  `NOT MEASURED`, not treated as implemented.
+- A 40,000-packet L1 vs 14-expert Logic 2 per-packet cost measurement.
+
+The Logic 2 production trace fixtures are short synthetic traces (seven scored
+intervals per direction). They are useful for wiring and regression checks, not
+for real-game accuracy claims. Bit 14's residual-autocorrelation correction
+requires more evidence than these fixtures provide, so its zero short-trace
+ablation delta is not proof of zero real-traffic value. The raw OUT/IN table,
+full ablation output, config semantics and limitations are documented in
+`logic2_unrestricted_union_work_order.md` and
+`docs/gamebubble/LOGIC2_DESIGN.md`.
+
 ## Logic 3 production-helper replay and recorded CSV
 
 The replay no longer contains a private Holt/Fast implementation. Production and
