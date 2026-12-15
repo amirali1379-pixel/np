@@ -5285,6 +5285,28 @@ static VOID npgb_l2_legacy_reset_direction(WDNP_GB_L2_LEGACY_STATE *state, BOOL 
     npgb_l2_legacy_state_store(state,&scratch);
 }
 
+static VOID npgb_l2_reset_direction_state(WDNP_GB_FLOW *f, BOOL outbound)
+{
+    if(!f)return;
+    npgb_l2_legacy_reset_direction(&f->L2LegacyShadow,outbound);
+    npgb_l2_union_reset(f,outbound);
+    npgb_l2_residual_reset(f,outbound);
+    npgb_l2_mad_reset(outbound?&f->TxL2Mad:&f->RxL2Mad);
+    npgb_l2_cycle_reset(f,outbound);
+    npgb_l2_quantile_clear_pending(f,outbound);
+    if(outbound) {
+        f->TxL2BayesPredIntervalUs=f->TxL2BestOfPredIntervalUs=0.0;
+        f->TxL2AdaptivePredIntervalUs=0.0;
+        f->TxL2QuantileOffsetUs=f->TxL2EarlyMissRateEwma=f->TxL2LateMissRateEwma=0.0;
+        f->TxL2QuantileSamples=f->TxL2MissSamples=0u;
+    } else {
+        f->RxL2BayesPredIntervalUs=f->RxL2BestOfPredIntervalUs=0.0;
+        f->RxL2AdaptivePredIntervalUs=0.0;
+        f->RxL2QuantileOffsetUs=f->RxL2EarlyMissRateEwma=f->RxL2LateMissRateEwma=0.0;
+        f->RxL2QuantileSamples=f->RxL2MissSamples=0u;
+    }
+}
+
 static BOOL npgb_l2_legacy_shadow_step(const WDNP_CFG_GAME_BUBBLE *gc, const WDNP_FLOW_KEY *key, UINT8 dir, UINT64 now_us, WDNP_GB_L2_LEGACY_STATE *state, double *forecast_out)
 {
     WDNP_GB_FLOW scratch;
@@ -7049,7 +7071,13 @@ BOOL WdnpGameBubbleTestL2UnionResetDirection(BOOL outbound)
     f.TxL2ReverseLagMeanUs = 144.0;
     f.TxL2EmpiricalResidualRing[0][0] = 155.0;
     f.RxL2EmpiricalResidualRing[0][0] = 166.0;
-    npgb_l2_union_reset(&f, outbound);
+    f.L2LegacyShadow.TxLevelUs=177.0; f.L2LegacyShadow.RxLevelUs=188.0;
+    if(outbound) f.TxL2Mad.HoltPredictionUs=199.0;
+    else f.RxL2Mad.HoltPredictionUs=211.0;
+    if(outbound) { f.TxL2CyclePredIntervalUs=222.0; f.TxL2QuantileOffsetUs=233.0; }
+    else { f.RxL2CyclePredIntervalUs=244.0; f.RxL2QuantileOffsetUs=255.0; }
+    f.TxL2BayesPredIntervalUs=266.0; f.RxL2BayesPredIntervalUs=277.0;
+    npgb_l2_reset_direction_state(&f, outbound);
     if (outbound) {
         return f.TxL2ExpertForecastUs[0] == 0.0 &&
             f.TxL2BiasMeanUs[0] == 0.0 && f.TxL2IdleCadenceMeanUs == 0.0 &&
@@ -7058,7 +7086,13 @@ BOOL WdnpGameBubbleTestL2UnionResetDirection(BOOL outbound)
             f.RxL2ExpertForecastUs[0] == 22.0 && f.RxL2BiasMeanUs[0] == 44.0 &&
             f.RxL2IdleCadenceMeanUs == 66.0 && f.RxL2GridArrivalUs[0] == 88u &&
             f.RxL2LengthCenter[0] == 111.0 && f.RxL2ModeMeanUs[0] == 133.0 &&
-            f.RxL2EmpiricalResidualRing[0][0] == 166.0;
+            f.RxL2EmpiricalResidualRing[0][0] == 166.0 &&
+            f.TxL2Mad.HoltPredictionUs == 0.0 &&
+            f.TxL2CyclePredIntervalUs == 0.0 && f.TxL2QuantileOffsetUs == 0.0 &&
+            f.TxL2BayesPredIntervalUs == 0.0 &&
+            f.L2LegacyShadow.TxLevelUs == 0.0 &&
+            f.L2LegacyShadow.RxLevelUs == 188.0 &&
+            f.RxL2BayesPredIntervalUs == 277.0;
     }
     return f.RxL2ExpertForecastUs[0] == 0.0 &&
         f.RxL2BiasMeanUs[0] == 0.0 && f.RxL2IdleCadenceMeanUs == 0.0 &&
@@ -7067,7 +7101,13 @@ BOOL WdnpGameBubbleTestL2UnionResetDirection(BOOL outbound)
         f.TxL2ExpertForecastUs[0] == 11.0 && f.TxL2BiasMeanUs[0] == 33.0 &&
         f.TxL2IdleCadenceMeanUs == 55.0 && f.TxL2GridArrivalUs[0] == 77u &&
         f.TxL2LengthCenter[0] == 99.0 && f.TxL2ModeMeanUs[0] == 122.0 &&
-        f.TxL2ReverseLagMeanUs == 0.0 && f.TxL2EmpiricalResidualRing[0][0] == 155.0;
+        f.TxL2ReverseLagMeanUs == 0.0 && f.TxL2EmpiricalResidualRing[0][0] == 155.0 &&
+        f.RxL2Mad.HoltPredictionUs == 0.0 &&
+        f.RxL2CyclePredIntervalUs == 0.0 && f.RxL2QuantileOffsetUs == 0.0 &&
+        f.RxL2BayesPredIntervalUs == 0.0 &&
+        f.L2LegacyShadow.RxLevelUs == 0.0 &&
+        f.L2LegacyShadow.TxLevelUs == 177.0 &&
+        f.TxL2BayesPredIntervalUs == 266.0;
 }
 #endif
 
@@ -7182,17 +7222,7 @@ static VOID npgb_clear_inbound_state_locked(WDNP_GAMEBUBBLE *gb)
         f->RxLongSamples = f->RxLongErrSamples = 0;
         npgb_phase_pll_clear(f, FALSE);
         npgb_bayes_reset(f, FALSE);
-        npgb_l2_legacy_reset_direction(&f->L2LegacyShadow,FALSE);
-        /* A direction re-enable must not inherit stale Logic 2 experts. */
-        npgb_l2_union_reset(f, FALSE);
-        npgb_l2_residual_reset(f, FALSE);
-        npgb_l2_mad_reset(&f->RxL2Mad);
-        npgb_l2_cycle_reset(f, FALSE);
-        f->RxL2BayesPredIntervalUs = f->RxL2BestOfPredIntervalUs = 0.0;
-        f->RxL2AdaptivePredIntervalUs = 0.0;
-        f->RxL2QuantileOffsetUs = f->RxL2EarlyMissRateEwma = f->RxL2LateMissRateEwma = 0.0;
-        f->RxL2QuantileSamples = f->RxL2MissSamples = 0u;
-        npgb_l2_quantile_clear_pending(f, FALSE);
+        npgb_l2_reset_direction_state(f, FALSE);
     }
 
     InterlockedExchange64((volatile LONG64 *)&gb->RxEarliestNextArrivalUs, 0);
@@ -7289,17 +7319,7 @@ static VOID npgb_clear_outbound_state_locked(WDNP_GAMEBUBBLE *gb)
         f->TxLongSamples = f->TxLongErrSamples = 0;
         npgb_phase_pll_clear(f, TRUE);
         npgb_bayes_reset(f, TRUE);
-        npgb_l2_legacy_reset_direction(&f->L2LegacyShadow,TRUE);
-        /* A direction re-enable must not inherit stale Logic 2 experts. */
-        npgb_l2_union_reset(f, TRUE);
-        npgb_l2_residual_reset(f, TRUE);
-        npgb_l2_mad_reset(&f->TxL2Mad);
-        npgb_l2_cycle_reset(f, TRUE);
-        f->TxL2BayesPredIntervalUs = f->TxL2BestOfPredIntervalUs = 0.0;
-        f->TxL2AdaptivePredIntervalUs = 0.0;
-        f->TxL2QuantileOffsetUs = f->TxL2EarlyMissRateEwma = f->TxL2LateMissRateEwma = 0.0;
-        f->TxL2QuantileSamples = f->TxL2MissSamples = 0u;
-        npgb_l2_quantile_clear_pending(f, TRUE);
+        npgb_l2_reset_direction_state(f, TRUE);
     }
 
     InterlockedExchange64((volatile LONG64 *)&gb->TxEarliestNextArrivalUs, 0);
