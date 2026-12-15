@@ -772,6 +772,15 @@ static BOOL run_l2_metrics(const char *name,
             WdnpGameBubbleDestroy(gb); HeapFree(GetProcessHeap(),0,gb); return FALSE;
         }
         if((disable_mask & WDNP_GB_L2_DISABLE_N2_PACKET_LENGTH)==0u &&
+           strcmp(name,"packet-length")==0 &&
+           ((final_flow->TxL2LengthCenterSamples[0]!=0u)+(final_flow->TxL2LengthCenterSamples[1]!=0u)+
+            (final_flow->TxL2LengthCenterSamples[2]!=0u)+(final_flow->TxL2LengthCenterSamples[3]!=0u)<2u ||
+            (final_flow->RxL2LengthCenterSamples[0]!=0u)+(final_flow->RxL2LengthCenterSamples[1]!=0u)+
+            (final_flow->RxL2LengthCenterSamples[2]!=0u)+(final_flow->RxL2LengthCenterSamples[3]!=0u)<2u)) {
+            printf("FAIL Logic2 bit17 did not separate packet-length buckets\\n");
+            WdnpGameBubbleDestroy(gb); HeapFree(GetProcessHeap(),0,gb); return FALSE;
+        }
+        if((disable_mask & WDNP_GB_L2_DISABLE_N2_PACKET_LENGTH)==0u &&
            (final_flow->TxL2ExpertSamples[16]==0u || final_flow->RxL2ExpertSamples[16]==0u)) {
             printf("FAIL Logic2 bit17 packet-length expert did not train scenario=%s\n",name);
             WdnpGameBubbleDestroy(gb); HeapFree(GetProcessHeap(),0,gb); return FALSE;
@@ -938,6 +947,22 @@ static BOOL run_l2_idle_warm_start_and_postgap_check(void)
     return TRUE;
 }
 
+static BOOL run_l2_packet_length_check(void)
+{
+    GB_TRACE_EVENT events[64];
+    UINT32 count=0u,i;
+    UINT64 timestamp=1000000ULL;
+    for(i=0u;i<32u;i++) {
+        UINT32 packet_len=(i&1u)?1200u:64u;
+        if(i!=0u)timestamp+=(packet_len==64u)?10000ULL:40000ULL;
+        events[count].timestamp_us=timestamp; events[count].direction=0u;
+        events[count++].packet_len=packet_len;
+        events[count].timestamp_us=timestamp; events[count].direction=1u;
+        events[count++].packet_len=packet_len;
+    }
+    return run_l2_ablation_scenario("packet-length",events,count);
+}
+
 static BOOL run_l2_ablation_suite(void)
 {
     if(!run_l2_ablation_scenario("noisy",g_l2_noisy,(UINT32)(sizeof(g_l2_noisy)/sizeof(g_l2_noisy[0]))) ||
@@ -1003,6 +1028,7 @@ int main(void)
         return 1;
     if (!run_l2_ablation_suite()) return 1;
     if (!run_l2_idle_warm_start_and_postgap_check()) return 1;
+    if (!run_l2_packet_length_check()) return 1;
     printf("PASS: raw-config Logic 0 vs independent legacy shadow; comparisons=%llu\n",
         (unsigned long long)comparisons);
     return 0;
