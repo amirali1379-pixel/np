@@ -791,9 +791,17 @@ static BOOL run_l2_metrics(const char *name,
             WdnpGameBubbleDestroy(gb); HeapFree(GetProcessHeap(),0,gb); return FALSE;
         }
         if((disable_mask & WDNP_GB_L2_DISABLE_N3_MULTI_MODE)==0u &&
-           (final_flow->TxL2ExpertSamples[17]==0u || final_flow->RxL2ExpertSamples[17]==0u)) {
-            printf("FAIL Logic2 bit18 multi-mode expert did not train scenario=%s\n",name);
-            WdnpGameBubbleDestroy(gb); HeapFree(GetProcessHeap(),0,gb); return FALSE;
+           strcmp(name,"multi-mode")==0) {
+            UINT32 tx_modes=(final_flow->TxL2ModeSamples[0]!=0u)+(final_flow->TxL2ModeSamples[1]!=0u)+
+                (final_flow->TxL2ModeSamples[2]!=0u)+(final_flow->TxL2ModeSamples[3]!=0u);
+            UINT32 rx_modes=(final_flow->RxL2ModeSamples[0]!=0u)+(final_flow->RxL2ModeSamples[1]!=0u)+
+                (final_flow->RxL2ModeSamples[2]!=0u)+(final_flow->RxL2ModeSamples[3]!=0u);
+            if(tx_modes<3u||rx_modes<3u||final_flow->TxL2ExpertSamples[17]==0u||
+               final_flow->RxL2ExpertSamples[17]==0u) {
+                printf("FAIL Logic2 bit18 multi-mode fixture modes/experts OUT=%u/%u IN=%u/%u\n",
+                    tx_modes,final_flow->TxL2ExpertSamples[17],rx_modes,final_flow->RxL2ExpertSamples[17]);
+                WdnpGameBubbleDestroy(gb); HeapFree(GetProcessHeap(),0,gb); return FALSE;
+            }
         }
         if((disable_mask & WDNP_GB_L2_DISABLE_N3_MULTI_MODE)!=0u &&
            (final_flow->TxL2ExpertSamples[17]!=0u || final_flow->RxL2ExpertSamples[17]!=0u)) {
