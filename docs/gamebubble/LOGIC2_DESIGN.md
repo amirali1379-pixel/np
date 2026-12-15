@@ -1,6 +1,6 @@
 # GameBubble Logic 2 — Unrestricted 19-expert union
 
-**Status:** Implemented on branch gamebubble-hybrid-logic2. Latest validated CI run: 49472001218 (GCC and MSVC pass). All replay results are synthetic; no CS2 or Albion capture or in-game A/B has been validated.
+**Status:** Implemented on branch gamebubble-hybrid-logic2. Latest validated CI run: 49481236761 (GCC and MSVC pass). All replay results are synthetic; no CS2 or Albion capture or in-game A/B has been validated.
 
 ## Selector contract
 
@@ -149,3 +149,10 @@ The 45 inline math helpers were cross-checked against production C and replay te
 The config loader's historical default is K=0, so merely leaving D7 bit 15 clear did not activate the approved Logic 2 sigma shift. The selector-2 effective config now defaults unset K/CV-reference values to 180/88, preserving explicit nonzero user values. D7 bit 15 still disables it independently; Logic 0/1/3 are unaffected. The production-linked test compares default K=180 with explicit K=360, checks bit-15 disable, and proves the forecast and NextArrivalUs remain unchanged. CI run 49479675952 passed: GCC and MSVC production-linked regression. Raw output: `PASS Logic2 sigma defaults K=180 CV=88; explicit K=360 preserved; shifted=11/18 custom=11/40 disabled=0`. Best-of independence, deadline-grace idle, and 832 Legacy-shadow comparisons also passed.
 
 The first CI attempt (49479475497) caught an N5 test-isolation issue after sigma became default-on: the N5 test also counted sigma shifts. The test now disables bit 15 in both comparison arms while independently toggling bit 20; production behavior is unchanged. Rerun pending.
+
+
+## Follow-up — preserve shared scheduling toggles (2026-12-15)
+
+`EnablePredictionErrorRecovery` and `EnableStableTickFallback` are shared scheduling/recovery controls under work-order section 2.4, not independent L2 forecast experts. Logic 2's private effective config now preserves their caller-supplied values rather than forcing them ON. When enabled, they continue to consume the published Logic 2 ensemble forecast/deadline; when disabled, they remain disabled. D2 predictor toggles and all D7 mask-controlled experts remain unchanged.
+
+A production-linked test verifies both ON and OFF preservation while confirming Bayesian remains force-enabled when its D7 bit is clear. CI run 49481236761 passed GCC and MSVC. Logic 0/1/3 paths were not modified.
