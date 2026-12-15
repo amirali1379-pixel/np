@@ -1,5 +1,27 @@
 #ifndef __WINDIVERT_NP_CONFIG_H
 #define __WINDIVERT_NP_CONFIG_H
+#define WDNP_GB_L2_TECHNIQUE_DISABLE_VALID_MASK 0x001FFFFFu
+#define WDNP_GB_L2_DISABLE_LONG_TIMESCALE (1u << 0)
+#define WDNP_GB_L2_DISABLE_PHASE_PLL (1u << 1)
+#define WDNP_GB_L2_DISABLE_BAYESIAN (1u << 2)
+#define WDNP_GB_L2_DISABLE_BEST_OF (1u << 3)
+#define WDNP_GB_L2_DISABLE_AR2 (1u << 4)
+#define WDNP_GB_L2_DISABLE_LAG_PATTERN (1u << 5)
+#define WDNP_GB_L2_DISABLE_CYCLE (1u << 6)
+#define WDNP_GB_L2_DISABLE_MAD_CANDIDATES (1u << 7)
+#define WDNP_GB_L2_DISABLE_ADAPTIVE_SELECTOR (1u << 8)
+#define WDNP_GB_L2_DISABLE_QUANTILE_OFFSET (1u << 9)
+#define WDNP_GB_L2_DISABLE_LEGACY_SHADOW (1u << 10)
+#define WDNP_GB_L2_DISABLE_BIAS_CORRECTION (1u << 11)
+#define WDNP_GB_L2_DISABLE_IDLE_WARM_START (1u << 12)
+#define WDNP_GB_L2_DISABLE_POST_GAP_HOLT (1u << 13)
+#define WDNP_GB_L2_DISABLE_RESIDUAL_CORRECTION (1u << 14)
+#define WDNP_GB_L2_DISABLE_SIGMA_DEADLINE_SHIFT (1u << 15)
+#define WDNP_GB_L2_DISABLE_N1_GRID (1u << 16)
+#define WDNP_GB_L2_DISABLE_N2_PACKET_LENGTH (1u << 17)
+#define WDNP_GB_L2_DISABLE_N3_MULTI_MODE (1u << 18)
+#define WDNP_GB_L2_DISABLE_N4_REVERSE_LAG (1u << 19)
+#define WDNP_GB_L2_DISABLE_N5_EMPIRICAL_QUANTILE (1u << 20)
 
 #include "windivert_np.h"
 
@@ -937,6 +959,7 @@ typedef struct {
     /* Complete pre/post-64641ad behavior selector, independent per direction. */
     UINT32 InboundUseResetBasedModelLogic; /* 0=legacy, 1=reset-based, 2=unrestricted union, 3=hybrid */
     UINT32 OutboundUseResetBasedModelLogic; /* 0=legacy, 1=reset-based, 2=unrestricted union, 3=hybrid */
+    UINT32 L2TechniqueDisableMask; /* D7 bits 0..20; zero enables all Logic 2 techniques */
     BOOL   OutboundEnablePredictionCalibration;
     UINT32 OutboundPredictionAlphaPermille;
     UINT32 OutboundTrendBetaPermille;

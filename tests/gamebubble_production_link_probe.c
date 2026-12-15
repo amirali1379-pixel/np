@@ -2,6 +2,7 @@
 #include <winsock2.h>
 #include <windows.h>
 #include <stdio.h>
+#include <math.h>
 #include <string.h>
 #include "windivert_np_gamebubble.h"
 #include "windivert_np_core.h"
@@ -10,6 +11,7 @@
 VOID WdnpZero(PVOID p, SIZE_T n) { memset(p, 0, n); }
 UINT64 WdnpNowMs(VOID) { return 1; }
 UINT64 WdnpNowUs(VOID) { return 1; }
+UINT64 WDNPNowUs(VOID) { return 1; }
 UINT32 WdnpKeyHash(const WDNP_FLOW_KEY *key) {
     const unsigned char *p = (const unsigned char *)key;
     UINT32 h = 2166136261u;
@@ -54,6 +56,25 @@ static const GB_TRACE_EVENT g_change_point[] = {
     {1033334ULL,0},{1033334ULL,1},{1050001ULL,0},{1050001ULL,1},
     {1080001ULL,0},{1080001ULL,1},{1110001ULL,0},{1110001ULL,1},
     {1140001ULL,0},{1140001ULL,1},{1170001ULL,0},{1170001ULL,1}
+};
+
+static const GB_TRACE_EVENT g_l2_noisy[] = {
+    {1000000ULL,0},{1000000ULL,1},{1012000ULL,0},{1012000ULL,1},
+    {1030000ULL,0},{1030000ULL,1},{1042000ULL,0},{1042000ULL,1},
+    {1067000ULL,0},{1067000ULL,1},{1080000ULL,0},{1080000ULL,1},
+    {1102000ULL,0},{1102000ULL,1},{1116000ULL,0},{1116000ULL,1}
+};
+static const GB_TRACE_EVENT g_l2_stable[] = {
+    {1000000ULL,0},{1000000ULL,1},{1016500ULL,0},{1016500ULL,1},
+    {1033300ULL,0},{1033300ULL,1},{1050000ULL,0},{1050000ULL,1},
+    {1066800ULL,0},{1066800ULL,1},{1083400ULL,0},{1083400ULL,1},
+    {1100100ULL,0},{1100100ULL,1},{1116700ULL,0},{1116700ULL,1}
+};
+static const GB_TRACE_EVENT g_l2_random[] = {
+    {1000000ULL,0},{1000000ULL,1},{1009000ULL,0},{1009000ULL,1},
+    {1034000ULL,0},{1034000ULL,1},{1046000ULL,0},{1046000ULL,1},
+    {1065000ULL,0},{1065000ULL,1},{1075000ULL,0},{1075000ULL,1},
+    {1098000ULL,0},{1098000ULL,1},{1112000ULL,0},{1112000ULL,1}
 };
 
 static const char *g_technique_names[] = {
@@ -347,6 +368,226 @@ static BOOL run_trace(const char *mode, const char *trace_name,
     return TRUE;
 }
 
+static VOID set_l2_shared_toggles(WDNP_CFG_GAME_BUBBLE *g, BOOL enabled)
+{
+    g->EnableLongTimescalePrediction=enabled;
+    g->EnablePhaseLockedPrediction=enabled;
+    g->EnableBayesianEnsemble=enabled;
+    g->EnableBestOfEnsemble=enabled;
+    g->EnableAr2Prediction=enabled;
+    g->EnableLagPatternCorrelation=enabled;
+    g->EnableRobustStatistics=enabled;
+    g->EnableAdaptiveModelSelection=enabled;
+}
+
+static BOOL run_l2_force_enable_check(const char *name,
+    const GB_TRACE_EVENT *events, UINT32 count)
+{
+    WDNP_CONFIG off_cfg, on_cfg;
+    WDNP_GAMEBUBBLE *off_gb, *on_gb;
+    WDNP_FLOW_KEY key;
+    UINT32 i;
+    memset(&key,0,sizeof(key));
+    key.Protocol=WDNP_IPPROTO_UDP; key.Family=4;
+    key.SrcIP[0]=0x0A000001u; key.DstIP[0]=0x0A000002u;
+    key.SrcPort=40000; key.DstPort=27015;
+    init_config(&off_cfg,2u,-1);
+    init_config(&on_cfg,2u,-1);
+    off_cfg.GameBubble.L3DeadlineSigmaKPermille=180u;
+    off_cfg.GameBubble.L3DeadlineCvReferencePermille=88u;
+    on_cfg.GameBubble.L3DeadlineSigmaKPermille=180u;
+    on_cfg.GameBubble.L3DeadlineCvReferencePermille=88u;
+    set_l2_shared_toggles(&off_cfg.GameBubble,FALSE);
+    set_l2_shared_toggles(&on_cfg.GameBubble,TRUE);
+    off_gb=(WDNP_GAMEBUBBLE *)HeapAlloc(GetProcessHeap(),HEAP_ZERO_MEMORY,sizeof(*off_gb));
+    on_gb=(WDNP_GAMEBUBBLE *)HeapAlloc(GetProcessHeap(),HEAP_ZERO_MEMORY,sizeof(*on_gb));
+    if(!off_gb||!on_gb||!WdnpGameBubbleInit(off_gb,&off_cfg)||!WdnpGameBubbleInit(on_gb,&on_cfg)) {
+        if(off_gb)HeapFree(GetProcessHeap(),0,off_gb);
+        if(on_gb)HeapFree(GetProcessHeap(),0,on_gb);
+        printf("FAIL Logic2 force-enable init scenario=%s\n",name);
+        return FALSE;
+    }
+    for(i=0u;i<count;i++) {
+        WDNP_GB_FLOW *off_flow, *on_flow;
+        WDNP_GB_FLOW off_copy, on_copy;
+        WdnpGameBubbleOnPacket(off_gb,NULL,&key,&key,events[i].direction,100u,events[i].timestamp_us);
+        WdnpGameBubbleOnPacket(on_gb,NULL,&key,&key,events[i].direction,100u,events[i].timestamp_us);
+        off_flow=find_flow(off_gb,&key);
+        on_flow=find_flow(on_gb,&key);
+        if(off_flow && on_flow) {
+            off_copy=*off_flow; on_copy=*on_flow;
+            /* The selector-0 shadow deliberately follows the original shared
+             * config. Compare Logic 2 production state, not that independent mirror. */
+            memset(&off_copy.L2LegacyShadow,0,sizeof(off_copy.L2LegacyShadow));
+            memset(&on_copy.L2LegacyShadow,0,sizeof(on_copy.L2LegacyShadow));
+        }
+        if(!off_flow||!on_flow||memcmp(&off_copy,&on_copy,sizeof(off_copy))!=0) {
+            printf("FAIL Logic2 forced toggles diverged scenario=%s packet=%u\n",name,i);
+            WdnpGameBubbleDestroy(off_gb); WdnpGameBubbleDestroy(on_gb);
+            HeapFree(GetProcessHeap(),0,off_gb); HeapFree(GetProcessHeap(),0,on_gb);
+            return FALSE;
+        }
+    }
+    printf("PASS Logic2 D7 force-enable ignores shared Enable* toggles scenario=%s packets=%u\n",name,count);
+    WdnpGameBubbleDestroy(off_gb); WdnpGameBubbleDestroy(on_gb);
+    HeapFree(GetProcessHeap(),0,off_gb); HeapFree(GetProcessHeap(),0,on_gb);
+    return TRUE;
+}
+
+static BOOL run_l2_sigma_mask_check(const GB_TRACE_EVENT *events, UINT32 count)
+{
+    WDNP_CONFIG on_cfg, off_cfg;
+    WDNP_GAMEBUBBLE *on_gb, *off_gb;
+    WDNP_FLOW_KEY key;
+    UINT32 i, shifted_on=0u, shifted_off=0u;
+    memset(&key,0,sizeof(key));
+    key.Protocol=WDNP_IPPROTO_UDP; key.Family=4;
+    key.SrcIP[0]=0x0A000001u; key.DstIP[0]=0x0A000002u;
+    key.SrcPort=40000; key.DstPort=27015;
+    init_config(&on_cfg,2u,-1); init_config(&off_cfg,2u,-1);
+    on_cfg.GameBubble.L3DeadlineSigmaKPermille=180u;
+    off_cfg.GameBubble.L3DeadlineSigmaKPermille=180u;
+    on_cfg.GameBubble.L3DeadlineCvReferencePermille=88u;
+    off_cfg.GameBubble.L3DeadlineCvReferencePermille=88u;
+    off_cfg.GameBubble.L2TechniqueDisableMask=WDNP_GB_L2_DISABLE_SIGMA_DEADLINE_SHIFT;
+    on_gb=(WDNP_GAMEBUBBLE *)HeapAlloc(GetProcessHeap(),HEAP_ZERO_MEMORY,sizeof(*on_gb));
+    off_gb=(WDNP_GAMEBUBBLE *)HeapAlloc(GetProcessHeap(),HEAP_ZERO_MEMORY,sizeof(*off_gb));
+    if(!on_gb||!off_gb||!WdnpGameBubbleInit(on_gb,&on_cfg)||!WdnpGameBubbleInit(off_gb,&off_cfg)) {
+        if(on_gb)HeapFree(GetProcessHeap(),0,on_gb);
+        if(off_gb)HeapFree(GetProcessHeap(),0,off_gb);
+        printf("FAIL Logic2 sigma-mask init\n");
+        return FALSE;
+    }
+    for(i=0u;i<count;i++) {
+        WDNP_GB_FLOW *a,*b;
+        WdnpGameBubbleOnPacket(on_gb,NULL,&key,&key,events[i].direction,100u,events[i].timestamp_us);
+        WdnpGameBubbleOnPacket(off_gb,NULL,&key,&key,events[i].direction,100u,events[i].timestamp_us);
+        a=find_flow(on_gb,&key); b=find_flow(off_gb,&key);
+        if(!a||!b ||
+           memcmp(&a->TxEnsemblePredIntervalUs,&b->TxEnsemblePredIntervalUs,sizeof(double))!=0 ||
+           memcmp(&a->RxEnsemblePredIntervalUs,&b->RxEnsemblePredIntervalUs,sizeof(double))!=0 ||
+           a->TxNextArrivalUs!=b->TxNextArrivalUs || a->RxNextArrivalUs!=b->RxNextArrivalUs) {
+            printf("FAIL Logic2 sigma mask changed forecast scenario=stable-jitter packet=%u\n",i);
+            WdnpGameBubbleDestroy(on_gb); WdnpGameBubbleDestroy(off_gb);
+            HeapFree(GetProcessHeap(),0,on_gb); HeapFree(GetProcessHeap(),0,off_gb);
+            return FALSE;
+        }
+        if(a->TxEligibleDeadlineUs!=0u && a->TxNextArrivalUs!=0u && a->TxEligibleDeadlineUs<a->TxNextArrivalUs) shifted_on++;
+        if(a->RxEligibleDeadlineUs!=0u && a->RxNextArrivalUs!=0u && a->RxEligibleDeadlineUs<a->RxNextArrivalUs) shifted_on++;
+        if(b->TxEligibleDeadlineUs!=0u && b->TxNextArrivalUs!=0u && b->TxEligibleDeadlineUs<b->TxNextArrivalUs) shifted_off++;
+        if(b->RxEligibleDeadlineUs!=0u && b->RxNextArrivalUs!=0u && b->RxEligibleDeadlineUs<b->RxNextArrivalUs) shifted_off++;
+    }
+    WdnpGameBubbleDestroy(on_gb); WdnpGameBubbleDestroy(off_gb);
+    HeapFree(GetProcessHeap(),0,on_gb); HeapFree(GetProcessHeap(),0,off_gb);
+    if(shifted_on==0u || shifted_off!=0u) {
+        printf("FAIL Logic2 sigma mask on/off shifted=%u/%u\n",shifted_on,shifted_off);
+        return FALSE;
+    }
+    printf("PASS Logic2 bit15 shifts eligible deadline only; shifted=%u disabled=%u\n",shifted_on,shifted_off);
+    return TRUE;
+}
+
+static BOOL run_l2_metrics(const char *name,
+    const GB_TRACE_EVENT *events, UINT32 count)
+{
+    WDNP_CONFIG cfg;
+    WDNP_GAMEBUBBLE *gb;
+    WDNP_FLOW_KEY key;
+    double mae_sum[2] = {0.0,0.0};
+    UINT32 mae_samples[2] = {0u,0u};
+    UINT32 packets[2] = {0u,0u}, no_deadline[2] = {0u,0u};
+    UINT32 covered[2] = {0u,0u}, early[2] = {0u,0u}, late[2] = {0u,0u};
+    UINT32 sigma_shifted[2] = {0u,0u};
+    UINT32 i, d;
+
+    memset(&key,0,sizeof(key));
+    key.Protocol=WDNP_IPPROTO_UDP; key.Family=4;
+    key.SrcIP[0]=0x0A000001u; key.DstIP[0]=0x0A000002u;
+    key.SrcPort=40000; key.DstPort=27015;
+    init_config(&cfg,2u,-1);
+    cfg.GameBubble.L3DeadlineSigmaKPermille=180u;
+    cfg.GameBubble.L3DeadlineCvReferencePermille=88u;
+    cfg.GameBubble.EnableLongTimescalePrediction=FALSE;
+    cfg.GameBubble.EnablePhaseLockedPrediction=FALSE;
+    cfg.GameBubble.EnableBayesianEnsemble=FALSE;
+    cfg.GameBubble.EnableBestOfEnsemble=FALSE;
+    cfg.GameBubble.EnableAr2Prediction=FALSE;
+    cfg.GameBubble.EnableLagPatternCorrelation=FALSE;
+    cfg.GameBubble.EnableRobustStatistics=FALSE;
+    cfg.GameBubble.EnableAdaptiveModelSelection=FALSE;
+    cfg.GameBubble.OutboundSpinLeadUs=500u;
+    cfg.GameBubble.InboundSpinLeadUs=500u;
+    cfg.GameBubble.OutboundPreemptMissTimeoutUs=10000u;
+    cfg.GameBubble.InboundPreemptMissTimeoutUs=10000u;
+    cfg.GameBubble.OutboundMinConfidencePct=0u;
+    cfg.GameBubble.InboundMinConfidencePct=0u;
+    gb=(WDNP_GAMEBUBBLE *)HeapAlloc(GetProcessHeap(),HEAP_ZERO_MEMORY,sizeof(*gb));
+    if(!gb || !WdnpGameBubbleInit(gb,&cfg)) {
+        if(gb)HeapFree(GetProcessHeap(),0,gb);
+        printf("FAIL Logic2 production replay init scenario=%s\n",name);
+        return FALSE;
+    }
+    for(i=0u;i<count;i++) {
+        WDNP_GB_FLOW *flow=find_flow(gb,&key);
+        d=(UINT32)events[i].direction;
+        if(flow) {
+            UINT64 previous=d==0u?flow->TxLastArrivalUs:flow->RxLastArrivalUs;
+            UINT64 deadline=d==0u?flow->TxEligibleDeadlineUs:flow->RxEligibleDeadlineUs;
+            double forecast=d==0u?flow->TxEnsemblePredIntervalUs:flow->RxEnsemblePredIntervalUs;
+            if(previous!=0u && events[i].timestamp_us>previous) {
+                UINT64 actual=events[i].timestamp_us-previous;
+                UINT64 lead=d==0u?cfg.GameBubble.OutboundSpinLeadUs:cfg.GameBubble.InboundSpinLeadUs;
+                UINT64 timeout=d==0u?cfg.GameBubble.OutboundPreemptMissTimeoutUs:cfg.GameBubble.InboundPreemptMissTimeoutUs;
+                packets[d]++;
+                if(forecast==forecast && forecast>0.0 && forecast<1.0e300) {
+                    mae_sum[d]+=fabs((double)actual-forecast);
+                    mae_samples[d]++;
+                }
+                if(deadline==0u) no_deadline[d]++;
+                else {
+                    UINT64 lower=deadline>lead?deadline-lead:0u;
+                    UINT64 upper=deadline+timeout;
+                    if(events[i].timestamp_us>=lower && events[i].timestamp_us<=upper) covered[d]++;
+                    else if(events[i].timestamp_us<lower) early[d]++;
+                    else late[d]++;
+                }
+            }
+        }
+        WdnpGameBubbleOnPacket(gb,NULL,&key,&key,events[i].direction,100u,events[i].timestamp_us);
+        flow=find_flow(gb,&key);
+        if(flow) {
+            UINT64 eligible=d==0u?flow->TxEligibleDeadlineUs:flow->RxEligibleDeadlineUs;
+            UINT64 next=d==0u?flow->TxNextArrivalUs:flow->RxNextArrivalUs;
+            if(eligible!=0u && next!=0u && eligible<next) sigma_shifted[d]++;
+        }
+    }
+    {
+        WDNP_GB_FLOW *final_flow=find_flow(gb,&key);
+        if(!final_flow ||
+           final_flow->TxL2Cycle.observations==0u ||
+           final_flow->RxL2Cycle.observations==0u ||
+           final_flow->TxL2Mad.HoltSamples==0u ||
+           final_flow->RxL2Mad.HoltSamples==0u) {
+            printf("FAIL Logic2 Cycle/MAD candidate did not learn scenario=%s\n",name);
+            WdnpGameBubbleDestroy(gb);
+            HeapFree(GetProcessHeap(),0,gb);
+            return FALSE;
+        }
+        printf("PASS Logic2 Cycle and MAD-clipped Holt/Fast candidates active scenario=%s\n",name);
+    }
+    for(d=0u;d<2u;d++) {
+        double denom=packets[d]?(double)packets[d]:1.0;
+        printf("L2-PRODUCTION %s %s packets=%u MAE=%s%.2f coverage=%.2f%% no_deadline=%.2f%% early=%.2f%% late=%.2f%% sigma_shifted=%u\n",
+            d==0u?"OUT":"IN",name,packets[d],
+            mae_samples[d]?"":"n/a ",mae_samples[d]?mae_sum[d]/(double)mae_samples[d]:0.0,
+            100.0*(double)covered[d]/denom,100.0*(double)no_deadline[d]/denom,
+            100.0*(double)early[d]/denom,100.0*(double)late[d]/denom,sigma_shifted[d]);
+    }
+    WdnpGameBubbleDestroy(gb);
+    HeapFree(GetProcessHeap(),0,gb);
+    return TRUE;
+}
+
 int main(void)
 {
     UINT64 comparisons = 0;
@@ -369,6 +610,19 @@ int main(void)
                 return 1;
         }
     }
+    if (!run_l2_force_enable_check("noisy",g_l2_noisy,(UINT32)(sizeof(g_l2_noisy)/sizeof(g_l2_noisy[0]))) ||
+        !run_l2_force_enable_check("idle-to-burst",g_idle_gap,(UINT32)(sizeof(g_idle_gap)/sizeof(g_idle_gap[0]))) ||
+        !run_l2_force_enable_check("burst-entry-exit",g_bursts,(UINT32)(sizeof(g_bursts)/sizeof(g_bursts[0]))) ||
+        !run_l2_force_enable_check("stable-jitter",g_l2_stable,(UINT32)(sizeof(g_l2_stable)/sizeof(g_l2_stable[0]))) ||
+        !run_l2_force_enable_check("random-jitter",g_l2_random,(UINT32)(sizeof(g_l2_random)/sizeof(g_l2_random[0]))))
+        return 1;
+    if (!run_l2_sigma_mask_check(g_l2_stable,(UINT32)(sizeof(g_l2_stable)/sizeof(g_l2_stable[0])))) return 1;
+    if (!run_l2_metrics("noisy",g_l2_noisy,(UINT32)(sizeof(g_l2_noisy)/sizeof(g_l2_noisy[0]))) ||
+        !run_l2_metrics("idle-to-burst",g_idle_gap,(UINT32)(sizeof(g_idle_gap)/sizeof(g_idle_gap[0]))) ||
+        !run_l2_metrics("burst-entry-exit",g_bursts,(UINT32)(sizeof(g_bursts)/sizeof(g_bursts[0]))) ||
+        !run_l2_metrics("stable-jitter",g_l2_stable,(UINT32)(sizeof(g_l2_stable)/sizeof(g_l2_stable[0]))) ||
+        !run_l2_metrics("random-jitter",g_l2_random,(UINT32)(sizeof(g_l2_random)/sizeof(g_l2_random[0]))))
+        return 1;
     printf("PASS: production Logic 0 vs independent Logic 2 legacy shadow; comparisons=%llu\n",
         (unsigned long long)comparisons);
     return 0;

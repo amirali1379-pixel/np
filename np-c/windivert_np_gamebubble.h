@@ -162,6 +162,16 @@ typedef struct {
 } WDNP_GB_L2_LEGACY_STATE;
 
 typedef struct {
+    double HoltLevelUs, HoltTrendUs, HoltVarianceUs;
+    double FastLevelUs;
+    double HoltPredictionUs, FastPredictionUs;
+    double HoltErrorEwmaUs, FastErrorEwmaUs;
+    UINT32 HoltSamples, FastSamples, HoltErrorSamples, FastErrorSamples;
+    UINT32 RobustHistoryUs[18];
+    UINT8 RobustHistoryCount, RobustHistoryNext;
+} WDNP_GB_L2_MAD_STATE;
+
+typedef struct {
     WDNP_FLOW_KEY Key;
     BOOL          InUse;
 
@@ -355,6 +365,26 @@ typedef struct {
     UINT32        RxBayesPllHits, RxBayesPllTrials;
     /* Predictor-only Logic 0 shadow; excludes scheduling and aggregate telemetry. */
     WDNP_GB_L2_LEGACY_STATE L2LegacyShadow;
+    WDNP_GB_L2_MAD_STATE TxL2Mad, RxL2Mad;
+    WDNP_GB_L3_CYCLE_STATE TxL2Cycle, RxL2Cycle;
+    double TxL2CyclePredIntervalUs, RxL2CyclePredIntervalUs;
+    double TxL2BayesPredIntervalUs, RxL2BayesPredIntervalUs;
+    double TxL2BestOfPredIntervalUs, RxL2BestOfPredIntervalUs;
+    double TxL2AdaptivePredIntervalUs, RxL2AdaptivePredIntervalUs;
+    double TxL2QuantileOffsetUs, RxL2QuantileOffsetUs;
+    double TxL2LastBaseForecastUs, RxL2LastBaseForecastUs;
+    double TxL2LastFinalForecastUs, RxL2LastFinalForecastUs;
+    double TxL2EarlyMissRateEwma, RxL2EarlyMissRateEwma;
+    double TxL2LateMissRateEwma, RxL2LateMissRateEwma;
+    UINT32 TxL2QuantileSamples, RxL2QuantileSamples;
+    UINT32 TxL2MissSamples, RxL2MissSamples;
+    double TxL2ResidualMeanUs, RxL2ResidualMeanUs;
+    double TxL2ResidualM2Us2, RxL2ResidualM2Us2;
+    double TxL2ResidualVarianceUs2, RxL2ResidualVarianceUs2;
+    double TxL2IntervalMeanUs, RxL2IntervalMeanUs;
+    double TxL2ResidualPendingForecastUs, RxL2ResidualPendingForecastUs;
+    UINT32 TxL2ResidualSamples, RxL2ResidualSamples;
+    UINT32 TxL2IntervalSamples, RxL2IntervalSamples;
 } WDNP_GB_FLOW;
 
 typedef struct _WDNP_GB_AB_COUNTERS {

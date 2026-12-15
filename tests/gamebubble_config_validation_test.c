@@ -105,6 +105,19 @@ static void test_numeric_ranges(void)
         "[GameBubble]\nL3EnableLongTimescaleExpert=0\n");
     expect_accepted("L3 long-timescale flag enabled",
         "[GameBubble]\nL3EnableLongTimescaleExpert=1\n");
+    expect_accepted("Logic 2 mask all techniques enabled",
+        "[GameBubble]\nL2TechniqueDisableMask=0\n");
+    expect_accepted("Logic 2 mask all documented bits",
+        "[GameBubble]\nL2TechniqueDisableMask=2097151\n");
+    expect_rejected("Logic 2 mask rejects bit 21",
+        "[GameBubble]\nL2TechniqueDisableMask=2097152\n",
+        "L2TechniqueDisableMask", "0..2097151");
+    expect_rejected("Logic 2 mask malformed",
+        "[GameBubble]\nL2TechniqueDisableMask=0x10\n",
+        "L2TechniqueDisableMask", "invalid unsigned integer");
+    expect_rejected("Logic 2 mask negative",
+        "[GameBubble]\nL2TechniqueDisableMask=-1\n",
+        "L2TechniqueDisableMask", "invalid unsigned integer");
     expect_rejected("alpha below minimum",
         "[GameBubble]\nOutboundPredictionAlphaPermille=0\n",
         "OutboundPredictionAlphaPermille", "1..1000");

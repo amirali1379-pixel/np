@@ -141,6 +141,7 @@ static int NpConfigValidateGameBubbleIni(const char *path,
               npcfgv_iequals(key, "L3EnableBestExpertOverride") ||
               npcfgv_iequals(key, "L3DeadlineSigmaKPermille") ||
               npcfgv_iequals(key, "L3DeadlineCvReferencePermille") ||
+              npcfgv_iequals(key, "L2TechniqueDisableMask") ||
               npcfgv_ends_with(key, "AlphaPermille") ||
               npcfgv_ends_with(key, "BetaPermille") ||
               npcfgv_ends_with(key, "FloorPermille") ||
@@ -158,7 +159,11 @@ static int NpConfigValidateGameBubbleIni(const char *path,
             return 0;
         }
 
-        if (npcfgv_iequals(key, "L3EnableLongTimescaleExpert") ||
+        if (npcfgv_iequals(key, "L2TechniqueDisableMask")) {
+            minimum = 0;
+            maximum = 0x001FFFFFu;
+            range = "0..2097151 (bits 0..20)";
+        } else if (npcfgv_iequals(key, "L3EnableLongTimescaleExpert") ||
             npcfgv_iequals(key, "L3EnableRobustStatistics") ||
             npcfgv_iequals(key, "L3EnableBestExpertOverride")) {
             minimum = 0;

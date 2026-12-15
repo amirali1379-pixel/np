@@ -7,6 +7,8 @@ on:
       - "np-c/windivert_np_gamebubble.c"
       - "np-c/windivert_np_gamebubble.h"
       - "np-c/windivert_np_config.c"
+      - "np-c/windivert_np_config.h"
+      - "include/np/windivert_np_config_validation.h"
       - "np-c/windivert_np_config_validation.h"
       - "np_config.ini"
       - "PacketConfig/np_config.ini"

@@ -373,11 +373,74 @@ PASS production-differential mode=prediction-error-recovery trace=change-points 
 PASS: production Logic 0 vs independent Logic 2 legacy shadow; comparisons=832
 ```
 
-**STOP — Step 2a is complete. Do not begin Step 2/D2 until the owner authorizes the next gate.**
+**STOP — Step 2a is complete. Step 2/D2 was started only after explicit owner approval.**
 
-**Step 2 — Techniques on (D2).**
-Force-enable the techniques under selector 2, add `L2TechniqueDisableMask`, keep per-technique state separate.
-Replay table for selector 2 (OUT and IN). L0/L1/L3 columns unchanged. **STOP.**
+**Step 2 — Techniques on (D2). [DONE — 2026-12-15]**
+
+Implementation:
+- Added `GameBubble.L2TechniqueDisableMask` (UINT32), default `0`; D7 bits 0..20 are fixed and documented in `np-c/windivert_np_config.h`. The fail-closed validator in `include/np/windivert_np_config_validation.h` accepts only 0..2097151 and rejects malformed, negative, or bit-21+ values. No other config key was added.
+- Selector 2 receives a stack-local effective config. It forces Long, PLL, Bayesian, Best-of, AR2, RX Lag-pattern, MAD candidates, and Adaptive-selector candidate on unless their own D7 bit is set. The shared `Enable*` values still govern selectors 0/1/3 unchanged.
+- The independent Legacy shadow receives the original config, not the Logic 2 effective copy. Bit 10 alone gates the shadow. This keeps the production selector-0 comparison independent of Logic 2 ablations.
+- Added dedicated per-direction Logic 2 state for Cycle, MAD-clipped Holt/Fast, quantile offset, and residual-sigma calibration. Bayesian, Best-of and Adaptive-selector component outputs are retained as separate Logic 2 candidates. Cycle and MAD candidates are learned on every trace by default.
+- The Post-path Holt/Fast/Long/AR2 raw experts no longer consume MAD-clipped samples. The MAD-clipped Holt/Fast candidates use their own ring buffers and model state. Long and AR2 receive the raw observed interval.
+- Quantile offset is applied only to selector 2's published Post-path ensemble forecast and matching `NextArrivalUs`; it is bounded by the configured min/max. When D3 adds the unrestricted union blend, move this final adjustment after that blend.
+- Bit 15 applies the existing `L3DeadlineSigmaKPermille` / `L3DeadlineCvReferencePermille` residual-sigma adjustment to the eligible deadline only. It never changes the forecast or `NextArrivalUs`. The existing scheduler/lead/timer/spin implementation was not modified; the L2-only post-schedule adjustment recomputes deadline caches only when the deadline actually shifts.
+- Direction-disable cleanup resets only the disabled direction's new Logic 2 state and the matching Legacy-shadow direction. Cross-direction lag history is cleared when either side is disabled.
+
+Production checks (Windows/MSVC CI):
+- Shared-toggle independence: for each of five traces, all forced shared `Enable*` toggles OFF vs ON produced identical Logic 2 production flow state (excluding the independent Legacy shadow, which intentionally follows the original config).
+- Cycle and MAD-clipped Holt/Fast candidates were confirmed active in all five traces.
+- Sigma-mask check: bit 15 ON shifted 11 eligible deadlines; bit 15 OFF shifted 0. Forecasts and `NextArrivalUs` remained bit-identical between the two runs.
+- The production selector-0 vs independent Legacy-shadow differential remains bit-for-bit: 832 comparisons (416 TX, 416 RX), four timestamp traces, all techniques on and each of the 12 test techniques disabled individually; no divergence.
+- Config validation: 46 tests passed.
+- L0/L1/L3 frozen checks were not edited or loosened; Logic 3 safety assertions passed in the same CI run.
+- CI run: `49460926776`; GCC and MSVC jobs both succeeded.
+
+Selector-2 production trace table (7 scored intervals per direction per scenario; MAE in microseconds; synthetic traces, not real-game evidence):
+
+| Scenario | Dir | MAE | Coverage | No deadline | Early | Late | Sigma-shifted |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| noisy | OUT | 4986.22 | 14.29% | 57.14% | 28.57% | 0.00% | 3 |
+| noisy | IN | 4986.22 | 14.29% | 57.14% | 28.57% | 0.00% | 3 |
+| idle-to-burst | OUT | 1350740.25 | 0.00% | 100.00% | 0.00% | 0.00% | 0 |
+| idle-to-burst | IN | 1350740.25 | 0.00% | 100.00% | 0.00% | 0.00% | 0 |
+| burst-entry-exit | OUT | 2921.29 | 0.00% | 85.71% | 0.00% | 14.29% | 0 |
+| burst-entry-exit | IN | 2921.29 | 0.00% | 85.71% | 0.00% | 14.29% | 0 |
+| stable-jitter | OUT | 136.83 | 42.86% | 57.14% | 0.00% | 0.00% | 3 |
+| stable-jitter | IN | 140.07 | 42.86% | 57.14% | 0.00% | 0.00% | 3 |
+| random-jitter | OUT | 6301.38 | 14.29% | 57.14% | 14.29% | 14.29% | 3 |
+| random-jitter | IN | 6301.38 | 14.29% | 57.14% | 14.29% | 14.29% | 3 |
+
+Raw Windows/MSVC proof output:
+```text
+PASS Logic2 D7 force-enable ignores shared Enable* toggles scenario=noisy packets=16
+PASS Logic2 D7 force-enable ignores shared Enable* toggles scenario=idle-to-burst packets=16
+PASS Logic2 D7 force-enable ignores shared Enable* toggles scenario=burst-entry-exit packets=16
+PASS Logic2 D7 force-enable ignores shared Enable* toggles scenario=stable-jitter packets=16
+PASS Logic2 D7 force-enable ignores shared Enable* toggles scenario=random-jitter packets=16
+PASS Logic2 bit15 shifts eligible deadline only; shifted=11 disabled=0
+PASS Logic2 Cycle and MAD-clipped Holt/Fast candidates active scenario=noisy
+PASS Logic2 Cycle and MAD-clipped Holt/Fast candidates active scenario=idle-to-burst
+PASS Logic2 Cycle and MAD-clipped Holt/Fast candidates active scenario=burst-entry-exit
+PASS Logic2 Cycle and MAD-clipped Holt/Fast candidates active scenario=stable-jitter
+PASS Logic2 Cycle and MAD-clipped Holt/Fast candidates active scenario=random-jitter
+L2-PRODUCTION OUT noisy packets=7 MAE=4986.22 coverage=14.29% no_deadline=57.14% early=28.57% late=0.00% sigma_shifted=3
+L2-PRODUCTION IN noisy packets=7 MAE=4986.22 coverage=14.29% no_deadline=57.14% early=28.57% late=0.00% sigma_shifted=3
+L2-PRODUCTION OUT idle-to-burst packets=7 MAE=1350740.25 coverage=0.00% no_deadline=100.00% early=0.00% late=0.00% sigma_shifted=0
+L2-PRODUCTION IN idle-to-burst packets=7 MAE=1350740.25 coverage=0.00% no_deadline=100.00% early=0.00% late=0.00% sigma_shifted=0
+L2-PRODUCTION OUT burst-entry-exit packets=7 MAE=2921.29 coverage=0.00% no_deadline=85.71% early=0.00% late=14.29% sigma_shifted=0
+L2-PRODUCTION IN burst-entry-exit packets=7 MAE=2921.29 coverage=0.00% no_deadline=85.71% early=0.00% late=14.29% sigma_shifted=0
+L2-PRODUCTION OUT stable-jitter packets=7 MAE=136.83 coverage=42.86% no_deadline=57.14% early=0.00% late=0.00% sigma_shifted=3
+L2-PRODUCTION IN stable-jitter packets=7 MAE=140.07 coverage=42.86% no_deadline=57.14% early=0.00% late=0.00% sigma_shifted=3
+L2-PRODUCTION OUT random-jitter packets=7 MAE=6301.38 coverage=14.29% no_deadline=57.14% early=14.29% late=14.29% sigma_shifted=3
+L2-PRODUCTION IN random-jitter packets=7 MAE=6301.38 coverage=14.29% no_deadline=57.14% early=14.29% late=14.29% sigma_shifted=3
+PASS: production Logic 0 vs independent Logic 2 legacy shadow; comparisons=832
+GameBubble config validation tests: PASS (46 tests)
+```
+
+These are baseline synthetic production-path measurements, not a claimed improvement. The unrestricted union mixture and real-game validation have not been implemented.
+
+**STOP — Step 2/D2 is complete. Do not begin Step 3/D3 until the owner reviews and authorizes the next gate.**
 
 **Step 3 — Unrestricted mixture (D3, D4).**
 Implement the expanded expert set and the restriction removals. One change, then replay, paste, keep or revert once.
