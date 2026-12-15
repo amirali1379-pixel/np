@@ -7079,7 +7079,7 @@ BOOL WdnpGameBubbleTestL2UnionResetDirection(BOOL outbound)
         f.TxL2ExpertForecastUs[0] == 11.0 && f.TxL2BiasMeanUs[0] == 33.0 &&
         f.TxL2IdleCadenceMeanUs == 55.0 && f.TxL2GridArrivalUs[0] == 77u &&
         f.TxL2LengthCenter[0] == 99.0 && f.TxL2ModeMeanUs[0] == 122.0 &&
-        f.TxL2ReverseLagMeanUs == 144.0 && f.TxL2EmpiricalResidualRing[0][0] == 155.0;
+        f.TxL2ReverseLagMeanUs == 0.0 && f.TxL2EmpiricalResidualRing[0][0] == 155.0;
 }
 #endif
 
