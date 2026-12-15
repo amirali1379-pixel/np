@@ -610,3 +610,17 @@ L2-ABLATION bit=20 N5-empirical-quantile-deadline NOT MEASURED (unwired)
    `L3DeadlineSigmaKPermille` / `L3DeadlineCvReferencePermille` keys.
 3. **Shared min-confidence gate KEPT** for Logic 2. It remains the existing config-governed,
    per-direction gate; the owner may lower each direction's INI value. Logic 2 adds no extra gate.
+
+## 10. Additional owner clarification — complete capability union
+
+Confirmed 2026-12-15:
+
+- Logic 2 must consume the complete GameBubble prediction-capability set, including all Legacy/Pre64641ad techniques and all reset-based/Post64641ad techniques, without exception.
+- No capability may be omitted because it appears old, overlaps another predictor, looks unhelpful on a synthetic trace, or has not yet demonstrated a replay gain. Overlap is handled by independent state and prequential scoring/combination, not by deleting or silently skipping a capability.
+- The inventory must cover every predictor/helper/state path that can affect a forecast or deadline. Each item must be marked as: shared unchanged, invoked by the independent Legacy shadow, implemented as an L2-specific path, or not applicable with a concrete code-level reason. "Not useful" and "probably redundant" are not valid exclusion reasons.
+- When a shared helper is not safe to enable for selector 2, add an L2-specific equivalent and keep the original helper and its selector-0/1/3 call sites intact.
+- Every L2-specific technique must be independently switchable by its existing D7 mask bit where one exists, and independently testable for OUT and IN. Do not add a replacement key or remove/repurpose any existing key.
+- Preserve all shared correctness guards, packet pass-through semantics, and direction isolation. Do not mutate, delay, pace, queue, drop, or reshape packets.
+- Synthetic replay is for verifying execution, isolation, and reporting measured behavior; it is not grounds to remove a technique or claim real-game benefit.
+- This clarification supersedes any earlier "STOP for owner review" gate for the already-approved Logic 2 capability union and additive implementation. Continue implementation and validation without waiting for another approval.
+
