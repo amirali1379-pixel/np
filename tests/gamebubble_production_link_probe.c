@@ -606,7 +606,7 @@ static BOOL run_l2_per_packet_cost(void)
     QueryPerformanceCounter(&end);
     ns2=(double)(end.QuadPart-start.QuadPart)*1.0e9/
         ((double)frequency.QuadPart*(double)packets);
-    printf("L2-15-EXPERT-COST packets=%u L1_ns_per_packet=%.1f L2_ns_per_packet=%.1f delta_ns=%.1f overhead_pct=%.2f\n",
+    printf("L2-16-EXPERT-COST packets=%u L1_ns_per_packet=%.1f L2_ns_per_packet=%.1f delta_ns=%.1f overhead_pct=%.2f\n",
         packets,ns1,ns2,ns2-ns1,ns1>0.0?100.0*(ns2-ns1)/ns1:0.0);
     WdnpGameBubbleDestroy(gb1); WdnpGameBubbleDestroy(gb2);
     HeapFree(GetProcessHeap(),0,gb1); HeapFree(GetProcessHeap(),0,gb2);
@@ -758,6 +758,17 @@ static BOOL run_l2_metrics(const char *name,
             HeapFree(GetProcessHeap(),0,gb);
             return FALSE;
         }
+        if((disable_mask & WDNP_GB_L2_DISABLE_N1_GRID)==0u &&
+           (final_flow->TxL2GridCount<4u || final_flow->RxL2GridCount<4u ||
+            final_flow->TxL2ExpertSamples[15]==0u || final_flow->RxL2ExpertSamples[15]==0u)) {
+            printf("FAIL Logic2 bit16 absolute grid did not train scenario=%s\n",name);
+            WdnpGameBubbleDestroy(gb); HeapFree(GetProcessHeap(),0,gb); return FALSE;
+        }
+        if((disable_mask & WDNP_GB_L2_DISABLE_N1_GRID)!=0u &&
+           (final_flow->TxL2ExpertSamples[15]!=0u || final_flow->RxL2ExpertSamples[15]!=0u)) {
+            printf("FAIL Logic2 bit16 disabled but grid expert voted scenario=%s\n",name);
+            WdnpGameBubbleDestroy(gb); HeapFree(GetProcessHeap(),0,gb); return FALSE;
+        }
         if(print_output)
             printf("PASS Logic2 enabled Cycle/MAD candidates active scenario=%s mask=%u\n",name,disable_mask);
     }
@@ -801,7 +812,7 @@ static BOOL run_l2_metrics(const char *name,
 static BOOL run_l2_ablation_scenario(const char *name,
     const GB_TRACE_EVENT *events, UINT32 count)
 {
-    static const UINT32 bits[]={0u,1u,2u,3u,4u,5u,6u,7u,8u,9u,10u,11u,12u,13u,14u,15u};
+    static const UINT32 bits[]={0u,1u,2u,3u,4u,5u,6u,7u,8u,9u,10u,11u,12u,13u,14u,15u,16u};
     L2_METRICS baseline,current;
     UINT32 i;
     if(!run_l2_metrics(name,events,count,0u,&baseline,FALSE))return FALSE;
@@ -926,7 +937,7 @@ static BOOL run_l2_ablation_suite(void)
     printf("L2-ABLATION bit=11 signed-forecast-bias WIRED; short fixture remains below 8-sample activation floor\n");
     printf("L2-ABLATION bit=12 idle-warm-start-fast-adapt WIRED; dedicated long-gap trace below\n");
     printf("L2-ABLATION bit=13 post-gap-holt-warm-candidate WIRED; dedicated long-gap trace below\n");
-    printf("L2-ABLATION bit=16 N1-absolute-arrival-grid NOT MEASURED (unwired)\n");
+    printf("L2-ABLATION bit=16 N1-absolute-arrival-grid WIRED and individually ablated\n");
     printf("L2-ABLATION bit=17 N2-packet-length-cadence NOT MEASURED (unwired)\n");
     printf("L2-ABLATION bit=18 N3-multi-mode-interval NOT MEASURED (unwired)\n");
     printf("L2-ABLATION bit=19 N4-reverse-lag NOT MEASURED (unwired)\n");

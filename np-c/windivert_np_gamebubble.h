@@ -415,6 +415,10 @@ typedef struct {
     UINT32 TxL2PostGapHoltAge, RxL2PostGapHoltAge;
     UINT8 TxL2PostGapPending, RxL2PostGapPending;
     UINT8 TxL2PostGapActive, RxL2PostGapActive;
+    /* N1: fixed-size absolute-arrival grid regression, per direction. */
+    UINT64 TxL2GridArrivalUs[16], RxL2GridArrivalUs[16];
+    UINT32 TxL2GridCount, RxL2GridCount;
+    double TxL2GridPredictionUs, RxL2GridPredictionUs;
     double TxL2RegimeResidualPreviousUs[4], RxL2RegimeResidualPreviousUs[4];
     double TxL2RegimeResidualCovariance[4], RxL2RegimeResidualCovariance[4];
     double TxL2RegimeResidualVariance[4], RxL2RegimeResidualVariance[4];
