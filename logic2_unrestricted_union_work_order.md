@@ -171,6 +171,7 @@ Owner requirement: Logic 2 contains everything, including the legacy code. There
   hard model reset on idle gap and on timestamp rollback (when the continuity flags are off), simple rebase at
   change point, legacy Bayesian/Long/PLL/robust handling.
   Its forecast enters the Logic 2 mixture as an additional expert (it also keeps its own loss history per regime).
+  The shadow function is config-parametrized: the raw-config differential proof passes the same raw config to real Logic 0 and the shadow, while production Logic 2 passes `npgb_l2_make_effective_config(...)`. Thus the in-mixture shadow equals Logic 0 under the all-techniques-on effective config, not under the user's raw INI `Enable*` toggles.
 - Logic 2 also runs the Post-path (Logic 1) model with continuity (idle continuity, rollback continuity, bounded idle reseed)
   and the Logic 3 idle detection with warm-start seed. These are separate experts too. The conflicting reset-vs-continuity
   behaviors therefore no longer need an exclusive choice: both run, and measured loss decides their weight.
@@ -308,12 +309,12 @@ Field classification (including writes performed by helpers called from `Pre6464
 
 The predictor-state list above is the complete persistent field projection in `NPGB_L2_LEGACY_STATE_FIELDS`; the robust arrays are stored separately. The excluded fields remain owned by the real selector path and are not mirrored.
 
-Production-linked differential proof:
+Production-linked differential proof (raw-config equivalence remains separate from effective-config production wiring):
 - Windows/MSVC links the actual production `windivert_np_gamebubble.c` translation unit with test stubs and drives the real `WdnpGameBubbleOnPacket` entry point for selector 0 and selector 2.
 - It compares `Tx/RxEnsemblePredIntervalUs` bit patterns and `Tx/RxNextArrivalUs` after every packet. The failure path reports the first divergent trace, direction, packet index, timestamp, forecast bits, and next-arrival values.
 - Traces: idle gaps, timestamp rollback, bursts, and change points.
 - Technique modes: all enabled, then each of the 12 predictor/config techniques disabled individually.
-- Total: **832 packet comparisons** (416 TX and 416 RX), with no divergence.
+- The raw-config selector-0 vs shadow proof remains separate from the production Logic 2 effective-config proof. New tests verify shared-toggle invariance while the legacy candidate votes in the mixture, verify the wired effective-config shadow bit-for-bit against selector 0 configured all-on, and report measured 14-expert per-packet cost.
 - CI run: `49457731193`; GCC job and MSVC job both succeeded. The MSVC job also passed production GameBubble TU compilation and the optional UDP trace-logging compile.
 
 Raw Windows/MSVC differential output:
@@ -380,7 +381,7 @@ PASS: production Logic 0 vs independent Logic 2 legacy shadow; comparisons=832
 Implementation:
 - Added `GameBubble.L2TechniqueDisableMask` (UINT32), default `0`; D7 bits 0..20 are fixed and documented in `np-c/windivert_np_config.h`. The fail-closed validator in `include/np/windivert_np_config_validation.h` accepts only 0..2097151 and rejects malformed, negative, or bit-21+ values. No other config key was added.
 - Selector 2 receives a stack-local effective config. It forces Long, PLL, Bayesian, Best-of, AR2, RX Lag-pattern, MAD candidates, and Adaptive-selector candidate on unless their own D7 bit is set. The shared `Enable*` values still govern selectors 0/1/3 unchanged.
-- The independent Legacy shadow receives the original config, not the Logic 2 effective copy. Bit 10 alone gates the shadow. This keeps the production selector-0 comparison independent of Logic 2 ablations.
+- The Legacy shadow function accepts an explicit config. Its independent raw-config differential test passes the same raw config to selector 0 and the shadow. Production Logic 2 passes `npgb_l2_make_effective_config(...)` to the shadow, so its in-mixture forecast matches selector 0 only when selector 0 is run with the all-techniques-on effective config; it is not expected to match selector 0 under the user's raw INI `Enable*` toggles. Bit 10 alone gates the shadow.
 - Added dedicated per-direction Logic 2 state for Cycle, MAD-clipped Holt/Fast, quantile offset, and residual-sigma calibration. Bayesian, Best-of and Adaptive-selector component outputs are retained as separate Logic 2 candidates. Cycle and MAD candidates are learned on every trace by default.
 - The Post-path Holt/Fast/Long/AR2 raw experts no longer consume MAD-clipped samples. The MAD-clipped Holt/Fast candidates use their own ring buffers and model state. Long and AR2 receive the raw observed interval.
 - Quantile offset is applied only to selector 2's published Post-path ensemble forecast and matching `NextArrivalUs`; it is bounded by the configured min/max. When D3 adds the unrestricted union blend, move this final adjustment after that blend.

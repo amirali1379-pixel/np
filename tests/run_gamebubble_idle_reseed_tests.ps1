@@ -52,7 +52,7 @@ try {
     $probeObj = Join-Path $buildDir "gamebubble_production_link_probe.obj"
     $productionLinkExe = Join-Path $buildDir "gamebubble_production_link_probe.exe"
     $productionLinkSource = Join-Path $PSScriptRoot "gamebubble_production_link_probe.c"
-    & cl.exe /nologo /W4 /TC /c "/I$productionShimRoot" "/I$repoRoot\np-c" "/I$repoRoot\include" "$repoRoot\np-c\windivert_np_gamebubble.c" "/Fo$productionObj"
+    & cl.exe /nologo /W4 /TC /DWDNP_GB_TEST_HOOKS /c "/I$productionShimRoot" "/I$repoRoot\np-c" "/I$repoRoot\include" "$repoRoot\np-c\windivert_np_gamebubble.c" "/Fo$productionObj"
     if ($LASTEXITCODE -ne 0) {
         throw "Production GameBubble translation-unit compilation failed with exit code $LASTEXITCODE"
     }

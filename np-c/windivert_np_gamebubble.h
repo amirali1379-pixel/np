@@ -385,6 +385,19 @@ typedef struct {
     double TxL2ResidualPendingForecastUs, RxL2ResidualPendingForecastUs;
     UINT32 TxL2ResidualSamples, RxL2ResidualSamples;
     UINT32 TxL2IntervalSamples, RxL2IntervalSamples;
+    /* Logic 2 unrestricted union: independent prequential loss by regime. */
+    double TxL2ExpertForecastUs[WDNP_GB_L2_EXPERT_COUNT], RxL2ExpertForecastUs[WDNP_GB_L2_EXPERT_COUNT];
+    double TxL2ExpertErrorEwmaUs[WDNP_GB_L2_EXPERT_COUNT], RxL2ExpertErrorEwmaUs[WDNP_GB_L2_EXPERT_COUNT];
+    UINT32 TxL2ExpertSamples[WDNP_GB_L2_EXPERT_COUNT], RxL2ExpertSamples[WDNP_GB_L2_EXPERT_COUNT];
+    double TxL2RegimeErrorEwmaUs[4][WDNP_GB_L2_EXPERT_COUNT], RxL2RegimeErrorEwmaUs[4][WDNP_GB_L2_EXPERT_COUNT];
+    UINT32 TxL2RegimeExpertSamples[4][WDNP_GB_L2_EXPERT_COUNT], RxL2RegimeExpertSamples[4][WDNP_GB_L2_EXPERT_COUNT];
+    UINT8 TxL2Regime, RxL2Regime, TxL2PendingRegime, RxL2PendingRegime;
+    UINT32 TxL2RegimeStreak, RxL2RegimeStreak;
+    double TxL2LegacyForecastUs, RxL2LegacyForecastUs;
+    double TxL2RegimeResidualPreviousUs[4], RxL2RegimeResidualPreviousUs[4];
+    double TxL2RegimeResidualCovariance[4], RxL2RegimeResidualCovariance[4];
+    double TxL2RegimeResidualVariance[4], RxL2RegimeResidualVariance[4];
+    UINT32 TxL2RegimeResidualSamples[4], RxL2RegimeResidualSamples[4];
 } WDNP_GB_FLOW;
 
 typedef struct _WDNP_GB_AB_COUNTERS {

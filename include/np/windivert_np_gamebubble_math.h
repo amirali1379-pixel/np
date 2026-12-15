@@ -1042,6 +1042,40 @@ static __inline double WdnpGameBubbleL3Blend(
 /* Exact production final-prediction selector, separated from Win32 flow state.
  * It keeps the unshifted blend as the shadow candidate while the incumbent is
  * published, and is the function used by both production and offline replay. */
+
+/* Variable-count best-expert selector for Logic 2; no incumbent latch. */
+static __inline int WdnpGameBubbleL3BestExpertOverrideN(
+    const double *candidate, const double *error, const uint32_t *samples,
+    const double *regime_error, const uint32_t *regime_samples,
+    uint32_t expert_count, uint8_t regime, uint32_t min_us, uint32_t max_us,
+    double *selected)
+{
+    double best_loss=1.7976931348623157e308;
+    uint32_t best=expert_count, i;
+    if(!candidate||!error||!samples||!selected||expert_count==0u||
+       expert_count>WDNP_GB_L2_EXPERT_COUNT||regime>=4u)return 0;
+    for(i=0u;i<expert_count;i++) {
+        double e=error[i]; uint32_t n=samples[i];
+        if(!WdnpGameBubbleMathValid(candidate[i])||
+           candidate[i]<(double)min_us||candidate[i]>(double)max_us)continue;
+        if(regime_error&&regime_samples&&regime_samples[regime*expert_count+i]>=3u) {
+            uint32_t local_n=regime_samples[regime*expert_count+i];
+            double local_e=regime_error[regime*expert_count+i];
+            if(n>=3u&&WdnpGameBubbleMathValid(e)&&e>=0.0&&
+               WdnpGameBubbleMathValid(local_e)&&local_e>=0.0) {
+                double w=(double)local_n/((double)local_n+8.0);
+                e=w*local_e+(1.0-w)*e;
+            } else e=local_e;
+            if(local_n>n)n=local_n;
+        }
+        if(n<16u||!WdnpGameBubbleMathValid(e)||e<0.0)continue;
+        if(e<best_loss){best_loss=e;best=i;}
+    }
+    if(best>=expert_count)return 0;
+    *selected=candidate[best];
+    return 1;
+}
+
 static __inline int WdnpGameBubbleL3BestExpertOverride(
     const double candidate[WDNP_GB_L3_EXPERT_COUNT],
     const double error[WDNP_GB_L3_EXPERT_COUNT],
