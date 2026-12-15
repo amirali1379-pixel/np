@@ -277,9 +277,103 @@ GameBubble config validation tests: PASS (41 tests)
 FROZEN L1 + L3 NONREGRESSION GUARD PASS: 5 scenarios x OUT/IN
 ```
 
-**Step 2a — Legacy shadow model (D4).**
-Add the separate legacy state block and the shadow function, extend the replay with a selector-0 mirror, and show the shadow
-forecast is bit-identical to Logic 0. Logic 0 itself untouched. **STOP.**
+**Step 2a — Legacy shadow model (D4). [DONE — 2026-12-15]**
+
+Implementation:
+- Added `WDNP_GB_L2_LEGACY_STATE L2LegacyShadow` as a per-flow state block. It persists **131 scalar predictor fields plus two 18-entry robust-history arrays**. Recovery bookkeeping is excluded because it affects scheduling confidence, not the forecast.
+- The state includes TX/RX arrival and burst history; Holt/Fast state and forecast errors; calibration rates; Long, Bayesian, PLL, AR(2), and Robust state; adaptive-model selection state; and the TX-to-RX lag-pattern state.
+- The local per-packet scratch flow is zeroed, loaded only from those predictor fields, passed through the legacy predictor math, and projected back to those fields. Scratch-only scheduling/counter fields are discarded. There is no pointer swap, heap allocation, or new lock object.
+- Selector 2 invokes the shadow after its Post path, under the existing `gb->Lock`. Selector 0 still calls `WdnpGameBubbleOnPacketPre64641ad` directly.
+- The production `Pre64641ad` function is unchanged: its exact 53,160-character source slice matches the pre-shadow version at commit `83d3f9d`.
+
+Field classification (including writes performed by helpers called from `Pre64641ad`):
+
+| Classification | Fields | Shadow treatment |
+|---|---|---|
+| Predictor state | `TxLastArrivalUs`, `TxNextArrivalUs`, `TxBurstCount`, `TxLastIntervalUs`, `TxIntervalObservedAtUs`; RX equivalents for arrival/next/burst | Persist |
+| Predictor state | TX/RX Holt level, trend, variance, sample count, Holt prediction; Fast level, sample count, Fast prediction; ensemble prediction | Persist |
+| Predictor state | TX/RX prediction-error EWMA used by lag-pattern/AR2 blending; Holt/Fast prediction-error EWMAs and sample counts; change-point up/down counters | Persist |
+| Predictor state | TX/RX Holt/Fast/ensemble calibration hit rates and sample counts | Persist |
+| Predictor state | TX/RX Long level, prediction, error EWMA, and sample counts; Bayesian Holt/Fast/Long/PLL hit/trial counts | Persist |
+| Predictor state | TX/RX PLL period, predicted interval, error EWMA, next-arrival timestamp, and sample counts | Persist |
+| Predictor state | TX/RX AR(2) previous intervals, regression moments, prediction/error, and sample counts | Persist |
+| Predictor state | TX/RX robust history arrays, count, and next index | Persist |
+| Predictor state | TX/RX selected/challenger model and challenger streak; lag-pattern pair/error counts, means, moments, predicted interval, and error EWMA | Persist |
+| Per-flow side effects | `LastSeenMs`; `Tx/RxEligibleDeadlineUs`; `Tx/RxArmed`; `Tx/RxConfidencePct`; `Tx/RxEffectiveWindowUs` | Exclude |
+| Per-flow side effects | `Tx/RxPredErrors`, `Tx/RxPredErrSumUs`; `Tx/RxArmedHits`, `Tx/RxArmedMisses`; `Tx/RxPredErrContributionUs` and active flags | Exclude |
+| Per-flow side effects | `Tx/RxRecoveryActive`, `Tx/RxRecoverySamples`; `LagEwmaUs`, `LagSamples` | Exclude; recovery/lag EWMA do not feed the legacy forecast |
+| GameBubble/global side effects | RTT probe/baseline fields; total packet counters; armed hit/miss counters; pre-arm/post-arm jitter; deadline caches; adaptive-window and compensation state | Exclude |
+| Core telemetry side effects | TX/RX game packet/byte counters and aggregate interval/jitter EWMA, sum, sample, and max fields | Exclude |
+| Side-effect operations | tail-error recording, deadline-cache recomputation, RX lead-error updates, error-contribution/compensation updates, flow scheduling, aggregate telemetry update | Not called by the shadow |
+
+The predictor-state list above is the complete persistent field projection in `NPGB_L2_LEGACY_STATE_FIELDS`; the robust arrays are stored separately. The excluded fields remain owned by the real selector path and are not mirrored.
+
+Production-linked differential proof:
+- Windows/MSVC links the actual production `windivert_np_gamebubble.c` translation unit with test stubs and drives the real `WdnpGameBubbleOnPacket` entry point for selector 0 and selector 2.
+- It compares `Tx/RxEnsemblePredIntervalUs` bit patterns and `Tx/RxNextArrivalUs` after every packet. The failure path reports the first divergent trace, direction, packet index, timestamp, forecast bits, and next-arrival values.
+- Traces: idle gaps, timestamp rollback, bursts, and change points.
+- Technique modes: all enabled, then each of the 12 predictor/config techniques disabled individually.
+- Total: **832 packet comparisons** (416 TX and 416 RX), with no divergence.
+- CI run: `49457731193`; GCC job and MSVC job both succeeded. The MSVC job also passed production GameBubble TU compilation and the optional UDP trace-logging compile.
+
+Raw Windows/MSVC differential output:
+```text
+PASS production-differential mode=all-on trace=idle-gaps packets=16 TX/RX bitwise
+PASS production-differential mode=all-on trace=timestamp-rollback packets=16 TX/RX bitwise
+PASS production-differential mode=all-on trace=bursts packets=16 TX/RX bitwise
+PASS production-differential mode=all-on trace=change-points packets=16 TX/RX bitwise
+PASS production-differential mode=bayesian trace=idle-gaps packets=16 TX/RX bitwise
+PASS production-differential mode=bayesian trace=timestamp-rollback packets=16 TX/RX bitwise
+PASS production-differential mode=bayesian trace=bursts packets=16 TX/RX bitwise
+PASS production-differential mode=bayesian trace=change-points packets=16 TX/RX bitwise
+PASS production-differential mode=phase-pll trace=idle-gaps packets=16 TX/RX bitwise
+PASS production-differential mode=phase-pll trace=timestamp-rollback packets=16 TX/RX bitwise
+PASS production-differential mode=phase-pll trace=bursts packets=16 TX/RX bitwise
+PASS production-differential mode=phase-pll trace=change-points packets=16 TX/RX bitwise
+PASS production-differential mode=long-timescale trace=idle-gaps packets=16 TX/RX bitwise
+PASS production-differential mode=long-timescale trace=timestamp-rollback packets=16 TX/RX bitwise
+PASS production-differential mode=long-timescale trace=bursts packets=16 TX/RX bitwise
+PASS production-differential mode=long-timescale trace=change-points packets=16 TX/RX bitwise
+PASS production-differential mode=robust-mad trace=idle-gaps packets=16 TX/RX bitwise
+PASS production-differential mode=robust-mad trace=timestamp-rollback packets=16 TX/RX bitwise
+PASS production-differential mode=robust-mad trace=bursts packets=16 TX/RX bitwise
+PASS production-differential mode=robust-mad trace=change-points packets=16 TX/RX bitwise
+PASS production-differential mode=best-of trace=idle-gaps packets=16 TX/RX bitwise
+PASS production-differential mode=best-of trace=timestamp-rollback packets=16 TX/RX bitwise
+PASS production-differential mode=best-of trace=bursts packets=16 TX/RX bitwise
+PASS production-differential mode=best-of trace=change-points packets=16 TX/RX bitwise
+PASS production-differential mode=adaptive-model-selection trace=idle-gaps packets=16 TX/RX bitwise
+PASS production-differential mode=adaptive-model-selection trace=timestamp-rollback packets=16 TX/RX bitwise
+PASS production-differential mode=adaptive-model-selection trace=bursts packets=16 TX/RX bitwise
+PASS production-differential mode=adaptive-model-selection trace=change-points packets=16 TX/RX bitwise
+PASS production-differential mode=lag-pattern trace=idle-gaps packets=16 TX/RX bitwise
+PASS production-differential mode=lag-pattern trace=timestamp-rollback packets=16 TX/RX bitwise
+PASS production-differential mode=lag-pattern trace=bursts packets=16 TX/RX bitwise
+PASS production-differential mode=lag-pattern trace=change-points packets=16 TX/RX bitwise
+PASS production-differential mode=ar2 trace=idle-gaps packets=16 TX/RX bitwise
+PASS production-differential mode=ar2 trace=timestamp-rollback packets=16 TX/RX bitwise
+PASS production-differential mode=ar2 trace=bursts packets=16 TX/RX bitwise
+PASS production-differential mode=ar2 trace=change-points packets=16 TX/RX bitwise
+PASS production-differential mode=stable-tick trace=idle-gaps packets=16 TX/RX bitwise
+PASS production-differential mode=stable-tick trace=timestamp-rollback packets=16 TX/RX bitwise
+PASS production-differential mode=stable-tick trace=bursts packets=16 TX/RX bitwise
+PASS production-differential mode=stable-tick trace=change-points packets=16 TX/RX bitwise
+PASS production-differential mode=prediction-calibration trace=idle-gaps packets=16 TX/RX bitwise
+PASS production-differential mode=prediction-calibration trace=timestamp-rollback packets=16 TX/RX bitwise
+PASS production-differential mode=prediction-calibration trace=bursts packets=16 TX/RX bitwise
+PASS production-differential mode=prediction-calibration trace=change-points packets=16 TX/RX bitwise
+PASS production-differential mode=change-point trace=idle-gaps packets=16 TX/RX bitwise
+PASS production-differential mode=change-point trace=timestamp-rollback packets=16 TX/RX bitwise
+PASS production-differential mode=change-point trace=bursts packets=16 TX/RX bitwise
+PASS production-differential mode=change-point trace=change-points packets=16 TX/RX bitwise
+PASS production-differential mode=prediction-error-recovery trace=idle-gaps packets=16 TX/RX bitwise
+PASS production-differential mode=prediction-error-recovery trace=timestamp-rollback packets=16 TX/RX bitwise
+PASS production-differential mode=prediction-error-recovery trace=bursts packets=16 TX/RX bitwise
+PASS production-differential mode=prediction-error-recovery trace=change-points packets=16 TX/RX bitwise
+PASS: production Logic 0 vs independent Logic 2 legacy shadow; comparisons=832
+```
+
+**STOP — Step 2a is complete. Do not begin Step 2/D2 until the owner authorizes the next gate.**
 
 **Step 2 — Techniques on (D2).**
 Force-enable the techniques under selector 2, add `L2TechniqueDisableMask`, keep per-technique state separate.
