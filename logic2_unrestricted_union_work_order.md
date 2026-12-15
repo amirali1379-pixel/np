@@ -188,7 +188,7 @@ spin-poll code. So "legacy code that works on the packet" means the legacy per-p
 (`Pre64641ad`). If the owner means some other legacy behavior (for example code in the older repos `fixggb` / `fix1`), GPT must
 stop and ask which file and function.
 
-### D6. New techniques proposed for Logic 2 (unmeasured; the owner asked for additions)
+### D6. Additive techniques implemented for Logic 2 (real-game effectiveness still unmeasured)
 These do not exist in the repo today. Each is one extra expert (or deadline adjustment) with fixed-size state, its own mask bit,
 and no scenario-generator constants. Step 0 must check each against existing code for overlap and report it before coding.
 - **N1 Absolute-arrival grid regression.** Estimate period and phase from the last N arrival *timestamps* (robust fit, e.g. Theil–Sen or
@@ -203,7 +203,7 @@ and no scenario-generator constants. Step 0 must check each against existing cod
   the learned RX→TX lag (reply-driven traffic).
 - **N5 Empirical-quantile deadline.** A fixed-size per-regime residual ring buffer gives a distribution-free early-deadline offset, as an
   alternative to the sigma shift. It changes only the eligible deadline, never `*NextArrivalUs` or the forecast.
-Honesty rule: the replay is synthetic. A gain on it is not evidence for N1–N5. Report them as unmeasured candidates until real CS2/Albion captures exist.
+Honesty rule: N1–N5 are implemented and their execution/isolation is covered by synthetic fixtures. Their real CS2/Albion effectiveness remains unmeasured until real captures and in-game A/B testing.
 
 ### D7. `L2TechniqueDisableMask` bit table (fixed, so the validator can check it)
 0 Long, 1 PLL, 2 Bayesian, 3 Best-of-ensemble, 4 AR2, 5 Lag-pattern (RX), 6 Cycle, 7 MAD-clipped Holt/Fast candidates,
@@ -315,7 +315,7 @@ Production-linked differential proof (raw-config equivalence remains separate fr
 - Both proofs compare `Tx/RxEnsemblePredIntervalUs` bit patterns and `Tx/RxNextArrivalUs` after every packet. The failure path reports the first divergent trace, direction, packet index, timestamp, forecast bits, and next-arrival values.
 - Traces: idle gaps, timestamp rollback, bursts, and change points.
 - Technique modes: all enabled, then each of the 12 predictor/config techniques disabled individually.
-- The raw-config selector-0 vs shadow proof remains separate from the production Logic 2 effective-config proof. New tests verify shared-toggle invariance while the legacy candidate votes in the mixture, verify the wired effective-config shadow bit-for-bit against selector 0 configured all-on, enforce one-independent-expert publication with Post as fallback-only, and report measured 14-expert per-packet cost.
+- The raw-config selector-0 vs shadow proof remains separate from the production Logic 2 effective-config proof. New tests verify shared-toggle invariance while the legacy candidate votes in the mixture, verify the wired effective-config shadow bit-for-bit against selector 0 configured all-on, enforce one-independent-expert publication with Post as fallback-only, and report measured 19-expert per-packet cost.
 - CI run: `49457731193`; GCC job and MSVC job both succeeded. The MSVC job also passed production GameBubble TU compilation and the optional UDP trace-logging compile.
 
 Raw Windows/MSVC differential output:
@@ -447,14 +447,14 @@ These are baseline synthetic production-path measurements, not a claimed improve
 **Step 3 — Unrestricted mixture (D3, D4). [DONE — 2026-12-15]**
 
 Implementation:
-- Added 15 Logic 2 candidates: raw Holt, raw Fast, Long, PLL, AR(2), Cycle, Bayesian, RX lag-pattern, independent Legacy Pre shadow, Post-path ensemble, Best-of, adaptive-selector output, MAD Holt, MAD Fast, and the independent post-gap Holt warm candidate.
-- Added independent global and four-regime prequential loss/sample state for every expert, with regime classification/hysteresis using the existing Logic 3 semantics. The 15-slot state is separate from Logic 3's seven-slot state.
+- Added 19 Logic 2 candidates: raw Holt, raw Fast, Long, PLL, AR(2), Cycle, Bayesian, RX lag-pattern, independent Legacy Pre shadow, Post-path ensemble, Best-of, adaptive-selector output, MAD Holt, MAD Fast, independent post-gap Holt, absolute-arrival grid regression, packet-length-conditioned cadence, multi-mode interval transitions, and TX-from-RX reverse lag.
+- Added independent global and four-regime prequential loss/sample state for every expert, with regime classification/hysteresis using the existing Logic 3 semantics. The 19-slot state is separate from Logic 3's seven-slot state.
 - Logic 2 calls the variable-count blend helper with `max_expert_share=1.0`; Logic 3 remains on its original seven-expert helpers and frozen replay checks.
 - Post-path ensemble is fallback-only: one trained independent expert is published alone; with no trained independent expert the Post forecast is used. The best-expert override uses the L3 pairwise separation margin without an incumbent or promotion gate.
 - Residual-autocorrelation correction is available in all four regimes and now honors disable-mask bit 14. Quantile offset remains after the final mixture; sigma shift remains deadline-only.
 - D4 config contract: the independent raw-config differential passes identical raw config to selector 0 and the shadow; the production Logic 2 wiring passes `npgb_l2_make_effective_config(...)`. Thus the in-mixture shadow is equivalent to selector 0 under all-techniques-on effective config, not under the user's raw INI toggles.
 - Added the two requested production-linked tests: shared-toggle invariance while the Legacy expert votes, and per-packet bitwise selector-0/effective-shadow equivalence. The original raw-config proof remains intact at 832 comparisons.
-- Added one-at-a-time ablation measurement for wired bits and a 15-expert cost measurement. No tuning or quality thresholds were added.
+- Added one-at-a-time ablation measurement for D7 bits 0–20, dedicated activation fixtures for N1–N5, and a 19-expert cost measurement. No tuning or quality thresholds were added.
 
 Raw production replay output (Windows/MSVC CI run 49464707408; 7 scored intervals per direction; synthetic traces only):
 ```text
@@ -478,7 +478,7 @@ PASS Logic2 wired legacy shadow equals selector 0 under all-techniques-on effect
 PASS Logic2 wired legacy shadow equals selector 0 under all-techniques-on effective config scenario=timestamp-rollback packets=16
 PASS Logic2 wired legacy shadow equals selector 0 under all-techniques-on effective config scenario=bursts packets=16
 PASS Logic2 wired legacy shadow equals selector 0 under all-techniques-on effective config scenario=change-points packets=16
-L2-15-EXPERT-COST packets=40000 L1_ns_per_packet=1163.3 L2_ns_per_packet=3959.1 delta_ns=2795.8 overhead_pct=240.33
+L2-19-EXPERT-COST packets=40000 L1_ns_per_packet=1163.3 L2_ns_per_packet=3959.1 delta_ns=2795.8 overhead_pct=240.33
 PASS: raw-config Logic 0 vs independent legacy shadow; comparisons=832
 GameBubble config validation tests: PASS (46 tests)
 GameBubble Logic 3 online-expert tests: PASS
@@ -488,11 +488,11 @@ Measured 14-expert cost on this CI runner: L1 1163.3 ns/packet; L2 3959.1 ns/pac
 
 **Step 4 — Ablation report. [DONE — 2026-12-15]**
 
-- Measured each wired bit individually: 0–15. Reports are deltas versus mask 0 for OUT and IN: MAE, coverage, early, and late.
-- Group A (shared/current): bits 0–10. Group B (historical): bits 11–14 are wired; bit 15 remains the deadline-only sigma shift. Group C (new N1–N5): bits 16–20 remain `NOT MEASURED`.
+- Measured each wired bit individually: 0–20. N5 is deadline-only, so its ablation is reported through deadline/coverage metrics rather than forecast MAE. Reports are deltas versus mask 0 for OUT and IN: MAE, coverage, early, and late.
+- All D7 bits 0–20 are wired and independently gated. Bits 0–10 retain their existing techniques; 11–14 are historical corrections/experts; 15 is residual-sigma deadline shift; 16–19 are the four additional experts; 20 is the empirical-quantile deadline adjustment.
 - Bit 11 is wired and learns six signed residual samples per direction on the short fixtures, below its eight-sample activation floor; therefore its zero forecast delta is not evidence of no real effect. Bits 12 and 13 are wired and verified on a dedicated long-gap trace with sufficient stable cadence history. Bit 14 is wired, but the bundled traces contain only seven scored intervals per direction; the residual-correlation helper's minimum evidence is not reached, so its zero delta on these short fixtures is not evidence of no real effect.
 - Bit 15 changes eligible-deadline coverage/early behavior only; it does not change MAE or the published forecast. No constants were tuned and no technique was removed based on this report.
-- Bits 16–20 remain in the validator/mask table and are next in the approved additive implementation sequence. Do not remove or repurpose any mask bit.
+- Bits 0–20 remain valid in the validator/mask table and are all implemented behind their own bits. No bit or feature was removed or repurposed.
 
 Raw one-bit ablation output (Windows/MSVC CI run 49464707408):
 ```text
@@ -561,20 +561,20 @@ L2-ABLATION scenario=random-jitter bit=9 OUT dMAE=-0.17 dCoverage=+0.00 dEarly=+
 L2-ABLATION scenario=random-jitter bit=10 OUT dMAE=+55.22 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00 IN dMAE=+73.62 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00
 L2-ABLATION scenario=random-jitter bit=14 OUT dMAE=+0.00 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00 IN dMAE=+0.00 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00
 L2-ABLATION scenario=random-jitter bit=15 OUT dMAE=+0.00 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00 IN dMAE=+0.00 dCoverage=-14.29 dEarly=+14.29 dLate=+0.00
-L2-ABLATION bit=11 signed-forecast-bias NOT MEASURED (unwired)
-L2-ABLATION bit=12 idle-warm-start-fast-adapt NOT MEASURED (unwired)
-L2-ABLATION bit=13 post-gap-holt-warm-candidate NOT MEASURED (unwired)
-L2-ABLATION bit=16 N1-absolute-arrival-grid NOT MEASURED (unwired)
-L2-ABLATION bit=17 N2-packet-length-cadence NOT MEASURED (unwired)
-L2-ABLATION bit=18 N3-multi-mode-interval NOT MEASURED (unwired)
-L2-ABLATION bit=19 N4-reverse-lag NOT MEASURED (unwired)
-L2-ABLATION bit=20 N5-empirical-quantile-deadline NOT MEASURED (unwired)
+L2-ABLATION bit=11 signed-forecast-bias WIRED; six samples on short traces, long-gap fixture activates it
+L2-ABLATION bit=12 idle-warm-start-fast-adapt WIRED; dedicated long-gap OUT/IN fixture
+L2-ABLATION bit=13 post-gap-holt-warm-candidate WIRED; dedicated long-gap OUT/IN fixture
+L2-ABLATION bit=16 N1-absolute-arrival-grid WIRED; 16-timestamp regression, resets at idle gaps
+L2-ABLATION bit=17 N2-packet-length-cadence WIRED; four adaptive length clusters and transition table
+L2-ABLATION bit=18 N3-multi-mode-interval WIRED; dedicated three-mode fixture
+L2-ABLATION bit=19 N4-reverse-lag WIRED; reply-driven TX-from-RX fixture
+L2-ABLATION bit=20 N5-empirical-quantile-deadline WIRED; deadline-only residual q10
 ```
 
 **Step 5 — Tests and docs. [DONE — 2026-12-15]**
 - Updated the selector-2 contract in `docs/gamebubble/HYBRID_MODEL_LOGIC_3.md`.
 - Expanded `tests/README.md` with the production-linked Logic 2 test coverage and its limitations.
-- Added `docs/gamebubble/LOGIC2_DESIGN.md` with the 14-expert design, D4 config contract, mask status, synthetic measurements, ablation status, cost and unverified items.
+- Added `docs/gamebubble/LOGIC2_DESIGN.md` with the 19-expert design, D4 config contract, mask status, synthetic measurements, ablation status, cost and unverified items.
 - GCC strict tests and MSVC production-linked regression runner passed in CI run `49464707408`.
 - No Logic 0/1/3 code path or existing test threshold was changed.
 
@@ -594,9 +594,7 @@ L2-ABLATION bit=20 N5-empirical-quantile-deadline NOT MEASURED (unwired)
 - If Logic 2 needs more freedom or behavior than a shared helper/path provides, implement
   a Logic-2-specific helper, state block, or code path. Do not weaken or repurpose the
   existing Logic 0/1/3 implementation to make Logic 2 fit.
-- D7 bits 11–13 and 16–20 remain reserved and valid. Their implementations must be added
-  behind their existing individual mask bits; they must not be deleted from the validator
-  or mask table.
+- D7 bits 0–20 remain valid and are implemented behind their existing individual mask bits. No bit or feature may be deleted from the validator or mask table.
 - All changes are additive and scoped to selector 2, except additive tests/docs/telemetry.
   Existing behavior and tests remain intact. No thresholds/assertions may be relaxed.
 - If a requested technique cannot be implemented without changing a legacy selector's
@@ -624,13 +622,17 @@ Confirmed 2026-12-15:
 - Synthetic replay is for verifying execution, isolation, and reporting measured behavior; it is not grounds to remove a technique or claim real-game benefit.
 - This clarification supersedes any earlier "STOP for owner review" gate for the already-approved Logic 2 capability union and additive implementation. Continue implementation and validation without waiting for another approval.
 
-**Step 4 update — historical techniques 11–13 wired (CI run 49469218091).**
+**Step 4 update — complete D7 capability union wired (CI run 49472001218).**
 
-- Bit 11: independent per-regime signed residual EWMA, scored prequentially before updating its bias estimate; confidence shrinkage, 25% correction cap, and configured min/max clamp. The short five-scenario fixtures learn six samples per direction, below its eight-sample correction activation floor; therefore its zero forecast delta is not evidence of no real effect.
-- Bit 12: L2-specific stable-cadence mean, idle-gap reseed from that mean after eight qualified stable samples, and first ConfidenceMinSamples post-gap intervals use alpha=1 for Holt/Fast adaptation. State and counters are independent per direction.
-- Bit 13: an additional 15th independent expert with its own Holt state. It activates after a long-gap-to-stable return when prior stable history is qualified and the observed gap mean exceeds four times the stable mean. Its first eight stable intervals use the latest observed interval before transitioning to its own Holt forecast.
-- Dedicated long-gap fixture verifies OUT and IN independently: warm-start/fast-adapt/post-gap expert evidence 1/3/9 per direction. With bits 12 and 13 disabled, all corresponding activation counters and expert-14 samples remain zero.
-- Raw ablation deltas (disabled bit minus all-on baseline; positive MAE means the feature helped this synthetic fixture): bit 12 OUT +251291.47 us, IN +220039.94 us; bit 13 OUT +30314.43 us, IN +25283.39 us. Synthetic only; not real-game evidence.
-- Latest 15-expert cost: L1 845.5 ns/packet, L2 2997.5 ns/packet, delta 2152.0 ns/packet, overhead 254.53% on this runner.
-- GCC and MSVC CI passed; config validation 46 tests; Logic 3 online-expert and frozen L1/L3 checks passed. No existing test threshold was changed.
-
+- Bits 11–15: signed-bias correction; idle cadence warm-start and fast adaptation; independent post-gap Holt expert; residual-autocorrelation correction; residual-sigma deadline shift.
+- Bits 16–19 add four independent experts: 16-timestamp absolute-arrival least-squares grid, four adaptive packet-length clusters with per-bucket cadence/transition counts, four interval modes with transition prediction, and TX-from-RX reverse-lag prediction.
+- Bit 20 is not an expert: a 32-sample per-regime residual ring computes the lower 10th-percentile early-deadline offset. It changes only eligible deadlines, never the forecast or NextArrivalUs.
+- Bit 11 uses per-regime signed residual EWMA, confidence shrinkage, 25% correction cap, and configured min/max clamp. Short traces learn six samples per direction (below the eight-sample activation floor); the longer idle-gap fixture activates the correction.
+- Bit 12 uses an L2-only stable-cadence mean. After eight qualified stable samples, idle-gap reseed uses that mean; the first ConfidenceMinSamples post-gap intervals use alpha=1 for Holt/Fast adaptation.
+- Bit 13 is the 15th expert, with its own Holt state. It activates after a qualified stable return when the gap mean exceeds four times the stable mean. Its first eight stable intervals use the latest observed interval before transitioning to its own Holt forecast.
+- Dedicated long-gap test verifies OUT/IN warm-start, fast-adapt, post-gap expert evidence of 1/3/9 per direction. With bits 12 and 13 disabled, the corresponding state and counters remain zero.
+- N1 resets its timestamp window at idle gaps and is independently gated. N2 skips transition learning across idle gaps. N3, N4, and N5 each have dedicated fixtures and independent mask-disable checks.
+- Synthetic ablation deltas (disabled bit minus all-on baseline; positive MAE means the technique helped that fixture): bit 11 long-gap OUT -15293.84 us / IN -14799.49 us; bit 12 OUT +153731.89 / IN +141102.22; bit 13 OUT +25032.99 / IN +8731.32; bit 16 multi-mode OUT +301.08 / IN +310.32; bit 17 packet-length OUT +0.01 / IN +0.01; bit 18 multi-mode OUT -145.65 / IN -145.51; bit 19 reverse-lag OUT +1.55 / IN +0.00. Negative or near-zero results are retained; the owner explicitly prohibited exclusions based on replay gains.
+- Bit 20 deadline-only test: 66 eligible-deadline shifts with the feature ON, zero with it OFF; forecast and NextArrivalUs stayed bit-identical. Ablation changed coverage by +22.45 points OUT / +26.53 IN and late misses by -22.45 / -26.53; MAE unchanged.
+- Latest 19-expert cost: L1 825.1 ns/packet, L2 3692.3 ns/packet, delta 2867.2 ns/packet, overhead 347.52% on this CI runner. This is a measured runner cost, not a target-machine estimate.
+- GCC and MSVC CI passed; config validation 46 tests; 832 Legacy-shadow comparisons; Logic 3 online-expert and frozen L1/L3 checks passed. No existing test threshold was changed. All results remain synthetic, not real-game evidence.

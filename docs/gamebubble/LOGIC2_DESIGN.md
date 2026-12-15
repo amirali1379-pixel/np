@@ -1,9 +1,6 @@
-# GameBubble Logic 2 — Unrestricted 15-expert union
+# GameBubble Logic 2 — Unrestricted 19-expert union
 
-**Status:** Implemented in `gamebubble-hybrid-logic2`; GCC and MSVC CI pass
-(run [49464707408](https://github.com/amirali1379-pixel/np/actions/runs/49464707408)).
-All quality numbers below are synthetic replay only. No CS2 or Albion capture
-has been validated, and no in-game advantage is claimed.
+**Status:** Implemented on branch gamebubble-hybrid-logic2. Latest validated CI run: 49472001218 (GCC and MSVC pass). All replay results are synthetic; no CS2 or Albion capture or in-game A/B has been validated.
 
 ## Selector contract
 
@@ -14,15 +11,11 @@ has been validated, and no in-game advantage is claimed.
 | 2 | Symmetric unrestricted Logic 2 mixture |
 | 3 | Independent contextual Logic 3 model |
 
-Logic 2 is independent of the shared `Enable*` keys. It uses
-`npgb_l2_make_effective_config(...)` to create a stack-local effective config
-which enables each supported technique unless its own
-`L2TechniqueDisableMask` bit is set. Logic 0, 1 and 3 continue to use their
-existing config and behavior.
+Logic 2 uses a stack-local effective config. Every supported GameBubble predictor capability is enabled unless its own L2TechniqueDisableMask bit is set. Shared Enable* keys continue to govern selectors 0, 1, and 3 unchanged. No legacy feature, helper, config key, selector behavior, or test coverage was removed.
 
-## Fifteen candidates and online scoring
+## Nineteen independently scored experts
 
-The mixture candidates are:
+Each direction owns 19 pending forecasts and independent global/four-regime loss and sample state. An arrival scores the forecast issued for the preceding interval before updating that expert. The blend uses max_expert_share=1.0, has no Logic 3 incumbent/promotion latch, and publishes every packet. The Post-path composite is fallback-only.
 
 1. Raw Holt
 2. Raw Fast EWMA
@@ -33,123 +26,96 @@ The mixture candidates are:
 7. Bayesian
 8. RX lag-pattern
 9. Independent Legacy Pre shadow
-10. Post-path ensemble (composite fallback)
+10. Post-path ensemble fallback
 11. Best-of ensemble
 12. Adaptive-selector output
 13. MAD-clipped Holt
 14. MAD-clipped Fast
 15. Independent post-gap Holt warm candidate
+16. Absolute-arrival grid regression
+17. Packet-length-conditioned cadence
+18. Multi-mode interval transition expert
+19. TX-from-RX reverse-lag expert (TX direction only)
 
-Each direction owns 15 pending forecasts, global loss/sample state, and
-independent loss/sample state for each of four regimes. Forecasts are scored
-prequentially: an arrival scores the forecast issued for the preceding
-interval, and the regime stored with that forecast receives the score. Regime
-classification and hysteresis reuse the Logic 3 semantics. Global loss is the
-warm-start prior when local regime evidence is sparse.
-
-The blend uses the variable-count Logic 2 helper with
-`max_expert_share=1.0`; it does not apply Logic 3's 70% expert cap. It is
-published on every packet without an incumbent latch or promotion gate.
-The Post-path composite is fallback-only: if one independent expert has enough
-evidence, that expert is published alone; if no independent expert is usable,
-the existing Post forecast is published. The best-expert override uses the
-existing pairwise loss-separation margin but does not fall back to an incumbent
-or require an incumbent-promotion sequence.
+The N1–N4 experts use separate L2 state and remain additional voters; none replaces PLL, Cycle, RX lag-pattern, or any Legacy candidate. N5 is a deadline-only correction, not a 20th forecast expert.
 
 ## Legacy shadow config contract (D4)
 
-The shadow function is explicitly config-parametrized:
+- The raw differential passes the same raw config to selector 0 and the independent shadow; it remains bit-identical over 832 comparisons.
+- Production Logic 2 passes npgb_l2_make_effective_config(...) to the shadow. The in-mixture shadow therefore matches selector 0 when selector 0 is run with the all-techniques-on effective config, not with the user's raw INI Enable* toggles.
+- Separate production-linked tests verify shared-toggle invariance while Legacy votes and per-packet bitwise effective-config shadow equivalence.
 
-- The raw differential test passes the same raw config to real selector 0 and
-  the independent shadow. This remains a valid 832-comparison proof.
-- Production Logic 2 passes its effective config to the shadow. Therefore the
-  in-mixture shadow is expected to match selector 0 when selector 0 is run with
-  the all-techniques-on effective config—not when selector 0 uses the user's
-  raw INI `Enable*` toggles.
+## Historical techniques and new N1–N5 paths
 
-Two additional tests enforce the distinction: shared-toggle invariance while
-the Legacy expert votes, and per-packet bitwise equality between the wired
-Logic 2 shadow and selector 0 configured all-on.
-
-## Corrections and deadlines
-
-Residual-autocorrelation correction is applied in all four regimes and is
-controlled by disable-mask bit 14. Quantile offset is applied after the final
-14-expert blend and changes the published interval and matching next-arrival
-prediction. Sigma deadline shift (bit 15) changes only the eligible deadline;
-it never changes the forecast or `NextArrivalUs`.
-
-## Technique mask status
-
-| Bit(s) | Technique | Status |
+| Bit | Technique | Implementation |
 |---:|---|---|
-| 0–10 | Long, PLL, Bayesian, Best-of, AR2, RX lag, Cycle, MAD candidates, adaptive selector, quantile offset, Legacy shadow | Wired and individually ablated |
-| 11 | Signed forecast-bias correction | Wired; short fixtures below eight-sample activation floor |
-| 12 | Idle warm-start + fast adapt | Wired; dedicated long-gap OUT/IN test |
-| 13 | Post-gap Holt warm candidate (15th expert) | Wired; dedicated long-gap OUT/IN test |
-| 14 | Residual-autocorrelation correction | Wired and individually ablated |
-| 15 | Residual-sigma deadline shift | Wired and individually ablated |
-| 16 | N1 absolute-arrival grid regression | NOT MEASURED / unwired |
-| 17 | N2 packet-length cadence | NOT MEASURED / unwired |
-| 18 | N3 multi-mode interval expert | NOT MEASURED / unwired |
-| 19 | N4 reverse lag expert | NOT MEASURED / unwired |
-| 20 | N5 empirical-quantile deadline | NOT MEASURED / unwired |
+| 11 | Signed forecast-bias correction | Per-regime residual EWMA, prequential scoring, confidence shrinkage, 25% correction cap, min/max clamp; eight-sample activation floor |
+| 12 | Idle warm-start + fast adapt | Stable cadence mean; after eight qualified samples it seeds after idle; first ConfidenceMinSamples post-gap intervals use alpha=1 for Holt/Fast |
+| 13 | Post-gap Holt warm candidate | Independent 15th expert; activates after qualified stable return when gap mean exceeds 4x stable mean; first eight intervals use latest observation before its Holt forecast |
+| 14 | Residual-autocorrelation correction | Regime-local residual covariance/variance correction |
+| 15 | Residual-sigma deadline shift | Eligible-deadline only; forecast and NextArrivalUs unchanged |
+| 16 | N1 absolute-arrival grid regression | Least-squares fit over up to 16 absolute timestamps; resets its window at idle gaps |
+| 17 | N2 packet-length cadence | Four adaptive length clusters, per-bucket interval EWMA, and bucket-transition prediction; idle gaps do not create transitions |
+| 18 | N3 multi-mode interval expert | Up to four interval modes and their transition table; uses configured change-point thresholds |
+| 19 | N4 reverse lag expert | TX forecast from RX next-arrival prediction plus learned RX-to-TX lag; RX expert slot intentionally empty |
+| 20 | N5 empirical-quantile deadline | Fixed 32-residual per-regime ring; lower 10th-percentile residual advances only the eligible deadline |
 
-The validator accepts bits 0–20, but bits 11–13 and 16–20 do not currently
-activate production techniques. They remain visible in the ablation output as
-`NOT MEASURED`; they must not be represented as implemented. Owner approval is
-required before removing these mask bits or treating the proposed techniques
-as accepted implementation scope.
+Every technique is independently gated by its own D7 bit. Disabling bits 12 and 13 also prevents their stable/gap state from being learned. Disabling N1 skips its timestamp window; disabling N2/N3/N4/N5 prevents their respective state updates or votes. No mask bit is removed or repurposed.
 
 ## Synthetic production-path evidence
 
-Windows/MSVC production-linked replay (run 49464707408; seven scored intervals
-per direction):
+Latest production-linked replay (CI run 49472001218; seven scored intervals per direction in these five short scenarios):
 
 | Scenario | Direction | MAE (us) | Coverage | No deadline | Early | Late |
 |---|---|---:|---:|---:|---:|---:|
-| noisy | OUT | 4994.70 | 28.57% | 57.14% | 14.29% | 0.00% |
-| noisy | IN | 5045.44 | 28.57% | 57.14% | 14.29% | 0.00% |
-| idle-to-burst | OUT | 1350279.38 | 0.00% | 100.00% | 0.00% | 0.00% |
-| idle-to-burst | IN | 1350279.38 | 0.00% | 100.00% | 0.00% | 0.00% |
-| burst-entry-exit | OUT | 4165.66 | 0.00% | 85.71% | 0.00% | 14.29% |
-| burst-entry-exit | IN | 4165.66 | 0.00% | 85.71% | 0.00% | 14.29% |
-| stable-jitter | OUT | 140.85 | 42.86% | 57.14% | 0.00% | 0.00% |
-| stable-jitter | IN | 142.38 | 42.86% | 57.14% | 0.00% | 0.00% |
-| random-jitter | OUT | 6332.71 | 14.29% | 57.14% | 14.29% | 14.29% |
-| random-jitter | IN | 6427.91 | 14.29% | 57.14% | 14.29% | 14.29% |
+| noisy | OUT | 4999.02 | 28.57% | 57.14% | 14.29% | 0.00% |
+| noisy | IN | 5042.08 | 28.57% | 57.14% | 14.29% | 0.00% |
+| idle-to-burst | OUT | 1161603.80 | 0.00% | 100.00% | 0.00% | 0.00% |
+| idle-to-burst | IN | 1161603.80 | 0.00% | 100.00% | 0.00% | 0.00% |
+| burst-entry-exit | OUT | 4166.89 | 0.00% | 85.71% | 0.00% | 14.29% |
+| burst-entry-exit | IN | 4166.89 | 0.00% | 85.71% | 0.00% | 14.29% |
+| stable-jitter | OUT | 144.35 | 42.86% | 57.14% | 0.00% | 0.00% |
+| stable-jitter | IN | 145.05 | 42.86% | 57.14% | 0.00% | 0.00% |
+| random-jitter | OUT | 6332.42 | 14.29% | 57.14% | 14.29% | 14.29% |
+| random-jitter | IN | 6399.79 | 14.29% | 57.14% | 14.29% | 14.29% |
 
-These measurements are not a quality target and do not establish real-game
-benefit. The idle-to-burst and burst-entry-exit figures show that the short
-production fixtures still have substantial no-deadline/late behavior.
+These short synthetic traces still show substantial no-deadline behavior in idle-to-burst and burst-entry-exit. No real-game advantage is claimed.
 
-## Cost and test evidence
+## Dedicated activation and ablation evidence
 
-Latest Windows CI runner measurement over 40,000 packets (15 experts):
-- L1: 845.5 ns/packet
-- Logic 2: 2997.5 ns/packet
-- Increment: 2152.0 ns/packet (+254.53%)
+- Bit 11: short fixtures learn six residual samples per direction, below its eight-sample activation floor. The long-gap fixture activates it; disabling it changes MAE by -15293.84 us OUT / -14799.49 us IN, so it worsens this synthetic fixture. It remains implemented.
+- Bits 12/13: dedicated long-gap test verifies OUT and IN warm-start/fast-adapt/post-gap expert evidence of 1/3/9 per direction. Disabling bit 12 changes MAE by +153731.89 us OUT / +141102.22 us IN; disabling bit 13 changes MAE by +25032.99 / +8731.32.
+- Bit 16 N1: dedicated multi-mode fixture; disabling it changes MAE by +301.08 us OUT / +310.32 us IN, while OUT coverage falls 5.13 points in that fixture.
+- Bit 17 N2: packet-length fixture with alternating 64-byte and 1200-byte packets and different cadences; disabling it changes MAE by +0.01 us in both directions.
+- Bit 18 N3: dedicated three-mode fixture; disabling it changes MAE by -145.65 us OUT / -145.51 us IN. It is retained despite the negative synthetic result.
+- Bit 19 N4: reply-driven fixture; disabling it changes TX MAE by +1.55 us; RX has no reverse-lag vote.
+- Bit 20 N5: 66 eligible-deadline shifts ON, zero OFF; forecast and NextArrivalUs remain bit-identical. Disabling it changes coverage by +22.45 points OUT / +26.53 IN and late misses by -22.45 / -26.53; MAE is unchanged.
+- Bit 14 residual-correlation's minimum evidence is not reached by the short five-scenario traces; its zero delta there is inconclusive. Bit 15 remains deadline-only.
 
-This is a single CI-runner measurement, not a target-machine estimate. The
-fixed-size expert arrays add no per-packet heap allocation.
+Positive dMAE above means disabling the feature worsened that synthetic fixture; negative means disabling improved it. Neither result is a reason to remove a capability under the owner's additive-only instruction.
 
-The same CI run passed:
-- 832 raw-config selector-0 / independent-shadow comparisons, bit-for-bit.
-- Four effective-config selector-0 / wired-shadow trace comparisons, after
-  every packet.
-- Shared `Enable*` toggle invariance while the Legacy expert is active.
-- One-bit ablation of bits 0–15, plus a dedicated long-gap activation and ablation fixture for bits 12 and 13. Bit 11's six short-fixture residual samples remain below its eight-sample activation floor.
-- 46 GameBubble config-validation tests and Logic 3 frozen/regression checks.
-- GCC strict math/replay tests and MSVC production translation-unit/test build.
+## Cost and regression evidence
+
+Latest Windows CI runner measurement over 40,000 packets (19 experts):
+- L1: 825.1 ns/packet
+- Logic 2: 3692.3 ns/packet
+- Increment: 2867.2 ns/packet (+347.52%)
+
+This is a single CI-runner measurement, not a target-machine estimate. The implementation uses fixed-size per-flow state and no per-packet heap allocation.
+
+Latest CI run 49472001218 passed:
+- GCC strict math/replay tests.
+- MSVC production GameBubble translation-unit compile and regression runner.
+- 46 GameBubble config-validation tests.
+- 832 raw-config selector-0 / Legacy-shadow comparisons.
+- Effective-config Legacy-shadow equality and shared-toggle invariance tests.
+- Logic 3 online-expert tests and frozen L1/L3 non-regression guard.
+- Independent D7 ablations and dedicated long-gap, packet-length, multi-mode, reverse-lag, and empirical-deadline fixtures.
 
 ## Limitations
 
-- The production traces are synthetic and short; they contain only seven
-  scored intervals per direction.
-- Bit 14's residual-correlation minimum evidence is not reached by those
-  traces, so its zero ablation delta is inconclusive.
-- Bits 11–13 and 16–20 are not wired; owner review is required before removing
-  them from the mask or adding the proposed techniques.
-- The CI job syntax-compiles the production GameBubble translation unit with a
-  logger-only shim; it is not a full `windivert.vcxproj` build.
 - No real CS2/Albion capture or in-game A/B has been run.
+- Synthetic replay validates execution, state isolation, and measurable behavior only; it does not establish real-game benefit.
+- The five short production scenarios still have seven scored intervals per direction; longer dedicated fixtures were added for N1–N5 and the historical idle/post-gap techniques.
+- The 19-expert path has materially higher per-packet CPU cost than L1; the measured CI cost should be evaluated on the target machine.
+- Logic 0/1/3 code paths and existing test thresholds remain unchanged.

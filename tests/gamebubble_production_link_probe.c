@@ -970,7 +970,7 @@ static BOOL run_l2_idle_warm_start_and_postgap_check(void)
        !run_l2_metrics("idle-warm-long-gap",events,count,WDNP_GB_L2_DISABLE_POST_GAP_HOLT,&no_postgap,FALSE))
         return FALSE;
     for(i=0u;i<2u;i++) {
-        printf("L2-ABLATION scenario=idle-warm-long-gap bit=11 %s dMAE=%+.2f dCoverage=%+.2f dEarly=%+.2f dLate=%+.2f\\n",
+        printf("L2-ABLATION scenario=idle-warm-long-gap bit=11 %s dMAE=%+.2f dCoverage=%+.2f dEarly=%+.2f dLate=%+.2f\n",
             i==0u?"OUT":"IN",no_bias.mae[i]-baseline.mae[i],
             no_bias.coverage[i]-baseline.coverage[i],no_bias.early[i]-baseline.early[i],
             no_bias.late[i]-baseline.late[i]);
@@ -1096,7 +1096,7 @@ static BOOL run_l2_empirical_quantile_check(void)
        !run_l2_metrics("empirical-quantile",events,count,WDNP_GB_L2_DISABLE_N5_EMPIRICAL_QUANTILE,&no_n5,FALSE))
         return FALSE;
     for(i=0u;i<2u;i++)
-        printf("L2-ABLATION scenario=empirical-quantile bit=20 %s dMAE=%+.2f dCoverage=%+.2f dEarly=%+.2f dLate=%+.2f\\n",
+        printf("L2-ABLATION scenario=empirical-quantile bit=20 %s dMAE=%+.2f dCoverage=%+.2f dEarly=%+.2f dLate=%+.2f\n",
             i==0u?"OUT":"IN",no_n5.mae[i]-baseline.mae[i],
             no_n5.coverage[i]-baseline.coverage[i],no_n5.early[i]-baseline.early[i],
             no_n5.late[i]-baseline.late[i]);
