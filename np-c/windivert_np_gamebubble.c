@@ -4069,6 +4069,12 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
         model_delta = delta;
         idle_gap = WdnpGameBubbleIsIdleGap(
             delta, now_us, f->TxNextArrivalUs, idle_limit_us);
+        /* Logic 2 also inherits Logic 3's trained-flow idle classification:
+         * a long interval is an idle transition even when it is still within
+         * the previous forecast's grace window. Keep the Logic 3 branch intact. */
+        if (!idle_gap && model_logic == 2u &&
+            f->TxSamples >= dc->PredictionErrorMinSamples && delta >= idle_limit_us)
+            idle_gap = TRUE;
         if (!idle_gap && model_logic == 3u &&
             f->TxSamples >= dc->PredictionErrorMinSamples && delta >= idle_limit_us)
             idle_gap = TRUE;
@@ -4107,7 +4113,7 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
          * the recurrence expert from learning whether its gap forecast was right. */
         if (model_logic == 3u) npgb_l3_score(f, TRUE, delta, dc);
         else npgb_l3_discard_pending(f, TRUE, delta, dc, FALSE);
-        if (model_logic == 3u && idle_gap)
+        if ((model_logic == 2u || model_logic == 3u) && idle_gap)
             npgb_ar2_reset(f, TRUE);
         else
             npgb_ar2_observe(f, gc, TRUE, delta,
@@ -4689,6 +4695,10 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
         f->RxLastIntervalUs = delta;
         idle_gap = WdnpGameBubbleIsIdleGap(
             delta, now_us, f->RxNextArrivalUs, idle_limit_us);
+        /* Selector 2 owns the same additional idle rule independently. */
+        if (!idle_gap && model_logic == 2u &&
+            f->RxSamples >= dc->PredictionErrorMinSamples && delta >= idle_limit_us)
+            idle_gap = TRUE;
         if (!idle_gap && model_logic == 3u &&
             f->RxSamples >= dc->PredictionErrorMinSamples && delta >= idle_limit_us)
             idle_gap = TRUE;
@@ -4722,7 +4732,7 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
         /* Inbound idle gaps are scored against the pending prediction too. */
         if (model_logic == 3u) npgb_l3_score(f, FALSE, delta, dc);
         else npgb_l3_discard_pending(f, FALSE, delta, dc, FALSE);
-        if (model_logic == 3u && idle_gap)
+        if ((model_logic == 2u || model_logic == 3u) && idle_gap)
             npgb_ar2_reset(f, FALSE);
         else
             npgb_ar2_observe(f, gc, FALSE, delta,

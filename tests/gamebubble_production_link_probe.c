@@ -1204,6 +1204,76 @@ static BOOL run_l2_best_of_independence_check(void)
     return TRUE;
 }
 
+/* Logic 2 inherits the trained-flow idle-gap rule even if the old
+ * deadline has not exceeded the configured grace window. The same event
+ * resets AR(2) and activates the L2 idle warm-start for both directions. */
+static BOOL run_l2_deadline_grace_idle_check(void)
+{
+    WDNP_CONFIG cfg;
+    WDNP_GAMEBUBBLE *gb;
+    WDNP_FLOW_KEY key;
+    WDNP_GB_FLOW *flow;
+    UINT64 timestamp=1000000ULL;
+    UINT32 i;
+    init_config(&cfg,2u,-1);
+    cfg.GameBubble.OutboundIdleResetMs=2000u;
+    cfg.GameBubble.InboundIdleResetMs=2000u;
+    cfg.GameBubble.OutboundPredictionErrorMinSamples=8u;
+    cfg.GameBubble.InboundPredictionErrorMinSamples=8u;
+    cfg.GameBubble.OutboundMinConfidencePct=0u;
+    cfg.GameBubble.InboundMinConfidencePct=0u;
+    memset(&key,0,sizeof(key));
+    key.Protocol=WDNP_IPPROTO_UDP; key.Family=4;
+    key.SrcIP[0]=0x0A000001u; key.DstIP[0]=0x0A000002u;
+    key.SrcPort=40000; key.DstPort=27015;
+    gb=(WDNP_GAMEBUBBLE *)HeapAlloc(GetProcessHeap(),HEAP_ZERO_MEMORY,sizeof(*gb));
+    if(!gb||!WdnpGameBubbleInit(gb,&cfg)) {
+        if(gb)HeapFree(GetProcessHeap(),0,gb);
+        printf("FAIL Logic2 grace-idle init\n");
+        return FALSE;
+    }
+    for(i=0u;i<12u;i++) {
+        WdnpGameBubbleOnPacket(gb,NULL,&key,&key,0u,100u,timestamp);
+        WdnpGameBubbleOnPacket(gb,NULL,&key,&key,1u,100u,timestamp);
+        timestamp+=1900000ULL;
+    }
+    flow=find_flow(gb,&key);
+    if(!flow||flow->TxNextArrivalUs==0u||flow->RxNextArrivalUs==0u) {
+        printf("FAIL Logic2 grace-idle missing prior forecasts\n");
+        WdnpGameBubbleDestroy(gb); HeapFree(GetProcessHeap(),0,gb);
+        return FALSE;
+    }
+    timestamp+=200000ULL;
+    /* Ensure the ordinary IsIdleGap predicate would not classify this
+     * 2.1s interval: the old forecast is no more than 2s behind arrival. */
+    if((timestamp>flow->TxNextArrivalUs &&
+        timestamp-flow->TxNextArrivalUs>2000000ULL) ||
+       (timestamp>flow->RxNextArrivalUs &&
+        timestamp-flow->RxNextArrivalUs>2000000ULL)) {
+        printf("FAIL Logic2 grace-idle fixture exceeds deadline grace TX/RX=%llu/%llu\n",
+            (unsigned long long)(timestamp>flow->TxNextArrivalUs?timestamp-flow->TxNextArrivalUs:0u),
+            (unsigned long long)(timestamp>flow->RxNextArrivalUs?timestamp-flow->RxNextArrivalUs:0u));
+        WdnpGameBubbleDestroy(gb); HeapFree(GetProcessHeap(),0,gb);
+        return FALSE;
+    }
+    WdnpGameBubbleOnPacket(gb,NULL,&key,&key,0u,100u,timestamp);
+    WdnpGameBubbleOnPacket(gb,NULL,&key,&key,1u,100u,timestamp);
+    if(flow->TxL2IdleWarmStartUsed==0u||flow->RxL2IdleWarmStartUsed==0u||
+       flow->TxL2GapSamples==0u||flow->RxL2GapSamples==0u||
+       flow->TxAr2Samples!=0u||flow->RxAr2Samples!=0u) {
+        printf("FAIL Logic2 grace-idle OUT warm/gap/AR2=%u/%u/%u IN=%u/%u/%u\n",
+            flow->TxL2IdleWarmStartUsed,flow->TxL2GapSamples,flow->TxAr2Samples,
+            flow->RxL2IdleWarmStartUsed,flow->RxL2GapSamples,flow->RxAr2Samples);
+        WdnpGameBubbleDestroy(gb); HeapFree(GetProcessHeap(),0,gb);
+        return FALSE;
+    }
+    printf("PASS Logic2 deadline-grace idle OUT warm/gap/AR2=%u/%u/%u IN=%u/%u/%u\n",
+        flow->TxL2IdleWarmStartUsed,flow->TxL2GapSamples,flow->TxAr2Samples,
+        flow->RxL2IdleWarmStartUsed,flow->RxL2GapSamples,flow->RxAr2Samples);
+    WdnpGameBubbleDestroy(gb); HeapFree(GetProcessHeap(),0,gb);
+    return TRUE;
+}
+
 int main(void)
 {
     UINT64 comparisons = 0;
@@ -1233,6 +1303,7 @@ int main(void)
         !run_l2_force_enable_check("random-jitter",g_l2_random,(UINT32)(sizeof(g_l2_random)/sizeof(g_l2_random[0]))))
         return 1;
     if (!run_l2_best_of_independence_check()) return 1;
+    if (!run_l2_deadline_grace_idle_check()) return 1;
     if (!run_l2_voting_toggle_check("noisy",g_l2_noisy,(UINT32)(sizeof(g_l2_noisy)/sizeof(g_l2_noisy[0]))) ||
         !run_l2_voting_toggle_check("stable-jitter",g_l2_stable,(UINT32)(sizeof(g_l2_stable)/sizeof(g_l2_stable[0]))))
         return 1;

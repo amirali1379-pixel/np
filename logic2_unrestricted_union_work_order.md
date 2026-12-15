@@ -649,3 +649,12 @@ Capability-union audit found that the Post-path Best-of candidate in selector 2 
 - Follow-up CI run 49476549751: GCC PASS; MSVC production-linked regression PASS. Raw output: `PASS Logic2 Best-of independent case=long-off TX=active RX=active`, `... pll-off ...`, `... long-and-pll-off ...`, `... best-of-off TX=off RX=off`; Legacy-shadow proof remained `comparisons=832`. The new Best-of independence regression passed for both directions.
 
 - First follow-up CI run 49476370088: GCC passed; MSVC caught a test-only reference to the production file's private `npgb_double_valid` helper. Replaced that reference with explicit positive/configured-range checks in the test. The production fix itself compiled in that job; rerun required for final validation.
+
+
+## Follow-up — Logic 2 trained-flow idle detection and AR(2) idle reset (2026-12-15)
+
+A selector audit found two Logic 3 contextual behaviors that were not yet mirrored by selector 2:
+- The additional trained-flow idle rule (`samples >= PredictionErrorMinSamples && observed interval >= IdleResetMs`) was selector-3-only. It catches an idle transition even when the old predicted deadline has not yet exceeded its grace window.
+- AR(2) was explicitly reset on an idle gap only for selector 3; selector 2 instead fed the gap interval into AR(2).
+
+Added L2-only idle classification in both TX and RX and included selector 2 in the idle AR(2) reset branch. The original selector-3 conditions and helper behavior are unchanged. Added a production-linked TX/RX regression that deliberately keeps the observed interval within the old deadline grace window, then checks idle warm-start/gap evidence and AR(2) reset. CI validation pending.

@@ -126,3 +126,10 @@ Latest CI run 49472001218 passed:
 The Logic 2 Best-of candidate is not conditional on Long and PLL both being enabled. Its L2-only selector accepts any trained, valid member of Holt/Fast/Long/PLL, so disabling either or both component experts does not silence Best-of while its own D7 bit 3 remains enabled. A single available member remains eligible; multiple available members retain the 70/30 best-versus-other-candidates combination. The original four-member helper and guards remain unchanged for selectors 0, 1, and 3.
 
 Production-linked MSVC checks passed for Long-off, PLL-off, Long+PLL-off (Best-of remains active in TX and RX), and Best-of-off (candidate inactive in TX and RX). CI run: 49476549751. GCC workflow also passed.
+
+
+## Follow-up capability inheritance — trained-flow idle detection and AR(2) reset
+
+Logic 2 now has its own selector-2 branch for the Logic 3 trained-flow idle rule (`samples >= PredictionErrorMinSamples && observed interval >= IdleResetMs`). This catches an idle transition even when the previous deadline is no more than one idle-grace interval late. The same selector-2 idle event resets AR(2), rather than feeding the long gap into its autoregressive state. TX and RX are symmetric. Logic 3's original branches remain unchanged.
+
+A production-linked regression creates a 1.9-second steady cadence with a 2-second idle threshold, then observes a 2.1-second interval while the old deadline is still inside the 2-second grace window. It requires idle warm-start and gap evidence in both directions and verifies AR(2) has been reset. CI validation pending.
