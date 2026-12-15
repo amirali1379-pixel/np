@@ -3956,7 +3956,8 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
         if (prev == 0) {
             f->TxLastArrivalUs = now_us;
             if(model_logic==2u) {
-                npgb_l2_grid_observe(f,TRUE,now_us,dc->PredictionMinIntervalUs,dc->PredictionMaxIntervalUs);
+                if((gc->L2TechniqueDisableMask & WDNP_GB_L2_DISABLE_N1_GRID)==0u)
+                    npgb_l2_grid_observe(f,TRUE,now_us,dc->PredictionMinIntervalUs,dc->PredictionMaxIntervalUs);
                 if((gc->L2TechniqueDisableMask & WDNP_GB_L2_DISABLE_N2_PACKET_LENGTH)==0u)
                     npgb_l2_length_observe(f,TRUE,pkt_len,0u,FALSE,dc);
             }
@@ -4000,7 +4001,8 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
                     npgb_l2_mad_reset(&f->TxL2Mad); npgb_l2_cycle_reset(f, TRUE);
                     npgb_l2_union_reset(f, TRUE); npgb_l2_quantile_clear_pending(f, TRUE);
                     npgb_l2_residual_reset(f, TRUE);
-                    npgb_l2_grid_observe(f,TRUE,now_us,dc->PredictionMinIntervalUs,dc->PredictionMaxIntervalUs);
+                    if((gc->L2TechniqueDisableMask & WDNP_GB_L2_DISABLE_N1_GRID)==0u)
+                        npgb_l2_grid_observe(f,TRUE,now_us,dc->PredictionMinIntervalUs,dc->PredictionMaxIntervalUs);
                     if((gc->L2TechniqueDisableMask & WDNP_GB_L2_DISABLE_N2_PACKET_LENGTH)==0u)
                         npgb_l2_length_observe(f,TRUE,pkt_len,0u,FALSE,dc);
                 }
@@ -4032,7 +4034,9 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
             else { f->TxL2EmpiricalPendingForecastUs=0.0; f->TxL2EmpiricalPendingRegime=0u; }
             (void)npgb_l2_union_regime(f, TRUE, delta, dc);
             npgb_l2_historical_observe(f, TRUE, delta, idle_gap, gc, dc, alpha, beta, variance_alpha);
-            npgb_l2_grid_observe(f,TRUE,now_us,dc->PredictionMinIntervalUs,dc->PredictionMaxIntervalUs);
+            if ((gc->L2TechniqueDisableMask & WDNP_GB_L2_DISABLE_N1_GRID) == 0u)
+                npgb_l2_grid_observe(f,TRUE,now_us,dc->PredictionMinIntervalUs,dc->PredictionMaxIntervalUs);
+            else f->TxL2GridPredictionUs=0.0;
             if ((gc->L2TechniqueDisableMask & WDNP_GB_L2_DISABLE_N2_PACKET_LENGTH) == 0u)
                 npgb_l2_length_observe(f,TRUE,pkt_len,delta,idle_gap,dc);
             else f->TxL2LengthPredictionUs=0.0;
@@ -4561,7 +4565,8 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
         if (prev == 0) {
             f->RxLastArrivalUs = now_us;
             if(model_logic==2u) {
-                npgb_l2_grid_observe(f,FALSE,now_us,dc->PredictionMinIntervalUs,dc->PredictionMaxIntervalUs);
+                if((gc->L2TechniqueDisableMask & WDNP_GB_L2_DISABLE_N1_GRID)==0u)
+                    npgb_l2_grid_observe(f,FALSE,now_us,dc->PredictionMinIntervalUs,dc->PredictionMaxIntervalUs);
                 if((gc->L2TechniqueDisableMask & WDNP_GB_L2_DISABLE_N2_PACKET_LENGTH)==0u)
                     npgb_l2_length_observe(f,FALSE,pkt_len,0u,FALSE,dc);
             }
@@ -4606,7 +4611,8 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
                     npgb_l2_mad_reset(&f->RxL2Mad); npgb_l2_cycle_reset(f, FALSE);
                     npgb_l2_union_reset(f, FALSE); npgb_l2_quantile_clear_pending(f, FALSE);
                     npgb_l2_residual_reset(f, FALSE);
-                    npgb_l2_grid_observe(f,FALSE,now_us,dc->PredictionMinIntervalUs,dc->PredictionMaxIntervalUs);
+                    if((gc->L2TechniqueDisableMask & WDNP_GB_L2_DISABLE_N1_GRID)==0u)
+                        npgb_l2_grid_observe(f,FALSE,now_us,dc->PredictionMinIntervalUs,dc->PredictionMaxIntervalUs);
                     if((gc->L2TechniqueDisableMask & WDNP_GB_L2_DISABLE_N2_PACKET_LENGTH)==0u)
                         npgb_l2_length_observe(f,FALSE,pkt_len,0u,FALSE,dc);
                 }
@@ -4640,7 +4646,9 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
             else { f->RxL2EmpiricalPendingForecastUs=0.0; f->RxL2EmpiricalPendingRegime=0u; }
             (void)npgb_l2_union_regime(f, FALSE, delta, dc);
             npgb_l2_historical_observe(f, FALSE, delta, idle_gap, gc, dc, alpha, beta, variance_alpha);
-            npgb_l2_grid_observe(f,FALSE,now_us,dc->PredictionMinIntervalUs,dc->PredictionMaxIntervalUs);
+            if ((gc->L2TechniqueDisableMask & WDNP_GB_L2_DISABLE_N1_GRID) == 0u)
+                npgb_l2_grid_observe(f,FALSE,now_us,dc->PredictionMinIntervalUs,dc->PredictionMaxIntervalUs);
+            else f->RxL2GridPredictionUs=0.0;
             if ((gc->L2TechniqueDisableMask & WDNP_GB_L2_DISABLE_N2_PACKET_LENGTH) == 0u)
                 npgb_l2_length_observe(f,FALSE,pkt_len,delta,idle_gap,dc);
             else f->RxL2LengthPredictionUs=0.0;
