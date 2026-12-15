@@ -2910,6 +2910,8 @@ static VOID npgb_l2_union_reset(WDNP_GB_FLOW *f, BOOL outbound)
         WdnpZero(f->TxL2ModeSamples,sizeof(f->TxL2ModeSamples));
         WdnpZero(f->TxL2ModeTransition,sizeof(f->TxL2ModeTransition));
         f->TxL2ModeLast=f->TxL2ModeLastValid=0u; f->TxL2ModePredictionUs=0.0;
+        f->TxL2ReverseLagMeanUs=f->TxL2ReverseLagPredictionUs=0.0;
+        f->TxL2ReverseLagSamples=0u;
     } else {
         WdnpZero(f->RxL2ExpertForecastUs,sizeof(f->RxL2ExpertForecastUs));
         WdnpZero(f->RxL2ExpertErrorEwmaUs,sizeof(f->RxL2ExpertErrorEwmaUs));
@@ -2944,6 +2946,9 @@ static VOID npgb_l2_union_reset(WDNP_GB_FLOW *f, BOOL outbound)
         WdnpZero(f->RxL2ModeSamples,sizeof(f->RxL2ModeSamples));
         WdnpZero(f->RxL2ModeTransition,sizeof(f->RxL2ModeTransition));
         f->RxL2ModeLast=f->RxL2ModeLastValid=0u; f->RxL2ModePredictionUs=0.0;
+        /* TX reverse-lag depends on RX timestamps; reset it with the RX source. */
+        f->TxL2ReverseLagMeanUs=f->TxL2ReverseLagPredictionUs=0.0;
+        f->TxL2ReverseLagSamples=0u;
     }
 }
 
@@ -3134,6 +3139,32 @@ static VOID npgb_l2_historical_observe(WDNP_GB_FLOW *f, BOOL outbound,
     }
 }
 
+static VOID npgb_l2_reverse_lag_observe(WDNP_GB_FLOW *f, UINT64 now_us,
+    UINT32 min_us, UINT32 max_us)
+{
+    double lag, predicted_tx, interval;
+    if(!f||now_us==0u)return;
+    f->TxL2ReverseLagPredictionUs=0.0;
+    if(f->RxLastArrivalUs!=0u && now_us>f->RxLastArrivalUs) {
+        lag=(double)(now_us-f->RxLastArrivalUs);
+        if(npgb_double_valid(lag) && lag>=(double)min_us && lag<=(double)max_us) {
+            if(f->TxL2ReverseLagSamples==0u)f->TxL2ReverseLagMeanUs=lag;
+            else f->TxL2ReverseLagMeanUs=0.8*f->TxL2ReverseLagMeanUs+0.2*lag;
+            if(!npgb_double_valid(f->TxL2ReverseLagMeanUs))
+                f->TxL2ReverseLagMeanUs=0.0;
+            if(f->TxL2ReverseLagSamples<0xFFFFFFFFu)f->TxL2ReverseLagSamples++;
+        }
+    }
+    if(f->TxL2ReverseLagSamples<3u || f->RxNextArrivalUs<=now_us ||
+       !npgb_double_valid(f->TxL2ReverseLagMeanUs) || f->TxL2ReverseLagMeanUs<=0.0)
+        return;
+    predicted_tx=(double)f->RxNextArrivalUs+f->TxL2ReverseLagMeanUs;
+    interval=predicted_tx-(double)now_us;
+    if(!npgb_double_valid(interval)||interval<(double)min_us||interval>(double)max_us)
+        return;
+    f->TxL2ReverseLagPredictionUs=interval;
+}
+
 static VOID npgb_l2_mode_observe(WDNP_GB_FLOW *f, BOOL outbound,
     UINT64 actual, BOOL idle_gap, const NPGB_DIRECTION_CFG *dc)
 {
@@ -3317,7 +3348,7 @@ static VOID npgb_l2_grid_observe(WDNP_GB_FLOW *f, BOOL outbound,
 static double npgb_l2_union_predict(WDNP_GB_FLOW *f, BOOL outbound,
     double post, UINT32 min_us, UINT32 max_us, BOOL residual_correction_enabled,
     BOOL bias_correction_enabled, BOOL post_gap_holt_enabled, BOOL grid_enabled,
-    BOOL length_enabled, BOOL mode_enabled)
+    BOOL length_enabled, BOOL mode_enabled, BOOL reverse_lag_enabled)
 {
     double candidate[WDNP_GB_L2_EXPERT_COUNT]={0},override_candidates[WDNP_GB_L2_EXPERT_COUNT];
     double selected,result;
@@ -3338,6 +3369,7 @@ static double npgb_l2_union_predict(WDNP_GB_FLOW *f, BOOL outbound,
         candidate[15]=grid_enabled?f->TxL2GridPredictionUs:0.0;
         candidate[16]=length_enabled?f->TxL2LengthPredictionUs:0.0;
         candidate[17]=mode_enabled?f->TxL2ModePredictionUs:0.0;
+        candidate[18]=reverse_lag_enabled?f->TxL2ReverseLagPredictionUs:0.0;
         error=f->TxL2ExpertErrorEwmaUs; samples=f->TxL2ExpertSamples;
         regime_error=f->TxL2RegimeErrorEwmaUs; regime_samples=f->TxL2RegimeExpertSamples;
         forecast=f->TxL2ExpertForecastUs; regime=f->TxL2Regime;
@@ -3360,6 +3392,7 @@ static double npgb_l2_union_predict(WDNP_GB_FLOW *f, BOOL outbound,
         candidate[15]=grid_enabled?f->RxL2GridPredictionUs:0.0;
         candidate[16]=length_enabled?f->RxL2LengthPredictionUs:0.0;
         candidate[17]=mode_enabled?f->RxL2ModePredictionUs:0.0;
+        candidate[18]=0.0;
         error=f->RxL2ExpertErrorEwmaUs; samples=f->RxL2ExpertSamples;
         regime_error=f->RxL2RegimeErrorEwmaUs; regime_samples=f->RxL2RegimeExpertSamples;
         forecast=f->RxL2ExpertForecastUs; regime=f->RxL2Regime;
@@ -3913,6 +3946,9 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
             if ((gc->L2TechniqueDisableMask & WDNP_GB_L2_DISABLE_N3_MULTI_MODE) == 0u)
                 npgb_l2_mode_observe(f,TRUE,delta,idle_gap,dc);
             else f->TxL2ModePredictionUs=0.0;
+            if ((gc->L2TechniqueDisableMask & WDNP_GB_L2_DISABLE_N4_REVERSE_LAG) == 0u)
+                npgb_l2_reverse_lag_observe(f,now_us,dc->PredictionMinIntervalUs,dc->PredictionMaxIntervalUs);
+            else f->TxL2ReverseLagPredictionUs=0.0;
             if ((gc->L2TechniqueDisableMask & WDNP_GB_L2_DISABLE_QUANTILE_OFFSET) == 0u)
                 npgb_l2_quantile_score(f, TRUE, delta);
             else npgb_l2_quantile_clear_pending(f, TRUE);
@@ -4379,7 +4415,8 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
                     (gc->L2TechniqueDisableMask & WDNP_GB_L2_DISABLE_POST_GAP_HOLT) == 0u,
                     (gc->L2TechniqueDisableMask & WDNP_GB_L2_DISABLE_N1_GRID) == 0u,
                     (gc->L2TechniqueDisableMask & WDNP_GB_L2_DISABLE_N2_PACKET_LENGTH) == 0u,
-                    (gc->L2TechniqueDisableMask & WDNP_GB_L2_DISABLE_N3_MULTI_MODE) == 0u);
+                    (gc->L2TechniqueDisableMask & WDNP_GB_L2_DISABLE_N3_MULTI_MODE) == 0u,
+                    (gc->L2TechniqueDisableMask & WDNP_GB_L2_DISABLE_N4_REVERSE_LAG) == 0u);
                 npgb_l2_residual_publish(f, TRUE, p);
                 p = npgb_l2_quantile_publish(f, TRUE, p,
                     dc->PredictionMinIntervalUs, dc->PredictionMaxIntervalUs,
@@ -4979,7 +5016,8 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
                     (gc->L2TechniqueDisableMask & WDNP_GB_L2_DISABLE_POST_GAP_HOLT) == 0u,
                     (gc->L2TechniqueDisableMask & WDNP_GB_L2_DISABLE_N1_GRID) == 0u,
                     (gc->L2TechniqueDisableMask & WDNP_GB_L2_DISABLE_N2_PACKET_LENGTH) == 0u,
-                    (gc->L2TechniqueDisableMask & WDNP_GB_L2_DISABLE_N3_MULTI_MODE) == 0u);
+                    (gc->L2TechniqueDisableMask & WDNP_GB_L2_DISABLE_N3_MULTI_MODE) == 0u,
+                    (gc->L2TechniqueDisableMask & WDNP_GB_L2_DISABLE_N4_REVERSE_LAG) == 0u);
                 npgb_l2_residual_publish(f, FALSE, p);
                 p = npgb_l2_quantile_publish(f, FALSE, p,
                     dc->PredictionMinIntervalUs, dc->PredictionMaxIntervalUs,

@@ -435,6 +435,9 @@ typedef struct {
     UINT8 TxL2ModeLast, RxL2ModeLast;
     UINT8 TxL2ModeLastValid, RxL2ModeLastValid;
     double TxL2ModePredictionUs, RxL2ModePredictionUs;
+    /* N4: TX prediction derived from RX's next-arrival grid plus learned lag. */
+    double TxL2ReverseLagMeanUs, TxL2ReverseLagPredictionUs;
+    UINT32 TxL2ReverseLagSamples;
     double TxL2RegimeResidualPreviousUs[4], RxL2RegimeResidualPreviousUs[4];
     double TxL2RegimeResidualCovariance[4], RxL2RegimeResidualCovariance[4];
     double TxL2RegimeResidualVariance[4], RxL2RegimeResidualVariance[4];
