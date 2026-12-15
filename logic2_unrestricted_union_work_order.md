@@ -586,6 +586,22 @@ L2-ABLATION bit=20 N5-empirical-quantile-deadline NOT MEASURED (unwired)
   report, not to gate. Do not add Logic 2 pass/fail thresholds and do not tune constants to make Logic 2 look better.
 - If something in this order contradicts the code, stop and report the contradiction instead of guessing.
 
+## 9. Additional owner constraint — confirmed 2026-12-15
+
+**No-removal / additive-only rule (owner clarification):**
+- Nothing is to be removed from GameBubble: no existing technique, mask bit, config key,
+  helper, state, selector behavior, or test coverage.
+- If Logic 2 needs more freedom or behavior than a shared helper/path provides, implement
+  a Logic-2-specific helper, state block, or code path. Do not weaken or repurpose the
+  existing Logic 0/1/3 implementation to make Logic 2 fit.
+- D7 bits 11–13 and 16–20 remain reserved and valid. Their implementations must be added
+  behind their existing individual mask bits; they must not be deleted from the validator
+  or mask table.
+- All changes are additive and scoped to selector 2, except additive tests/docs/telemetry.
+  Existing behavior and tests remain intact. No thresholds/assertions may be relaxed.
+- If a requested technique cannot be implemented without changing a legacy selector's
+  behavior, isolate it behind a Logic 2-specific implementation instead.
+
 ## 8. Owner decisions — confirmed 2026-12-15
 
 1. **Cycle ON by default** in Logic 2 (disable-mask bit 6 is the separate ablation switch).
