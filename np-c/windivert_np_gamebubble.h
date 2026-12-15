@@ -20,6 +20,151 @@ typedef enum {
 
 typedef struct WDNP_CORE WDNP_CORE;
 
+#define NPGB_L2_LEGACY_STATE_FIELDS(X) \
+    X(UINT64, TxLastArrivalUs) \\
+    X(UINT64, TxNextArrivalUs) \\
+    X(UINT64, RxLastArrivalUs) \\
+    X(UINT64, RxNextArrivalUs) \\
+    X(UINT64, TxLastIntervalUs) \\
+    X(UINT64, TxIntervalObservedAtUs) \\
+    X(UINT32, TxBurstCount) \\
+    X(UINT32, RxBurstCount) \\
+    X(UINT32, TxSamples) \\
+    X(UINT32, RxSamples) \\
+    X(UINT32, TxFastSamples) \\
+    X(UINT32, RxFastSamples) \\
+    X(UINT32, TxShiftUpCount) \\
+    X(UINT32, TxShiftDownCount) \\
+    X(UINT32, RxShiftUpCount) \\
+    X(UINT32, RxShiftDownCount) \\
+    X(UINT32, TxHoltErrSamples) \\
+    X(UINT32, RxHoltErrSamples) \\
+    X(UINT32, TxFastErrSamples) \\
+    X(UINT32, RxFastErrSamples) \\
+    X(UINT32, TxHoltCalSamples) \\
+    X(UINT32, RxHoltCalSamples) \\
+    X(UINT32, TxFastCalSamples) \\
+    X(UINT32, RxFastCalSamples) \\
+    X(UINT32, TxEnsembleCalSamples) \\
+    X(UINT32, RxEnsembleCalSamples) \\
+    X(UINT32, TxLongSamples) \\
+    X(UINT32, RxLongSamples) \\
+    X(UINT32, TxLongErrSamples) \\
+    X(UINT32, RxLongErrSamples) \\
+    X(UINT32, TxBayesHoltHits) \\
+    X(UINT32, TxBayesHoltTrials) \\
+    X(UINT32, TxBayesFastHits) \\
+    X(UINT32, TxBayesFastTrials) \\
+    X(UINT32, TxBayesLongHits) \\
+    X(UINT32, TxBayesLongTrials) \\
+    X(UINT32, TxBayesPllHits) \\
+    X(UINT32, TxBayesPllTrials) \\
+    X(UINT32, RxBayesHoltHits) \\
+    X(UINT32, RxBayesHoltTrials) \\
+    X(UINT32, RxBayesFastHits) \\
+    X(UINT32, RxBayesFastTrials) \\
+    X(UINT32, RxBayesLongHits) \\
+    X(UINT32, RxBayesLongTrials) \\
+    X(UINT32, RxBayesPllHits) \\
+    X(UINT32, RxBayesPllTrials) \\
+    X(UINT32, TxPllSamples) \\
+    X(UINT32, RxPllSamples) \\
+    X(UINT32, TxPllErrSamples) \\
+    X(UINT32, RxPllErrSamples) \\
+    X(UINT32, TxAr2Samples) \\
+    X(UINT32, RxAr2Samples) \\
+    X(UINT32, TxAr2ErrorSamples) \\
+    X(UINT32, RxAr2ErrorSamples) \\
+    X(UINT32, TxChallengerStreak) \\
+    X(UINT32, RxChallengerStreak) \\
+    X(UINT32, TxRecoverySamples) \\
+    X(UINT32, RxRecoverySamples) \\
+    X(UINT32, LagPatternPairCount) \\
+    X(UINT32, LagPatternErrorSamples) \\
+    X(double, TxLevelUs) \\
+    X(double, TxTrendUs) \\
+    X(double, TxVarUs) \\
+    X(double, TxPredErrEwmaUs) \\
+    X(double, RxLevelUs) \\
+    X(double, RxTrendUs) \\
+    X(double, RxVarUs) \\
+    X(double, RxPredErrEwmaUs) \\
+    X(double, TxFastLevelUs) \\
+    X(double, RxFastLevelUs) \\
+    X(double, TxHoltPredIntervalUs) \\
+    X(double, RxHoltPredIntervalUs) \\
+    X(double, TxFastPredIntervalUs) \\
+    X(double, RxFastPredIntervalUs) \\
+    X(double, TxEnsemblePredIntervalUs) \\
+    X(double, RxEnsemblePredIntervalUs) \\
+    X(double, TxHoltPredErrEwmaUs) \\
+    X(double, RxHoltPredErrEwmaUs) \\
+    X(double, TxFastPredErrEwmaUs) \\
+    X(double, RxFastPredErrEwmaUs) \\
+    X(double, TxHoltCalHitRatePct) \\
+    X(double, RxHoltCalHitRatePct) \\
+    X(double, TxFastCalHitRatePct) \\
+    X(double, RxFastCalHitRatePct) \\
+    X(double, TxEnsembleCalHitRatePct) \\
+    X(double, RxEnsembleCalHitRatePct) \\
+    X(double, TxLongLevelUs) \\
+    X(double, RxLongLevelUs) \\
+    X(double, TxLongPredIntervalUs) \\
+    X(double, RxLongPredIntervalUs) \\
+    X(double, TxLongPredErrEwmaUs) \\
+    X(double, RxLongPredErrEwmaUs) \\
+    X(double, TxPllPeriodUs) \\
+    X(double, RxPllPeriodUs) \\
+    X(double, TxPllPredIntervalUs) \\
+    X(double, RxPllPredIntervalUs) \\
+    X(double, TxPllPredErrEwmaUs) \\
+    X(double, RxPllPredErrEwmaUs) \\
+    X(double, TxAr2Prev1Us) \\
+    X(double, TxAr2Prev2Us) \\
+    X(double, RxAr2Prev1Us) \\
+    X(double, RxAr2Prev2Us) \\
+    X(double, TxAr2XX11) \\
+    X(double, TxAr2XX22) \\
+    X(double, TxAr2XX12) \\
+    X(double, TxAr2XY1) \\
+    X(double, TxAr2XY2) \\
+    X(double, RxAr2XX11) \\
+    X(double, RxAr2XX22) \\
+    X(double, RxAr2XX12) \\
+    X(double, RxAr2XY1) \\
+    X(double, RxAr2XY2) \\
+    X(double, TxAr2PredIntervalUs) \\
+    X(double, RxAr2PredIntervalUs) \\
+    X(double, TxAr2PredErrorEwmaUs) \\
+    X(double, RxAr2PredErrorEwmaUs) \\
+    X(double, LagPatternXMean) \\
+    X(double, LagPatternYMean) \\
+    X(double, LagPatternX2Mean) \\
+    X(double, LagPatternY2Mean) \\
+    X(double, LagPatternXYMean) \\
+    X(double, LagPatternPredIntervalUs) \\
+    X(double, LagPatternPredErrorEwmaUs) \\
+    X(UINT64, TxPllNextArrivalUs) \\
+    X(UINT64, RxPllNextArrivalUs) \\
+    X(UINT8, TxRobustHistoryCount) \\
+    X(UINT8, TxRobustHistoryNext) \\
+    X(UINT8, RxRobustHistoryCount) \\
+    X(UINT8, RxRobustHistoryNext) \\
+    X(UINT8, TxSelectedModel) \\
+    X(UINT8, RxSelectedModel) \\
+    X(UINT8, TxChallengerModel) \\
+    X(UINT8, RxChallengerModel) \\
+    X(BOOL, TxRecoveryActive) \\
+    X(BOOL, RxRecoveryActive)
+
+typedef struct {
+#define NPGB_L2_DECLARE_FIELD(type, name) type name;
+    NPGB_L2_LEGACY_STATE_FIELDS(NPGB_L2_DECLARE_FIELD)
+#undef NPGB_L2_DECLARE_FIELD
+    UINT32 TxRobustHistoryUs[18];
+    UINT32 RxRobustHistoryUs[18];
+} WDNP_GB_L2_LEGACY_STATE;
+
 typedef struct {
     WDNP_FLOW_KEY Key;
     BOOL          InUse;
@@ -212,6 +357,8 @@ typedef struct {
     UINT32        RxBayesFastHits, RxBayesFastTrials;
     UINT32        RxBayesLongHits, RxBayesLongTrials;
     UINT32        RxBayesPllHits, RxBayesPllTrials;
+    /* Predictor-only Logic 0 shadow; excludes scheduling and aggregate telemetry. */
+    WDNP_GB_L2_LEGACY_STATE L2LegacyShadow;
 } WDNP_GB_FLOW;
 
 typedef struct _WDNP_GB_AB_COUNTERS {
