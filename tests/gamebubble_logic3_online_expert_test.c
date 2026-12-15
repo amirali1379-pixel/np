@@ -536,7 +536,8 @@ static void test_l2_evidence_minimum_three_vs_one_ablation(void)
     assert(one>1000.0 && one<2000.0);
     assert(one!=three);
     assert(next_one[0]==1000.0 && next_one[1]==2000.0);
-    assert(next_three[0]==0.0 && next_three[1]==0.0);
+    /* Pending forecasts are recorded for every valid candidate so low-sample experts can accumulate evidence. */
+    assert(next_three[0]==1000.0 && next_three[1]==2000.0);
     printf("L2-EVIDENCE-ABLATION samples=1,1 min3=%.6f min1=%.6f production=%.6f\\n",
         three,one,production);
 
