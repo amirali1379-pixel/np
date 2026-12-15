@@ -695,3 +695,17 @@ A lifecycle audit found that the inbound/outbound runtime-disable handlers reset
 - The opposite direction remains intact. RX reset also invalidates TX reverse-lag state because that predictor depends on RX timestamps; TX reset does not erase RX-owned state.
 - Added a production-linked regression covering OUT and IN reset isolation and representative state from the legacy expert union and N1–N5.
 - This is a reset-lifecycle correction only; no predictor, config key, mask bit, selector behavior, or existing test threshold was removed or changed.
+
+
+## Follow-up — complete direction-local Logic 2 reset (2026-12-15)
+
+The runtime disable handlers now call one shared npgb_l2_reset_direction_state routine instead of maintaining separate partial reset lists. It clears, for the disabled direction:
+
+- the independent Logic 0 Legacy-shadow predictor state;
+- all 19-expert global and per-regime loss/sample histories, forecasts, regime state, and residual-autocorrelation state;
+- N1–N4 state, idle/warm-start and post-gap Holt state, Cycle, MAD-clipped Holt/Fast, and residual/bias pending state;
+- Bayesian/Best-of/Adaptive candidate outputs and N5 quantile offset/rates/pending forecasts.
+
+The opposite direction is preserved. RX reset also clears TX's reverse-lag learner because its observations depend on RX timestamps. The production-linked reset regression now exercises both directions and verifies Legacy, union, MAD, Cycle, quantile, and cross-direction isolation.
+
+Validation: CI run 49487006914 passed both GCC portable math tests and the MSVC GameBubble regression job. The MSVC run includes the production translation-unit compile and Logic 2 direction-reset regression.
