@@ -607,7 +607,7 @@ static BOOL run_l2_per_packet_cost(void)
     QueryPerformanceCounter(&end);
     ns2=(double)(end.QuadPart-start.QuadPart)*1.0e9/
         ((double)frequency.QuadPart*(double)packets);
-    printf("L2-17-EXPERT-COST packets=%u L1_ns_per_packet=%.1f L2_ns_per_packet=%.1f delta_ns=%.1f overhead_pct=%.2f\n",
+    printf("L2-18-EXPERT-COST packets=%u L1_ns_per_packet=%.1f L2_ns_per_packet=%.1f delta_ns=%.1f overhead_pct=%.2f\n",
         packets,ns1,ns2,ns2-ns1,ns1>0.0?100.0*(ns2-ns1)/ns1:0.0);
     WdnpGameBubbleDestroy(gb1); WdnpGameBubbleDestroy(gb2);
     HeapFree(GetProcessHeap(),0,gb1); HeapFree(GetProcessHeap(),0,gb2);
@@ -790,6 +790,16 @@ static BOOL run_l2_metrics(const char *name,
             printf("FAIL Logic2 bit17 disabled but packet-length expert voted scenario=%s\n",name);
             WdnpGameBubbleDestroy(gb); HeapFree(GetProcessHeap(),0,gb); return FALSE;
         }
+        if((disable_mask & WDNP_GB_L2_DISABLE_N3_MULTI_MODE)==0u &&
+           (final_flow->TxL2ExpertSamples[17]==0u || final_flow->RxL2ExpertSamples[17]==0u)) {
+            printf("FAIL Logic2 bit18 multi-mode expert did not train scenario=%s\n",name);
+            WdnpGameBubbleDestroy(gb); HeapFree(GetProcessHeap(),0,gb); return FALSE;
+        }
+        if((disable_mask & WDNP_GB_L2_DISABLE_N3_MULTI_MODE)!=0u &&
+           (final_flow->TxL2ExpertSamples[17]!=0u || final_flow->RxL2ExpertSamples[17]!=0u)) {
+            printf("FAIL Logic2 bit18 disabled but multi-mode expert voted scenario=%s\n",name);
+            WdnpGameBubbleDestroy(gb); HeapFree(GetProcessHeap(),0,gb); return FALSE;
+        }
         if(print_output)
             printf("PASS Logic2 enabled Cycle/MAD candidates active scenario=%s mask=%u\n",name,disable_mask);
     }
@@ -833,7 +843,7 @@ static BOOL run_l2_metrics(const char *name,
 static BOOL run_l2_ablation_scenario(const char *name,
     const GB_TRACE_EVENT *events, UINT32 count)
 {
-    static const UINT32 bits[]={0u,1u,2u,3u,4u,5u,6u,7u,8u,9u,10u,11u,12u,13u,14u,15u,16u,17u};
+    static const UINT32 bits[]={0u,1u,2u,3u,4u,5u,6u,7u,8u,9u,10u,11u,12u,13u,14u,15u,16u,17u,18u};
     L2_METRICS baseline,current;
     UINT32 i;
     if(!run_l2_metrics(name,events,count,0u,&baseline,FALSE))return FALSE;
@@ -963,6 +973,20 @@ static BOOL run_l2_packet_length_check(void)
     return run_l2_ablation_scenario("packet-length",events,count);
 }
 
+static BOOL run_l2_multi_mode_check(void)
+{
+    GB_TRACE_EVENT events[80];
+    static const UINT64 intervals[4]={10000ULL,20000ULL,40000ULL,20000ULL};
+    UINT32 count=0u,i;
+    UINT64 timestamp=1000000ULL;
+    for(i=0u;i<40u;i++) {
+        if(i!=0u)timestamp+=intervals[(i-1u)&3u];
+        events[count].timestamp_us=timestamp; events[count].direction=0u; events[count++].packet_len=100u;
+        events[count].timestamp_us=timestamp; events[count].direction=1u; events[count++].packet_len=100u;
+    }
+    return run_l2_ablation_scenario("multi-mode",events,count);
+}
+
 static BOOL run_l2_ablation_suite(void)
 {
     if(!run_l2_ablation_scenario("noisy",g_l2_noisy,(UINT32)(sizeof(g_l2_noisy)/sizeof(g_l2_noisy[0]))) ||
@@ -1029,6 +1053,7 @@ int main(void)
     if (!run_l2_ablation_suite()) return 1;
     if (!run_l2_idle_warm_start_and_postgap_check()) return 1;
     if (!run_l2_packet_length_check()) return 1;
+    if (!run_l2_multi_mode_check()) return 1;
     printf("PASS: raw-config Logic 0 vs independent legacy shadow; comparisons=%llu\n",
         (unsigned long long)comparisons);
     return 0;

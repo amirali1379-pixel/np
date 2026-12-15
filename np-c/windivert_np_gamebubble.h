@@ -428,6 +428,13 @@ typedef struct {
     UINT8 TxL2LengthLastBucket, RxL2LengthLastBucket;
     UINT8 TxL2LengthLastBucketValid, RxL2LengthLastBucketValid;
     double TxL2LengthPredictionUs, RxL2LengthPredictionUs;
+    /* N3: independent online interval modes and mode transitions. */
+    double TxL2ModeMeanUs[4], RxL2ModeMeanUs[4];
+    UINT32 TxL2ModeSamples[4], RxL2ModeSamples[4];
+    UINT32 TxL2ModeTransition[4][4], RxL2ModeTransition[4][4];
+    UINT8 TxL2ModeLast, RxL2ModeLast;
+    UINT8 TxL2ModeLastValid, RxL2ModeLastValid;
+    double TxL2ModePredictionUs, RxL2ModePredictionUs;
     double TxL2RegimeResidualPreviousUs[4], RxL2RegimeResidualPreviousUs[4];
     double TxL2RegimeResidualCovariance[4], RxL2RegimeResidualCovariance[4];
     double TxL2RegimeResidualVariance[4], RxL2RegimeResidualVariance[4];
