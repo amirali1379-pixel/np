@@ -943,6 +943,8 @@ static BOOL run_l2_idle_warm_start_and_postgap_check(void)
        on_flow->TxL2ExpertSamples[14]==0u||on_flow->RxL2ExpertSamples[14]==0u||
        off_flow->TxL2IdleWarmStartUsed!=0u||off_flow->RxL2IdleWarmStartUsed!=0u||
        off_flow->TxL2IdleFastAdaptUsed!=0u||off_flow->RxL2IdleFastAdaptUsed!=0u||
+       off_flow->TxL2IdleCadenceSamples!=0u||off_flow->RxL2IdleCadenceSamples!=0u||
+       off_flow->TxL2GapSamples!=0u||off_flow->RxL2GapSamples!=0u||
        off_flow->TxL2ExpertSamples[14]!=0u||off_flow->RxL2ExpertSamples[14]!=0u) {
         printf("FAIL Logic2 bits12/13 activation OUT warm/fast/post=%u/%u/%u IN=%u/%u/%u\n",
             on_flow?on_flow->TxL2IdleWarmStartUsed:0u,

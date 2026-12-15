@@ -3119,7 +3119,7 @@ static VOID npgb_l2_historical_observe(WDNP_GB_FLOW *f, BOOL outbound,
         regime=f->RxL2Regime;
     }
     if(idle_gap) {
-        if(actual!=0u) {
+        if(holt_enabled && actual!=0u) {
             if(*gap_samples==0u)*gap_mean=(double)actual;
             else *gap_mean=0.85*(*gap_mean)+0.15*(double)actual;
             if(!npgb_double_valid(*gap_mean))*gap_mean=0.0;
@@ -3135,7 +3135,8 @@ static VOID npgb_l2_historical_observe(WDNP_GB_FLOW *f, BOOL outbound,
         }
         return;
     }
-    if(regime==0u && actual>=(UINT64)dc->PredictionMinIntervalUs &&
+    if((warm_enabled||holt_enabled) && regime==0u &&
+       actual>=(UINT64)dc->PredictionMinIntervalUs &&
        actual<=(UINT64)dc->PredictionMaxIntervalUs) {
         if(*stable_samples==0u)*stable_mean=(double)actual;
         else *stable_mean=0.85*(*stable_mean)+0.15*(double)actual;
