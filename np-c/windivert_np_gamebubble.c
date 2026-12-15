@@ -3690,18 +3690,17 @@ static VOID npgb_l2_make_effective_config(const WDNP_CFG_GAME_BUBBLE *src,
     dst->EnableRobustStatistics = (mask & WDNP_GB_L2_DISABLE_MAD_CANDIDATES) == 0u;
     dst->EnableAdaptiveModelSelection = (mask & WDNP_GB_L2_DISABLE_ADAPTIVE_SELECTOR) == 0u;
 
-    /* Logic 2 consumes the remaining built-in prediction/recovery techniques
-     * independently of the user's shared Enable* switches. These are not
-     * new mask-controlled experts: their existing configuration parameters
-     * still define their thresholds and learning rates. The shared
-     * disagreement guard remains config-governed as a correctness guard. */
+    /* Logic 2 consumes the remaining prediction techniques independently
+     * of their shared Enable* switches. These are not new mask-controlled
+     * experts: existing config values still define thresholds and rates.
+     * Scheduling-side recovery and stable-tick fallback are deliberately
+     * preserved from the caller's config (work-order section 2.4), as is
+     * the shared disagreement guard. */
     dst->InboundEnablePredictionCalibration = TRUE;
     dst->OutboundEnablePredictionCalibration = TRUE;
     dst->InboundEnableChangePointDetection = TRUE;
     dst->OutboundEnableChangePointDetection = TRUE;
     dst->EnableWilsonConfidenceCalibration = TRUE;
-    dst->EnablePredictionErrorRecovery = TRUE;
-    dst->EnableStableTickFallback = TRUE;
 }
 
 static VOID npgb_l2_mad_reset(WDNP_GB_L2_MAD_STATE *s)
@@ -7039,6 +7038,14 @@ BOOL WdnpGameBubbleTestLegacyShadowStep(
     UINT64 now_us, WDNP_GB_L2_LEGACY_STATE *state, double *forecast_out)
 {
     return npgb_l2_legacy_shadow_step(gc, key, dir, now_us, state, forecast_out);
+}
+
+BOOL WdnpGameBubbleTestL2EffectiveConfig(
+    const WDNP_CFG_GAME_BUBBLE *src, WDNP_CFG_GAME_BUBBLE *dst)
+{
+    if (!src || !dst) return FALSE;
+    npgb_l2_make_effective_config(src, dst);
+    return TRUE;
 }
 #endif
 
