@@ -2692,7 +2692,7 @@ static VOID npgb_l2_apply_sigma_deadline(WDNP_GAMEBUBBLE *gb,
         mean_samples=f->RxL2IntervalSamples;
     }
     if (old_deadline==0u) return;
-    shifted=npgb_l3_shift_deadline_by_residual_sigma(old_deadline,WDNPNowUs(),
+    shifted=npgb_l3_shift_deadline_by_residual_sigma(old_deadline,WdnpNowUs(),
         variance,samples,mean,mean_samples,
         gc->L3DeadlineSigmaKPermille,gc->L3DeadlineCvReferencePermille);
     if (shifted>=old_deadline) return;
