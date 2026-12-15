@@ -658,3 +658,12 @@ A selector audit found two Logic 3 contextual behaviors that were not yet mirror
 - AR(2) was explicitly reset on an idle gap only for selector 3; selector 2 instead fed the gap interval into AR(2).
 
 Added L2-only idle classification in both TX and RX and included selector 2 in the idle AR(2) reset branch. The original selector-3 conditions and helper behavior are unchanged. Added a production-linked TX/RX regression that deliberately keeps the observed interval within the old deadline grace window, then checks idle warm-start/gap evidence and AR(2) reset. CI run 49478171973 passed: GCC PASS; MSVC production-linked regression PASS. Raw output: `PASS Logic2 deadline-grace idle OUT warm/gap/AR2=1/1/0 IN=1/1/0`; Best-of independence still passed; Legacy shadow remained `comparisons=832`.
+
+
+## Audit disposition — remaining Logic 3 contextual branches (2026-12-15)
+
+The post-fix review of the selector-3-only branches found two additional items already covered by selector 2's architecture, not omissions:
+- **Fast-first-eight fallback:** the Logic 3 A1 override only substitutes Fast while the incumbent latch is active after a regime switch. Logic 2 has no incumbent latch by design; its Fast predictor is instead an always-present independent expert (slot 1) in every mixture. The underlying Fast capability is therefore available continuously, and the incumbent-only fallback trigger has no corresponding state in Logic 2.
+- **Confidence against incumbent error:** Logic 2's `NextArrivalUs` is built from the final published union forecast. At the next packet, the shared error calculation `abs(now - NextArrivalUs)` is algebraically `abs(observed_interval - prior_union_forecast)`; it already measures the final Logic 2 forecast error. Logic 3 needs its explicit incumbent-error override because its scheduled deadline follows the incumbent while its shadow mixture is separate. No extra L2 confidence path is needed, and the shared min-confidence gate remains unchanged.
+
+The 45 inline math helpers were cross-checked against production C and replay tests. L2 directly calls the variable-count blend and best-expert override; L3's fixed-seven helpers remain composed through `WdnpGameBubbleL3SelectPrediction`. Test-only helpers remain test-only; no additional forecast/deadline capability gap was found in this pass.
