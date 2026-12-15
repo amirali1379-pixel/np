@@ -389,6 +389,13 @@ static VOID set_l2_shared_toggles(WDNP_CFG_GAME_BUBBLE *g, BOOL enabled)
     g->EnableLagPatternCorrelation=enabled;
     g->EnableRobustStatistics=enabled;
     g->EnableAdaptiveModelSelection=enabled;
+    g->InboundEnablePredictionCalibration=enabled;
+    g->OutboundEnablePredictionCalibration=enabled;
+    g->InboundEnableChangePointDetection=enabled;
+    g->OutboundEnableChangePointDetection=enabled;
+    g->EnableWilsonConfidenceCalibration=enabled;
+    g->EnablePredictionErrorRecovery=enabled;
+    g->EnableStableTickFallback=enabled;
 }
 
 static BOOL run_l2_force_enable_check(const char *name,
