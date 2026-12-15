@@ -2,7 +2,7 @@
 #include <stdint.h>
 #include <stdio.h>
 
-#include "../np-c/windivert_np_gamebubble_math.h"
+#include "../include/np/windivert_np_gamebubble_math.h"
 
 static void test_preserves_observed_idle_gap(void)
 {
@@ -55,12 +55,39 @@ static void test_invalid_bounds_remain_ordered(void)
         0ULL, 0u, 0u) == 1ULL);
 }
 
+
+static void test_hybrid_logic3_policy(void)
+{
+    /* Logic 3 alone combines the reset-based path with legacy rollback
+     * continuity. Existing selector values keep their original policy. */
+    assert(!WdnpGameBubbleIsHybridModelLogic(0u));
+    assert(!WdnpGameBubbleIsHybridModelLogic(1u));
+    assert(!WdnpGameBubbleIsHybridModelLogic(2u));
+    assert(WdnpGameBubbleIsHybridModelLogic(3u));
+
+    assert(!WdnpGameBubbleHybridPreservesTimestampRollback(1u, 1));
+    assert(!WdnpGameBubbleHybridPreservesTimestampRollback(2u, 1));
+    assert(WdnpGameBubbleHybridPreservesTimestampRollback(3u, 1));
+    assert(!WdnpGameBubbleHybridPreservesTimestampRollback(3u, 0));
+
+    /* Logic 3 uses its own online mixture, leaving the legacy adaptive
+     * selector state untouched; disagreement protection follows its explicit configuration. */
+    assert(!WdnpGameBubbleShouldUseAdaptiveModelSelection(1u, 0));
+    assert(!WdnpGameBubbleShouldUseAdaptiveModelSelection(3u, 0));
+    assert(WdnpGameBubbleShouldUseAdaptiveModelSelection(1u, 1));
+    assert(!WdnpGameBubbleShouldUseDisagreementGuard(1u, 0));
+    assert(!WdnpGameBubbleShouldUseDisagreementGuard(3u, 0));
+    assert(WdnpGameBubbleShouldUseDisagreementGuard(1u, 1));
+    assert(WdnpGameBubbleShouldUseDisagreementGuard(3u, 1));
+}
+
 int main(void)
 {
     test_preserves_observed_idle_gap();
     test_clamps_only_out_of_range_observations();
     test_invalid_bounds_remain_ordered();
     test_idle_detection_uses_the_flow_forecast();
+    test_hybrid_logic3_policy();
     puts("GameBubble idle-reseed tests: PASS");
     return 0;
 }

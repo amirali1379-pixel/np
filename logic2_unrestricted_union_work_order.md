@@ -1,0 +1,283 @@
+# WORK ORDER: Logic 2 — "Unrestricted Union" rewrite (IN and OUT)
+
+Repo: `amirali1379-pixel/np`, branch `feat/gamebubble-hybrid-logic3`, start commit `e8350bb`.
+Files in scope: `np-c/windivert_np_gamebubble.c`, `np-c/windivert_np_gamebubble.h`,
+`include/np/windivert_np_gamebubble_math.h`, `np-c/windivert_np_config.c/.h`,
+`tests/gamebubble_logic3_replay_test.c`, `tests/gamebubble_config_validation_test.c`,
+`docs/gamebubble/`.
+
+Read first: `logic3_to_10_work_order.md` (its Global Rules apply here unless this file overrides them).
+
+---
+
+## 1. Goal (owner's intent, do not reinterpret)
+
+Logic 2 must be **completely replaced**, for **both IN (RX) and OUT (TX)**.
+
+New Logic 2 = the **union of every GameBubble prediction technique**: the legacy
+(Logic 0 / `Pre64641ad`) techniques, the reset-based (Logic 1 / `Post64641ad`)
+techniques, and the Logic 3 contextual techniques — **with none of the restrictions**
+that Logic 3 added to reduce noise (promotion gate, incumbent latch, share cap, etc.).
+
+Rationale: Logic 3 was built to be clean and noise-safe. Logic 2's purpose is the
+opposite: raw predictive power, every technique allowed to speak, no gate that
+silences a technique because it might be noisy.
+
+"No restrictions" means **no noise-reduction / quality gating added by Logic 2**.
+It does **not** mean removing correctness guards (see section 5, "Kept guards").
+
+---
+
+## 2. Verified current state (from the code at `e8350bb`)
+
+### 2.1 What Logic 2 is today
+- Dispatch: `WdnpGameBubbleOnPacket()` sends every non-zero selector to
+  `WdnpGameBubbleOnPacketPost64641ad()`; selector 0 goes to `Pre64641ad`.
+- Selector 2 has **no predictor of its own**. It is the Logic 1 body plus one OUT-only gate:
+  - `Post64641ad` (the `OutboundUseResetBasedModelLogic == 2u` block, ~lines 3072–3084) computes
+    `tx_prediction_event` (qualified burst or change-point).
+  - `npgb_update_flow_schedule_locked(..., prediction_allowed, ...)` is called (~lines 4012–4015) with
+    `dir != 0 || OutboundUseResetBasedModelLogic != 2u || tx_prediction_event`,
+    so OUT only publishes a deadline on such events.
+  - IN selector 2 is just an alias of Logic 1.
+- A/B counters exist only for selectors 1 and 3 (`TxAB[2]/RxAB[2]`, index `model_logic == 3 ? 1 : 0`).
+- Config loader clamps selector > 3 to 3 (`windivert_np_config.c` ~2751–2754); comments in
+  `windivert_np_config.h` ~938–939 describe 2 as alias / burst-only.
+- The replay harness compares only selectors 1 and 3. "Logic 2 has no code path" there.
+- `model_logic == 3u` appears 26 times in `windivert_np_gamebubble.c`; every one must be
+  reviewed (section 6, Step 0).
+
+### 2.2 Technique inventory (what exists in the code)
+Shared predictor base (L0 and L1 both run it):
+- Holt level+trend (`npgb_holt`, alpha/beta/variance-alpha up to 1.5)
+- Fast EWMA with alpha floor (`WdnpGameBubbleFastStep`)
+- Error-weighted Holt/Fast blend with calibration hit-rates (`WdnpGameBubbleHoltFastWeights`, `WeightedBlend`, `HoltFastFallback`)
+- Long-timescale EWMA (`EnableLongTimescalePrediction`, share capped by `MaxModelSharePermille`)
+- Phase-locked loop (`npgb_phase_pll_update`, `EnablePhaseLockedPrediction`)
+- Bayesian ensemble (`npgb_bayes_*`, `EnableBayesianEnsemble`)
+- Best-of-ensemble (`npgb_best_of_recent`, `EnableBestOfEnsemble`)
+- Robust MAD clipping of Holt/Fast inputs (`npgb_robust_*`, `EnableRobustStatistics`)
+- AR(2) (`npgb_ar2_*`, `EnableAr2Prediction`)
+- Lag-pattern correlation (`npgb_lag_pattern_*`, `EnableLagPatternCorrelation`, RX)
+- Adaptive model selection (`npgb_adaptive_model_select`, `EnableAdaptiveModelSelection`)
+- Change-point detection, burst tracking, stable-tick fallback/anchor, prediction-error recovery,
+  Wilson/calibration confidence, ensemble disagreement guard (config-governed for all selectors)
+
+Logic 0 only (legacy) — INCLUDED in Logic 2 as a shadow expert (see D4):
+- Hard model reset on idle gap and on timestamp rollback (unless the continuity flags are set)
+- Simple rebase at change point
+
+Logic 1 additions over Logic 0:
+- Rollback continuity policy (`WdnpGameBubbleHybridPreservesTimestampRollback`)
+- Idle continuity / bounded idle reseed
+
+Logic 3 only (everything keyed on `model_logic == 3u`):
+- Prequential per-expert loss EWMA, global and per regime (4 regimes, 2-observation hysteresis)
+- 7-slot expert mixture: Holt, Fast, Long, PLL, AR2, Cycle, incumbent (`npgb_l3_predict`, `WdnpGameBubbleL3Blend*`)
+- Restrictions to REMOVE in Logic 2: 70% expert share cap (`WDNP_GB_L3_TUNE_EXPERT_CAP`), shadow-vs-incumbent
+  promotion gate (`WdnpGameBubbleL3UpdateIncumbentLatch`, 16 samples / 3%, `PROMOTION_LIMIT 0.90`, paired-z),
+  "fewer than 2 experts → incumbent" fallback, residual-correction 0.5% clamp and regime-2 exclusion
+  (`WdnpGameBubbleL3ResidualCorrection`), regime min-sample warm-up that forces the incumbent
+- Techniques to KEEP in Logic 2: regime-owned scoring, best-expert override (`L3EnableBestExpertOverride`),
+  Cycle expert (`L3EnableCycleExpert`), Fast-first-8 after regime switch, idle detection at
+  `interval >= IdleResetMs` with warm-start seed from the previous level (`TxL3WarmStartPending`),
+  AR2 reset at idle, scoring the forecast even when the arrival is an idle gap, raw (non-clipped) Holt/Fast inputs,
+  residual-sigma deadline shift (`L3DeadlineSigmaKPermille` / `L3DeadlineCvReferencePermille`),
+  L3 long-timescale expert (`L3EnableLongTimescaleExpert`), confidence measured against the incumbent error
+
+Implemented or declared, but NOT used by Logic 0, 1 or 3 in production (verified by grep at `e8350bb`):
+- **Quantile offset** (`WdnpGameBubbleL3UpdateQuantileOffset` / `WdnpGameBubbleL3ApplyQuantileOffset`, state
+  `TxL3QuantileOffsetUs` / `RxL3QuantileOffsetUs`, miss-direction counters). The math and per-flow state exist and
+  are unit-tested, but the production path never applies it (disabled by design in Logic 3). Logic 2 includes it.
+- **`L3EnableRobustStatistics`**: the key is parsed and validated but is **never read** by production code, so the
+  documented "L3 reuses the MAD clipper" behavior does not exist. Logic 2 implements robust-clipped Holt/Fast as
+  separate candidates (see D2); do not wire this key for Logic 3.
+- Counters/diagnostics only (no prediction effect): shadow/incumbent early-late tallies.
+
+Scheduling / lead / timer / spin code (`npgb_update_flow_schedule_locked` windows, RTT-adaptive lead,
+spin feedback, tail-error lead, tick) is **shared by all selectors and is out of scope**.
+
+### 2.3 Historical techniques removed or disabled in git history — INCLUDE in Logic 2
+Found by walking `git log -- np-c/windivert_np_gamebubble.c` (158 commits). They were removed or disabled from Logic 3 because
+the synthetic replay showed no gain. Logic 2 has no such gate, so they come back as optional candidates/adjustments
+(each behind its own mask bit, each reported in the Step 4 ablation). Recover the code from the listed commit; do not rewrite from memory.
+- **Signed forecast-bias correction** per regime (EWMA of residual, alpha 0.15, applied after scoring so it stays prequential;
+  helper `WdnpGameBubbleL3BiasCorrection`) — removed in `2ad2766`.
+- **Idle warm-start from last qualified steady cadence** (regime-0 mean, keys `L3EnableIdleWarmStart`, `L3IdleWarmStartMinSamples`)
+  and **idle fast-adapt** (alpha forced to 1.0 for `ConfidenceMinSamples` packets after an idle gap, `L3EnableIdleFastAdapt`) — reverted in `8c20ca6`.
+- **Post-long-gap Holt warm candidate** (after a long gap returns to stable cadence, the Holt candidate takes the first observed interval
+  for the first 8 packets) — removed in `232fa24`.
+- **AR(2) force-enabled into the mixture** (the old `force_enable` path) — disabled in `7643cb6`. In Logic 2, AR2 is always an expert.
+- **Quantile offset** (already listed above) — disabled in `7efb0b3`.
+- **Residual-autocorrelation correction** — history shows it was disabled once (`b56b9c9`) and is active only outside regime 2 today; Logic 2 applies it everywhere.
+
+### 2.4 Scheduling-side legacy features (stay shared, but must consume Logic 2's forecast)
+Tail-error lead (`EnableOutboundTailErrorLead`), confidence lead, prediction-error recovery, stable-tick fallback/anchor, spin feedback,
+adaptive window and RTT-adaptive lead are not predictors. They keep their existing config keys and apply to every selector. Step 0 must
+prove they read Logic 2's **published** forecast (`TxEnsemblePredIntervalUs`/`RxEnsemblePredIntervalUs` and `*NextArrivalUs`), not the legacy shadow's.
+
+---
+
+## 3. Required design
+
+### D1. One symmetric code path
+- Delete the Logic-2 OUT-only special case: the `OutboundUseResetBasedModelLogic == 2u` block,
+  `tx_prediction_event`, and the `prediction_allowed` expression that mentions selector 2.
+  Logic 2 publishes a deadline for IN and OUT on the same rule as every other selector
+  (valid forecast + the shared config-governed confidence gate). No Logic-2-specific suppression.
+- IN and OUT use the same code; only direction-specific config values differ.
+
+### D2. Every technique runs, regardless of its per-feature Enable* toggle
+- When the selector for that direction is 2, treat these as enabled for UDP flows:
+  Long, PLL, Bayesian, Best-of-ensemble, AR2, Lag-pattern (RX), Cycle, robust-statistics shadow,
+  adaptive model selection output as a candidate, and the quantile offset (applied as a final adjustment after the mixture,
+  bounded by the configured min/max interval; it must change the published forecast and deadline only for selector 2). Their per-feature `Enable*` keys keep governing
+  selectors 0/1/3 exactly as today.
+- Add ONE new key `L2TechniqueDisableMask` (UINT32 bitmask, default 0 = everything on) so the owner can
+  switch individual techniques off for ablation. Bit list must be documented and validated by the
+  fail-closed validator (`windivert_np_config_validation.h`). No other new keys.
+- Robust MAD clipping must not corrupt the raw experts: feed Holt/Fast/Long/AR2 with raw intervals,
+  and offer the MAD-clipped Holt/Fast as **separate additional candidates**, not replacements.
+
+### D3. Combination = Logic 3's prequential contextual mixture, minus its restrictions
+- Reuse the production helpers (`npgb_l3_score`, `npgb_l3_regime`, `WdnpGameBubbleL3Blend*`,
+  `WdnpGameBubbleL3BestExpertOverride`). Do not copy-paste a second implementation.
+- Expert set grows beyond 7 slots: add candidates for Bayesian output, Lag-pattern (RX), the Pre-path
+  (legacy) ensemble forecast, the Post-path ensemble forecast, best-of-ensemble output, adaptive-selector
+  output, and MAD-clipped Holt/Fast. `WDNP_GB_L3_EXPERT_COUNT` is shared with Logic 3: **Logic 3 must keep
+  exactly its current 7 experts and bit-identical output.** Use a separate L2 expert-state array and a
+  separate count constant.
+- Weights come only from measured per-regime loss (global loss as warm-start prior) as in Logic 3.
+- Publish the blend **every packet**. No incumbent latch, no promotion gate, no 70% cap, no
+  "fewer than 2 experts → incumbent": with one usable expert, publish that expert; with none, publish
+  the existing Post-path ensemble forecast.
+- Quantile offset: apply the existing helpers to the final Logic 2 forecast. It is the one technique that is implemented but
+  unused today, so Step 4 must report it separately (it was disabled in Logic 3 on purpose).
+- Residual-autocorrelation correction: applied in every regime including regime 2, without the 0.5% clamp,
+  still bounded by the configured min/max interval.
+
+### D4. Legacy (Logic 0) per-packet processing is INCLUDED, not excluded (owner decision)
+Owner requirement: Logic 2 contains everything, including the legacy code. Therefore:
+- Logic 2 runs the **legacy `Pre64641ad` per-packet model as a shadow predictor with its own separate per-flow,
+  per-direction state** (new state block, e.g. `WDNP_GB_L2_LEGACY_STATE`). It must keep legacy semantics exactly:
+  hard model reset on idle gap and on timestamp rollback (when the continuity flags are off), simple rebase at
+  change point, legacy Bayesian/Long/PLL/robust handling.
+  Its forecast enters the Logic 2 mixture as an additional expert (it also keeps its own loss history per regime).
+- Logic 2 also runs the Post-path (Logic 1) model with continuity (idle continuity, rollback continuity, bounded idle reseed)
+  and the Logic 3 idle detection with warm-start seed. These are separate experts too. The conflicting reset-vs-continuity
+  behaviors therefore no longer need an exclusive choice: both run, and measured loss decides their weight.
+- Do NOT refactor or modify `Pre64641ad` itself (Logic 0 must stay bit-identical). Implement the shadow legacy model as a
+  new function over the separate state block, and prove equivalence: extend the replay with a selector-0 mirror and show that
+  the shadow legacy forecast equals what Logic 0 publishes on the same trace (bit-identical forecasts).
+- Per-packet cost must stay bounded: fixed-size state, no allocation, no extra locks beyond the existing `gb->Lock`.
+
+**Clarification found in the code (report this to the owner in Step 0):** GameBubble never mutates or delays a packet.
+`windivert_np_core.c` states the contract at the call site: "observe cadence, then pass the original packet straight through"
+(no DSCP/TTL edit, queue transfer, pacing, drop). All selectors only observe arrival times and publish deadlines used by the
+spin-poll code. So "legacy code that works on the packet" means the legacy per-packet observation/update path
+(`Pre64641ad`). If the owner means some other legacy behavior (for example code in the older repos `fixggb` / `fix1`), GPT must
+stop and ask which file and function.
+
+### D6. New techniques proposed for Logic 2 (unmeasured; the owner asked for additions)
+These do not exist in the repo today. Each is one extra expert (or deadline adjustment) with fixed-size state, its own mask bit,
+and no scenario-generator constants. Step 0 must check each against existing code for overlap and report it before coding.
+- **N1 Absolute-arrival grid regression.** Estimate period and phase from the last N arrival *timestamps* (robust fit, e.g. Theil–Sen or
+  least squares) and predict the next absolute arrival. Interval predictors compare two jittery arrivals, so they carry the jitter twice;
+  a grid fit carries it once and does not accumulate drift. Check overlap with the PLL expert first.
+- **N2 Packet-length-conditioned cadence.** `pkt_len` reaches `WdnpGameBubbleOnPacket` but no predictor uses it. Keep a small fixed set of
+  length buckets, an interval EWMA per bucket, and a bucket-transition table to predict the next bucket, then its interval.
+  Rationale: servers often mix large periodic snapshots with small deltas.
+- **N3 Multi-mode interval expert.** Track up to a small fixed number of interval modes online and the transitions between them; predict the
+  next mode's value. More general than the Cycle expert (check overlap; Cycle currently matches synthetic generators).
+- **N4 Reverse lag expert.** The existing lag-pattern expert predicts RX from TX. Add the mirror: predict TX from recent RX arrivals plus
+  the learned RX→TX lag (reply-driven traffic).
+- **N5 Empirical-quantile deadline.** A fixed-size per-regime residual ring buffer gives a distribution-free early-deadline offset, as an
+  alternative to the sigma shift. It changes only the eligible deadline, never `*NextArrivalUs` or the forecast.
+Honesty rule: the replay is synthetic. A gain on it is not evidence for N1–N5. Report them as unmeasured candidates until real CS2/Albion captures exist.
+
+### D7. `L2TechniqueDisableMask` bit table (fixed, so the validator can check it)
+0 Long, 1 PLL, 2 Bayesian, 3 Best-of-ensemble, 4 AR2, 5 Lag-pattern (RX), 6 Cycle, 7 MAD-clipped Holt/Fast candidates,
+8 Adaptive-selector candidate, 9 Quantile offset, 10 Legacy shadow model, 11 Bias correction, 12 Idle warm-start + fast-adapt,
+13 Post-gap Holt warm candidate, 14 Residual correction, 15 Sigma deadline shift, 16 N1, 17 N2, 18 N3, 19 N4, 20 N5.
+Bits above 20 are rejected by the fail-closed validator.
+
+### D5. State and plumbing
+- Introduce small predicates (e.g. `npgb_logic_uses_l3_infra(model_logic)` for 2||3 and
+  `model_logic == 2u` for the removed gates) instead of widening each `== 3u` blindly.
+  Every `== 3u` site gets an explicit decision in the Step 0 table.
+- AB counters: extend to `[3]` (slot 0 = L1, 1 = L3, 2 = L2), update the `OnPacket` indexing and the stats
+  JSON additively (existing keys and order unchanged; new keys appended).
+- Config: selector value 2 valid for both directions; keep the clamp at 3 and rewrite the comments in
+  `windivert_np_config.h` (2 = unrestricted union, no longer "alias" / "burst-only").
+- No change to `PacketConfig/*.ini` selector values. Do not enable Logic 2 anywhere by default.
+
+---
+
+## 4. Scope limits
+
+- Logic 0, 1 and 3 output must stay **bit-identical** (replay frozen-L1 assertion, plus the L3 columns
+  captured at Step 0).
+- No TCP support, packet drop/skip/mutation, pacing, shaping, FEC, new queue, CPU-budget feature.
+- No change to scheduling/lead/timer/spin code.
+- No scenario-generator constants in production code (15625, 128, 500001, 37, 7919, 301, 5001, ...).
+- No edits that loosen any existing test or assertion.
+
+## 5. Kept guards (these are correctness, not "noise restrictions")
+
+NaN/Inf rejection (`npgb_double_valid`), overflow-safe arithmetic, the configured
+`PredictionMinIntervalUs` / `PredictionMaxIntervalUs` bounds, per-flow/direction state isolation,
+bounded per-packet cost (fixed-size arrays, no allocation), `EnableInbound`/`EnableOutbound` gating,
+the shared confidence/min-confidence gate and the config-governed disagreement guard (unchanged for all selectors).
+
+## 6. Steps (stop at every STOP and report; do not continue without the owner's review)
+
+**Step 0 — Inventory, no edits.**
+The inventory in section 2.2 was built from the Pre/Post bodies, the L3 helpers and a grep for helpers/keys that production never
+uses. Re-verify it independently (list every `WdnpGameBubble*` math helper and every `GameBubble.*` key, and mark each as
+used-by-0 / used-by-1 / used-by-3 / unused) and add anything that was missed.
+Capture the baseline: build + `./replay --config PacketConfig/np_config.ini` raw OUT and IN tables
+(selectors 1 and 3) and the CS2 profile. Deliver: (a) table of all 26 `model_logic == 3u` sites with
+line number, what it does, and the Logic 2 decision (share / drop / L2-specific); (b) the technique
+inventory in section 2.2 corrected against the real code; (c) the list of every `Enable*` key each
+technique depends on. **STOP.**
+
+**Step 1 — Plumbing only (behavior = Logic 1).**
+Remove the OUT-only gate (D1), make selector 2 symmetric, add AB slot 2, config comments, validation tests.
+Logic 2 output must equal Logic 1 output bit-for-bit in the replay. Paste both tables. **STOP.**
+
+**Step 2a — Legacy shadow model (D4).**
+Add the separate legacy state block and the shadow function, extend the replay with a selector-0 mirror, and show the shadow
+forecast is bit-identical to Logic 0. Logic 0 itself untouched. **STOP.**
+
+**Step 2 — Techniques on (D2).**
+Force-enable the techniques under selector 2, add `L2TechniqueDisableMask`, keep per-technique state separate.
+Replay table for selector 2 (OUT and IN). L0/L1/L3 columns unchanged. **STOP.**
+
+**Step 3 — Unrestricted mixture (D3, D4).**
+Implement the expanded expert set and the restriction removals. One change, then replay, paste, keep or revert once.
+Extend the replay harness with selector 2, using the same shared pure helpers in the math header.
+
+**Step 4 — Ablation report.**
+Run the replay with each bit of `L2TechniqueDisableMask` (table in D7) set alone, and group the report as A = shared/current techniques, B = historical (section 2.3), C = new (D6). Report per-technique MAE / coverage /
+early / late deltas. Do not tune and do not remove techniques based on this: the report is for the owner.
+
+**Step 5 — Tests and docs.**
+Unit tests: selector 2 accepted for both directions; mask validation; no NaN/Inf and all forecasts inside
+[min,max] on all five scenarios; Logic 3 unchanged. Update `HYBRID_MODEL_LOGIC_3.md` selector contract and
+`tests/README.md`; add `docs/gamebubble/LOGIC2_DESIGN.md` (technique list, conflict decisions, kept guards).
+GCC strict and MSVC CI must pass.
+
+## 7. Reporting rules
+
+- Paste raw command output for every number. No number without output.
+- One commit per step; the commit message contains the pasted OUT and IN summary rows.
+- There is **no accuracy target** for Logic 2 (it is intentionally unrestricted); the replay is used to
+  report, not to gate. Do not add Logic 2 pass/fail thresholds and do not tune constants to make Logic 2 look better.
+- If something in this order contradicts the code, stop and report the contradiction instead of guessing.
+
+## 8. Decisions reserved for the owner (do not decide silently)
+
+1. Cycle expert in Logic 2: default ON per "all techniques", but it recovers synthetic generator formulas;
+   its replay gains are not evidence of real-traffic quality. Report it separately in Step 4.
+2. Residual-sigma deadline shift: kept ON in Logic 2 (reads existing `L3DeadlineSigma*` keys). Confirm.
+3. Whether Logic 2 should also bypass the shared min-confidence gate (currently it does not).

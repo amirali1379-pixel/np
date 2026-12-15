@@ -24,6 +24,7 @@
 #include <string.h>
 
 #include "windivert_np_config.h"
+#include "../include/np/windivert_np_config_validation.h"
 #include "windivert_np_cake.h"       /* ★ برای WDNP_CAKE_DEFAULT_* constants */
 #include "../windivert_config.h"
 
@@ -344,11 +345,19 @@ VOID WinDivertNpConfigDefaults(WDNP_CONFIG *out)
 
     out->GameBubble.Enabled = TRUE;
     out->GameBubble.EnableRobustStatistics = FALSE;
+    out->GameBubble.L3EnableRobustStatistics = FALSE;
+    out->GameBubble.L3EnableBestExpertOverride = FALSE;
+    out->GameBubble.L3EnableCycleExpert = FALSE;
+    out->GameBubble.InboundL3UseFastFirst8Fallback = FALSE;
+    out->GameBubble.OutboundL3UseFastFirst8Fallback = FALSE;
+    out->GameBubble.L3DeadlineSigmaKPermille = 0;
+    out->GameBubble.L3DeadlineCvReferencePermille = 88;
     out->GameBubble.RobustStatisticsWindowSamples = 9;
     out->GameBubble.RobustOutlierMadMultiplierPermille = 3500;
     out->GameBubble.EnableConfidenceLead = FALSE;
     out->GameBubble.ConfidenceLeadHysteresisTicks = 3;
     out->GameBubble.EnableLongTimescalePrediction = FALSE;
+    out->GameBubble.L3EnableLongTimescaleExpert = FALSE;
     out->GameBubble.LongTimescaleAlphaPermille = 25;
     out->GameBubble.LongTimescaleMinSamples = 24;
     out->GameBubble.LongTimescaleMaxWeightPermille = 250;
@@ -409,7 +418,7 @@ VOID WinDivertNpConfigDefaults(WDNP_CONFIG *out)
     out->GameBubble.LowConfidenceWindowMultiplier = 2;
     out->GameBubble.BurstIntervalThresholdUs = 2000;
     out->GameBubble.BurstMinConsecutiveIntervals = 2;
-    out->GameBubble.InboundUseResetBasedModelLogic = FALSE;
+    out->GameBubble.InboundUseResetBasedModelLogic = 0u;
     out->GameBubble.OutboundUseResetBasedModelLogic = 0u;
     out->GameBubble.AdaptiveMinObservations = 10;
     out->GameBubble.AdaptiveIncreasePct = 25;
@@ -1662,11 +1671,19 @@ static BOOL npcfg_load_file(const char *path, WDNP_CONFIG *out)
     /* ---------------- [GameBubble] ---------------- */
     CFG_BOOL(out->GameBubble.Enabled, "GameBubble", "Enabled", 1);
     CFG_BOOL(out->GameBubble.EnableRobustStatistics, "GameBubble", "EnableRobustStatistics", 0);
+    CFG_BOOL(out->GameBubble.L3EnableRobustStatistics, "GameBubble", "L3EnableRobustStatistics", 0);
+    CFG_BOOL(out->GameBubble.L3EnableBestExpertOverride, "GameBubble", "L3EnableBestExpertOverride", 0);
+    CFG_BOOL(out->GameBubble.L3EnableCycleExpert, "GameBubble", "L3EnableCycleExpert", 0);
+    CFG_BOOL(out->GameBubble.InboundL3UseFastFirst8Fallback, "GameBubble", "InboundL3UseFastFirst8Fallback", 0);
+    CFG_BOOL(out->GameBubble.OutboundL3UseFastFirst8Fallback, "GameBubble", "OutboundL3UseFastFirst8Fallback", 0);
+    CFG_U32(out->GameBubble.L3DeadlineSigmaKPermille, "GameBubble", "L3DeadlineSigmaKPermille", 0);
+    CFG_U32(out->GameBubble.L3DeadlineCvReferencePermille, "GameBubble", "L3DeadlineCvReferencePermille", 88);
     CFG_U32(out->GameBubble.RobustStatisticsWindowSamples, "GameBubble", "RobustStatisticsWindowSamples", 9);
     CFG_U32(out->GameBubble.RobustOutlierMadMultiplierPermille, "GameBubble", "RobustOutlierMadMultiplierPermille", 3500);
     CFG_BOOL(out->GameBubble.EnableConfidenceLead, "GameBubble", "EnableConfidenceLead", 0);
     CFG_U32(out->GameBubble.ConfidenceLeadHysteresisTicks, "GameBubble", "ConfidenceLeadHysteresisTicks", 3);
     CFG_BOOL(out->GameBubble.EnableLongTimescalePrediction, "GameBubble", "EnableLongTimescalePrediction", 0);
+    CFG_BOOL(out->GameBubble.L3EnableLongTimescaleExpert, "GameBubble", "L3EnableLongTimescaleExpert", 0);
     CFG_U32(out->GameBubble.LongTimescaleAlphaPermille, "GameBubble", "LongTimescaleAlphaPermille", 25);
     CFG_U32(out->GameBubble.LongTimescaleMinSamples, "GameBubble", "LongTimescaleMinSamples", 24);
     CFG_U32(out->GameBubble.LongTimescaleMaxWeightPermille, "GameBubble", "LongTimescaleMaxWeightPermille", 250);
@@ -1881,7 +1898,7 @@ static BOOL npcfg_load_file(const char *path, WDNP_CONFIG *out)
     CFG_BOOL(out->GameBubble.EnableChangePointDetection, "GameBubble", "EnableChangePointDetection", 1);
     /* IN remains a boolean selector. OUT supports 0=legacy, 1=reset-based,
      * 2=reset-based learning with burst/change-point-only scheduling. */
-    CFG_BOOL(out->GameBubble.InboundUseResetBasedModelLogic, "GameBubble", "InboundUseResetBasedModelLogic", 0);
+    CFG_U32 (out->GameBubble.InboundUseResetBasedModelLogic, "GameBubble", "InboundUseResetBasedModelLogic", 0);
     CFG_U32 (out->GameBubble.OutboundUseResetBasedModelLogic, "GameBubble", "OutboundUseResetBasedModelLogic", 0);
     CFG_U32 (out->GameBubble.ChangePointMinConsecutiveSamples, "GameBubble", "ChangePointMinConsecutiveSamples", 3);
     CFG_U32 (out->GameBubble.ChangePointRelativeThresholdPermille, "GameBubble", "ChangePointRelativeThresholdPermille", 250);
@@ -2721,12 +2738,20 @@ BOOL WinDivertNpConfigValidate(WDNP_CONFIG *io)
     NPGB_CLAMP_DIR(io->GameBubble.OutboundIdleResetMs, 100, 120000, io->GameBubble.IdleResetMs);
     NPGB_CLAMP_DIR(io->GameBubble.InboundPreemptMissTimeoutUs, 100, 2000000, io->GameBubble.PreemptMissTimeoutUs);
     NPGB_CLAMP_DIR(io->GameBubble.OutboundPreemptMissTimeoutUs, 100, 2000000, io->GameBubble.PreemptMissTimeoutUs);
+    if (io->GameBubble.L3DeadlineSigmaKPermille > 1000u)
+        io->GameBubble.L3DeadlineSigmaKPermille = 1000u;
+    if (io->GameBubble.L3DeadlineCvReferencePermille < 1u)
+        io->GameBubble.L3DeadlineCvReferencePermille = 1u;
+    if (io->GameBubble.L3DeadlineCvReferencePermille > 1000u)
+        io->GameBubble.L3DeadlineCvReferencePermille = 1000u;
     NPGB_CLAMP_DIR(io->GameBubble.InboundBurstIntervalThresholdUs, 100, 200000, io->GameBubble.BurstIntervalThresholdUs);
     NPGB_CLAMP_DIR(io->GameBubble.OutboundBurstIntervalThresholdUs, 100, 200000, io->GameBubble.BurstIntervalThresholdUs);
     NPGB_CLAMP_DIR(io->GameBubble.InboundBurstMinConsecutiveIntervals, 1, 200, io->GameBubble.BurstMinConsecutiveIntervals);
     NPGB_CLAMP_DIR(io->GameBubble.OutboundBurstMinConsecutiveIntervals, 1, 200, io->GameBubble.BurstMinConsecutiveIntervals);
-    if (io->GameBubble.OutboundUseResetBasedModelLogic > 2u)
-        io->GameBubble.OutboundUseResetBasedModelLogic = 2u;
+    if (io->GameBubble.InboundUseResetBasedModelLogic > 3u)
+        io->GameBubble.InboundUseResetBasedModelLogic = 3u;
+    if (io->GameBubble.OutboundUseResetBasedModelLogic > 3u)
+        io->GameBubble.OutboundUseResetBasedModelLogic = 3u;
     NPGB_CLAMP_DIR(io->GameBubble.InboundMinConfidencePct, 0, 100, io->GameBubble.MinConfidencePct);
     NPGB_CLAMP_DIR(io->GameBubble.OutboundMinConfidencePct, 0, 100, io->GameBubble.MinConfidencePct);
     NPGB_CLAMP_DIR(io->GameBubble.InboundRttLeadScalePermille, 0, 2000, io->GameBubble.RttLeadScalePermille);
@@ -2810,11 +2835,13 @@ BOOL WinDivertNpConfigValidate(WDNP_CONFIG *io)
 BOOL WinDivertNpConfigLoad(WDNP_CONFIG *out, const char *path)
 {
     char full[MAX_PATH * 2];
+    char validation_error[512];
     BOOL ok;
 
     if (!out) return FALSE;
 
-    WinDivertNpConfigDefaults(out);
+    /* Never leave defaults behind when a supplied INI fails validation. */
+    memset(out, 0, sizeof(*out));
 
     if (path && path[0] != '\0') {
         npcfg_strcpy(full, sizeof(full), path);
@@ -2827,9 +2854,23 @@ BOOL WinDivertNpConfigLoad(WDNP_CONFIG *out, const char *path)
                     "%s\\PacketConfig\\np_config.ini", dir);
     }
 
+    if (!NpConfigValidateGameBubbleIni(full, validation_error,
+                                       sizeof(validation_error))) {
+        OutputDebugStringA("[NP CONFIG] ");
+        OutputDebugStringA(validation_error);
+        OutputDebugStringA("\n");
+        SetLastError(ERROR_INVALID_DATA);
+        return FALSE;
+    }
+
+    WinDivertNpConfigDefaults(out);
     ok = npcfg_load_file(full, out);
+    if (!ok) {
+        memset(out, 0, sizeof(*out));
+        return FALSE;
+    }
     WinDivertNpConfigValidate(out);
-    return ok;
+    return TRUE;
 }
 
 /* ============================================================ */

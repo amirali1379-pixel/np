@@ -3,6 +3,7 @@
 
 #include "windivert_np.h"
 #include "windivert_np_config.h"
+#include "../include/np/windivert_np_gamebubble_math.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -78,7 +79,7 @@ typedef struct {
     UINT8         TxChallengerModel, RxChallengerModel;
     UINT32        TxChallengerStreak, RxChallengerStreak;
     /* Per-flow TX/RX inter-arrival correlation model (RX predictor input). */
-    UINT64        TxLastIntervalUs, TxIntervalObservedAtUs;
+    UINT64        TxLastIntervalUs, RxLastIntervalUs, TxIntervalObservedAtUs;
     UINT32        LagPatternPairCount, LagPatternErrorSamples;
     double        LagPatternXMean, LagPatternYMean;
     double        LagPatternX2Mean, LagPatternY2Mean, LagPatternXYMean;
@@ -128,6 +129,80 @@ typedef struct {
     UINT32        TxPllSamples, RxPllSamples;
     UINT32        TxPllErrSamples, RxPllErrSamples;
 
+    /* Logic 3: bounded per-direction online expert learning state.
+     * Expert order: Holt, Fast, Long, PLL, AR2, L3 modular-cadence, incumbent ensemble. */
+    double        TxL3ForecastUs[7], RxL3ForecastUs[7];
+    double        TxL3ErrorEwmaUs[7], RxL3ErrorEwmaUs[7];
+    UINT32        TxL3ExpertSamples[7], RxL3ExpertSamples[7];
+    double        TxL3RegimeErrorEwmaUs[4][7], RxL3RegimeErrorEwmaUs[4][7];
+    UINT32        TxL3RegimeExpertSamples[4][7], RxL3RegimeExpertSamples[4][7];
+    double        TxL3QuantileOffsetUs, RxL3QuantileOffsetUs;
+    double        TxL3LastBaseForecastUs, RxL3LastBaseForecastUs;
+    /* Incumbent interval is retained separately for legacy confidence scoring. */
+    double        TxL3LastIncumbentForecastUs, RxL3LastIncumbentForecastUs;
+    double        TxL3LastFinalForecastUs, RxL3LastFinalForecastUs;
+    double        TxL3ShadowLossEwmaUs, RxL3ShadowLossEwmaUs;
+    double        TxL3IncumbentLossEwmaUs, RxL3IncumbentLossEwmaUs;
+    UINT32        TxL3ShadowLossSamples, RxL3ShadowLossSamples;
+    UINT32        TxL3IncumbentLossSamples, RxL3IncumbentLossSamples;
+    /* Per-regime paired losses keep the promotion gate in the same context as its safety counters. */
+    double        TxL3RegimeShadowLossEwmaUs[4], RxL3RegimeShadowLossEwmaUs[4];
+    double        TxL3RegimeIncumbentLossEwmaUs[4], RxL3RegimeIncumbentLossEwmaUs[4];
+    UINT32        TxL3RegimeShadowLossSamples[4], RxL3RegimeShadowLossSamples[4];
+    UINT32        TxL3RegimeIncumbentLossSamples[4], RxL3RegimeIncumbentLossSamples[4];
+    /* Per-regime paired d = |incumbent error| - |shadow error| moments. */
+    double        TxL3RegimePairedDiffMeanUs[4], RxL3RegimePairedDiffMeanUs[4];
+    double        TxL3RegimePairedDiffM2Us2[4], RxL3RegimePairedDiffM2Us2[4];
+    UINT32        TxL3RegimePairedDiffSamples[4], RxL3RegimePairedDiffSamples[4];
+    /* Promotion/fallback is isolated per regime; a win in one regime must
+     * never authorize publication in another regime. */
+    BOOL          TxL3RegimeUsingIncumbent[4], RxL3RegimeUsingIncumbent[4];
+    UINT32        TxL3RegimeBetterStreak[4], RxL3RegimeBetterStreak[4];
+    UINT32        TxL3RegimeWorseStreak[4], RxL3RegimeWorseStreak[4];
+    /* Current-regime mirrors retained for existing diagnostics/layout users. */
+    BOOL          TxL3UsingIncumbent, RxL3UsingIncumbent;
+    UINT32        TxL3BetterStreak, RxL3BetterStreak;
+    UINT32        TxL3WorseStreak, RxL3WorseStreak;
+    UINT64        TxL3ShadowBetterPackets, RxL3ShadowBetterPackets;
+    UINT64        TxL3ShadowWorsePackets, RxL3ShadowWorsePackets;
+    UINT64        TxL3RegimeShadowBetterPackets[4], RxL3RegimeShadowBetterPackets[4];
+    UINT64        TxL3RegimeShadowWorsePackets[4], RxL3RegimeShadowWorsePackets[4];
+    double        TxL3FinalEarlyMissRateEwma, RxL3FinalEarlyMissRateEwma;
+    double        TxL3FinalLateMissRateEwma, RxL3FinalLateMissRateEwma;
+    UINT32        TxL3FinalMissSamples, RxL3FinalMissSamples;
+    UINT32        TxL3QuantileSamples, RxL3QuantileSamples;
+    UINT8         TxL3Regime, RxL3Regime;
+    UINT8         TxL3PendingRegime, RxL3PendingRegime;
+    UINT32        TxL3RegimeStreak, RxL3RegimeStreak;
+    /* L3-only online residual AR(1) learner; isolated per direction. */
+    /* Residual autocorrelation is regime-local, matching the forecast loss
+     * and promotion evidence used to publish each regime's shadow. */
+    double        TxL3RegimeResidualPreviousUs[4], RxL3RegimeResidualPreviousUs[4];
+    double        TxL3RegimeResidualCovariance[4], RxL3RegimeResidualCovariance[4];
+    double        TxL3RegimeResidualVariance[4], RxL3RegimeResidualVariance[4];
+    UINT32        TxL3RegimeResidualSamples[4], RxL3RegimeResidualSamples[4];
+    /* Legacy aggregate mirrors; not used as predictor inputs. */
+    double        TxL3ResidualPreviousUs, RxL3ResidualPreviousUs;
+    double        TxL3ResidualCovariance, RxL3ResidualCovariance;
+    double        TxL3ResidualVariance, RxL3ResidualVariance;
+    UINT32        TxL3ResidualSamples, RxL3ResidualSamples;
+    WDNP_GB_L3_CYCLE_STATE TxL3Cycle[4], RxL3Cycle[4];
+    WDNP_GB_L3_CYCLE_STATE TxL3CycleGlobal, RxL3CycleGlobal;
+    double        TxL3RegimeMeanUs[4], RxL3RegimeMeanUs[4];
+    UINT32        TxL3RegimeMeanSamples[4], RxL3RegimeMeanSamples[4];
+    double        TxL3RegimeShadowEarly[4], RxL3RegimeShadowEarly[4];
+    double        TxL3RegimeShadowLate[4], RxL3RegimeShadowLate[4];
+    double        TxL3RegimeIncumbentEarly[4], RxL3RegimeIncumbentEarly[4];
+    double        TxL3RegimeIncumbentLate[4], RxL3RegimeIncumbentLate[4];
+    UINT32        TxL3RegimeSafetySamples[4], RxL3RegimeSafetySamples[4];
+    UINT32        TxL3RegimeTransitions[4][4], RxL3RegimeTransitions[4][4];
+    UINT32        TxL3RegimeTransitions2[4][4][4], RxL3RegimeTransitions2[4][4][4];
+    UINT32        TxL3DurationTransitions[4][5][4], RxL3DurationTransitions[4][5][4];
+    UINT32        TxL3RegimeAge, RxL3RegimeAge;
+    UINT8         TxL3HasRegimeSwitch, RxL3HasRegimeSwitch;
+    UINT8         TxL3WarmStartPending, RxL3WarmStartPending;
+    UINT8         TxL3PreviousRegime, RxL3PreviousRegime;
+
     /* Optional Bayesian hit/trial counters, isolated by model and direction. */
     UINT32        TxBayesHoltHits, TxBayesHoltTrials;
     UINT32        TxBayesFastHits, TxBayesFastTrials;
@@ -138,6 +213,15 @@ typedef struct {
     UINT32        RxBayesLongHits, RxBayesLongTrials;
     UINT32        RxBayesPllHits, RxBayesPllTrials;
 } WDNP_GB_FLOW;
+
+typedef struct _WDNP_GB_AB_COUNTERS {
+    volatile LONG64 PacketsSeen;
+    volatile LONG64 EligibleAtArrival;
+    volatile LONG64 InsideSpinWindow;
+    volatile LONG64 L3FallbackToIncumbent;
+    double FinalForecastMaeEwmaUs;
+    UINT64 FinalForecastMaeSamples;
+} WDNP_GB_AB_COUNTERS;
 
 typedef struct WDNP_GAMEBUBBLE {
     WDNP_CONFIG  *Cfg;
@@ -161,6 +245,8 @@ typedef struct WDNP_GAMEBUBBLE {
 
     volatile LONG64 TotalPktsTx;
     volatile LONG64 TotalPktsRx;
+    /* Read-only A/B telemetry indexed [selector 1, selector 3]. */
+    WDNP_GB_AB_COUNTERS TxAB[2], RxAB[2];
     volatile LONG64 TimerBoosts;
     volatile LONG64 TimerRestores;
 

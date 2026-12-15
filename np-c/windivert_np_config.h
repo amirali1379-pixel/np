@@ -935,8 +935,8 @@ typedef struct {
     UINT32 InboundChangePointSigmaMultiplierPermille;
     UINT32 InboundChangePointAbsoluteThresholdUs;
     /* Complete pre/post-64641ad behavior selector, independent per direction. */
-    BOOL   InboundUseResetBasedModelLogic;
-    UINT32 OutboundUseResetBasedModelLogic; /* 0=legacy, 1=reset-based, 2=burst/change-point only */
+    UINT32 InboundUseResetBasedModelLogic; /* 0=legacy, 1=reset-based, 2=reset-based alias, 3=hybrid */
+    UINT32 OutboundUseResetBasedModelLogic; /* 0=legacy, 1=reset-based, 2=burst/change-point only, 3=hybrid */
     BOOL   OutboundEnablePredictionCalibration;
     UINT32 OutboundPredictionAlphaPermille;
     UINT32 OutboundTrendBetaPermille;
@@ -1007,6 +1007,18 @@ typedef struct {
 
     /* Optional robust clipping of Holt/Fast interval-model inputs only. */
     BOOL   EnableRobustStatistics;
+    /* L3-only opt-in to reuse the existing MAD clipper without changing L0/L1/L2. */
+    BOOL   L3EnableRobustStatistics;
+    /* L3-only regime-3 winner selection when one trained expert clearly dominates. */
+    BOOL   L3EnableBestExpertOverride;
+    /* L3-only Cycle expert candidate gate; does not affect Logic 0/1/2. */
+    BOOL   L3EnableCycleExpert;
+    BOOL   InboundL3UseFastFirst8Fallback;
+    BOOL   OutboundL3UseFastFirst8Fallback;
+    /* L3-only earlier eligibility deadline: k/1000 of regime residual sigma; 0 disables. */
+    UINT32 L3DeadlineSigmaKPermille;
+    /* CV reference in permille; k scales linearly below this residual CV. */
+    UINT32 L3DeadlineCvReferencePermille;
     UINT32 RobustStatisticsWindowSamples;
     UINT32 RobustOutlierMadMultiplierPermille;
 
@@ -1016,6 +1028,8 @@ typedef struct {
 
     /* Optional bounded slow-timescale interval predictor. */
     BOOL   EnableLongTimescalePrediction;
+    /* L3-only opt-in: reuse the existing slow cadence expert without changing L0/L1/L2. */
+    BOOL   L3EnableLongTimescaleExpert;
     UINT32 LongTimescaleAlphaPermille;
     UINT32 LongTimescaleMinSamples;
     UINT32 LongTimescaleMaxWeightPermille;
