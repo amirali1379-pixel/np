@@ -9,6 +9,7 @@
 #include "windivert_np_rtt.h"
 
 BOOL WdnpGameBubbleTestLegacyShadowStep(const WDNP_CFG_GAME_BUBBLE *, const WDNP_FLOW_KEY *, UINT8, UINT64, WDNP_GB_L2_LEGACY_STATE *, double *);
+BOOL WdnpGameBubbleTestL2EffectiveConfig(const WDNP_CFG_GAME_BUBBLE *, WDNP_CFG_GAME_BUBBLE *);
 
 VOID WdnpZero(PVOID p, SIZE_T n) { memset(p, 0, n); }
 UINT64 WdnpNowMs(VOID) { return 1; }
@@ -395,8 +396,37 @@ static VOID set_l2_shared_toggles(WDNP_CFG_GAME_BUBBLE *g, BOOL enabled)
     g->InboundEnableChangePointDetection=enabled;
     g->OutboundEnableChangePointDetection=enabled;
     g->EnableWilsonConfidenceCalibration=enabled;
-    g->EnablePredictionErrorRecovery=enabled;
-    g->EnableStableTickFallback=enabled;
+    /* Recovery and stable-tick fallback are shared scheduling features,
+     * not L2 predictor toggles; keep them out of the force-enable check. */
+}
+
+static BOOL run_l2_shared_scheduling_toggle_preservation(void)
+{
+    WDNP_CFG_GAME_BUBBLE src, effective;
+    memset(&src, 0, sizeof(src));
+    src.L2TechniqueDisableMask = 0u;
+    src.EnableBayesianEnsemble = FALSE;
+    src.EnablePredictionErrorRecovery = FALSE;
+    src.EnableStableTickFallback = FALSE;
+    if (!WdnpGameBubbleTestL2EffectiveConfig(&src, &effective) ||
+        !effective.EnableBayesianEnsemble ||
+        effective.EnablePredictionErrorRecovery ||
+        effective.EnableStableTickFallback) {
+        printf("FAIL Logic2 effective config did not preserve OFF scheduling toggles\n");
+        return FALSE;
+    }
+
+    src.EnablePredictionErrorRecovery = TRUE;
+    src.EnableStableTickFallback = TRUE;
+    if (!WdnpGameBubbleTestL2EffectiveConfig(&src, &effective) ||
+        !effective.EnableBayesianEnsemble ||
+        !effective.EnablePredictionErrorRecovery ||
+        !effective.EnableStableTickFallback) {
+        printf("FAIL Logic2 effective config did not preserve ON scheduling toggles\n");
+        return FALSE;
+    }
+    puts("PASS Logic2 predictor force-enable is independent; recovery/stable-tick retain caller config");
+    return TRUE;
 }
 
 static BOOL run_l2_force_enable_check(const char *name,
@@ -1332,6 +1362,7 @@ int main(void)
         !run_l2_force_enable_check("stable-jitter",g_l2_stable,(UINT32)(sizeof(g_l2_stable)/sizeof(g_l2_stable[0]))) ||
         !run_l2_force_enable_check("random-jitter",g_l2_random,(UINT32)(sizeof(g_l2_random)/sizeof(g_l2_random[0]))))
         return 1;
+    if (!run_l2_shared_scheduling_toggle_preservation()) return 1;
     if (!run_l2_best_of_independence_check()) return 1;
     if (!run_l2_deadline_grace_idle_check()) return 1;
     if (!run_l2_voting_toggle_check("noisy",g_l2_noisy,(UINT32)(sizeof(g_l2_noisy)/sizeof(g_l2_noisy[0]))) ||
