@@ -444,13 +444,132 @@ These are baseline synthetic production-path measurements, not a claimed improve
 
 **STOP — Step 2/D2 is complete. Do not begin Step 3/D3 until the owner reviews and authorizes the next gate.**
 
-**Step 3 — Unrestricted mixture (D3, D4).**
-Implement the expanded expert set and the restriction removals. One change, then replay, paste, keep or revert once.
-Extend the replay harness with selector 2, using the same shared pure helpers in the math header.
+**Step 3 — Unrestricted mixture (D3, D4). [DONE — 2026-12-15]**
 
-**Step 4 — Ablation report.**
-Run the replay with each bit of `L2TechniqueDisableMask` (table in D7) set alone, and group the report as A = shared/current techniques, B = historical (section 2.3), C = new (D6). Report per-technique MAE / coverage /
-early / late deltas. Do not tune and do not remove techniques based on this: the report is for the owner.
+Implementation:
+- Added 14 Logic 2 candidates: raw Holt, raw Fast, Long, PLL, AR(2), Cycle, Bayesian, RX lag-pattern, independent Legacy Pre shadow, Post-path ensemble, Best-of, adaptive-selector output, MAD Holt, and MAD Fast.
+- Added independent global and four-regime prequential loss/sample state for every expert, with regime classification/hysteresis using the existing Logic 3 semantics. The 14-slot state is separate from Logic 3's seven-slot state.
+- Logic 2 calls the variable-count blend helper with `max_expert_share=1.0`; Logic 3 remains on its original seven-expert helpers and frozen replay checks.
+- Post-path ensemble is fallback-only: one trained independent expert is published alone; with no trained independent expert the Post forecast is used. The best-expert override uses the L3 pairwise separation margin without an incumbent or promotion gate.
+- Residual-autocorrelation correction is available in all four regimes and now honors disable-mask bit 14. Quantile offset remains after the final mixture; sigma shift remains deadline-only.
+- D4 config contract: the independent raw-config differential passes identical raw config to selector 0 and the shadow; the production Logic 2 wiring passes `npgb_l2_make_effective_config(...)`. Thus the in-mixture shadow is equivalent to selector 0 under all-techniques-on effective config, not under the user's raw INI toggles.
+- Added the two requested production-linked tests: shared-toggle invariance while the Legacy expert votes, and per-packet bitwise selector-0/effective-shadow equivalence. The original raw-config proof remains intact at 832 comparisons.
+- Added one-at-a-time ablation measurement for wired bits and a 14-expert cost measurement. No tuning or quality thresholds were added.
+
+Raw production replay output (Windows/MSVC CI run 49464707408; 7 scored intervals per direction; synthetic traces only):
+```text
+L2-PRODUCTION OUT noisy packets=7 MAE=4994.70 coverage=28.57% no_deadline=57.14% early=14.29% late=0.00% sigma_shifted=3
+L2-PRODUCTION IN noisy packets=7 MAE=5045.44 coverage=28.57% no_deadline=57.14% early=14.29% late=0.00% sigma_shifted=3
+L2-PRODUCTION OUT idle-to-burst packets=7 MAE=1350279.38 coverage=0.00% no_deadline=100.00% early=0.00% late=0.00% sigma_shifted=0
+L2-PRODUCTION IN idle-to-burst packets=7 MAE=1350279.38 coverage=0.00% no_deadline=100.00% early=0.00% late=0.00% sigma_shifted=0
+L2-PRODUCTION OUT burst-entry-exit packets=7 MAE=4165.66 coverage=0.00% no_deadline=85.71% early=0.00% late=14.29% sigma_shifted=0
+L2-PRODUCTION IN burst-entry-exit packets=7 MAE=4165.66 coverage=0.00% no_deadline=85.71% early=0.00% late=14.29% sigma_shifted=0
+L2-PRODUCTION OUT stable-jitter packets=7 MAE=140.85 coverage=42.86% no_deadline=57.14% early=0.00% late=0.00% sigma_shifted=3
+L2-PRODUCTION IN stable-jitter packets=7 MAE=142.38 coverage=42.86% no_deadline=57.14% early=0.00% late=0.00% sigma_shifted=3
+L2-PRODUCTION OUT random-jitter packets=7 MAE=6332.71 coverage=14.29% no_deadline=57.14% early=14.29% late=14.29% sigma_shifted=3
+L2-PRODUCTION IN random-jitter packets=7 MAE=6427.91 coverage=14.29% no_deadline=57.14% early=14.29% late=14.29% sigma_shifted=3
+```
+
+Raw D3/D4 proof and cost output:
+```text
+PASS Logic2 published output is Enable*-invariant with legacy expert voting scenario=noisy packets=16
+PASS Logic2 published output is Enable*-invariant with legacy expert voting scenario=stable-jitter packets=16
+PASS Logic2 wired legacy shadow equals selector 0 under all-techniques-on effective config scenario=idle-gaps packets=16
+PASS Logic2 wired legacy shadow equals selector 0 under all-techniques-on effective config scenario=timestamp-rollback packets=16
+PASS Logic2 wired legacy shadow equals selector 0 under all-techniques-on effective config scenario=bursts packets=16
+PASS Logic2 wired legacy shadow equals selector 0 under all-techniques-on effective config scenario=change-points packets=16
+L2-14-EXPERT-COST packets=40000 L1_ns_per_packet=1163.3 L2_ns_per_packet=3959.1 delta_ns=2795.8 overhead_pct=240.33
+PASS: raw-config Logic 0 vs independent legacy shadow; comparisons=832
+GameBubble config validation tests: PASS (46 tests)
+GameBubble Logic 3 online-expert tests: PASS
+```
+
+Measured 14-expert cost on this CI runner: L1 1163.3 ns/packet; L2 3959.1 ns/packet; +2795.8 ns/packet (+240.33%). This is a runner measurement, not a target-machine estimate.
+
+**Step 4 — Ablation report. [DONE — 2026-12-15]**
+
+- Measured each wired bit individually: 0–10, 14, and 15. Reports are deltas versus mask 0 for OUT and IN: MAE, coverage, early, and late.
+- Group A (shared/current): bits 0–10. Group B (historical): bit 14 wired and measured; bits 11–13 remain `NOT MEASURED`. Group C (new N1–N5): bits 16–20 remain `NOT MEASURED`.
+- Bit 14 is wired, but the bundled traces contain only seven scored intervals per direction; the residual-correlation helper's minimum evidence is not reached, so its zero delta on these short fixtures is not evidence of no real effect.
+- Bit 15 changes eligible-deadline coverage/early behavior only; it does not change MAE or the published forecast. No constants were tuned and no technique was removed based on this report.
+- The unmeasured bits remain in the validator/mask table pending owner decision; do not treat them as implemented techniques.
+
+Raw one-bit ablation output (Windows/MSVC CI run 49464707408):
+```text
+L2-ABLATION scenario=noisy bit=0 OUT dMAE=+96.42 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00 IN dMAE=+102.82 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00
+L2-ABLATION scenario=noisy bit=1 OUT dMAE=+169.65 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00 IN dMAE=+168.07 dCoverage=-14.29 dEarly=+14.29 dLate=+0.00
+L2-ABLATION scenario=noisy bit=2 OUT dMAE=+51.01 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00 IN dMAE=+56.31 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00
+L2-ABLATION scenario=noisy bit=3 OUT dMAE=+0.00 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00 IN dMAE=+0.00 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00
+L2-ABLATION scenario=noisy bit=4 OUT dMAE=+0.00 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00 IN dMAE=+0.00 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00
+L2-ABLATION scenario=noisy bit=5 OUT dMAE=+0.00 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00 IN dMAE=-50.74 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00
+L2-ABLATION scenario=noisy bit=6 OUT dMAE=+0.00 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00 IN dMAE=+0.00 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00
+L2-ABLATION scenario=noisy bit=7 OUT dMAE=-105.79 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00 IN dMAE=-91.14 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00
+L2-ABLATION scenario=noisy bit=8 OUT dMAE=-106.79 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00 IN dMAE=-96.75 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00
+L2-ABLATION scenario=noisy bit=9 OUT dMAE=-0.27 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00 IN dMAE=-0.27 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00
+L2-ABLATION scenario=noisy bit=10 OUT dMAE=-44.91 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00 IN dMAE=-35.48 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00
+L2-ABLATION scenario=noisy bit=14 OUT dMAE=+0.00 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00 IN dMAE=+0.00 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00
+L2-ABLATION scenario=noisy bit=15 OUT dMAE=+0.00 dCoverage=-14.29 dEarly=+14.29 dLate=+0.00 IN dMAE=+0.00 dCoverage=-14.29 dEarly=+14.29 dLate=+0.00
+L2-ABLATION scenario=idle-to-burst bit=0 OUT dMAE=-15774.18 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00 IN dMAE=-15774.18 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00
+L2-ABLATION scenario=idle-to-burst bit=1 OUT dMAE=-19009.56 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00 IN dMAE=-19009.56 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00
+L2-ABLATION scenario=idle-to-burst bit=2 OUT dMAE=-16068.28 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00 IN dMAE=-16068.28 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00
+L2-ABLATION scenario=idle-to-burst bit=3 OUT dMAE=+0.00 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00 IN dMAE=+0.00 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00
+L2-ABLATION scenario=idle-to-burst bit=4 OUT dMAE=+0.00 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00 IN dMAE=+0.00 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00
+L2-ABLATION scenario=idle-to-burst bit=5 OUT dMAE=+0.00 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00 IN dMAE=+0.00 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00
+L2-ABLATION scenario=idle-to-burst bit=6 OUT dMAE=+0.00 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00 IN dMAE=+0.00 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00
+L2-ABLATION scenario=idle-to-burst bit=7 OUT dMAE=+3939.53 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00 IN dMAE=+3939.53 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00
+L2-ABLATION scenario=idle-to-burst bit=8 OUT dMAE=-46.59 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00 IN dMAE=-46.59 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00
+L2-ABLATION scenario=idle-to-burst bit=9 OUT dMAE=+67.48 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00 IN dMAE=+67.48 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00
+L2-ABLATION scenario=idle-to-burst bit=10 OUT dMAE=-13738.81 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00 IN dMAE=-13738.81 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00
+L2-ABLATION scenario=idle-to-burst bit=14 OUT dMAE=+0.00 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00 IN dMAE=+0.00 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00
+L2-ABLATION scenario=idle-to-burst bit=15 OUT dMAE=+0.00 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00 IN dMAE=+0.00 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00
+L2-ABLATION scenario=burst-entry-exit bit=0 OUT dMAE=+1114.76 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00 IN dMAE=+1114.76 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00
+L2-ABLATION scenario=burst-entry-exit bit=1 OUT dMAE=-526.58 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00 IN dMAE=-526.58 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00
+L2-ABLATION scenario=burst-entry-exit bit=2 OUT dMAE=-123.41 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00 IN dMAE=-123.41 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00
+L2-ABLATION scenario=burst-entry-exit bit=3 OUT dMAE=+0.00 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00 IN dMAE=+0.00 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00
+L2-ABLATION scenario=burst-entry-exit bit=4 OUT dMAE=+0.00 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00 IN dMAE=+0.00 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00
+L2-ABLATION scenario=burst-entry-exit bit=5 OUT dMAE=+0.00 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00 IN dMAE=+0.00 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00
+L2-ABLATION scenario=burst-entry-exit bit=6 OUT dMAE=+0.00 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00 IN dMAE=+0.00 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00
+L2-ABLATION scenario=burst-entry-exit bit=7 OUT dMAE=+86.12 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00 IN dMAE=+86.12 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00
+L2-ABLATION scenario=burst-entry-exit bit=8 OUT dMAE=+342.28 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00 IN dMAE=+342.28 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00
+L2-ABLATION scenario=burst-entry-exit bit=9 OUT dMAE=+0.06 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00 IN dMAE=+0.06 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00
+L2-ABLATION scenario=burst-entry-exit bit=10 OUT dMAE=+126.70 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00 IN dMAE=+126.70 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00
+L2-ABLATION scenario=burst-entry-exit bit=14 OUT dMAE=+0.00 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00 IN dMAE=+0.00 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00
+L2-ABLATION scenario=burst-entry-exit bit=15 OUT dMAE=+0.00 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00 IN dMAE=+0.00 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00
+L2-ABLATION scenario=stable-jitter bit=0 OUT dMAE=+1.74 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00 IN dMAE=+1.84 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00
+L2-ABLATION scenario=stable-jitter bit=1 OUT dMAE=+4.68 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00 IN dMAE=+4.87 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00
+L2-ABLATION scenario=stable-jitter bit=2 OUT dMAE=-6.65 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00 IN dMAE=-6.50 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00
+L2-ABLATION scenario=stable-jitter bit=3 OUT dMAE=+0.00 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00 IN dMAE=+0.00 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00
+L2-ABLATION scenario=stable-jitter bit=4 OUT dMAE=+0.00 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00 IN dMAE=+0.00 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00
+L2-ABLATION scenario=stable-jitter bit=5 OUT dMAE=+0.00 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00 IN dMAE=-1.52 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00
+L2-ABLATION scenario=stable-jitter bit=6 OUT dMAE=+0.00 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00 IN dMAE=+0.00 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00
+L2-ABLATION scenario=stable-jitter bit=7 OUT dMAE=-2.93 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00 IN dMAE=-2.54 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00
+L2-ABLATION scenario=stable-jitter bit=8 OUT dMAE=-1.59 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00 IN dMAE=-1.08 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00
+L2-ABLATION scenario=stable-jitter bit=9 OUT dMAE=-0.23 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00 IN dMAE=-0.23 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00
+L2-ABLATION scenario=stable-jitter bit=10 OUT dMAE=-0.34 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00 IN dMAE=-0.05 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00
+L2-ABLATION scenario=stable-jitter bit=14 OUT dMAE=+0.00 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00 IN dMAE=+0.00 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00
+L2-ABLATION scenario=stable-jitter bit=15 OUT dMAE=+0.00 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00 IN dMAE=+0.00 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00
+L2-ABLATION scenario=random-jitter bit=0 OUT dMAE=+121.13 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00 IN dMAE=+125.88 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00
+L2-ABLATION scenario=random-jitter bit=1 OUT dMAE=+175.32 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00 IN dMAE=+184.45 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00
+L2-ABLATION scenario=random-jitter bit=2 OUT dMAE=+34.38 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00 IN dMAE=+46.29 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00
+L2-ABLATION scenario=random-jitter bit=3 OUT dMAE=+0.00 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00 IN dMAE=+0.00 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00
+L2-ABLATION scenario=random-jitter bit=4 OUT dMAE=+0.00 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00 IN dMAE=+0.00 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00
+L2-ABLATION scenario=random-jitter bit=5 OUT dMAE=+0.00 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00 IN dMAE=-95.20 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00
+L2-ABLATION scenario=random-jitter bit=6 OUT dMAE=+0.00 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00 IN dMAE=+0.00 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00
+L2-ABLATION scenario=random-jitter bit=7 OUT dMAE=-85.11 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00 IN dMAE=-160.22 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00
+L2-ABLATION scenario=random-jitter bit=8 OUT dMAE=-31.37 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00 IN dMAE=-44.53 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00
+L2-ABLATION scenario=random-jitter bit=9 OUT dMAE=-0.17 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00 IN dMAE=-0.17 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00
+L2-ABLATION scenario=random-jitter bit=10 OUT dMAE=+55.22 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00 IN dMAE=+73.62 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00
+L2-ABLATION scenario=random-jitter bit=14 OUT dMAE=+0.00 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00 IN dMAE=+0.00 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00
+L2-ABLATION scenario=random-jitter bit=15 OUT dMAE=+0.00 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00 IN dMAE=+0.00 dCoverage=-14.29 dEarly=+14.29 dLate=+0.00
+L2-ABLATION bit=11 signed-forecast-bias NOT MEASURED (unwired)
+L2-ABLATION bit=12 idle-warm-start-fast-adapt NOT MEASURED (unwired)
+L2-ABLATION bit=13 post-gap-holt-warm-candidate NOT MEASURED (unwired)
+L2-ABLATION bit=16 N1-absolute-arrival-grid NOT MEASURED (unwired)
+L2-ABLATION bit=17 N2-packet-length-cadence NOT MEASURED (unwired)
+L2-ABLATION bit=18 N3-multi-mode-interval NOT MEASURED (unwired)
+L2-ABLATION bit=19 N4-reverse-lag NOT MEASURED (unwired)
+L2-ABLATION bit=20 N5-empirical-quantile-deadline NOT MEASURED (unwired)
+```
 
 **Step 5 — Tests and docs.**
 Unit tests: selector 2 accepted for both directions; mask validation; no NaN/Inf and all forecasts inside
