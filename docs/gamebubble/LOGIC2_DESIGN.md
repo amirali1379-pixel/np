@@ -119,3 +119,10 @@ Latest CI run 49472001218 passed:
 - The five short production scenarios still have seven scored intervals per direction; longer dedicated fixtures were added for N1–N5 and the historical idle/post-gap techniques.
 - The 19-expert path has materially higher per-packet CPU cost than L1; the measured CI cost should be evaluated on the target machine.
 - Logic 0/1/3 code paths and existing test thresholds remain unchanged.
+
+
+## Follow-up capability independence — Best-of
+
+The Logic 2 Best-of candidate is not conditional on Long and PLL both being enabled. Its L2-only selector accepts any trained, valid member of Holt/Fast/Long/PLL, so disabling either or both component experts does not silence Best-of while its own D7 bit 3 remains enabled. A single available member remains eligible; multiple available members retain the 70/30 best-versus-other-candidates combination. The original four-member helper and guards remain unchanged for selectors 0, 1, and 3.
+
+Production-linked MSVC checks passed for Long-off, PLL-off, Long+PLL-off (Best-of remains active in TX and RX), and Best-of-off (candidate inactive in TX and RX). CI run: 49476549751. GCC workflow also passed.

@@ -646,6 +646,6 @@ Capability-union audit found that the Post-path Best-of candidate in selector 2 
 - Selector 2 now invokes this helper regardless of Long/PLL mask state, while selectors 0/1/3 retain the original four-member helper and its original guard.
 - Added a production-linked TX/RX regression for Long-off, PLL-off, both-off, and Best-of-off. The first three must keep the Best-of candidate active; bit 3 must still disable it.
 - No shared helper, selector behavior, mask bit, config key, or test threshold is removed or weakened.
-- CI validation is pending on the follow-up commit; do not treat this entry as passed until the MSVC production-linked runner and GCC workflow complete.
+- Follow-up CI run 49476549751: GCC PASS; MSVC production-linked regression PASS. Raw output: `PASS Logic2 Best-of independent case=long-off TX=active RX=active`, `... pll-off ...`, `... long-and-pll-off ...`, `... best-of-off TX=off RX=off`; Legacy-shadow proof remained `comparisons=832`. The new Best-of independence regression passed for both directions.
 
 - First follow-up CI run 49476370088: GCC passed; MSVC caught a test-only reference to the production file's private `npgb_double_valid` helper. Replaced that reference with explicit positive/configured-range checks in the test. The production fix itself compiled in that job; rerun required for final validation.
