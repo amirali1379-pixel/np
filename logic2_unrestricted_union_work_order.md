@@ -232,12 +232,93 @@ Bits above 20 are rejected by the fail-closed validator.
 - No scenario-generator constants in production code (15625, 128, 500001, 37, 7919, 301, 5001, ...).
 - No edits that loosen any existing test or assertion.
 
-## 5. Kept guards (these are correctness, not "noise restrictions")
+## 5. Kept guards and Logic-2-only deadline policy (owner decision, 2026-12-15)
 
-NaN/Inf rejection (`npgb_double_valid`), overflow-safe arithmetic, the configured
+The following correctness constraints remain mandatory for every selector: NaN/Inf rejection
+(`npgb_double_valid`), overflow-safe arithmetic, configured
 `PredictionMinIntervalUs` / `PredictionMaxIntervalUs` bounds, per-flow/direction state isolation,
-bounded per-packet cost (fixed-size arrays, no allocation), `EnableInbound`/`EnableOutbound` gating,
-the shared confidence/min-confidence gate and the config-governed disagreement guard (unchanged for all selectors).
+bounded per-packet cost (fixed-size arrays, no allocation), and direction enablement
+(`EnableInbound` / `EnableOutbound`).
+
+**Selector 2 deadline publication is different by owner decision:** unless mask bit 21
+(`WDNP_GB_L2_DISABLE_GATE_BYPASS`) is set, Logic 2 publishes its eligible deadline whenever
+its forecast is valid, inside the configured min/max bounds, and that direction is enabled.
+The shared confidence min-samples, calibration confidence cap, ensemble disagreement guard,
+recovery confidence cap, and minimum-confidence threshold must not suppress selector 2.
+
+Do not add selector-2 branches to shared scheduler/helper functions. Implement the bypass in
+Logic 2's dedicated scheduler path. When bit 21 is set, that dedicated path restores the shared
+deadline gates for controlled A/B comparison. Spin lead, windows, and timers remain shared.
+Selectors 0, 1, and 3 must retain their original implementation and behavior byte-for-byte.
+
+## Step I — absolute production-path isolation (MUST precede deadline-gate bypass)
+
+This is the new first implementation step. The owner supplied the following review evidence:
+`git diff e8350bb HEAD -- np-c/windivert_np_gamebubble.c` reportedly contains 77 modified or
+deleted lines in shared production code, including `Post64641ad`, the shared
+`npgb_update_flow_schedule_locked` signature, the `Pre64641ad` call line, AB indexing, and
+stats JSON format strings. The current replay mirror does not call `OnPacket`; selector 0-only
+production differential is insufficient to establish selector 1/3 equivalence. Treat this as
+an acceptance blocker until the production-path golden tests below pass.
+
+### I.1 Dedicated Logic 2 production entry and scheduler
+- Add `WdnpGameBubbleOnPacketLogic2`, a selector-2-only entry point containing its own copy
+  of the required Post-path behavior. It may call shared pure/math primitives only where their
+  semantics and state are unchanged; it must not require modifying existing shared entry points.
+- Add `npgb_update_flow_schedule_l2_locked`, a Logic-2-only scheduler. Put the deadline-gate
+  bypass here, not in `npgb_update_flow_schedule_locked` or any other shared scheduler.
+- Add dispatch as a pure addition before the existing dispatch:
+  `if (model_logic == 2u) { WdnpGameBubbleOnPacketLogic2(...); return; }`
+  Preserve the old dispatch statements and call sites exactly.
+- Give Logic 2 separate TX/RX AB counters and a separate Logic-2 stats JSON format string.
+  Do not alter existing AB counter indexing or existing stats JSON strings/format.
+- The L2 scheduler must preserve shared spin lead, windows, timers, min/max bounds, direction
+  enablement, and packet semantics. The gate bypass itself is completed in Step III below;
+  Step I creates the isolated scheduler boundary without changing shared scheduler behavior.
+
+### I.2 Restore pre-existing shared code
+Restore `Post64641ad`, `Pre64641ad`, `npgb_update_flow_schedule_locked`, all pre-existing
+L3 math helpers, existing config lines, and existing stats format strings to byte-identical
+content from `e8350bb`. The only permitted exception is explicitly documented additive
+selector-2 comment text in `windivert_np_config.h`. Do not change shared signatures,
+conditions, call lines, indices, formats, or behavior to accommodate selector 2.
+
+### I.3 Additive-only diff acceptance
+Run and paste raw output for:
+`git diff --stat e8350bb HEAD` and `git diff --numstat e8350bb HEAD`, plus a path-scoped
+diff review. Across all pre-existing files, the diff must contain additions only: no removed
+or modified pre-existing lines. The only allowed exception is the selector-2 comment-only
+addition in `windivert_np_config.h`, explicitly identified in the report. Any deletion or
+replacement is a STOP/blocker; do not proceed to the gate bypass.
+
+### I.4 CI shared-function byte-identity guard
+Add a CI guard script that extracts each protected shared function from `e8350bb` and HEAD
+and fails on any byte difference. At minimum protect:
+- `WdnpGameBubbleOnPacketPost64641ad`
+- `WdnpGameBubbleOnPacketPre64641ad`
+- `npgb_update_flow_schedule_locked`
+- all pre-existing L3 math helpers
+- existing stats JSON format strings and existing AB counter/indexing code.
+The script must use the pinned base commit `e8350bb`, report each protected symbol and PASS/FAIL,
+and run in CI. Do not compare only the replay mirror.
+
+### I.5 Golden production-path differential tests
+Build the actual production translation unit at `e8350bb` and at the isolated HEAD using the
+same link harness and equivalent compiler/build settings. Feed identical timestamp traces for
+selectors 0, 1, and 3, both TX and RX, including idle gaps, timestamp rollback, bursts, and
+change points. After every packet compare bit-for-bit:
+- forecast;
+- `TxEligibleDeadlineUs` / `RxEligibleDeadlineUs`;
+- confidence;
+- existing AB counters.
+On any mismatch, stop and report the first selector, direction, trace, packet index, field,
+baseline bits/value, and HEAD bits/value. A passing replay-mirror comparison is not a substitute.
+The test must also demonstrate that selector 2 reaches only its dedicated entry/scheduler path.
+
+### I.6 Commit and STOP
+One commit for Step I only. Paste raw command output, including diff statistics, CI guard output,
+and golden-test output. STOP after the commit and report. Do not begin Step II or later work
+until this acceptance report is available.
 
 ## 6. Steps (stop at every STOP and report; do not continue without the owner's review)
 
@@ -606,8 +687,21 @@ L2-ABLATION bit=20 N5-empirical-quantile-deadline WIRED; deadline-only residual 
    Report its synthetic replay effect separately in Step 4; synthetic gains are not real-traffic evidence.
 2. **Residual-sigma deadline shift ON** in Logic 2 (disable-mask bit 15), using existing
    `L3DeadlineSigmaKPermille` / `L3DeadlineCvReferencePermille` keys.
-3. **Shared min-confidence gate KEPT** for Logic 2. It remains the existing config-governed,
-   per-direction gate; the owner may lower each direction's INI value. Logic 2 adds no extra gate.
+3. **SUPERSEDED: shared min-confidence gate for Logic 2.** The later owner decision in
+   this work order requires selector 2 to bypass all shared deadline confidence gates by default.
+   The original gates remain intact for selectors 0, 1, and 3 and are available to Logic 2 only
+   through its dedicated A/B override mask bit 21.
+4. **Absolute selector isolation.** Logic 0, 1, and 3 must not be affected by Logic 2 in any way.
+   If a Logic-2 freedom requires changing shared code, do not add selector-2 conditions to shared
+   functions; give Logic 2 a dedicated implementation. The Logic-2 dispatcher addition must be
+   a pure early branch before the pre-existing dispatch.
+5. **Logic 2 deadline gate bypass.** Add
+   `WDNP_GB_L2_DISABLE_GATE_BYPASS` at mask bit 21. Default mask value 0 means bypass is active;
+   setting bit 21 restores the shared deadline gates for A/B. Validator maximum mask is
+   `0x003FFFFF`. Do not delete or repurpose bits 0–20.
+6. **No deadline-gate parameter tuning.** Keep spin lead, windows, timers, configured min/max
+   bounds, and all unrelated configuration unchanged. Do not tune parameters to improve replay
+   results.
 
 ## 10. Additional owner clarification — complete capability union
 
@@ -722,3 +816,35 @@ Re-traced the actual dispatcher and the complete Post64641ad execution path for 
 - Shared recovery and stable-tick fallback remain governed by the caller's config; they were not force-enabled as predictor experts. No changes were made to Logic 0, 1, or 3 packet-prediction paths in this audit.
 
 This pass found no additional missing Union call site or D7 expert path. The direction-reset correction is validated by MSVC and GCC CI run 49487006914. Synthetic replay evidence remains distinct from real-game A/B validation.
+
+
+## New owner decision — absolute Logic 0/1/3 isolation and staged continuation (2026-12-15)
+
+This decision supersedes any conflicting earlier instruction in this file, including the
+previous statement that Logic 2 retains the shared min-confidence/deadline gates.
+
+- **Absolute isolation:** Logic 0, 1, and 3 must remain unaffected by Logic 2 in any way.
+  Shared functions are not to receive selector-2 conditionals. Any required Logic-2 behavior
+  must live in dedicated Logic-2 entry points/helpers/scheduler and dedicated telemetry.
+- **Mandatory order:** Step I isolation first; only after its acceptance and STOP report may
+  implementation continue to the wiring audit, dedicated-scheduler gate bypass, replay reason
+  breakdown, and evidence-minimum ablation.
+- **Next steps after Step I:** (II) complete wiring audit table for bits 11–13 and N1–N5,
+  verify each independent mask/test and publish measured ablation values; (III) implement the
+  bit-21 gate bypass only in `npgb_update_flow_schedule_l2_locked`, update the validator to
+  `0x003FFFFF`, and test default bypass-on plus bit-21 bypass-off; (IV) run production-linked
+  Logic-2 replay with bypass before/after and report per-scenario no-deadline-reason breakdown,
+  separating confidence-gate suppression from genuine invalid/warm-up/bounds/direction causes;
+  (V) compare `WdnpGameBubbleL3BlendWithCapN` evidence minimum 3 versus 1 as an ablation only.
+  Do not change the production threshold from 3 without a separate explicit owner approval.
+- **N5 versus sigma:** explicitly trace both transforms from their source values through the
+  dedicated L2 scheduler and determine whether they modify the same deadline serially, in what
+  order, and whether both shifts accumulate (double-shift). Add a production-linked test that
+  isolates N5 with sigma disabled, sigma with N5 disabled, and both enabled. Report exact
+  forecast/deadline values and shift deltas; do not infer from comments alone.
+- **Evidence/reporting:** each newly wired or verified technique must have its own unit test
+  and appear in the ablation report with measured numeric results. No `NOT MEASURED` entries
+  may remain in the final report. No parameter tuning is allowed to improve results.
+- **Commit discipline:** one commit per step, raw pasted output, and STOP after every step.
+  Never proceed to the next step in the same execution cycle without presenting the prior
+  step's commit, tests, and evidence.
