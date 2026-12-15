@@ -10,6 +10,7 @@
 
 BOOL WdnpGameBubbleTestLegacyShadowStep(const WDNP_CFG_GAME_BUBBLE *, const WDNP_FLOW_KEY *, UINT8, UINT64, WDNP_GB_L2_LEGACY_STATE *, double *);
 BOOL WdnpGameBubbleTestL2EffectiveConfig(const WDNP_CFG_GAME_BUBBLE *, WDNP_CFG_GAME_BUBBLE *);
+BOOL WdnpGameBubbleTestL2UnionResetDirection(BOOL outbound);
 
 VOID WdnpZero(PVOID p, SIZE_T n) { memset(p, 0, n); }
 UINT64 WdnpNowMs(VOID) { return 1; }
@@ -1334,6 +1335,20 @@ static BOOL run_l2_deadline_grace_idle_check(void)
     return TRUE;
 }
 
+static BOOL run_l2_direction_reset_isolation(void)
+{
+    if (!WdnpGameBubbleTestL2UnionResetDirection(TRUE)) {
+        puts("FAIL Logic2 OUT reset did not clear only OUT union state");
+        return FALSE;
+    }
+    if (!WdnpGameBubbleTestL2UnionResetDirection(FALSE)) {
+        puts("FAIL Logic2 IN reset did not clear only IN union state");
+        return FALSE;
+    }
+    puts("PASS Logic2 direction reset clears its Legacy shadow and all L2 experts without cross-direction state loss");
+    return TRUE;
+}
+
 int main(void)
 {
     UINT64 comparisons = 0;
@@ -1363,6 +1378,7 @@ int main(void)
         !run_l2_force_enable_check("random-jitter",g_l2_random,(UINT32)(sizeof(g_l2_random)/sizeof(g_l2_random[0]))))
         return 1;
     if (!run_l2_shared_scheduling_toggle_preservation()) return 1;
+    if (!run_l2_direction_reset_isolation()) return 1;
     if (!run_l2_best_of_independence_check()) return 1;
     if (!run_l2_deadline_grace_idle_check()) return 1;
     if (!run_l2_voting_toggle_check("noisy",g_l2_noisy,(UINT32)(sizeof(g_l2_noisy)/sizeof(g_l2_noisy[0]))) ||
