@@ -478,23 +478,23 @@ PASS Logic2 wired legacy shadow equals selector 0 under all-techniques-on effect
 PASS Logic2 wired legacy shadow equals selector 0 under all-techniques-on effective config scenario=timestamp-rollback packets=16
 PASS Logic2 wired legacy shadow equals selector 0 under all-techniques-on effective config scenario=bursts packets=16
 PASS Logic2 wired legacy shadow equals selector 0 under all-techniques-on effective config scenario=change-points packets=16
-L2-19-EXPERT-COST packets=40000 L1_ns_per_packet=1163.3 L2_ns_per_packet=3959.1 delta_ns=2795.8 overhead_pct=240.33
+L2-19-EXPERT-COST packets=40000 L1_ns_per_packet=825.1 L2_ns_per_packet=3692.3 delta_ns=2867.2 overhead_pct=347.52
 PASS: raw-config Logic 0 vs independent legacy shadow; comparisons=832
 GameBubble config validation tests: PASS (46 tests)
 GameBubble Logic 3 online-expert tests: PASS
 ```
 
-Measured 14-expert cost on this CI runner: L1 1163.3 ns/packet; L2 3959.1 ns/packet; +2795.8 ns/packet (+240.33%). This is a runner measurement, not a target-machine estimate.
+Latest 19-expert cost on this CI runner (run 49472001218): L1 825.1 ns/packet; L2 3692.3 ns/packet; +2867.2 ns/packet (+347.52%). This is a runner measurement, not a target-machine estimate.
 
 **Step 4 — Ablation report. [DONE — 2026-12-15]**
 
 - Measured each wired bit individually: 0–20. N5 is deadline-only, so its ablation is reported through deadline/coverage metrics rather than forecast MAE. Reports are deltas versus mask 0 for OUT and IN: MAE, coverage, early, and late.
 - All D7 bits 0–20 are wired and independently gated. Bits 0–10 retain their existing techniques; 11–14 are historical corrections/experts; 15 is residual-sigma deadline shift; 16–19 are the four additional experts; 20 is the empirical-quantile deadline adjustment.
-- Bit 11 is wired and learns six signed residual samples per direction on the short fixtures, below its eight-sample activation floor; therefore its zero forecast delta is not evidence of no real effect. Bits 12 and 13 are wired and verified on a dedicated long-gap trace with sufficient stable cadence history. Bit 14 is wired, but the bundled traces contain only seven scored intervals per direction; the residual-correlation helper's minimum evidence is not reached, so its zero delta on these short fixtures is not evidence of no real effect.
+- Bit 11 is wired and learns six signed residual samples per direction on the short fixtures, below its eight-sample activation floor. The dedicated long-gap trace activates it; disabling it improves that synthetic MAE, so the technique is retained but its usefulness is not established. Bits 12 and 13 are wired and verified on a dedicated long-gap trace with sufficient stable cadence history. Bit 14 is wired, but the bundled traces contain only seven scored intervals per direction; the residual-correlation helper's minimum evidence is not reached, so its zero delta on these short fixtures is not evidence of no real effect.
 - Bit 15 changes eligible-deadline coverage/early behavior only; it does not change MAE or the published forecast. No constants were tuned and no technique was removed based on this report.
 - Bits 0–20 remain valid in the validator/mask table and are all implemented behind their own bits. No bit or feature was removed or repurposed.
 
-Raw one-bit ablation output (Windows/MSVC CI run 49464707408):
+Historical one-bit ablation output for original bits 0–10 (Windows/MSVC CI run 49464707408; the latest run also revalidated them):
 ```text
 L2-ABLATION scenario=noisy bit=0 OUT dMAE=+96.42 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00 IN dMAE=+102.82 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00
 L2-ABLATION scenario=noisy bit=1 OUT dMAE=+169.65 dCoverage=+0.00 dEarly=+0.00 dLate=+0.00 IN dMAE=+168.07 dCoverage=-14.29 dEarly=+14.29 dLate=+0.00
