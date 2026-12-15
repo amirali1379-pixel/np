@@ -2622,7 +2622,6 @@ static UINT64 npgb_l3_shift_deadline_by_residual_sigma(
 static VOID npgb_update_flow_schedule_locked(WDNP_GAMEBUBBLE *gb,
                                                WDNP_GB_FLOW *f,
                                                BOOL outbound,
-                                               BOOL prediction_allowed,
                                                UINT32 model_logic)
 {
     const WDNP_CFG_GAME_BUBBLE *gc;
@@ -2669,7 +2668,7 @@ static VOID npgb_update_flow_schedule_locked(WDNP_GAMEBUBBLE *gb,
 
         f->TxConfidencePct = confidence;
         f->TxEligibleDeadlineUs =
-            (gc->EnableOutbound && prediction_allowed && confidence != 0 &&
+            (gc->EnableOutbound && confidence != 0 &&
              confidence >= min_confidence) ? f->TxNextArrivalUs : 0;
         if (model_logic == 3u && f->TxEligibleDeadlineUs != 0u &&
             f->TxL3Regime < 4u && gc->L3DeadlineSigmaKPermille != 0u) {
@@ -2846,7 +2845,6 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
     double measured_rtt_us = 0.0;
     UINT64 idle_limit_us, prev, delta, model_delta, miss_limit_us;
     BOOL idle_gap;
-    BOOL tx_prediction_event = FALSE;
     UINT32 model_logic;
     double alpha, beta;
     UINT32 iv_pm, jit_pm;
@@ -2946,8 +2944,8 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
         prev = f->TxLastArrivalUs;
         InterlockedIncrement64(&gb->TotalPktsTx);
         if (key->Protocol == WDNP_IPPROTO_UDP &&
-            (model_logic == 1u || model_logic == 3u)) {
-            ab_slot = model_logic == 3u ? 1u : 0u;
+            (model_logic == 1u || model_logic == 2u || model_logic == 3u)) {
+            ab_slot = model_logic == 3u ? 1u : (model_logic == 2u ? 2u : 0u);
             ab = &gb->TxAB[ab_slot];
             ab_deadline = f->TxEligibleDeadlineUs;
             if (ab_deadline != 0u) {
@@ -3067,20 +3065,6 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
                 dc->PredictionMaxIntervalUs >= dc->PredictionMinIntervalUs)
                 model_delta = WdnpGameBubbleBoundIdleReseedInterval(
                     delta, dc->PredictionMinIntervalUs, dc->PredictionMaxIntervalUs);
-        }
-
-        /* Mode 2 observes every TX interval, but only grants a scheduling
-         * deadline to a qualified burst or a sustained change-point event.
-         * Isolated jitter/outliers do not qualify as irregular traffic. */
-        if (gc->OutboundUseResetBasedModelLogic == 2u) {
-            if (f->TxBurstCount >= dc->BurstMinConsecutiveIntervals) {
-                f->TxShiftUpCount = f->TxShiftDownCount = 0;
-                tx_prediction_event = TRUE;
-            } else {
-                tx_prediction_event = npgb_change_point((double)delta,
-                    f->TxLevelUs, f->TxVarUs,
-                    &f->TxShiftUpCount, &f->TxShiftDownCount, dc);
-            }
         }
 
         /* Prediction error + exactly-once armed hit/miss accounting. */
@@ -3476,8 +3460,8 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
         /* ─── S2C (RX) ─── */
         prev = f->RxLastArrivalUs;
         InterlockedIncrement64(&gb->TotalPktsRx);
-        if (model_logic == 1u || model_logic == 3u) {
-            ab_slot = model_logic == 3u ? 1u : 0u;
+        if (model_logic == 1u || model_logic == 2u || model_logic == 3u) {
+            ab_slot = model_logic == 3u ? 1u : (model_logic == 2u ? 2u : 0u);
             ab = &gb->RxAB[ab_slot];
             ab_deadline = f->RxEligibleDeadlineUs;
             if (ab_deadline != 0u) {
@@ -4010,9 +3994,7 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
     }
 
     /* Cache the current direction's scheduling decision and publish its deadline. */
-    npgb_update_flow_schedule_locked(gb, f, dir == 0,
-        (dir != 0 || gc->OutboundUseResetBasedModelLogic != 2u ||
-         tx_prediction_event), model_logic);
+    npgb_update_flow_schedule_locked(gb, f, dir == 0, model_logic);
     npgb_update_error_contribution_locked(gb, f, dir == 0);
     npgb_update_compensation_from_cached_errors_locked(gb, f->LastSeenMs);
 
@@ -4971,7 +4953,7 @@ static VOID WdnpGameBubbleOnPacketPre64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *cor
     }
 
     /* Cache the current direction's scheduling decision and publish its deadline. */
-    npgb_update_flow_schedule_locked(gb, f, dir == 0, TRUE, 0u);
+    npgb_update_flow_schedule_locked(gb, f, dir == 0, 0u);
     npgb_update_error_contribution_locked(gb, f, dir == 0);
     npgb_update_compensation_from_cached_errors_locked(gb, f->LastSeenMs);
 
@@ -5001,11 +4983,13 @@ VOID WdnpGameBubbleOnPacket(WDNP_GAMEBUBBLE *gb, WDNP_CORE *core,
         gc->InboundUseResetBasedModelLogic;
     use_post_64641ad = (model_logic != 0u);
     if (key && key->Protocol == WDNP_IPPROTO_UDP &&
-        (model_logic == 1u || model_logic == 3u) &&
+        (model_logic == 1u || model_logic == 2u || model_logic == 3u) &&
         ((dir == 0 && gc->EnableOutbound) || (dir != 0 && gc->EnableInbound))) {
+        UINT32 ab_slot = model_logic == 3u ? 1u :
+                         (model_logic == 2u ? 2u : 0u);
         WDNP_GB_AB_COUNTERS *ab = dir == 0 ?
-            &gb->TxAB[model_logic == 3u ? 1 : 0] :
-            &gb->RxAB[model_logic == 3u ? 1 : 0];
+            &gb->TxAB[ab_slot] :
+            &gb->RxAB[ab_slot];
         InterlockedIncrement64(&ab->PacketsSeen);
     }
 #ifdef WDNP_GB_TRACE_ARRIVALS
@@ -5731,9 +5715,11 @@ char *WdnpGameBubbleStatsJson(WDNP_GAMEBUBBLE *gb)
         "\"ensemble_hit_rate_pct\":%.1f,\"ensemble_samples\":%llu}},"
         "\"ab_counters\":{"
         "\"tx\":{\"selector1\":{\"packets_seen\":%lld,\"eligible_at_arrival\":%lld,\"inside_spin_window\":%lld,\"final_forecast_mae_ewma_us\":%.1f,\"l3_fallback_to_incumbent\":%lld},"
-        "\"selector3\":{\"packets_seen\":%lld,\"eligible_at_arrival\":%lld,\"inside_spin_window\":%lld,\"final_forecast_mae_ewma_us\":%.1f,\"l3_fallback_to_incumbent\":%lld}},"
+        "\"selector3\":{\"packets_seen\":%lld,\"eligible_at_arrival\":%lld,\"inside_spin_window\":%lld,\"final_forecast_mae_ewma_us\":%.1f,\"l3_fallback_to_incumbent\":%lld},"
+        "\"selector2\":{\"packets_seen\":%lld,\"eligible_at_arrival\":%lld,\"inside_spin_window\":%lld,\"final_forecast_mae_ewma_us\":%.1f,\"l3_fallback_to_incumbent\":%lld}},"
         "\"rx\":{\"selector1\":{\"packets_seen\":%lld,\"eligible_at_arrival\":%lld,\"inside_spin_window\":%lld,\"final_forecast_mae_ewma_us\":%.1f,\"l3_fallback_to_incumbent\":%lld},"
-        "\"selector3\":{\"packets_seen\":%lld,\"eligible_at_arrival\":%lld,\"inside_spin_window\":%lld,\"final_forecast_mae_ewma_us\":%.1f,\"l3_fallback_to_incumbent\":%lld}}}"
+        "\"selector3\":{\"packets_seen\":%lld,\"eligible_at_arrival\":%lld,\"inside_spin_window\":%lld,\"final_forecast_mae_ewma_us\":%.1f,\"l3_fallback_to_incumbent\":%lld},"
+        "\"selector2\":{\"packets_seen\":%lld,\"eligible_at_arrival\":%lld,\"inside_spin_window\":%lld,\"final_forecast_mae_ewma_us\":%.1f,\"l3_fallback_to_incumbent\":%lld}}}"
         "}",
         gb->Cfg->GameBubble.Enabled ? "true" : "false",
         (unsigned)gb->CurrentTimerPeriod,
@@ -5883,6 +5869,11 @@ char *WdnpGameBubbleStatsJson(WDNP_GAMEBUBBLE *gb)
         (long long)InterlockedCompareExchange64(&gb->TxAB[1].InsideSpinWindow,0,0),
         gb->TxAB[1].FinalForecastMaeEwmaUs,
         (long long)InterlockedCompareExchange64(&gb->TxAB[1].L3FallbackToIncumbent,0,0),
+        (long long)InterlockedCompareExchange64(&gb->TxAB[2].PacketsSeen,0,0),
+        (long long)InterlockedCompareExchange64(&gb->TxAB[2].EligibleAtArrival,0,0),
+        (long long)InterlockedCompareExchange64(&gb->TxAB[2].InsideSpinWindow,0,0),
+        gb->TxAB[2].FinalForecastMaeEwmaUs,
+        (long long)InterlockedCompareExchange64(&gb->TxAB[2].L3FallbackToIncumbent,0,0),
         (long long)InterlockedCompareExchange64(&gb->RxAB[0].PacketsSeen,0,0),
         (long long)InterlockedCompareExchange64(&gb->RxAB[0].EligibleAtArrival,0,0),
         (long long)InterlockedCompareExchange64(&gb->RxAB[0].InsideSpinWindow,0,0),
@@ -5892,7 +5883,12 @@ char *WdnpGameBubbleStatsJson(WDNP_GAMEBUBBLE *gb)
         (long long)InterlockedCompareExchange64(&gb->RxAB[1].EligibleAtArrival,0,0),
         (long long)InterlockedCompareExchange64(&gb->RxAB[1].InsideSpinWindow,0,0),
         gb->RxAB[1].FinalForecastMaeEwmaUs,
-        (long long)InterlockedCompareExchange64(&gb->RxAB[1].L3FallbackToIncumbent,0,0));
+        (long long)InterlockedCompareExchange64(&gb->RxAB[1].L3FallbackToIncumbent,0,0),
+        (long long)InterlockedCompareExchange64(&gb->RxAB[2].PacketsSeen,0,0),
+        (long long)InterlockedCompareExchange64(&gb->RxAB[2].EligibleAtArrival,0,0),
+        (long long)InterlockedCompareExchange64(&gb->RxAB[2].InsideSpinWindow,0,0),
+        gb->RxAB[2].FinalForecastMaeEwmaUs,
+        (long long)InterlockedCompareExchange64(&gb->RxAB[2].L3FallbackToIncumbent,0,0));
     LeaveCriticalSection(&gb->Lock);
 
     if (n < 0) { HeapFree(GetProcessHeap(), 0, buf); return NULL; }

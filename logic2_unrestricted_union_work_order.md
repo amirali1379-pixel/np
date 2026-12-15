@@ -140,13 +140,21 @@ prove they read Logic 2's **published** forecast (`TxEnsemblePredIntervalUs`/`Rx
   and offer the MAD-clipped Holt/Fast as **separate additional candidates**, not replacements.
 
 ### D3. Combination = Logic 3's prequential contextual mixture, minus its restrictions
-- Reuse the production helpers (`npgb_l3_score`, `npgb_l3_regime`, `WdnpGameBubbleL3Blend*`,
-  `WdnpGameBubbleL3BestExpertOverride`). Do not copy-paste a second implementation.
+- Production call chain: `npgb_l3_predict` calls `WdnpGameBubbleL3SelectPrediction`, which in turn
+  calls `WdnpGameBubbleL3Blend`, `WdnpGameBubbleL3BlendWithCap`, and
+  `WdnpGameBubbleL3BestExpertOverride`. These are current production behaviors reached indirectly;
+  lack of a direct call site in the .c file does not make them unused.
+- Logic 2 must **not** call `WdnpGameBubbleL3SelectPrediction` because it contains the incumbent latch
+  and promotion gate. Call `WdnpGameBubbleL3BlendWithCap` and
+  `WdnpGameBubbleL3BestExpertOverride` directly. Pass `max_expert_share = 1.0` to the former
+  for the no-cap case, and test that value explicitly.
+- The expert count is currently fixed at `WDNP_GB_L3_EXPERT_COUNT = 7`. Generalize the helper count
+  without changing Logic 3: Logic 3 must keep exactly its current 7 experts and bit-identical output.
+  Use a separate L2 expert-state array and a separate L2 count constant. Prove L3 preservation with
+  the frozen replay columns and include the explicit `max_expert_share = 1.0` no-cap test.
 - Expert set grows beyond 7 slots: add candidates for Bayesian output, Lag-pattern (RX), the Pre-path
   (legacy) ensemble forecast, the Post-path ensemble forecast, best-of-ensemble output, adaptive-selector
-  output, and MAD-clipped Holt/Fast. `WDNP_GB_L3_EXPERT_COUNT` is shared with Logic 3: **Logic 3 must keep
-  exactly its current 7 experts and bit-identical output.** Use a separate L2 expert-state array and a
-  separate count constant.
+  output, and MAD-clipped Holt/Fast.
 - Weights come only from measured per-regime loss (global loss as warm-start prior) as in Logic 3.
 - Publish the blend **every packet**. No incumbent latch, no promotion gate, no 70% cap, no
   "fewer than 2 experts → incumbent": with one usable expert, publish that expert; with none, publish
@@ -245,6 +253,30 @@ technique depends on. **STOP.**
 Remove the OUT-only gate (D1), make selector 2 symmetric, add AB slot 2, config comments, validation tests.
 Logic 2 output must equal Logic 1 output bit-for-bit in the replay. Paste both tables. **STOP.**
 
+**Step 1 — Plumbing only (behavior = Logic 1). [DONE — 2026-12-15]**
+- Removed the OUT-only selector-2 gate and the `prediction_allowed` plumbing; IN/OUT now share the same confidence-gated scheduling rule.
+- Added selector-2 A/B slot and appended selector-2 TX/RX telemetry without reordering existing JSON keys.
+- Updated both selector comments and added validation coverage for selector 2 in both directions.
+- Replay proves selector 2 matches selector 1 packet-for-packet for the five synthetic scenarios in both directions. The FNV digest includes the returned forecast, next-arrival timestamp, and eligible deadline.
+- GCC workflow job: PASS. MSVC workflow job: PASS. Config validation: 41 tests PASS. Frozen L1 and L3 non-regression guard: PASS.
+- First MSVC attempt caught one remaining legacy Pre-path call with the removed parameter; corrected before the passing rerun.
+
+Raw replay output (GCC, workflow run 49451390204):
+```text
+PLUMBING-EQUAL OUT   noisy              L1_MAE=1485.56 L2_MAE=1485.56 L1_cov=65.00% L2_cov=65.00% L1_early=33.72% L2_early=33.72% L1_late=0.00% L2_late=0.00% forecast_hash=59ef56272e007c4f/59ef56272e007c4f
+PLUMBING-EQUAL OUT   idle-to-burst      L1_MAE=5796.14 L2_MAE=5796.14 L1_cov=78.10% L2_cov=78.10% L1_early=0.00% L2_early=0.00% L1_late=0.78% L2_late=0.78% forecast_hash=b55ccc16dd5c2c3f/b55ccc16dd5c2c3f
+PLUMBING-EQUAL OUT   burst-entry-exit   L1_MAE=403.66 L2_MAE=403.66 L1_cov=76.25% L2_cov=76.25% L1_early=3.81% L2_early=3.81% L1_late=0.00% L2_late=0.00% forecast_hash=a995468a36594c31/a995468a36594c31
+PLUMBING-EQUAL OUT   stable-jitter      L1_MAE=73.82 L2_MAE=73.82 L1_cov=98.73% L2_cov=98.73% L1_early=0.00% L2_early=0.00% L1_late=0.00% L2_late=0.00% forecast_hash=6ed3529f8e26cde5/6ed3529f8e26cde5
+PLUMBING-EQUAL OUT   random-jitter      L1_MAE=1246.75 L2_MAE=1246.75 L1_cov=60.70% L2_cov=60.70% L1_early=38.03% L2_early=38.03% L1_late=0.00% L2_late=0.00% forecast_hash=afc72ed2514f00b5/afc72ed2514f00b5
+PLUMBING-EQUAL IN    noisy              L1_MAE=1485.56 L2_MAE=1485.56 L1_cov=65.88% L2_cov=65.88% L1_early=32.84% L2_early=32.84% L1_late=0.00% L2_late=0.00% forecast_hash=59ef56272e007c4f/59ef56272e007c4f
+PLUMBING-EQUAL IN    idle-to-burst      L1_MAE=5796.14 L2_MAE=5796.14 L1_cov=78.10% L2_cov=78.10% L1_early=0.00% L2_early=0.00% L1_late=0.78% L2_late=0.78% forecast_hash=b55ccc16dd5c2c3f/b55ccc16dd5c2c3f
+PLUMBING-EQUAL IN    burst-entry-exit   L1_MAE=403.66 L2_MAE=403.66 L1_cov=76.93% L2_cov=76.93% L1_early=3.13% L2_early=3.13% L1_late=0.00% L2_late=0.00% forecast_hash=a995468a36594c31/a995468a36594c31
+PLUMBING-EQUAL IN    stable-jitter      L1_MAE=73.82 L2_MAE=73.82 L1_cov=98.73% L2_cov=98.73% L1_early=0.00% L2_early=0.00% L1_late=0.00% L2_late=0.00% forecast_hash=6ed3529f8e26cde5/6ed3529f8e26cde5
+PLUMBING-EQUAL IN    random-jitter      L1_MAE=1246.75 L2_MAE=1246.75 L1_cov=71.75% L2_cov=71.75% L1_early=26.98% L2_early=26.98% L1_late=0.00% L2_late=0.00% forecast_hash=afc72ed2514f00b5/afc72ed2514f00b5
+GameBubble config validation tests: PASS (41 tests)
+FROZEN L1 + L3 NONREGRESSION GUARD PASS: 5 scenarios x OUT/IN
+```
+
 **Step 2a — Legacy shadow model (D4).**
 Add the separate legacy state block and the shadow function, extend the replay with a selector-0 mirror, and show the shadow
 forecast is bit-identical to Logic 0. Logic 0 itself untouched. **STOP.**
@@ -275,9 +307,11 @@ GCC strict and MSVC CI must pass.
   report, not to gate. Do not add Logic 2 pass/fail thresholds and do not tune constants to make Logic 2 look better.
 - If something in this order contradicts the code, stop and report the contradiction instead of guessing.
 
-## 8. Decisions reserved for the owner (do not decide silently)
+## 8. Owner decisions — confirmed 2026-12-15
 
-1. Cycle expert in Logic 2: default ON per "all techniques", but it recovers synthetic generator formulas;
-   its replay gains are not evidence of real-traffic quality. Report it separately in Step 4.
-2. Residual-sigma deadline shift: kept ON in Logic 2 (reads existing `L3DeadlineSigma*` keys). Confirm.
-3. Whether Logic 2 should also bypass the shared min-confidence gate (currently it does not).
+1. **Cycle ON by default** in Logic 2 (disable-mask bit 6 is the separate ablation switch).
+   Report its synthetic replay effect separately in Step 4; synthetic gains are not real-traffic evidence.
+2. **Residual-sigma deadline shift ON** in Logic 2 (disable-mask bit 15), using existing
+   `L3DeadlineSigmaKPermille` / `L3DeadlineCvReferencePermille` keys.
+3. **Shared min-confidence gate KEPT** for Logic 2. It remains the existing config-governed,
+   per-direction gate; the owner may lower each direction's INI value. Logic 2 adds no extra gate.

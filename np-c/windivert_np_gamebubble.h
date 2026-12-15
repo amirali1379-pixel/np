@@ -245,8 +245,8 @@ typedef struct WDNP_GAMEBUBBLE {
 
     volatile LONG64 TotalPktsTx;
     volatile LONG64 TotalPktsRx;
-    /* Read-only A/B telemetry indexed [selector 1, selector 3]. */
-    WDNP_GB_AB_COUNTERS TxAB[2], RxAB[2];
+    /* Read-only A/B telemetry indexed [selector 1, selector 3, selector 2]. */
+    WDNP_GB_AB_COUNTERS TxAB[3], RxAB[3];
     volatile LONG64 TimerBoosts;
     volatile LONG64 TimerRestores;
 

@@ -178,6 +178,8 @@ static void test_interval_pairs(void)
 
 static void test_ini_parsing_and_compatibility(void)
 {
+    expect_accepted("selector 2 accepted for both directions",
+        "[GameBubble]\nInboundUseResetBasedModelLogic=2\nOutboundUseResetBasedModelLogic=2\n");
     expect_accepted("empty legacy profile", "");
     expect_accepted("missing GameBubble section",
         "[Other]\nOutboundPredictionAlphaPermille=9999\n");

@@ -148,6 +148,7 @@ typedef struct {
 
 typedef struct {
     const char *name;
+    uint64_t forecast_hash;
     double mae, coverage, no_deadline, early_miss, late_miss;
     double shadow_mae, shadow_coverage, shadow_early_miss, shadow_late_miss;
     uint64_t packets, fallback_count, alternate_published_count, fast_fallback_override_count;
@@ -1204,6 +1205,7 @@ static METRICS run_intervals(const char *name, const uint64_t *intervals,
     STATE s;
     METRICS m;
     uint64_t now=1000000u;
+    uint64_t forecast_hash=1469598103934665603ULL;
     double mae_sum=0.0, idle_mae_sum=0.0, non_idle_mae_sum=0.0, post_idle_mae_sum=0.0;
     uint32_t mae_n=0u, idle_mae_n=0u, non_idle_mae_n=0u, post_idle_n=0u, post_idle_remaining=0u,i;
     memset(&s,0,sizeof(s));memset(&m,0,sizeof(m));s.previous_regime=0xFFu;m.name=name;
@@ -1212,10 +1214,19 @@ static METRICS run_intervals(const char *name, const uint64_t *intervals,
         uint64_t prior_arrival=s.last_arrival;
         uint64_t prior_next=s.TxNextArrivalUs;
         int idle_gap=0;
+        double published_forecast;
+        uint64_t forecast_bits;
         now+=intervals[i];
         if(prior_arrival>0u && prior_next>prior_arrival)
             idle_gap=intervals[i]>=(uint64_t)c->idle_reset_ms*1000ULL;
-        replay_one(&s,now,selector,c,&m);
+        published_forecast=replay_one(&s,now,selector,c,&m);
+        memcpy(&forecast_bits,&published_forecast,sizeof(forecast_bits));
+        forecast_hash^=forecast_bits;
+        forecast_hash*=1099511628211ULL;
+        forecast_hash^=s.TxNextArrivalUs;
+        forecast_hash*=1099511628211ULL;
+        forecast_hash^=s.TxEligibleDeadlineUs;
+        forecast_hash*=1099511628211ULL;
         if(prior_arrival>0u && prior_next>prior_arrival) {
             double predicted_interval=(double)(prior_next-prior_arrival);
             double ae=fabs((double)intervals[i]-predicted_interval);
@@ -1232,6 +1243,7 @@ static METRICS run_intervals(const char *name, const uint64_t *intervals,
     m.idle_gap_samples=idle_mae_n; m.non_idle_samples=non_idle_mae_n;
     m.post_idle_mae=post_idle_n?post_idle_mae_sum/(double)post_idle_n:0.0;
     m.post_idle_samples=post_idle_n;
+    m.forecast_hash=forecast_hash;
     m.production_idle_gaps=s.production_idle_gaps;
     m.change_point_resets=s.change_point_resets;
     m.warm_start_seed_count=s.warm_start_seed_count;
@@ -1638,12 +1650,31 @@ static int assert_frozen_l1_and_l3_safety(const char *config_path)
         CONFIG cfg;
         load_config(config_path, direction == 0u, &cfg);
         for (scenario = 0u; scenario < 5u; ++scenario) {
-            METRICS l1, l3;
+            METRICS l1, l2, l3;
             double actual_l1[4];
             for (i = 0u; i < 1024u; ++i)
                 intervals[i] = synthetic_interval(names[scenario], i);
             l1 = run_intervals(names[scenario], intervals, 1024u, 1, &cfg);
+            l2 = run_intervals(names[scenario], intervals, 1024u, 2, &cfg);
             l3 = run_intervals(names[scenario], intervals, 1024u, 3, &cfg);
+            if (l1.forecast_hash != l2.forecast_hash ||
+                l1.mae != l2.mae || l1.coverage != l2.coverage ||
+                l1.no_deadline != l2.no_deadline ||
+                l1.early_miss != l2.early_miss || l1.late_miss != l2.late_miss) {
+                fprintf(stderr,
+                    "LOGIC 2 PLUMBING ASSERTION FAILED %s %s: L1/L2 MAE %.9f/%.9f cov %.9f/%.9f hash %016llx/%016llx\\n",
+                    direction == 0u ? "OUT/TX" : "IN/RX", names[scenario],
+                    l1.mae, l2.mae, l1.coverage, l2.coverage,
+                    (unsigned long long)l1.forecast_hash,
+                    (unsigned long long)l2.forecast_hash);
+                failed = 1;
+            }
+            printf("PLUMBING-EQUAL %-5s %-18s L1_MAE=%.2f L2_MAE=%.2f L1_cov=%.2f%% L2_cov=%.2f%% L1_early=%.2f%% L2_early=%.2f%% L1_late=%.2f%% L2_late=%.2f%% forecast_hash=%016llx/%016llx\\n",
+                   direction == 0u ? "OUT" : "IN", names[scenario],
+                   l1.mae, l2.mae, l1.coverage, l2.coverage,
+                   l1.early_miss, l2.early_miss, l1.late_miss, l2.late_miss,
+                   (unsigned long long)l1.forecast_hash,
+                   (unsigned long long)l2.forecast_hash);
             actual_l1[0] = l1.mae;
             actual_l1[1] = l1.coverage;
             actual_l1[2] = l1.early_miss;

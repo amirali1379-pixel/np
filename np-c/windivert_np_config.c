@@ -1896,8 +1896,8 @@ static BOOL npcfg_load_file(const char *path, WDNP_CONFIG *out)
     CFG_U32 (out->GameBubble.CalibrationTolerancePermille, "GameBubble", "CalibrationTolerancePermille", 150);
     CFG_U32 (out->GameBubble.CalibrationEwmaAlphaPermille, "GameBubble", "CalibrationEwmaAlphaPermille", 200);
     CFG_BOOL(out->GameBubble.EnableChangePointDetection, "GameBubble", "EnableChangePointDetection", 1);
-    /* IN remains a boolean selector. OUT supports 0=legacy, 1=reset-based,
-     * 2=reset-based learning with burst/change-point-only scheduling. */
+    /* Independent per-direction selector: 0=legacy, 1=reset-based,
+     * 2=unrestricted union (implemented in subsequent Logic 2 steps), 3=hybrid. */
     CFG_U32 (out->GameBubble.InboundUseResetBasedModelLogic, "GameBubble", "InboundUseResetBasedModelLogic", 0);
     CFG_U32 (out->GameBubble.OutboundUseResetBasedModelLogic, "GameBubble", "OutboundUseResetBasedModelLogic", 0);
     CFG_U32 (out->GameBubble.ChangePointMinConsecutiveSamples, "GameBubble", "ChangePointMinConsecutiveSamples", 3);
