@@ -279,14 +279,124 @@ static __inline int WdnpGameBubbleShouldUseDisagreementGuard(
 
 #define WDNP_GB_L3_EXPERT_COUNT 7u
 
-/* Platform-independent production predictor primitives. These are shared by
- * windivert_np_gamebubble.c and the offline replay so the test does not carry
- * a second Holt/Fast implementation. */
+#define WDNP_GB_L2_EXPERT_COUNT 14u
+
 static __inline int WdnpGameBubbleMathValid(double x)
 {
     return x == x && x <= 1.7976931348623157e308 &&
            x >= -1.7976931348623157e308;
 }
+
+/* Variable-count unrestricted mixture used only by Logic 2.  The L3 helper
+ * above remains frozen at seven experts and retains its incumbent semantics.
+ * composite_index may be UINT32_MAX when every slot is an independent voter. */
+static __inline double WdnpGameBubbleL3BlendWithCapN(
+    const double *candidate, const double *error, const uint32_t *samples,
+    const double *regime_error, const uint32_t *regime_samples,
+    uint32_t expert_count, uint32_t composite_index,
+    uint8_t regime, uint32_t min_us, uint32_t max_us,
+    double *next, double fallback, double max_expert_share)
+{
+    double weights[WDNP_GB_L2_EXPERT_COUNT];
+    double losses[WDNP_GB_L2_EXPERT_COUNT];
+    double total=0.0, normalized_total=0.0, weighted=0.0;
+    double minimum_loss=1.7976931348623157e308;
+    double largest_weight=0.0, other_total=0.0, excess;
+    uint32_t i, valid=0u, independent_valid=0u, largest_index=expert_count;
+    if (!candidate || !error || !samples || !next ||
+        expert_count==0u || expert_count>WDNP_GB_L2_EXPERT_COUNT)
+        return fallback;
+    if (min_us==0u) min_us=1u;
+    if (max_us<min_us) max_us=min_us;
+    if (composite_index>=expert_count) composite_index=0xFFFFFFFFu;
+    for(i=0u;i<expert_count;i++) {
+        double e=error[i];
+        uint32_t evidence=samples[i];
+        next[i]=0.0; weights[i]=0.0;
+        losses[i]=1.7976931348623157e308;
+        if (!WdnpGameBubbleMathValid(candidate[i]) ||
+            candidate[i]<(double)min_us || candidate[i]>(double)max_us)
+            continue;
+        next[i]=candidate[i];
+        if (regime<4u && regime_error && regime_samples &&
+            regime_samples[regime*expert_count+i]>=3u) {
+            uint32_t local_n=regime_samples[regime*expert_count+i];
+            double local_e=regime_error[regime*expert_count+i];
+            if(samples[i]>=3u && WdnpGameBubbleMathValid(e) && e>=0.0 &&
+               WdnpGameBubbleMathValid(local_e) && local_e>=0.0) {
+                double local_weight=(double)local_n/((double)local_n+8.0);
+                e=local_weight*local_e+(1.0-local_weight)*e;
+            } else e=local_e;
+            if(local_n>evidence)evidence=local_n;
+        }
+        if(evidence<3u || !WdnpGameBubbleMathValid(e) || e<0.0 || e>1.0e300)
+            continue;
+        losses[i]=e;
+        if(e<minimum_loss)minimum_loss=e;
+        valid++;
+        if(i!=composite_index)independent_valid++;
+    }
+    if(composite_index<expert_count && independent_valid>=2u &&
+       losses[composite_index]<1.0e300) {
+        losses[composite_index]=1.7976931348623157e308;
+        valid--;
+    }
+    if(valid==0u || minimum_loss>=1.0e300) return fallback;
+    /* One trained expert is still a valid forecast; do not fall back to an
+     * incumbent merely because the union has not accumulated two voters. */
+    if(valid==1u) {
+        for(i=0u;i<expert_count;i++)
+            if(losses[i]<1.0e300) return candidate[i];
+        return fallback;
+    }
+    {
+        double scale=(double)min_us*0.05+1.0;
+        if(!WdnpGameBubbleMathValid(scale)||scale<=0.0)return fallback;
+        for(i=0u;i<expert_count;i++) {
+            if(losses[i]>=1.0e300)continue;
+            {
+                double reliability=1.0/(losses[i]+scale);
+                weights[i]=reliability*reliability;
+            }
+            total+=weights[i];
+        }
+    }
+    if(!WdnpGameBubbleMathValid(total)||total<=1.0e-300||total>1.0e300)
+        return fallback;
+    for(i=0u;i<expert_count;i++) {
+        if(weights[i]<=0.0)continue;
+        weights[i]/=total;
+        if(weights[i]>largest_weight){largest_weight=weights[i];largest_index=i;}
+    }
+    if(max_expert_share<0.0)max_expert_share=0.0;
+    if(max_expert_share>1.0)max_expert_share=1.0;
+    if(largest_index<expert_count && largest_weight>max_expert_share) {
+        excess=largest_weight-max_expert_share;
+        weights[largest_index]=max_expert_share;
+        for(i=0u;i<expert_count;i++)
+            if(i!=largest_index)other_total+=weights[i];
+        if(other_total>1.0e-300)
+            for(i=0u;i<expert_count;i++)
+                if(i!=largest_index && weights[i]>0.0)
+                    weights[i]+=excess*weights[i]/other_total;
+    }
+    for(i=0u;i<expert_count;i++)normalized_total+=weights[i];
+    if(normalized_total<=1.0e-300)return fallback;
+    for(i=0u;i<expert_count;i++)
+        if(weights[i]>0.0)weighted+=weights[i]*candidate[i];
+    if(!WdnpGameBubbleMathValid(weighted)||weighted<=0.0)return fallback;
+    weighted/=normalized_total;
+    if(weighted<(double)min_us)weighted=(double)min_us;
+    if(weighted>(double)max_us)weighted=(double)max_us;
+    return weighted;
+}
+
+
+
+/* Platform-independent production predictor primitives. These are shared by
+ * windivert_np_gamebubble.c and the offline replay so the test does not carry
+ * a second Holt/Fast implementation. */
+
 
 static __inline void WdnpGameBubbleHoltStep(
     double *level, double *trend, double *variance, uint32_t *samples,
