@@ -6159,12 +6159,6 @@ static VOID WdnpGameBubbleOnPacketPre64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *cor
         InterlockedIncrement64(&gb->TotalPktsTx);
         if (prev == 0) {
             f->TxLastArrivalUs = now_us;
-            if(model_logic==2u) {
-                if((gc->L2TechniqueDisableMask & WDNP_GB_L2_DISABLE_N1_GRID)==0u)
-                    npgb_l2_grid_observe(f,TRUE,now_us,dc->PredictionMinIntervalUs,dc->PredictionMaxIntervalUs,FALSE);
-                if((gc->L2TechniqueDisableMask & WDNP_GB_L2_DISABLE_N2_PACKET_LENGTH)==0u)
-                    npgb_l2_length_observe(f,TRUE,pkt_len,0u,FALSE,dc);
-            }
             f->TxEligibleDeadlineUs = 0;
             npgb_recompute_deadline_caches_locked(gb);
             npgb_update_compensation_from_cached_errors_locked(gb, f->LastSeenMs);
@@ -6581,12 +6575,6 @@ static VOID WdnpGameBubbleOnPacketPre64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *cor
         InterlockedIncrement64(&gb->TotalPktsRx);
         if (prev == 0) {
             f->RxLastArrivalUs = now_us;
-            if(model_logic==2u) {
-                if((gc->L2TechniqueDisableMask & WDNP_GB_L2_DISABLE_N1_GRID)==0u)
-                    npgb_l2_grid_observe(f,FALSE,now_us,dc->PredictionMinIntervalUs,dc->PredictionMaxIntervalUs,FALSE);
-                if((gc->L2TechniqueDisableMask & WDNP_GB_L2_DISABLE_N2_PACKET_LENGTH)==0u)
-                    npgb_l2_length_observe(f,FALSE,pkt_len,0u,FALSE,dc);
-            }
             f->RxEligibleDeadlineUs = 0;
             npgb_recompute_deadline_caches_locked(gb);
             npgb_update_rx_lead_error_for_flow_locked(gb, f);
