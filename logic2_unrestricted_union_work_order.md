@@ -904,3 +904,23 @@ Production-path golden result:
 PASS production-path golden: selectors 0/1/3, TX/RX, idle-gaps/rollback/bursts/change-points; bitwise forecasts, deadlines, confidence and A/B counters.
 
 STOP after Step I. Step II has not started. No bit-21 bypass, wiring-audit changes, N5/sigma changes, or evidence-minimum changes are included in this step.
+
+
+## Step II — wiring audit and independent mask verification (2026-12-15)
+
+**Status: implementation and audit complete; CI validation runs on the Step-II commit.** This step does not change production behavior.
+
+| Capability | Mask bit | Production path / state | TX/RX test and disable proof | Recorded synthetic ablation (disabled minus all-on) |
+|---|---:|---|---|---|
+| Signed forecast-bias correction | 11 | Per-regime residual EWMA; applies after scoring; 8-sample activation floor | Long-gap fixture measures both directions; disabled-mask now additionally asserts both bias-sample arrays remain zero | Long-gap MAE: OUT -15293.84 us; IN -14799.49 us |
+| Idle warm-start + fast-adapt | 12 | L2-only stable cadence mean; post-gap alpha=1 adaptation | Dedicated long-gap TX/RX test verifies warm-start and fast-adapt evidence; disabled state/counters stay zero | Long-gap MAE: OUT +153731.89 us; IN +141102.22 us |
+| Post-gap Holt warm candidate | 13 | Independent expert slot 14 | Same long-gap test verifies expert samples and disabled-state zero for TX/RX | Long-gap MAE: OUT +25032.99 us; IN +8731.32 us |
+| N1 absolute-arrival grid | 16 | 16-timestamp least-squares grid, idle-reset | Five-scenario ablation checks TX/RX training and zero grid state/expert samples when disabled | Multi-mode fixture MAE: OUT +301.08 us; IN +310.32 us |
+| N2 packet-length cadence | 17 | Four packet-length clusters with per-bucket cadence/transition counts | Alternating-length fixture verifies multiple buckets and TX/RX expert samples; disabled state/expert samples must stay zero | Packet-length fixture MAE: OUT +0.01 us; IN +0.01 us |
+| N3 multi-mode interval | 18 | Four online interval modes and transition predictor | Dedicated four-mode fixture verifies at least three modes and TX/RX expert samples; disabled state and expert samples must stay zero | Multi-mode fixture MAE: OUT -145.65 us; IN -145.51 us |
+| N4 reverse lag | 19 | RX observations predict TX; no RX prediction slot | Reply-driven fixture verifies TX expert learns and RX expert stays inactive; disabled learner and expert samples must stay zero | Reverse-lag fixture MAE: OUT +1.55 us; IN +0.00 us |
+| N5 empirical-quantile deadline | 20 | 32-sample per-regime residual ring; adjusts eligible deadline only | Dedicated TX/RX test checks 66 shifts ON, zero OFF, and bit-identical forecast/NextArrivalUs; disabled residual state/offsets must stay zero | Coverage: OUT +22.45 pp; IN +26.53 pp; late: OUT -22.45 pp; IN -26.53 pp; MAE unchanged |
+
+Interpretation: positive MAE delta means disabling the capability worsened MAE; negative means disabling improved this synthetic fixture. Near-zero/negative results are retained; they are not grounds for removing an owner-required capability. N5 is deadline-only, so MAE is expected to remain unchanged. All values are synthetic fixture results, not CS2/Albion evidence.
+
+The audit also preserves the staged requirement: N5-vs-sigma serial composition and exact deadline deltas are Step III work, not inferred here. No bit-21 bypass, shared scheduler change, threshold tuning, or Logic 0/1/3 change is part of Step II.

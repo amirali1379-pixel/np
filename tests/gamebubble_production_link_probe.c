@@ -881,6 +881,61 @@ static BOOL run_l2_metrics(const char *name,
             printf("FAIL Logic2 bit19 disabled but reverse-lag expert voted\n");
             WdnpGameBubbleDestroy(gb); HeapFree(GetProcessHeap(),0,gb); return FALSE;
         }
+        if((disable_mask & WDNP_GB_L2_DISABLE_BIAS_CORRECTION)!=0u) {
+            UINT32 tx_bias=0u,rx_bias=0u,j;
+            for(j=0u;j<4u;j++) {
+                tx_bias+=final_flow->TxL2BiasSamples[j];
+                rx_bias+=final_flow->RxL2BiasSamples[j];
+            }
+            if(tx_bias!=0u||rx_bias!=0u) {
+                printf("FAIL Logic2 bit11 disabled but bias learner updated OUT/IN=%u/%u\\n",tx_bias,rx_bias);
+                WdnpGameBubbleDestroy(gb); HeapFree(GetProcessHeap(),0,gb); return FALSE;
+            }
+        }
+        if((disable_mask & WDNP_GB_L2_DISABLE_N2_PACKET_LENGTH)!=0u) {
+            UINT32 tx_length=0u,rx_length=0u,j;
+            for(j=0u;j<4u;j++) {
+                tx_length+=final_flow->TxL2LengthCenterSamples[j];
+                rx_length+=final_flow->RxL2LengthCenterSamples[j];
+            }
+            if(tx_length!=0u||rx_length!=0u) {
+                printf("FAIL Logic2 bit17 disabled but packet-length learner updated OUT/IN=%u/%u\\n",tx_length,rx_length);
+                WdnpGameBubbleDestroy(gb); HeapFree(GetProcessHeap(),0,gb); return FALSE;
+            }
+        }
+        if((disable_mask & WDNP_GB_L2_DISABLE_N3_MULTI_MODE)!=0u) {
+            UINT32 tx_modes=0u,rx_modes=0u,j;
+            for(j=0u;j<4u;j++) {
+                tx_modes+=final_flow->TxL2ModeSamples[j];
+                rx_modes+=final_flow->RxL2ModeSamples[j];
+            }
+            if(tx_modes!=0u||rx_modes!=0u) {
+                printf("FAIL Logic2 bit18 disabled but mode learner updated OUT/IN=%u/%u\\n",tx_modes,rx_modes);
+                WdnpGameBubbleDestroy(gb); HeapFree(GetProcessHeap(),0,gb); return FALSE;
+            }
+        }
+        if((disable_mask & WDNP_GB_L2_DISABLE_N4_REVERSE_LAG)!=0u &&
+           final_flow->TxL2ReverseLagSamples!=0u) {
+            printf("FAIL Logic2 bit19 disabled but reverse-lag learner updated samples=%u\\n",
+                final_flow->TxL2ReverseLagSamples);
+            WdnpGameBubbleDestroy(gb); HeapFree(GetProcessHeap(),0,gb); return FALSE;
+        }
+        if((disable_mask & WDNP_GB_L2_DISABLE_N5_EMPIRICAL_QUANTILE)!=0u) {
+            UINT32 tx_n5=0u,rx_n5=0u,j;
+            for(j=0u;j<4u;j++) {
+                tx_n5+=final_flow->TxL2EmpiricalResidualCount[j];
+                rx_n5+=final_flow->RxL2EmpiricalResidualCount[j];
+                if(final_flow->TxL2EmpiricalOffsetUs[j]!=0.0 ||
+                   final_flow->RxL2EmpiricalOffsetUs[j]!=0.0) {
+                    printf("FAIL Logic2 bit20 disabled but empirical offset remained\\n");
+                    WdnpGameBubbleDestroy(gb); HeapFree(GetProcessHeap(),0,gb); return FALSE;
+                }
+            }
+            if(tx_n5!=0u||rx_n5!=0u) {
+                printf("FAIL Logic2 bit20 disabled but residual learner updated OUT/IN=%u/%u\\n",tx_n5,rx_n5);
+                WdnpGameBubbleDestroy(gb); HeapFree(GetProcessHeap(),0,gb); return FALSE;
+            }
+        }
         if(print_output)
             printf("PASS Logic2 enabled Cycle/MAD candidates active scenario=%s mask=%u\n",name,disable_mask);
     }
