@@ -647,3 +647,5 @@ Capability-union audit found that the Post-path Best-of candidate in selector 2 
 - Added a production-linked TX/RX regression for Long-off, PLL-off, both-off, and Best-of-off. The first three must keep the Best-of candidate active; bit 3 must still disable it.
 - No shared helper, selector behavior, mask bit, config key, or test threshold is removed or weakened.
 - CI validation is pending on the follow-up commit; do not treat this entry as passed until the MSVC production-linked runner and GCC workflow complete.
+
+- First follow-up CI run 49476370088: GCC passed; MSVC caught a test-only reference to the production file's private `npgb_double_valid` helper. Replaced that reference with explicit positive/configured-range checks in the test. The production fix itself compiled in that job; rerun required for final validation.

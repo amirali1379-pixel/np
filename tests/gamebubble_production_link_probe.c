@@ -1183,10 +1183,12 @@ static BOOL run_l2_best_of_independence_check(void)
                 HeapFree(GetProcessHeap(), 0, gb);
                 return FALSE;
             }
-        } else if (!npgb_double_valid(flow->TxL2BestOfPredIntervalUs) ||
-                   flow->TxL2BestOfPredIntervalUs <= 0.0 ||
-                   !npgb_double_valid(flow->RxL2BestOfPredIntervalUs) ||
-                   flow->RxL2BestOfPredIntervalUs <= 0.0) {
+        } else if (!(flow->TxL2BestOfPredIntervalUs > 0.0) ||
+                   !(flow->TxL2BestOfPredIntervalUs <=
+                       (double)cfg.GameBubble.OutboundPredictionMaxIntervalUs) ||
+                   !(flow->RxL2BestOfPredIntervalUs > 0.0) ||
+                   !(flow->RxL2BestOfPredIntervalUs <=
+                       (double)cfg.GameBubble.InboundPredictionMaxIntervalUs)) {
             printf("FAIL Logic2 Best-of unavailable case=%s TX/RX=%f/%f\n",
                 names[c], flow->TxL2BestOfPredIntervalUs, flow->RxL2BestOfPredIntervalUs);
             WdnpGameBubbleDestroy(gb);
