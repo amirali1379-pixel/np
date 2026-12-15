@@ -1051,7 +1051,8 @@ static __inline int WdnpGameBubbleL3BestExpertOverrideN(
     double *selected)
 {
     double best_loss=1.7976931348623157e308;
-    uint32_t best=expert_count, i;
+    double second_loss=1.7976931348623157e308;
+    uint32_t best=expert_count, trained=0u, i;
     if(!candidate||!error||!samples||!selected||expert_count==0u||
        expert_count>WDNP_GB_L2_EXPERT_COUNT||regime>=4u)return 0;
     for(i=0u;i<expert_count;i++) {
@@ -1069,9 +1070,17 @@ static __inline int WdnpGameBubbleL3BestExpertOverrideN(
             if(local_n>n)n=local_n;
         }
         if(n<16u||!WdnpGameBubbleMathValid(e)||e<0.0)continue;
-        if(e<best_loss){best_loss=e;best=i;}
+        trained++;
+        if(e<best_loss){second_loss=best_loss;best_loss=e;best=i;}
+        else if(e<second_loss)second_loss=e;
     }
-    if(best>=expert_count)return 0;
+    /* No incumbent fallback or promotion gate in Logic 2. A single usable
+     * expert is already published by the blend; override only on a clear
+     * pairwise loss separation, using the same margin as the L3 helper. */
+    if(best>=expert_count||trained<2u)return 0;
+    if(best_loss<=1.0) {
+        if(second_loss<best_loss+5.0)return 0;
+    } else if(second_loss<best_loss*1.25)return 0;
     *selected=candidate[best];
     return 1;
 }

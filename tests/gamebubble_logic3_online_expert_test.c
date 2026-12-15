@@ -508,6 +508,28 @@ static void test_l2_variable_expert_blend_is_uncapped_and_accepts_one_expert(voi
     assert(p==1800.0); /* With no independent voter, publish the Post forecast. */
 }
 
+
+static void test_l2_best_expert_override_uses_clear_pair_gap_without_incumbent(void)
+{
+    double c[WDNP_GB_L2_EXPERT_COUNT]={0};
+    double e[WDNP_GB_L2_EXPERT_COUNT]={0};
+    uint32_t n[WDNP_GB_L2_EXPERT_COUNT]={0};
+    double re[4u*WDNP_GB_L2_EXPERT_COUNT]={0};
+    uint32_t rn[4u*WDNP_GB_L2_EXPERT_COUNT]={0};
+    double selected=0.0;
+    c[0]=1000.0; c[1]=2000.0;
+    e[0]=10.0; e[1]=100.0; n[0]=n[1]=32u;
+    assert(WdnpGameBubbleL3BestExpertOverrideN(c,e,n,re,rn,
+        WDNP_GB_L2_EXPERT_COUNT,0u,100u,3000u,&selected)==1);
+    assert(selected==1000.0);
+    e[1]=12.0; /* Less than the 25% separation: retain the contextual blend. */
+    assert(WdnpGameBubbleL3BestExpertOverrideN(c,e,n,re,rn,
+        WDNP_GB_L2_EXPERT_COUNT,0u,100u,3000u,&selected)==0);
+    n[1]=0u; /* One trained expert is handled by BlendWithCapN, not override. */
+    assert(WdnpGameBubbleL3BestExpertOverrideN(c,e,n,re,rn,
+        WDNP_GB_L2_EXPERT_COUNT,0u,100u,3000u,&selected)==0);
+}
+
 static void test_l3_recurrent_idle_gap_forecast(void)
 {
     WDNP_GB_L3_CYCLE_STATE s={0};
@@ -638,6 +660,7 @@ int main(void)
     test_prequential_early_late_miss_rates();
     test_invalid_candidates_and_bounds();
     test_l2_variable_expert_blend_is_uncapped_and_accepts_one_expert();
+    test_l2_best_expert_override_uses_clear_pair_gap_without_incumbent();
     test_l3_recurrent_idle_gap_forecast();
     test_l3_modular_cadence_predictor();
     test_regime_only_experts_can_learn_without_global_warmup();

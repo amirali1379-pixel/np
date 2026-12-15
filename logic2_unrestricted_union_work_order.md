@@ -311,16 +311,16 @@ Field classification (including writes performed by helpers called from `Pre6464
 The predictor-state list above is the complete persistent field projection in `NPGB_L2_LEGACY_STATE_FIELDS`; the robust arrays are stored separately. The excluded fields remain owned by the real selector path and are not mirrored.
 
 Production-linked differential proof (raw-config equivalence remains separate from effective-config production wiring):
-- Windows/MSVC links the actual production `windivert_np_gamebubble.c` translation unit with test stubs and drives the real `WdnpGameBubbleOnPacket` entry point for selector 0 and selector 2.
-- It compares `Tx/RxEnsemblePredIntervalUs` bit patterns and `Tx/RxNextArrivalUs` after every packet. The failure path reports the first divergent trace, direction, packet index, timestamp, forecast bits, and next-arrival values.
+- Windows/MSVC links the actual production `windivert_np_gamebubble.c` translation unit with test stubs. For the raw-config proof it drives selector 0 through `WdnpGameBubbleOnPacket` and calls the config-parametrized shadow through a test-only wrapper with the exact same raw config. A separate production-wiring test drives selector 2 and compares its stored shadow against selector 0 configured with the all-techniques-on effective config.
+- Both proofs compare `Tx/RxEnsemblePredIntervalUs` bit patterns and `Tx/RxNextArrivalUs` after every packet. The failure path reports the first divergent trace, direction, packet index, timestamp, forecast bits, and next-arrival values.
 - Traces: idle gaps, timestamp rollback, bursts, and change points.
 - Technique modes: all enabled, then each of the 12 predictor/config techniques disabled individually.
-- The raw-config selector-0 vs shadow proof remains separate from the production Logic 2 effective-config proof. New tests verify shared-toggle invariance while the legacy candidate votes in the mixture, verify the wired effective-config shadow bit-for-bit against selector 0 configured all-on, and report measured 14-expert per-packet cost.
+- The raw-config selector-0 vs shadow proof remains separate from the production Logic 2 effective-config proof. New tests verify shared-toggle invariance while the legacy candidate votes in the mixture, verify the wired effective-config shadow bit-for-bit against selector 0 configured all-on, enforce one-independent-expert publication with Post as fallback-only, and report measured 14-expert per-packet cost.
 - CI run: `49457731193`; GCC job and MSVC job both succeeded. The MSVC job also passed production GameBubble TU compilation and the optional UDP trace-logging compile.
 
 Raw Windows/MSVC differential output:
 ```text
-PASS production-differential mode=all-on trace=idle-gaps packets=16 TX/RX bitwise
+PASS raw-config differential mode=all-on trace=idle-gaps packets=16 TX/RX bitwise
 PASS production-differential mode=all-on trace=timestamp-rollback packets=16 TX/RX bitwise
 PASS production-differential mode=all-on trace=bursts packets=16 TX/RX bitwise
 PASS production-differential mode=all-on trace=change-points packets=16 TX/RX bitwise

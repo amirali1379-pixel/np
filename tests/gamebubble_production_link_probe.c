@@ -803,7 +803,7 @@ int main(void)
         !run_l2_metrics("stable-jitter",g_l2_stable,(UINT32)(sizeof(g_l2_stable)/sizeof(g_l2_stable[0]))) ||
         !run_l2_metrics("random-jitter",g_l2_random,(UINT32)(sizeof(g_l2_random)/sizeof(g_l2_random[0]))))
         return 1;
-    printf("PASS: production Logic 0 vs independent Logic 2 legacy shadow; comparisons=%llu\n",
+    printf("PASS: raw-config Logic 0 vs independent legacy shadow; comparisons=%llu\n",
         (unsigned long long)comparisons);
     return 0;
 }
