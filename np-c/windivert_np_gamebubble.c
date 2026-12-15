@@ -3190,30 +3190,29 @@ static VOID npgb_l2_empirical_score(WDNP_GB_FLOW *f, BOOL outbound, UINT64 actua
         pending_regime=&f->RxL2EmpiricalPendingRegime;
     }
     regime=*pending_regime;
-    if(actual!=0u && regime<4u && npgb_double_valid(*pending) && *pending>0.0) {
-        residual=(double)actual-*pending;
-        if(npgb_double_valid(residual)) {
-            ring[regime][next[regime]]=residual;
-            next[regime]=(next[regime]+1u)%32u;
-            if(count[regime]<32u)count[regime]++;
-        }
+    if(actual==0u || regime>=4u || !npgb_double_valid(*pending) || *pending<=0.0) {
+        *pending=0.0; *pending_regime=0u;
+        return;
     }
+    residual=(double)actual-*pending;
     *pending=0.0; *pending_regime=0u;
-    for(regime=0u;regime<4u;regime++) {
-        n=count[regime];
-        if(n<8u) { offset[regime]=0.0; continue; }
-        for(i=0u;i<n;i++)sorted[i]=ring[regime][i];
-        for(i=1u;i<n;i++) {
-            value=sorted[i]; j=i;
-            while(j>0u && sorted[j-1u]>value) { sorted[j]=sorted[j-1u]; j--; }
-            sorted[j]=value;
-        }
-        k=(UINT32)ceil(0.10*((double)n+1.0));
-        if(k>0u)k--;
-        if(k>=n)k=n-1u;
-        offset[regime]=sorted[k]<0.0?-sorted[k]:0.0;
-        if(!npgb_double_valid(offset[regime]))offset[regime]=0.0;
+    if(!npgb_double_valid(residual))return;
+    ring[regime][next[regime]]=residual;
+    next[regime]=(next[regime]+1u)%32u;
+    if(count[regime]<32u)count[regime]++;
+    n=count[regime];
+    if(n<8u) { offset[regime]=0.0; return; }
+    for(i=0u;i<n;i++)sorted[i]=ring[regime][i];
+    for(i=1u;i<n;i++) {
+        value=sorted[i]; j=i;
+        while(j>0u && sorted[j-1u]>value) { sorted[j]=sorted[j-1u]; j--; }
+        sorted[j]=value;
     }
+    k=(UINT32)ceil(0.10*((double)n+1.0));
+    if(k>0u)k--;
+    if(k>=n)k=n-1u;
+    offset[regime]=sorted[k]<0.0?-sorted[k]:0.0;
+    if(!npgb_double_valid(offset[regime]))offset[regime]=0.0;
 }
 
 static VOID npgb_l2_reverse_lag_observe(WDNP_GB_FLOW *f, UINT64 now_us,
