@@ -7047,6 +7047,40 @@ BOOL WdnpGameBubbleTestL2EffectiveConfig(
     npgb_l2_make_effective_config(src, dst);
     return TRUE;
 }
+
+BOOL WdnpGameBubbleTestL2UnionResetDirection(BOOL outbound)
+{
+    WDNP_GB_FLOW f;
+    memset(&f, 0, sizeof(f));
+    f.TxL2ExpertForecastUs[0] = 11.0; f.RxL2ExpertForecastUs[0] = 22.0;
+    f.TxL2BiasMeanUs[0] = 33.0; f.RxL2BiasMeanUs[0] = 44.0;
+    f.TxL2IdleCadenceMeanUs = 55.0; f.RxL2IdleCadenceMeanUs = 66.0;
+    f.TxL2GridArrivalUs[0] = 77u; f.RxL2GridArrivalUs[0] = 88u;
+    f.TxL2LengthCenter[0] = 99.0; f.RxL2LengthCenter[0] = 111.0;
+    f.TxL2ModeMeanUs[0] = 122.0; f.RxL2ModeMeanUs[0] = 133.0;
+    f.TxL2ReverseLagMeanUs = 144.0;
+    f.TxL2EmpiricalResidualRing[0][0] = 155.0;
+    f.RxL2EmpiricalResidualRing[0][0] = 166.0;
+    npgb_l2_union_reset(&f, outbound);
+    if (outbound) {
+        return f.TxL2ExpertForecastUs[0] == 0.0 &&
+            f.TxL2BiasMeanUs[0] == 0.0 && f.TxL2IdleCadenceMeanUs == 0.0 &&
+            f.TxL2GridArrivalUs[0] == 0u && f.TxL2LengthCenter[0] == 0.0 &&
+            f.TxL2ModeMeanUs[0] == 0.0 && f.TxL2EmpiricalResidualRing[0][0] == 0.0 &&
+            f.RxL2ExpertForecastUs[0] == 22.0 && f.RxL2BiasMeanUs[0] == 44.0 &&
+            f.RxL2IdleCadenceMeanUs == 66.0 && f.RxL2GridArrivalUs[0] == 88u &&
+            f.RxL2LengthCenter[0] == 111.0 && f.RxL2ModeMeanUs[0] == 133.0 &&
+            f.RxL2EmpiricalResidualRing[0][0] == 166.0;
+    }
+    return f.RxL2ExpertForecastUs[0] == 0.0 &&
+        f.RxL2BiasMeanUs[0] == 0.0 && f.RxL2IdleCadenceMeanUs == 0.0 &&
+        f.RxL2GridArrivalUs[0] == 0u && f.RxL2LengthCenter[0] == 0.0 &&
+        f.RxL2ModeMeanUs[0] == 0.0 && f.RxL2EmpiricalResidualRing[0][0] == 0.0 &&
+        f.TxL2ExpertForecastUs[0] == 11.0 && f.TxL2BiasMeanUs[0] == 33.0 &&
+        f.TxL2IdleCadenceMeanUs == 55.0 && f.TxL2GridArrivalUs[0] == 77u &&
+        f.TxL2LengthCenter[0] == 99.0 && f.TxL2ModeMeanUs[0] == 122.0 &&
+        f.TxL2ReverseLagMeanUs == 144.0 && f.TxL2EmpiricalResidualRing[0][0] == 155.0;
+}
 #endif
 
 VOID WdnpGameBubbleOnPacket(WDNP_GAMEBUBBLE *gb, WDNP_CORE *core,
@@ -7161,6 +7195,8 @@ static VOID npgb_clear_inbound_state_locked(WDNP_GAMEBUBBLE *gb)
         npgb_phase_pll_clear(f, FALSE);
         npgb_bayes_reset(f, FALSE);
         npgb_l2_legacy_reset_direction(&f->L2LegacyShadow,FALSE);
+        /* A direction re-enable must not inherit stale Logic 2 experts. */
+        npgb_l2_union_reset(f, FALSE);
         npgb_l2_residual_reset(f, FALSE);
         npgb_l2_mad_reset(&f->RxL2Mad);
         npgb_l2_cycle_reset(f, FALSE);
@@ -7266,6 +7302,8 @@ static VOID npgb_clear_outbound_state_locked(WDNP_GAMEBUBBLE *gb)
         npgb_phase_pll_clear(f, TRUE);
         npgb_bayes_reset(f, TRUE);
         npgb_l2_legacy_reset_direction(&f->L2LegacyShadow,TRUE);
+        /* A direction re-enable must not inherit stale Logic 2 experts. */
+        npgb_l2_union_reset(f, TRUE);
         npgb_l2_residual_reset(f, TRUE);
         npgb_l2_mad_reset(&f->TxL2Mad);
         npgb_l2_cycle_reset(f, TRUE);
