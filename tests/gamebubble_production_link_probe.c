@@ -895,7 +895,7 @@ static BOOL run_l2_idle_warm_start_and_postgap_check(void)
     WDNP_GAMEBUBBLE *on_gb=NULL,*off_gb=NULL;
     WDNP_FLOW_KEY key;
     WDNP_GB_FLOW *on_flow,*off_flow;
-    L2_METRICS baseline,no_warm,no_postgap;
+    L2_METRICS baseline,no_bias,no_warm,no_postgap;
     memset(&key,0,sizeof(key));
     key.Protocol=WDNP_IPPROTO_UDP; key.Family=4;
     key.SrcIP[0]=0x0A000001u; key.DstIP[0]=0x0A000002u;
@@ -962,10 +962,15 @@ static BOOL run_l2_idle_warm_start_and_postgap_check(void)
     HeapFree(GetProcessHeap(),0,on_gb); HeapFree(GetProcessHeap(),0,off_gb);
 
     if(!run_l2_metrics("idle-warm-long-gap",events,count,0u,&baseline,FALSE)||
+       !run_l2_metrics("idle-warm-long-gap",events,count,WDNP_GB_L2_DISABLE_BIAS_CORRECTION,&no_bias,FALSE)||
        !run_l2_metrics("idle-warm-long-gap",events,count,WDNP_GB_L2_DISABLE_IDLE_WARM_START,&no_warm,FALSE)||
        !run_l2_metrics("idle-warm-long-gap",events,count,WDNP_GB_L2_DISABLE_POST_GAP_HOLT,&no_postgap,FALSE))
         return FALSE;
     for(i=0u;i<2u;i++) {
+        printf("L2-ABLATION scenario=idle-warm-long-gap bit=11 %s dMAE=%+.2f dCoverage=%+.2f dEarly=%+.2f dLate=%+.2f\\n",
+            i==0u?"OUT":"IN",no_bias.mae[i]-baseline.mae[i],
+            no_bias.coverage[i]-baseline.coverage[i],no_bias.early[i]-baseline.early[i],
+            no_bias.late[i]-baseline.late[i]);
         printf("L2-ABLATION scenario=idle-warm-long-gap bit=12 %s dMAE=%+.2f dCoverage=%+.2f dEarly=%+.2f dLate=%+.2f\n",
             i==0u?"OUT":"IN",no_warm.mae[i]-baseline.mae[i],
             no_warm.coverage[i]-baseline.coverage[i],no_warm.early[i]-baseline.early[i],
@@ -1030,6 +1035,7 @@ static BOOL run_l2_empirical_quantile_check(void)
     WDNP_GAMEBUBBLE *on_gb=NULL,*off_gb=NULL;
     WDNP_FLOW_KEY key;
     WDNP_GB_FLOW *a,*b;
+    L2_METRICS baseline,no_n5;
     memset(&key,0,sizeof(key));
     key.Protocol=WDNP_IPPROTO_UDP; key.Family=4;
     key.SrcIP[0]=0x0A000001u; key.DstIP[0]=0x0A000002u;
@@ -1083,6 +1089,14 @@ static BOOL run_l2_empirical_quantile_check(void)
     HeapFree(GetProcessHeap(),0,on_gb); HeapFree(GetProcessHeap(),0,off_gb);
     printf("PASS Logic2 bit20 empirical quantile shifts only eligible deadline; shifted=%u disabled=%u\n",
         shifted_on,shifted_off);
+    if(!run_l2_metrics("empirical-quantile",events,count,0u,&baseline,FALSE)||
+       !run_l2_metrics("empirical-quantile",events,count,WDNP_GB_L2_DISABLE_N5_EMPIRICAL_QUANTILE,&no_n5,FALSE))
+        return FALSE;
+    for(i=0u;i<2u;i++)
+        printf("L2-ABLATION scenario=empirical-quantile bit=20 %s dMAE=%+.2f dCoverage=%+.2f dEarly=%+.2f dLate=%+.2f\\n",
+            i==0u?"OUT":"IN",no_n5.mae[i]-baseline.mae[i],
+            no_n5.coverage[i]-baseline.coverage[i],no_n5.early[i]-baseline.early[i],
+            no_n5.late[i]-baseline.late[i]);
     return TRUE;
 }
 
@@ -1101,7 +1115,7 @@ static BOOL run_l2_ablation_suite(void)
     printf("L2-ABLATION bit=17 N2-packet-length-cadence WIRED and individually ablated\n");
     printf("L2-ABLATION bit=18 N3-multi-mode-interval WIRED; dedicated multi-mode fixture below\n");
     printf("L2-ABLATION bit=19 N4-reverse-lag WIRED; dedicated reply-driven fixture below\n");
-    printf("L2-ABLATION bit=20 N5-empirical-quantile-deadline NOT MEASURED (unwired)\n");
+    printf("L2-ABLATION bit=20 N5-empirical-quantile-deadline WIRED; dedicated deadline-only test below\n");
     return TRUE;
 }
 
