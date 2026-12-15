@@ -1238,12 +1238,6 @@ static VOID l2_count_deadline_reason(
         min_confidence=gc->OutboundMinConfidencePct;
         min_interval=gc->OutboundPredictionMinIntervalUs;
         max_interval=gc->OutboundPredictionMaxIntervalUs;
-        if(flow->TxPredErrEwmaUs>NPGB_CONF_HIGH_ERROR_US&&
-           min_confidence>NPGB_CONF_HIGH_ERROR_MIN_PCT)
-            min_confidence=NPGB_CONF_HIGH_ERROR_MIN_PCT;
-        else if(flow->TxPredErrEwmaUs>NPGB_CONF_MED_ERROR_US&&
-                min_confidence>NPGB_CONF_MED_ERROR_MIN_PCT)
-            min_confidence=NPGB_CONF_MED_ERROR_MIN_PCT;
     }else{
         next=flow->RxNextArrivalUs;last=flow->RxLastArrivalUs;
         deadline=flow->RxEligibleDeadlineUs;samples=flow->RxSamples;
@@ -1251,12 +1245,6 @@ static VOID l2_count_deadline_reason(
         min_confidence=gc->InboundMinConfidencePct;
         min_interval=gc->InboundPredictionMinIntervalUs;
         max_interval=gc->InboundPredictionMaxIntervalUs;
-        if(flow->RxPredErrEwmaUs>NPGB_CONF_HIGH_ERROR_US&&
-           min_confidence>NPGB_CONF_HIGH_ERROR_MIN_PCT)
-            min_confidence=NPGB_CONF_HIGH_ERROR_MIN_PCT;
-        else if(flow->RxPredErrEwmaUs>NPGB_CONF_MED_ERROR_US&&
-                min_confidence>NPGB_CONF_MED_ERROR_MIN_PCT)
-            min_confidence=NPGB_CONF_MED_ERROR_MIN_PCT;
     }
     if(next==0u){
         if(last==0u||samples<2u)r->warmup++;
