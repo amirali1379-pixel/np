@@ -2899,6 +2899,13 @@ static VOID npgb_l2_union_reset(WDNP_GB_FLOW *f, BOOL outbound)
         f->TxL2PostGapPending=f->TxL2PostGapActive=0u;
         WdnpZero(f->TxL2GridArrivalUs,sizeof(f->TxL2GridArrivalUs));
         f->TxL2GridCount=0u; f->TxL2GridPredictionUs=0.0;
+        WdnpZero(f->TxL2LengthCenter,sizeof(f->TxL2LengthCenter));
+        WdnpZero(f->TxL2LengthIntervalMeanUs,sizeof(f->TxL2LengthIntervalMeanUs));
+        WdnpZero(f->TxL2LengthCenterSamples,sizeof(f->TxL2LengthCenterSamples));
+        WdnpZero(f->TxL2LengthIntervalSamples,sizeof(f->TxL2LengthIntervalSamples));
+        WdnpZero(f->TxL2LengthTransition,sizeof(f->TxL2LengthTransition));
+        f->TxL2LengthLastBucket=f->TxL2LengthLastBucketValid=0u;
+        f->TxL2LengthPredictionUs=0.0;
     } else {
         WdnpZero(f->RxL2ExpertForecastUs,sizeof(f->RxL2ExpertForecastUs));
         WdnpZero(f->RxL2ExpertErrorEwmaUs,sizeof(f->RxL2ExpertErrorEwmaUs));
@@ -2922,6 +2929,13 @@ static VOID npgb_l2_union_reset(WDNP_GB_FLOW *f, BOOL outbound)
         f->RxL2PostGapPending=f->RxL2PostGapActive=0u;
         WdnpZero(f->RxL2GridArrivalUs,sizeof(f->RxL2GridArrivalUs));
         f->RxL2GridCount=0u; f->RxL2GridPredictionUs=0.0;
+        WdnpZero(f->RxL2LengthCenter,sizeof(f->RxL2LengthCenter));
+        WdnpZero(f->RxL2LengthIntervalMeanUs,sizeof(f->RxL2LengthIntervalMeanUs));
+        WdnpZero(f->RxL2LengthCenterSamples,sizeof(f->RxL2LengthCenterSamples));
+        WdnpZero(f->RxL2LengthIntervalSamples,sizeof(f->RxL2LengthIntervalSamples));
+        WdnpZero(f->RxL2LengthTransition,sizeof(f->RxL2LengthTransition));
+        f->RxL2LengthLastBucket=f->RxL2LengthLastBucketValid=0u;
+        f->RxL2LengthPredictionUs=0.0;
     }
 }
 
@@ -3112,6 +3126,70 @@ static VOID npgb_l2_historical_observe(WDNP_GB_FLOW *f, BOOL outbound,
     }
 }
 
+static VOID npgb_l2_length_observe(WDNP_GB_FLOW *f, BOOL outbound,
+    UINT32 pkt_len, UINT64 actual, BOOL idle_gap, const NPGB_DIRECTION_CFG *dc)
+{
+    double *centers,*interval_mean,*prediction;
+    UINT32 *center_samples,*interval_samples,*transition;
+    UINT8 *last_bucket,*last_valid;
+    UINT32 i,free_bucket=4u,best_bucket=4u;
+    double best_distance=1.7976931348623157e308,tolerance;
+    UINT8 bucket,next_bucket=0xFFu;
+    UINT32 best_transition=0u;
+    if(!f||!dc||pkt_len==0u)return;
+    if(outbound) {
+        centers=f->TxL2LengthCenter; interval_mean=f->TxL2LengthIntervalMeanUs;
+        center_samples=f->TxL2LengthCenterSamples; interval_samples=f->TxL2LengthIntervalSamples;
+        transition=&f->TxL2LengthTransition[0][0];
+        last_bucket=&f->TxL2LengthLastBucket; last_valid=&f->TxL2LengthLastBucketValid;
+        prediction=&f->TxL2LengthPredictionUs;
+    } else {
+        centers=f->RxL2LengthCenter; interval_mean=f->RxL2LengthIntervalMeanUs;
+        center_samples=f->RxL2LengthCenterSamples; interval_samples=f->RxL2LengthIntervalSamples;
+        transition=&f->RxL2LengthTransition[0][0];
+        last_bucket=&f->RxL2LengthLastBucket; last_valid=&f->RxL2LengthLastBucketValid;
+        prediction=&f->RxL2LengthPredictionUs;
+    }
+    for(i=0u;i<4u;i++) {
+        if(center_samples[i]==0u) { if(free_bucket==4u)free_bucket=i; continue; }
+        {
+            double distance=fabs(centers[i]-(double)pkt_len);
+            if(distance<best_distance) { best_distance=distance; best_bucket=i; }
+        }
+    }
+    if(best_bucket==4u)bucket=(UINT8)(free_bucket<4u?free_bucket:0u);
+    else {
+        tolerance=centers[best_bucket]*(double)dc->ChangePointRelativeThresholdPermille/1000.0;
+        if(tolerance<1.0)tolerance=1.0;
+        if(best_distance>tolerance && free_bucket<4u)bucket=(UINT8)free_bucket;
+        else bucket=(UINT8)best_bucket;
+    }
+    if(center_samples[bucket]==0u)centers[bucket]=(double)pkt_len;
+    else centers[bucket]=0.8*centers[bucket]+0.2*(double)pkt_len;
+    if(center_samples[bucket]<0xFFFFFFFFu)center_samples[bucket]++;
+    if(*last_valid && *last_bucket<4u) {
+        UINT32 *cell=&transition[(UINT32)(*last_bucket)*4u+bucket];
+        if(*cell<0xFFFFFFFFu)(*cell)++;
+    }
+    if(!idle_gap && actual>=(UINT64)dc->PredictionMinIntervalUs &&
+       actual<=(UINT64)dc->PredictionMaxIntervalUs) {
+        if(interval_samples[bucket]==0u)interval_mean[bucket]=(double)actual;
+        else interval_mean[bucket]=0.8*interval_mean[bucket]+0.2*(double)actual;
+        if(!npgb_double_valid(interval_mean[bucket]))interval_mean[bucket]=0.0;
+        if(interval_samples[bucket]<0xFFFFFFFFu)interval_samples[bucket]++;
+    }
+    *last_bucket=bucket; *last_valid=1u; *prediction=0.0;
+    for(i=0u;i<4u;i++) {
+        UINT32 transitions=transition[(UINT32)bucket*4u+i];
+        if(transitions>best_transition) { best_transition=transitions; next_bucket=(UINT8)i; }
+    }
+    if(next_bucket<4u && best_transition>=3u && interval_samples[next_bucket]>=3u &&
+       npgb_double_valid(interval_mean[next_bucket]) &&
+       interval_mean[next_bucket]>=(double)dc->PredictionMinIntervalUs &&
+       interval_mean[next_bucket]<=(double)dc->PredictionMaxIntervalUs)
+        *prediction=interval_mean[next_bucket];
+}
+
 static VOID npgb_l2_grid_observe(WDNP_GB_FLOW *f, BOOL outbound,
     UINT64 now_us, UINT32 min_us, UINT32 max_us)
 {
@@ -3167,7 +3245,8 @@ static VOID npgb_l2_grid_observe(WDNP_GB_FLOW *f, BOOL outbound,
  * Post ensemble, Best-of, adaptive selector, MAD Holt, MAD Fast, post-gap Holt. */
 static double npgb_l2_union_predict(WDNP_GB_FLOW *f, BOOL outbound,
     double post, UINT32 min_us, UINT32 max_us, BOOL residual_correction_enabled,
-    BOOL bias_correction_enabled, BOOL post_gap_holt_enabled, BOOL grid_enabled)
+    BOOL bias_correction_enabled, BOOL post_gap_holt_enabled, BOOL grid_enabled,
+    BOOL length_enabled)
 {
     double candidate[WDNP_GB_L2_EXPERT_COUNT]={0},override_candidates[WDNP_GB_L2_EXPERT_COUNT];
     double selected,result;
@@ -3186,6 +3265,7 @@ static double npgb_l2_union_predict(WDNP_GB_FLOW *f, BOOL outbound,
         candidate[12]=f->TxL2Mad.HoltPredictionUs; candidate[13]=f->TxL2Mad.FastPredictionUs;
         candidate[14]=post_gap_holt_enabled?f->TxL2PostGapHoltPredictionUs:0.0;
         candidate[15]=grid_enabled?f->TxL2GridPredictionUs:0.0;
+        candidate[16]=length_enabled?f->TxL2LengthPredictionUs:0.0;
         error=f->TxL2ExpertErrorEwmaUs; samples=f->TxL2ExpertSamples;
         regime_error=f->TxL2RegimeErrorEwmaUs; regime_samples=f->TxL2RegimeExpertSamples;
         forecast=f->TxL2ExpertForecastUs; regime=f->TxL2Regime;
@@ -3206,6 +3286,7 @@ static double npgb_l2_union_predict(WDNP_GB_FLOW *f, BOOL outbound,
         candidate[12]=f->RxL2Mad.HoltPredictionUs; candidate[13]=f->RxL2Mad.FastPredictionUs;
         candidate[14]=post_gap_holt_enabled?f->RxL2PostGapHoltPredictionUs:0.0;
         candidate[15]=grid_enabled?f->RxL2GridPredictionUs:0.0;
+        candidate[16]=length_enabled?f->RxL2LengthPredictionUs:0.0;
         error=f->RxL2ExpertErrorEwmaUs; samples=f->RxL2ExpertSamples;
         regime_error=f->RxL2RegimeErrorEwmaUs; regime_samples=f->RxL2RegimeExpertSamples;
         forecast=f->RxL2ExpertForecastUs; regime=f->RxL2Regime;
@@ -3678,8 +3759,11 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
         }
         if (prev == 0) {
             f->TxLastArrivalUs = now_us;
-            if(model_logic==2u)npgb_l2_grid_observe(f,TRUE,now_us,
-                dc->PredictionMinIntervalUs,dc->PredictionMaxIntervalUs);
+            if(model_logic==2u) {
+                npgb_l2_grid_observe(f,TRUE,now_us,dc->PredictionMinIntervalUs,dc->PredictionMaxIntervalUs);
+                if((gc->L2TechniqueDisableMask & WDNP_GB_L2_DISABLE_N2_PACKET_LENGTH)==0u)
+                    npgb_l2_length_observe(f,TRUE,pkt_len,0u,FALSE,dc);
+            }
             f->TxEligibleDeadlineUs = 0;
             npgb_recompute_deadline_caches_locked(gb);
             npgb_update_compensation_from_cached_errors_locked(gb, f->LastSeenMs);
@@ -3721,6 +3805,8 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
                     npgb_l2_union_reset(f, TRUE); npgb_l2_quantile_clear_pending(f, TRUE);
                     npgb_l2_residual_reset(f, TRUE);
                     npgb_l2_grid_observe(f,TRUE,now_us,dc->PredictionMinIntervalUs,dc->PredictionMaxIntervalUs);
+                    if((gc->L2TechniqueDisableMask & WDNP_GB_L2_DISABLE_N2_PACKET_LENGTH)==0u)
+                        npgb_l2_length_observe(f,TRUE,pkt_len,0u,FALSE,dc);
                 }
                 f->TxArmed = FALSE;
             }
@@ -3748,6 +3834,9 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
             (void)npgb_l2_union_regime(f, TRUE, delta, dc);
             npgb_l2_historical_observe(f, TRUE, delta, idle_gap, gc, dc, alpha, beta, variance_alpha);
             npgb_l2_grid_observe(f,TRUE,now_us,dc->PredictionMinIntervalUs,dc->PredictionMaxIntervalUs);
+            if ((gc->L2TechniqueDisableMask & WDNP_GB_L2_DISABLE_N2_PACKET_LENGTH) == 0u)
+                npgb_l2_length_observe(f,TRUE,pkt_len,delta,idle_gap,dc);
+            else f->TxL2LengthPredictionUs=0.0;
             if ((gc->L2TechniqueDisableMask & WDNP_GB_L2_DISABLE_QUANTILE_OFFSET) == 0u)
                 npgb_l2_quantile_score(f, TRUE, delta);
             else npgb_l2_quantile_clear_pending(f, TRUE);
@@ -4212,7 +4301,8 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
                     (gc->L2TechniqueDisableMask & WDNP_GB_L2_DISABLE_RESIDUAL_CORRECTION) == 0u,
                     (gc->L2TechniqueDisableMask & WDNP_GB_L2_DISABLE_BIAS_CORRECTION) == 0u,
                     (gc->L2TechniqueDisableMask & WDNP_GB_L2_DISABLE_POST_GAP_HOLT) == 0u,
-                    (gc->L2TechniqueDisableMask & WDNP_GB_L2_DISABLE_N1_GRID) == 0u);
+                    (gc->L2TechniqueDisableMask & WDNP_GB_L2_DISABLE_N1_GRID) == 0u,
+                    (gc->L2TechniqueDisableMask & WDNP_GB_L2_DISABLE_N2_PACKET_LENGTH) == 0u);
                 npgb_l2_residual_publish(f, TRUE, p);
                 p = npgb_l2_quantile_publish(f, TRUE, p,
                     dc->PredictionMinIntervalUs, dc->PredictionMaxIntervalUs,
@@ -4262,8 +4352,11 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
         }
         if (prev == 0) {
             f->RxLastArrivalUs = now_us;
-            if(model_logic==2u)npgb_l2_grid_observe(f,FALSE,now_us,
-                dc->PredictionMinIntervalUs,dc->PredictionMaxIntervalUs);
+            if(model_logic==2u) {
+                npgb_l2_grid_observe(f,FALSE,now_us,dc->PredictionMinIntervalUs,dc->PredictionMaxIntervalUs);
+                if((gc->L2TechniqueDisableMask & WDNP_GB_L2_DISABLE_N2_PACKET_LENGTH)==0u)
+                    npgb_l2_length_observe(f,FALSE,pkt_len,0u,FALSE,dc);
+            }
             f->RxEligibleDeadlineUs = 0;
             npgb_recompute_deadline_caches_locked(gb);
             npgb_update_rx_lead_error_for_flow_locked(gb, f);
@@ -4306,6 +4399,8 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
                     npgb_l2_union_reset(f, FALSE); npgb_l2_quantile_clear_pending(f, FALSE);
                     npgb_l2_residual_reset(f, FALSE);
                     npgb_l2_grid_observe(f,FALSE,now_us,dc->PredictionMinIntervalUs,dc->PredictionMaxIntervalUs);
+                    if((gc->L2TechniqueDisableMask & WDNP_GB_L2_DISABLE_N2_PACKET_LENGTH)==0u)
+                        npgb_l2_length_observe(f,FALSE,pkt_len,0u,FALSE,dc);
                 }
                 f->RxArmed = FALSE;
             }
@@ -4335,6 +4430,9 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
             (void)npgb_l2_union_regime(f, FALSE, delta, dc);
             npgb_l2_historical_observe(f, FALSE, delta, idle_gap, gc, dc, alpha, beta, variance_alpha);
             npgb_l2_grid_observe(f,FALSE,now_us,dc->PredictionMinIntervalUs,dc->PredictionMaxIntervalUs);
+            if ((gc->L2TechniqueDisableMask & WDNP_GB_L2_DISABLE_N2_PACKET_LENGTH) == 0u)
+                npgb_l2_length_observe(f,FALSE,pkt_len,delta,idle_gap,dc);
+            else f->RxL2LengthPredictionUs=0.0;
             if ((gc->L2TechniqueDisableMask & WDNP_GB_L2_DISABLE_QUANTILE_OFFSET) == 0u)
                 npgb_l2_quantile_score(f, FALSE, delta);
             else npgb_l2_quantile_clear_pending(f, FALSE);
@@ -4799,7 +4897,8 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
                     (gc->L2TechniqueDisableMask & WDNP_GB_L2_DISABLE_RESIDUAL_CORRECTION) == 0u,
                     (gc->L2TechniqueDisableMask & WDNP_GB_L2_DISABLE_BIAS_CORRECTION) == 0u,
                     (gc->L2TechniqueDisableMask & WDNP_GB_L2_DISABLE_POST_GAP_HOLT) == 0u,
-                    (gc->L2TechniqueDisableMask & WDNP_GB_L2_DISABLE_N1_GRID) == 0u);
+                    (gc->L2TechniqueDisableMask & WDNP_GB_L2_DISABLE_N1_GRID) == 0u,
+                    (gc->L2TechniqueDisableMask & WDNP_GB_L2_DISABLE_N2_PACKET_LENGTH) == 0u);
                 npgb_l2_residual_publish(f, FALSE, p);
                 p = npgb_l2_quantile_publish(f, FALSE, p,
                     dc->PredictionMinIntervalUs, dc->PredictionMaxIntervalUs,

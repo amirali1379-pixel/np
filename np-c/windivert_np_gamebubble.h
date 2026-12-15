@@ -419,6 +419,15 @@ typedef struct {
     UINT64 TxL2GridArrivalUs[16], RxL2GridArrivalUs[16];
     UINT32 TxL2GridCount, RxL2GridCount;
     double TxL2GridPredictionUs, RxL2GridPredictionUs;
+    /* N2: online packet-length clusters, per-bucket cadence, and transitions. */
+    double TxL2LengthCenter[4], RxL2LengthCenter[4];
+    double TxL2LengthIntervalMeanUs[4], RxL2LengthIntervalMeanUs[4];
+    UINT32 TxL2LengthCenterSamples[4], RxL2LengthCenterSamples[4];
+    UINT32 TxL2LengthIntervalSamples[4], RxL2LengthIntervalSamples[4];
+    UINT32 TxL2LengthTransition[4][4], RxL2LengthTransition[4][4];
+    UINT8 TxL2LengthLastBucket, RxL2LengthLastBucket;
+    UINT8 TxL2LengthLastBucketValid, RxL2LengthLastBucketValid;
+    double TxL2LengthPredictionUs, RxL2LengthPredictionUs;
     double TxL2RegimeResidualPreviousUs[4], RxL2RegimeResidualPreviousUs[4];
     double TxL2RegimeResidualCovariance[4], RxL2RegimeResidualCovariance[4];
     double TxL2RegimeResidualVariance[4], RxL2RegimeResidualVariance[4];
