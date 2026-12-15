@@ -1098,8 +1098,8 @@ static BOOL run_l2_ablation_suite(void)
     printf("L2-ABLATION bit=13 post-gap-holt-warm-candidate WIRED; dedicated long-gap trace below\n");
     printf("L2-ABLATION bit=16 N1-absolute-arrival-grid WIRED and individually ablated\n");
     printf("L2-ABLATION bit=17 N2-packet-length-cadence WIRED and individually ablated\n");
-    printf("L2-ABLATION bit=18 N3-multi-mode-interval NOT MEASURED (unwired)\n");
-    printf("L2-ABLATION bit=19 N4-reverse-lag NOT MEASURED (unwired)\n");
+    printf("L2-ABLATION bit=18 N3-multi-mode-interval WIRED; dedicated multi-mode fixture below\n");
+    printf("L2-ABLATION bit=19 N4-reverse-lag WIRED; dedicated reply-driven fixture below\n");
     printf("L2-ABLATION bit=20 N5-empirical-quantile-deadline NOT MEASURED (unwired)\n");
     return TRUE;
 }

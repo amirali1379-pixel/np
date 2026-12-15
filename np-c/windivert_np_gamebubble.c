@@ -2976,11 +2976,11 @@ static VOID npgb_l2_union_reset(WDNP_GB_FLOW *f, BOOL outbound)
         /* TX reverse-lag depends on RX timestamps; reset it with the RX source. */
         f->TxL2ReverseLagMeanUs=f->TxL2ReverseLagPredictionUs=0.0;
         f->TxL2ReverseLagSamples=0u;
-        WdnpZero(f->TxL2EmpiricalResidualRing,sizeof(f->TxL2EmpiricalResidualRing));
-        WdnpZero(f->TxL2EmpiricalResidualCount,sizeof(f->TxL2EmpiricalResidualCount));
-        WdnpZero(f->TxL2EmpiricalResidualNext,sizeof(f->TxL2EmpiricalResidualNext));
-        WdnpZero(f->TxL2EmpiricalOffsetUs,sizeof(f->TxL2EmpiricalOffsetUs));
-        f->TxL2EmpiricalPendingForecastUs=0.0; f->TxL2EmpiricalPendingRegime=0u;
+        WdnpZero(f->RxL2EmpiricalResidualRing,sizeof(f->RxL2EmpiricalResidualRing));
+        WdnpZero(f->RxL2EmpiricalResidualCount,sizeof(f->RxL2EmpiricalResidualCount));
+        WdnpZero(f->RxL2EmpiricalResidualNext,sizeof(f->RxL2EmpiricalResidualNext));
+        WdnpZero(f->RxL2EmpiricalOffsetUs,sizeof(f->RxL2EmpiricalOffsetUs));
+        f->RxL2EmpiricalPendingForecastUs=0.0; f->RxL2EmpiricalPendingRegime=0u;
     }
 }
 
