@@ -394,6 +394,11 @@ typedef struct {
     UINT8 TxL2Regime, RxL2Regime, TxL2PendingRegime, RxL2PendingRegime;
     UINT32 TxL2RegimeStreak, RxL2RegimeStreak;
     double TxL2LegacyForecastUs, RxL2LegacyForecastUs;
+    /* Logic 2-only signed-bias calibration; forecast is scored prequentially. */
+    double TxL2BiasMeanUs[4], RxL2BiasMeanUs[4];
+    UINT32 TxL2BiasSamples[4], RxL2BiasSamples[4];
+    double TxL2BiasPendingForecastUs, RxL2BiasPendingForecastUs;
+    UINT8 TxL2BiasPendingRegime, RxL2BiasPendingRegime;
     double TxL2RegimeResidualPreviousUs[4], RxL2RegimeResidualPreviousUs[4];
     double TxL2RegimeResidualCovariance[4], RxL2RegimeResidualCovariance[4];
     double TxL2RegimeResidualVariance[4], RxL2RegimeResidualVariance[4];

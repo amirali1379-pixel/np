@@ -761,6 +761,18 @@ static BOOL run_l2_metrics(const char *name,
         if(print_output)
             printf("PASS Logic2 enabled Cycle/MAD candidates active scenario=%s mask=%u\n",name,disable_mask);
     }
+    if((disable_mask & WDNP_GB_L2_DISABLE_BIAS_CORRECTION)==0u) {
+        WDNP_GB_FLOW *final_flow=find_flow(gb,&key);
+        UINT32 tx_bias_n=final_flow->TxL2BiasSamples[0]+final_flow->TxL2BiasSamples[1]+
+            final_flow->TxL2BiasSamples[2]+final_flow->TxL2BiasSamples[3];
+        UINT32 rx_bias_n=final_flow->RxL2BiasSamples[0]+final_flow->RxL2BiasSamples[1]+
+            final_flow->RxL2BiasSamples[2]+final_flow->RxL2BiasSamples[3];
+        if(tx_bias_n==0u||rx_bias_n==0u) {
+            printf("FAIL Logic2 bit11 signed-bias did not learn scenario=%s OUT/IN=%u/%u\\n",name,tx_bias_n,rx_bias_n);
+            WdnpGameBubbleDestroy(gb); HeapFree(GetProcessHeap(),0,gb); return FALSE;
+        }
+        if(print_output)printf("PASS Logic2 bit11 signed-bias active scenario=%s OUT/IN=%u/%u\\n",name,tx_bias_n,rx_bias_n);
+    }
     for(d=0u;d<2u;d++) {
         double denom=packets[d]?(double)packets[d]:1.0;
         double mae=mae_samples[d]?mae_sum[d]/(double)mae_samples[d]:0.0;
@@ -789,7 +801,7 @@ static BOOL run_l2_metrics(const char *name,
 static BOOL run_l2_ablation_scenario(const char *name,
     const GB_TRACE_EVENT *events, UINT32 count)
 {
-    static const UINT32 bits[]={0u,1u,2u,3u,4u,5u,6u,7u,8u,9u,10u,14u,15u};
+    static const UINT32 bits[]={0u,1u,2u,3u,4u,5u,6u,7u,8u,9u,10u,11u,14u,15u};
     L2_METRICS baseline,current;
     UINT32 i;
     if(!run_l2_metrics(name,events,count,0u,&baseline,FALSE))return FALSE;
