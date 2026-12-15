@@ -658,8 +658,13 @@ static BOOL run_l2_sigma_mask_check(const GB_TRACE_EVENT *events, UINT32 count)
     return TRUE;
 }
 
+typedef struct {
+    double mae[2], coverage[2], no_deadline[2], early[2], late[2];
+} L2_METRICS;
+
 static BOOL run_l2_metrics(const char *name,
-    const GB_TRACE_EVENT *events, UINT32 count)
+    const GB_TRACE_EVENT *events, UINT32 count, UINT32 disable_mask,
+    L2_METRICS *metrics, BOOL print_output)
 {
     WDNP_CONFIG cfg;
     WDNP_GAMEBUBBLE *gb;
@@ -678,6 +683,7 @@ static BOOL run_l2_metrics(const char *name,
     init_config(&cfg,2u,-1);
     cfg.GameBubble.L3DeadlineSigmaKPermille=180u;
     cfg.GameBubble.L3DeadlineCvReferencePermille=88u;
+    cfg.GameBubble.L2TechniqueDisableMask=disable_mask;
     cfg.GameBubble.EnableLongTimescalePrediction=FALSE;
     cfg.GameBubble.EnablePhaseLockedPrediction=FALSE;
     cfg.GameBubble.EnableBayesianEnsemble=FALSE;
@@ -735,27 +741,84 @@ static BOOL run_l2_metrics(const char *name,
     {
         WDNP_GB_FLOW *final_flow=find_flow(gb,&key);
         if(!final_flow ||
-           final_flow->TxL2Cycle.observations==0u ||
-           final_flow->RxL2Cycle.observations==0u ||
-           final_flow->TxL2Mad.HoltSamples==0u ||
-           final_flow->RxL2Mad.HoltSamples==0u) {
-            printf("FAIL Logic2 Cycle/MAD candidate did not learn scenario=%s\n",name);
+           (((disable_mask & WDNP_GB_L2_DISABLE_CYCLE)==0u) &&
+            (final_flow->TxL2Cycle.observations==0u || final_flow->RxL2Cycle.observations==0u)) ||
+           (((disable_mask & WDNP_GB_L2_DISABLE_MAD_CANDIDATES)==0u) &&
+            (final_flow->TxL2Mad.HoltSamples==0u || final_flow->RxL2Mad.HoltSamples==0u))) {
+            printf("FAIL Logic2 enabled Cycle/MAD candidate did not learn scenario=%s mask=%u\n",name,disable_mask);
             WdnpGameBubbleDestroy(gb);
             HeapFree(GetProcessHeap(),0,gb);
             return FALSE;
         }
-        printf("PASS Logic2 Cycle and MAD-clipped Holt/Fast candidates active scenario=%s\n",name);
+        if(print_output)
+            printf("PASS Logic2 enabled Cycle/MAD candidates active scenario=%s mask=%u\n",name,disable_mask);
     }
     for(d=0u;d<2u;d++) {
         double denom=packets[d]?(double)packets[d]:1.0;
-        printf("L2-PRODUCTION %s %s packets=%u MAE=%s%.2f coverage=%.2f%% no_deadline=%.2f%% early=%.2f%% late=%.2f%% sigma_shifted=%u\n",
-            d==0u?"OUT":"IN",name,packets[d],
-            mae_samples[d]?"":"n/a ",mae_samples[d]?mae_sum[d]/(double)mae_samples[d]:0.0,
-            100.0*(double)covered[d]/denom,100.0*(double)no_deadline[d]/denom,
-            100.0*(double)early[d]/denom,100.0*(double)late[d]/denom,sigma_shifted[d]);
+        double mae=mae_samples[d]?mae_sum[d]/(double)mae_samples[d]:0.0;
+        double coverage=100.0*(double)covered[d]/denom;
+        double no_deadline_pct=100.0*(double)no_deadline[d]/denom;
+        double early_pct=100.0*(double)early[d]/denom;
+        double late_pct=100.0*(double)late[d]/denom;
+        if(metrics) {
+            metrics->mae[d]=mae;
+            metrics->coverage[d]=coverage;
+            metrics->no_deadline[d]=no_deadline_pct;
+            metrics->early[d]=early_pct;
+            metrics->late[d]=late_pct;
+        }
+        if(print_output)
+            printf("L2-PRODUCTION %s %s packets=%u MAE=%.2f coverage=%.2f%% no_deadline=%.2f%% early=%.2f%% late=%.2f%% sigma_shifted=%u\n",
+                d==0u?"OUT":"IN",name,packets[d],mae,coverage,no_deadline_pct,
+                early_pct,late_pct,sigma_shifted[d]);
     }
     WdnpGameBubbleDestroy(gb);
     HeapFree(GetProcessHeap(),0,gb);
+    return TRUE;
+}
+
+
+static BOOL run_l2_ablation_scenario(const char *name,
+    const GB_TRACE_EVENT *events, UINT32 count)
+{
+    static const UINT32 bits[]={0u,1u,2u,3u,4u,5u,6u,7u,8u,9u,10u,14u,15u};
+    L2_METRICS baseline,current;
+    UINT32 i;
+    if(!run_l2_metrics(name,events,count,0u,&baseline,FALSE))return FALSE;
+    for(i=0u;i<(UINT32)(sizeof(bits)/sizeof(bits[0]));i++) {
+        UINT32 bit=bits[i];
+        if(!run_l2_metrics(name,events,count,(UINT32)(1u<<bit),&current,FALSE))
+            return FALSE;
+        printf("L2-ABLATION scenario=%s bit=%u OUT dMAE=%+.2f dCoverage=%+.2f dEarly=%+.2f dLate=%+.2f IN dMAE=%+.2f dCoverage=%+.2f dEarly=%+.2f dLate=%+.2f\n",
+            name,bit,
+            current.mae[0]-baseline.mae[0],
+            current.coverage[0]-baseline.coverage[0],
+            current.early[0]-baseline.early[0],
+            current.late[0]-baseline.late[0],
+            current.mae[1]-baseline.mae[1],
+            current.coverage[1]-baseline.coverage[1],
+            current.early[1]-baseline.early[1],
+            current.late[1]-baseline.late[1]);
+    }
+    return TRUE;
+}
+
+static BOOL run_l2_ablation_suite(void)
+{
+    if(!run_l2_ablation_scenario("noisy",g_l2_noisy,(UINT32)(sizeof(g_l2_noisy)/sizeof(g_l2_noisy[0]))) ||
+       !run_l2_ablation_scenario("idle-to-burst",g_idle_gap,(UINT32)(sizeof(g_idle_gap)/sizeof(g_idle_gap[0]))) ||
+       !run_l2_ablation_scenario("burst-entry-exit",g_bursts,(UINT32)(sizeof(g_bursts)/sizeof(g_bursts[0]))) ||
+       !run_l2_ablation_scenario("stable-jitter",g_l2_stable,(UINT32)(sizeof(g_l2_stable)/sizeof(g_l2_stable[0]))) ||
+       !run_l2_ablation_scenario("random-jitter",g_l2_random,(UINT32)(sizeof(g_l2_random)/sizeof(g_l2_random[0]))))
+        return FALSE;
+    printf("L2-ABLATION bit=11 signed-forecast-bias NOT MEASURED (unwired)\n");
+    printf("L2-ABLATION bit=12 idle-warm-start-fast-adapt NOT MEASURED (unwired)\n");
+    printf("L2-ABLATION bit=13 post-gap-holt-warm-candidate NOT MEASURED (unwired)\n");
+    printf("L2-ABLATION bit=16 N1-absolute-arrival-grid NOT MEASURED (unwired)\n");
+    printf("L2-ABLATION bit=17 N2-packet-length-cadence NOT MEASURED (unwired)\n");
+    printf("L2-ABLATION bit=18 N3-multi-mode-interval NOT MEASURED (unwired)\n");
+    printf("L2-ABLATION bit=19 N4-reverse-lag NOT MEASURED (unwired)\n");
+    printf("L2-ABLATION bit=20 N5-empirical-quantile-deadline NOT MEASURED (unwired)\n");
     return TRUE;
 }
 
@@ -797,12 +860,13 @@ int main(void)
         return 1;
     if (!run_l2_per_packet_cost()) return 1;
     if (!run_l2_sigma_mask_check(g_l2_stable,(UINT32)(sizeof(g_l2_stable)/sizeof(g_l2_stable[0])))) return 1;
-    if (!run_l2_metrics("noisy",g_l2_noisy,(UINT32)(sizeof(g_l2_noisy)/sizeof(g_l2_noisy[0]))) ||
-        !run_l2_metrics("idle-to-burst",g_idle_gap,(UINT32)(sizeof(g_idle_gap)/sizeof(g_idle_gap[0]))) ||
-        !run_l2_metrics("burst-entry-exit",g_bursts,(UINT32)(sizeof(g_bursts)/sizeof(g_bursts[0]))) ||
-        !run_l2_metrics("stable-jitter",g_l2_stable,(UINT32)(sizeof(g_l2_stable)/sizeof(g_l2_stable[0]))) ||
-        !run_l2_metrics("random-jitter",g_l2_random,(UINT32)(sizeof(g_l2_random)/sizeof(g_l2_random[0]))))
+    if (!run_l2_metrics("noisy",g_l2_noisy,(UINT32)(sizeof(g_l2_noisy)/sizeof(g_l2_noisy[0])),0u,NULL,TRUE) ||
+        !run_l2_metrics("idle-to-burst",g_idle_gap,(UINT32)(sizeof(g_idle_gap)/sizeof(g_idle_gap[0])),0u,NULL,TRUE) ||
+        !run_l2_metrics("burst-entry-exit",g_bursts,(UINT32)(sizeof(g_bursts)/sizeof(g_bursts[0])),0u,NULL,TRUE) ||
+        !run_l2_metrics("stable-jitter",g_l2_stable,(UINT32)(sizeof(g_l2_stable)/sizeof(g_l2_stable[0])),0u,NULL,TRUE) ||
+        !run_l2_metrics("random-jitter",g_l2_random,(UINT32)(sizeof(g_l2_random)/sizeof(g_l2_random[0])),0u,NULL,TRUE))
         return 1;
+    if (!run_l2_ablation_suite()) return 1;
     printf("PASS: raw-config Logic 0 vs independent legacy shadow; comparisons=%llu\n",
         (unsigned long long)comparisons);
     return 0;
