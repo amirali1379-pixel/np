@@ -156,3 +156,10 @@ The first CI attempt (49479475497) caught an N5 test-isolation issue after sigma
 `EnablePredictionErrorRecovery` and `EnableStableTickFallback` are shared scheduling/recovery controls under work-order section 2.4, not independent L2 forecast experts. Logic 2's private effective config now preserves their caller-supplied values rather than forcing them ON. When enabled, they continue to consume the published Logic 2 ensemble forecast/deadline; when disabled, they remain disabled. D2 predictor toggles and all D7 mask-controlled experts remain unchanged.
 
 A production-linked test verifies both ON and OFF preservation while confirming Bayesian remains force-enabled when its D7 bit is clear. CI run 49481236761 passed GCC and MSVC. Logic 0/1/3 paths were not modified.
+
+
+## Direction reset lifecycle audit (2026-12-15)
+
+A shared npgb_l2_reset_direction_state routine is used by both runtime direction-disable handlers. It resets the disabled direction's Legacy shadow, 19-expert union and per-regime evidence, N1–N5, residual/bias learning, MAD, Cycle, post-gap Holt, quantile state, and component candidate outputs. RX-owned source history also invalidates TX reverse-lag state; otherwise the opposite direction remains intact.
+
+The production-linked test covers IN and OUT reset isolation. CI 49487006914 passed GCC and MSVC.
