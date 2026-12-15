@@ -992,10 +992,13 @@ The 28 confidence-gated opportunities per direction are exactly the opportunitie
 
 ### CI evidence
 
-Run 49526026531: GameBubble regressions (MSVC) PASS and Portable Logic 3 math tests (GCC) PASS. The MSVC production-linked output includes all per-scenario reason rows and:
+Initial Step-IV validation run 49526026531 passed both jobs. After strengthening the assertions so both default and confidence-stress replays must demonstrate confidence-gate suppression in the gated arm, final validation run 49526399590 also passed both jobs: GameBubble regressions (MSVC) PASS and Portable Logic 3 math tests (GCC) PASS. The MSVC production-linked output includes all per-scenario reason rows and:
 
 ```text
 PASS Logic2 deadline-reason replay: bypass removes only confidence suppression; warm-up, invalid/bounds, direction and timer reasons remain distinct
 ```
 
 All traces here are synthetic fixtures. No parameter tuning, production predictor changes, shared scheduler changes, or Logic 0/1/3 changes were made.
+
+
+Final Step IV acceptance commit: 9a3681b3c0dc2b6417883594d621fb8637e20d75. Final CI run: 49526399590 (both MSVC and GCC PASS).
