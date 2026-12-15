@@ -240,6 +240,11 @@ BOOL WinDivertPortInRanges(unsigned short port, const void *ranges, unsigned int
         throw "GameBubble Logic 3 GB_TRACE replay tests failed with exit code $LASTEXITCODE"
     }
 
+    & (Join-Path $PSScriptRoot "run_gamebubble_logic2_isolation_golden.ps1")
+    if ($LASTEXITCODE -ne 0) {
+        throw "Logic 2 production-path golden differential failed with exit code $LASTEXITCODE"
+    }
+
     # User captures: --csv trace.csv --config <absolute-profile.ini>.
 
 }

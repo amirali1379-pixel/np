@@ -8,6 +8,8 @@
 #include "windivert_np_core.h"
 #include "windivert_np_rtt.h"
 
+UINT64 WdnpGameBubbleTestL2DispatchCount(VOID);
+
 BOOL WdnpGameBubbleTestLegacyShadowStep(const WDNP_CFG_GAME_BUBBLE *, const WDNP_FLOW_KEY *, UINT8, UINT64, WDNP_GB_L2_LEGACY_STATE *, double *);
 BOOL WdnpGameBubbleTestL2EffectiveConfig(const WDNP_CFG_GAME_BUBBLE *, WDNP_CFG_GAME_BUBBLE *);
 BOOL WdnpGameBubbleTestL2UnionResetDirection(BOOL outbound);
@@ -1349,8 +1351,38 @@ static BOOL run_l2_direction_reset_isolation(void)
     return TRUE;
 }
 
+
+static BOOL run_l2_stats_json_check(void)
+{
+    WDNP_CONFIG cfg;
+    WDNP_GAMEBUBBLE *gb;
+    char *json;
+    init_config(&cfg, 2u, -1);
+    gb = (WDNP_GAMEBUBBLE *)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*gb));
+    if (!gb || !WdnpGameBubbleInit(gb, &cfg)) {
+        if (gb) HeapFree(GetProcessHeap(), 0, gb);
+        puts("FAIL Logic2 stats JSON initialization");
+        return FALSE;
+    }
+    json = WdnpGameBubbleStatsJson(gb);
+    if (!json || !strstr(json, "\"logic2_ab_counters\"") ||
+        json[0] != '{' || json[strlen(json) - 1] != '}') {
+        puts("FAIL Logic2 dedicated stats JSON suffix");
+        if (json) HeapFree(GetProcessHeap(), 0, json);
+        WdnpGameBubbleDestroy(gb);
+        HeapFree(GetProcessHeap(), 0, gb);
+        return FALSE;
+    }
+    puts("PASS Logic2 stats use separate JSON telemetry suffix");
+    HeapFree(GetProcessHeap(), 0, json);
+    WdnpGameBubbleDestroy(gb);
+    HeapFree(GetProcessHeap(), 0, gb);
+    return TRUE;
+}
+
 int main(void)
 {
+    UINT64 l2_dispatch_before = WdnpGameBubbleTestL2DispatchCount();
     UINT64 comparisons = 0;
     UINT32 mode, trace;
     const char *trace_names[] = { "idle-gaps", "timestamp-rollback", "bursts", "change-points" };
@@ -1403,6 +1435,12 @@ int main(void)
     if (!run_l2_multi_mode_check()) return 1;
     if (!run_l2_reverse_lag_check()) return 1;
     if (!run_l2_empirical_quantile_check()) return 1;
+    if (!run_l2_stats_json_check()) return 1;
+    if (WdnpGameBubbleTestL2DispatchCount() <= l2_dispatch_before) {
+        puts("FAIL Logic2 selector did not enter dedicated production dispatcher");
+        return 1;
+    }
+    puts("PASS Logic2 selector 2 reaches dedicated production dispatcher");
     printf("PASS: raw-config Logic 0 vs independent legacy shadow; comparisons=%llu\n",
         (unsigned long long)comparisons);
     return 0;

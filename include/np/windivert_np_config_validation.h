@@ -159,11 +159,7 @@ static int NpConfigValidateGameBubbleIni(const char *path,
             return 0;
         }
 
-        if (npcfgv_iequals(key, "L2TechniqueDisableMask")) {
-            minimum = 0;
-            maximum = 0x001FFFFFu;
-            range = "0..2097151 (bits 0..20)";
-        } else if (npcfgv_iequals(key, "L3EnableLongTimescaleExpert") ||
+        if (npcfgv_iequals(key, "L3EnableLongTimescaleExpert") ||
             npcfgv_iequals(key, "L3EnableRobustStatistics") ||
             npcfgv_iequals(key, "L3EnableBestExpertOverride")) {
             minimum = 0;
@@ -190,6 +186,12 @@ static int NpConfigValidateGameBubbleIni(const char *path,
             minimum = 0;
             maximum = UINT32_MAX;
             range = "0..4294967295";
+        }
+
+        if (npcfgv_iequals(key, "L2TechniqueDisableMask")) {
+            minimum = 0;
+            maximum = 0x001FFFFFu;
+            range = "0..2097151 (bits 0..20)";
         }
 
         if (value < minimum || value > maximum) {

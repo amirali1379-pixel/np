@@ -848,3 +848,59 @@ previous statement that Logic 2 retains the shared min-confidence/deadline gates
 - **Commit discipline:** one commit per step, raw pasted output, and STOP after every step.
   Never proceed to the next step in the same execution cycle without presenting the prior
   step's commit, tests, and evidence.
+
+
+## Step I completion record — DONE (2026-12-15)
+
+- [x] Selector 2 enters the dedicated WdnpGameBubbleOnPacketLogic2 entry and returns before the legacy shared dispatcher.
+- [x] Logic 2 has a dedicated npgb_update_flow_schedule_l2_locked and dedicated Post path in np-c/windivert_np_gamebubble_logic2.inc; no selector-2 branch was added to the shared scheduler.
+- [x] The shared WdnpGameBubbleOnPacketPost64641ad, WdnpGameBubbleOnPacketPre64641ad, and npgb_update_flow_schedule_locked are byte-identical to baseline e8350bb.
+- [x] All 25 pre-existing Logic 3 inline math helpers are byte-identical to baseline.
+- [x] Selector 0/1/3 legacy WdnpGameBubbleOnPacket body is byte-identical after removing the additive selector-2 early-return block.
+- [x] Existing selector 1/3 A/B storage remains TxAB[2] / RxAB[2]; Logic 2 uses separate TxL2AB / RxL2AB storage and a separate JSON suffix. The original shared stats format string is byte-identical.
+- [x] The original configuration, validation, replay-test, and Logic 3 documentation lines are preserved; the additive-only diff guard reports zero deleted lines.
+- [x] Production-linked golden differential compares baseline e8350bb against HEAD after every packet for selectors 0/1/3, TX/RX, and four traces (idle gaps, timestamp rollback, bursts, change points). Forecast bits, next-arrival, eligible deadline, confidence, and every existing A/B counter field match bit-for-bit.
+- [x] Existing Logic 2 production regressions pass: dedicated selector-2 dispatch, separate JSON telemetry, and 832 raw-config Logic 0 versus independent legacy-shadow comparisons.
+
+### Raw acceptance evidence
+
+CI run 49520360287 — both MSVC regressions and GCC portable tests passed.
+
+git diff --stat:
+~~~text
+20 files changed, 7267 insertions(+)
+~~~
+
+git diff --numstat (insertions, deletions):
+~~~text
+11    0    .github/workflows/gamebubble-l3-tests.yml
+165   0    docs/gamebubble/LOGIC2_DESIGN.md
+7     0    include/np/windivert_np_config_validation.h
+154   0    include/np/windivert_np_gamebubble_math.h
+906   0    logic2_unrestricted_union_work_order.md
+2     0    np-c/windivert_np_config.c
+24    0    np-c/windivert_np_config.h
+920   0    np-c/windivert_np_gamebubble.c
+239   0    np-c/windivert_np_gamebubble.h
+2670  0    np-c/windivert_np_gamebubble_logic2.inc
+5     0    np_config I Using  This Confige.ini
+31    0    tests/README.md
+123   0    tests/check_gamebubble_logic2_isolation.py
+15    0    tests/gamebubble_config_validation_test.c
+340   0    tests/gamebubble_logic2_isolation_golden_probe.c
+53    0    tests/gamebubble_logic3_online_expert_test.c
+33    0    tests/gamebubble_logic3_replay_test.c
+1447  0    tests/gamebubble_production_link_probe.c
+39    0    tests/run_gamebubble_idle_reseed_tests.ps1
+83    0    tests/run_gamebubble_logic2_isolation_golden.ps1
+~~~
+
+Protected-path diff review is additions-only: GameBubble production C +920, GameBubble header +239, config C +2, config header +24, Logic 3 math header +154, config validation +7, Logic 3 replay test +33. The isolation guard reports:
+- PASS protected shared functions: Post, Pre, scheduler; L3 math helpers=25
+- PASS selector 1/3 legacy dispatch and AB indexing preserved; original stats format string unchanged
+- PASS Logic 2 has dedicated Post/scheduler, counters and JSON telemetry
+
+Production-path golden result:
+PASS production-path golden: selectors 0/1/3, TX/RX, idle-gaps/rollback/bursts/change-points; bitwise forecasts, deadlines, confidence and A/B counters.
+
+STOP after Step I. Step II has not started. No bit-21 bypass, wiring-audit changes, N5/sigma changes, or evidence-minimum changes are included in this step.

@@ -279,6 +279,9 @@ static __inline int WdnpGameBubbleShouldUseDisagreementGuard(
 
 #define WDNP_GB_L3_EXPERT_COUNT 7u
 
+/* Platform-independent production predictor primitives. These are shared by
+ * windivert_np_gamebubble.c and the offline replay so the test does not carry
+ * a second Holt/Fast implementation. */
 #define WDNP_GB_L2_EXPERT_COUNT 19u
 
 static __inline int WdnpGameBubbleMathValid(double x)
@@ -393,9 +396,7 @@ static __inline double WdnpGameBubbleL3BlendWithCapN(
 
 
 
-/* Platform-independent production predictor primitives. These are shared by
- * windivert_np_gamebubble.c and the offline replay so the test does not carry
- * a second Holt/Fast implementation. */
+
 
 
 static __inline void WdnpGameBubbleHoltStep(

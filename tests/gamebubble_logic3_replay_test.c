@@ -1219,7 +1219,8 @@ static METRICS run_intervals(const char *name, const uint64_t *intervals,
         now+=intervals[i];
         if(prior_arrival>0u && prior_next>prior_arrival)
             idle_gap=intervals[i]>=(uint64_t)c->idle_reset_ms*1000ULL;
-        published_forecast=replay_one(&s,now,selector,c,&m);
+        replay_one(&s,now,selector,c,&m);
+        published_forecast=s.last_forecast_interval;
         memcpy(&forecast_bits,&published_forecast,sizeof(forecast_bits));
         forecast_hash^=forecast_bits;
         forecast_hash*=1099511628211ULL;
@@ -1650,7 +1651,8 @@ static int assert_frozen_l1_and_l3_safety(const char *config_path)
         CONFIG cfg;
         load_config(config_path, direction == 0u, &cfg);
         for (scenario = 0u; scenario < 5u; ++scenario) {
-            METRICS l1, l2, l3;
+            METRICS l1, l3;
+            METRICS l2;
             double actual_l1[4];
             for (i = 0u; i < 1024u; ++i)
                 intervals[i] = synthetic_interval(names[scenario], i);

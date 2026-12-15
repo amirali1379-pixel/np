@@ -482,8 +482,10 @@ typedef struct WDNP_GAMEBUBBLE {
 
     volatile LONG64 TotalPktsTx;
     volatile LONG64 TotalPktsRx;
-    /* Read-only A/B telemetry indexed [selector 1, selector 3, selector 2]. */
-    WDNP_GB_AB_COUNTERS TxAB[3], RxAB[3];
+    /* Read-only A/B telemetry indexed [selector 1, selector 3]. */
+    WDNP_GB_AB_COUNTERS TxAB[2], RxAB[2];
+    /* Logic 2 owns independent counters and never consumes shared AB slots. */
+    WDNP_GB_AB_COUNTERS TxL2AB, RxL2AB;
     volatile LONG64 TimerBoosts;
     volatile LONG64 TimerRestores;
 

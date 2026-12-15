@@ -957,9 +957,10 @@ typedef struct {
     UINT32 InboundChangePointSigmaMultiplierPermille;
     UINT32 InboundChangePointAbsoluteThresholdUs;
     /* Complete pre/post-64641ad behavior selector, independent per direction. */
-    UINT32 InboundUseResetBasedModelLogic; /* 0=legacy, 1=reset-based, 2=unrestricted union, 3=hybrid */
-    UINT32 OutboundUseResetBasedModelLogic; /* 0=legacy, 1=reset-based, 2=unrestricted union, 3=hybrid */
+    UINT32 InboundUseResetBasedModelLogic; /* 0=legacy, 1=reset-based, 2=reset-based alias, 3=hybrid */
+    UINT32 OutboundUseResetBasedModelLogic; /* 0=legacy, 1=reset-based, 2=burst/change-point only, 3=hybrid */
     UINT32 L2TechniqueDisableMask; /* D7 bits 0..20; zero enables all Logic 2 techniques */
+    /* Selector 2 is now the isolated unrestricted union for both directions. */
     BOOL   OutboundEnablePredictionCalibration;
     UINT32 OutboundPredictionAlphaPermille;
     UINT32 OutboundTrendBetaPermille;
