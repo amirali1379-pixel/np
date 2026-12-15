@@ -49,13 +49,18 @@ try {
 #define WdxControlLogAt(...) ((void)0)
 "@ | Set-Content -Encoding ascii (Join-Path $productionShimConfig "windivert_control_center.h")
     $productionObj = Join-Path $buildDir "windivert_np_gamebubble_link.obj"
+    $probeObj = Join-Path $buildDir "gamebubble_production_link_probe.obj"
     $productionLinkExe = Join-Path $buildDir "gamebubble_production_link_probe.exe"
     $productionLinkSource = Join-Path $PSScriptRoot "gamebubble_production_link_probe.c"
     & cl.exe /nologo /W4 /TC /c "/I$productionShimRoot" "/I$repoRoot\np-c" "/I$repoRoot\include" "$repoRoot\np-c\windivert_np_gamebubble.c" "/Fo$productionObj"
     if ($LASTEXITCODE -ne 0) {
         throw "Production GameBubble translation-unit compilation failed with exit code $LASTEXITCODE"
     }
-    & cl.exe /nologo /W4 /WX /TC "/I$repoRoot\np-c" "/I$repoRoot\include" "$productionLinkSource" "$productionObj" "/Fe$productionLinkExe" /link winmm.lib
+    & cl.exe /nologo /W4 /WX /TC /c "/I$repoRoot\np-c" "/I$repoRoot\include" "$productionLinkSource" "/Fo$probeObj"
+    if ($LASTEXITCODE -ne 0) {
+        throw "Production GameBubble link-probe source compilation failed with exit code $LASTEXITCODE"
+    }
+    & link.exe "$probeObj" "$productionObj" /OUT:"$productionLinkExe" winmm.lib
     if ($LASTEXITCODE -ne 0) {
         throw "Production GameBubble translation-unit link probe failed with exit code $LASTEXITCODE"
     }
