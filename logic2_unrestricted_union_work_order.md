@@ -1002,3 +1002,30 @@ All traces here are synthetic fixtures. No parameter tuning, production predicto
 
 
 Final Step IV acceptance commit: 9a3681b3c0dc2b6417883594d621fb8637e20d75. Final CI run: 49526399590 (both MSVC and GCC PASS).
+
+## Step V — evidence-minimum 3 vs 1 ablation — DONE / VALIDATED (2026-12-15)
+
+- Production remains unchanged: `WdnpGameBubbleL3BlendWithCapN` continues to use evidence minimum `3u`.
+- The test-only parameterized helper is exercised at evidence minimum 3 and 1. The test now correctly expects pending forecasts to be recorded for every valid in-range candidate before the evidence threshold is checked. This is required so low-sample experts can accumulate evidence.
+- Corrected test assertion in `tests/gamebubble_logic3_online_expert_test.c`: both `next_three` and `next_one` are `{1000.0, 2000.0}`; production helper/header untouched.
+- MSVC output:
+  ```text
+  L2-EVIDENCE-ABLATION samples=1,1 min3=1800.000000 min1=1022.276366 production=1800.000000
+  L2-EVIDENCE-ABLATION samples=2,2 min3=1800.000000 min1=1022.276366
+  GameBubble Logic 3 online-expert tests: PASS
+  ```
+- Full CI run `49530172782`: GameBubble regressions (MSVC) PASS; Portable Logic 3 math tests (GCC) PASS.
+- MSVC isolation guard output:
+  ```text
+  PASS protected shared functions: Post, Pre, scheduler; L3 math helpers=25
+  PASS selector 1/3 legacy dispatch and AB indexing preserved; original stats format string unchanged
+  PASS Logic 2 has dedicated Post/scheduler, counters and JSON telemetry
+  ```
+- Selector-0 differential and production-path golden output:
+  ```text
+  PASS: raw-config Logic 0 vs independent legacy shadow; comparisons=832
+  PASS production-path golden: selectors 0/1/3, TX/RX, idle-gaps/rollback/bursts/change-points; bitwise forecasts, deadlines, confidence and A/B counters.
+  ```
+- The production threshold remains 3. This is a synthetic helper ablation, not real-game validation.
+
+Final Step V code commit: e20c2531163257616e7c15716f39a164b8be376f. CI run: 49530172782 (MSVC and GCC PASS).
