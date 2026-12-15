@@ -636,3 +636,14 @@ Confirmed 2026-12-15:
 - Bit 20 deadline-only test: 66 eligible-deadline shifts with the feature ON, zero with it OFF; forecast and NextArrivalUs stayed bit-identical. Ablation changed coverage by +22.45 points OUT / +26.53 IN and late misses by -22.45 / -26.53; MAE unchanged.
 - Latest 19-expert cost: L1 825.1 ns/packet, L2 3692.3 ns/packet, delta 2867.2 ns/packet, overhead 347.52% on this CI runner. This is a measured runner cost, not a target-machine estimate.
 - GCC and MSVC CI passed; config validation 46 tests; 832 Legacy-shadow comparisons; Logic 3 online-expert and frozen L1/L3 checks passed. No existing test threshold was changed. All results remain synthetic, not real-game evidence.
+
+
+## Follow-up — preserve Best-of availability when component experts are disabled (2026-12-15)
+
+Capability-union audit found that the Post-path Best-of candidate in selector 2 was still guarded by both `do_long` and `do_pll`. That made the Best-of capability disappear when either Long or PLL was individually disabled, even though Holt/Fast remained available and D7 bit 3 was still enabled.
+
+- Added an L2-only variable-availability Best-of helper. It scores all trained, valid members of Holt/Fast/Long/PLL; unavailable or disabled members are skipped. One available member remains publishable; multiple members retain the existing 70/30 best-vs-others combination.
+- Selector 2 now invokes this helper regardless of Long/PLL mask state, while selectors 0/1/3 retain the original four-member helper and its original guard.
+- Added a production-linked TX/RX regression for Long-off, PLL-off, both-off, and Best-of-off. The first three must keep the Best-of candidate active; bit 3 must still disable it.
+- No shared helper, selector behavior, mask bit, config key, or test threshold is removed or weakened.
+- CI validation is pending on the follow-up commit; do not treat this entry as passed until the MSVC production-linked runner and GCC workflow complete.

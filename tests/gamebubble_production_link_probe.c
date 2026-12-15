@@ -1122,6 +1122,86 @@ static BOOL run_l2_ablation_suite(void)
     return TRUE;
 }
 
+/* Logic 2 Best-of must remain available when Long and/or PLL are
+ * independently disabled. This checks the production TX and RX paths. */
+static BOOL run_l2_best_of_independence_check(void)
+{
+    static const UINT32 masks[] = {
+        WDNP_GB_L2_DISABLE_LONG_TIMESCALE,
+        WDNP_GB_L2_DISABLE_PHASE_PLL,
+        WDNP_GB_L2_DISABLE_LONG_TIMESCALE | WDNP_GB_L2_DISABLE_PHASE_PLL,
+        WDNP_GB_L2_DISABLE_BEST_OF
+    };
+    static const char *names[] = {
+        "long-off", "pll-off", "long-and-pll-off", "best-of-off"
+    };
+    UINT32 c, i;
+    for (c = 0u; c < (UINT32)(sizeof(masks) / sizeof(masks[0])); ++c) {
+        WDNP_CONFIG cfg;
+        WDNP_GAMEBUBBLE *gb;
+        WDNP_FLOW_KEY key;
+        WDNP_GB_FLOW *flow;
+        UINT64 timestamp = 1000000ULL;
+        init_config(&cfg, 2u, -1);
+        cfg.GameBubble.L2TechniqueDisableMask = masks[c];
+        cfg.GameBubble.BayesianMinSamples = 4u;
+        cfg.GameBubble.LongTimescaleMinSamples = 4u;
+        cfg.GameBubble.PhasePllMinSamples = 4u;
+        cfg.GameBubble.OutboundMinConfidencePct = 0u;
+        cfg.GameBubble.InboundMinConfidencePct = 0u;
+        memset(&key, 0, sizeof(key));
+        key.Protocol = WDNP_IPPROTO_UDP;
+        key.Family = 4;
+        key.SrcIP[0] = 0x0A000001u;
+        key.DstIP[0] = 0x0A000002u;
+        key.SrcPort = 40000;
+        key.DstPort = 27015;
+        gb = (WDNP_GAMEBUBBLE *)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*gb));
+        if (!gb || !WdnpGameBubbleInit(gb, &cfg)) {
+            if (gb) HeapFree(GetProcessHeap(), 0, gb);
+            printf("FAIL Logic2 Best-of init case=%s\n", names[c]);
+            return FALSE;
+        }
+        for (i = 0u; i < 64u; ++i) {
+            WdnpGameBubbleOnPacket(gb, NULL, &key, &key, 0u, 100u, timestamp);
+            WdnpGameBubbleOnPacket(gb, NULL, &key, &key, 1u, 100u, timestamp);
+            timestamp += 16667ULL;
+        }
+        flow = find_flow(gb, &key);
+        if (!flow) {
+            printf("FAIL Logic2 Best-of missing flow case=%s\n", names[c]);
+            WdnpGameBubbleDestroy(gb);
+            HeapFree(GetProcessHeap(), 0, gb);
+            return FALSE;
+        }
+        if (c == 3u) {
+            if (flow->TxL2BestOfPredIntervalUs != 0.0 ||
+                flow->RxL2BestOfPredIntervalUs != 0.0) {
+                printf("FAIL Logic2 Best-of disable bit ignored TX/RX=%f/%f\n",
+                    flow->TxL2BestOfPredIntervalUs, flow->RxL2BestOfPredIntervalUs);
+                WdnpGameBubbleDestroy(gb);
+                HeapFree(GetProcessHeap(), 0, gb);
+                return FALSE;
+            }
+        } else if (!npgb_double_valid(flow->TxL2BestOfPredIntervalUs) ||
+                   flow->TxL2BestOfPredIntervalUs <= 0.0 ||
+                   !npgb_double_valid(flow->RxL2BestOfPredIntervalUs) ||
+                   flow->RxL2BestOfPredIntervalUs <= 0.0) {
+            printf("FAIL Logic2 Best-of unavailable case=%s TX/RX=%f/%f\n",
+                names[c], flow->TxL2BestOfPredIntervalUs, flow->RxL2BestOfPredIntervalUs);
+            WdnpGameBubbleDestroy(gb);
+            HeapFree(GetProcessHeap(), 0, gb);
+            return FALSE;
+        }
+        printf("PASS Logic2 Best-of independent case=%s TX=%s RX=%s\n",
+            names[c], flow->TxL2BestOfPredIntervalUs > 0.0 ? "active" : "off",
+            flow->RxL2BestOfPredIntervalUs > 0.0 ? "active" : "off");
+        WdnpGameBubbleDestroy(gb);
+        HeapFree(GetProcessHeap(), 0, gb);
+    }
+    return TRUE;
+}
+
 int main(void)
 {
     UINT64 comparisons = 0;
@@ -1150,6 +1230,7 @@ int main(void)
         !run_l2_force_enable_check("stable-jitter",g_l2_stable,(UINT32)(sizeof(g_l2_stable)/sizeof(g_l2_stable[0]))) ||
         !run_l2_force_enable_check("random-jitter",g_l2_random,(UINT32)(sizeof(g_l2_random)/sizeof(g_l2_random[0]))))
         return 1;
+    if (!run_l2_best_of_independence_check()) return 1;
     if (!run_l2_voting_toggle_check("noisy",g_l2_noisy,(UINT32)(sizeof(g_l2_noisy)/sizeof(g_l2_noisy[0]))) ||
         !run_l2_voting_toggle_check("stable-jitter",g_l2_stable,(UINT32)(sizeof(g_l2_stable)/sizeof(g_l2_stable[0]))))
         return 1;

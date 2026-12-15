@@ -1658,6 +1658,54 @@ static UINT32 npgb_stable_tick_period(double level_us, double var_us,
 
 /* Select the best recent predictor only after every candidate has enough
  * independent error observations. Returns FALSE to preserve the legacy blend. */
+/* Logic 2 Best-of accepts every currently available member of the
+ * Holt/Fast/Long/PLL family. Disabled or not-yet-trained candidates do not
+ * suppress the independent Best-of expert. The legacy helper above remains
+ * unchanged for selectors 0, 1 and 3. */
+static BOOL npgb_l2_best_of_recent(const double *predictions, const double *errors,
+                                   const UINT32 *samples, UINT32 min_samples,
+                                   UINT32 min_interval_us, UINT32 max_interval_us,
+                                   double *out_prediction)
+{
+    UINT32 i, valid = 0u, best = 4u;
+    double best_error = DBL_MAX, other_mean = 0.0, result;
+    if (!predictions || !errors || !samples || !out_prediction ||
+        min_interval_us == 0u || max_interval_us < min_interval_us)
+        return FALSE;
+    if (min_samples == 0u) min_samples = 1u;
+    for (i = 0u; i < 4u; ++i) {
+        double p = predictions[i], e = errors[i];
+        if (samples[i] < min_samples || !npgb_double_valid(p) ||
+            p <= 0.0 || !npgb_double_valid(e) || e < 0.0)
+            continue;
+        if (p < (double)min_interval_us) p = (double)min_interval_us;
+        if (p > (double)max_interval_us) p = (double)max_interval_us;
+        if (e < best_error) {
+            best_error = e;
+            best = i;
+        }
+        other_mean += p;
+        valid++;
+    }
+    if (valid == 0u || best >= 4u) return FALSE;
+    if (valid == 1u) {
+        result = predictions[best];
+    } else {
+        double best_prediction = predictions[best];
+        if (best_prediction < (double)min_interval_us)
+            best_prediction = (double)min_interval_us;
+        if (best_prediction > (double)max_interval_us)
+            best_prediction = (double)max_interval_us;
+        other_mean = (other_mean - best_prediction) / (double)(valid - 1u);
+        result = 0.7 * best_prediction + 0.3 * other_mean;
+    }
+    if (!npgb_double_valid(result) || result <= 0.0) return FALSE;
+    if (result < (double)min_interval_us) result = (double)min_interval_us;
+    if (result > (double)max_interval_us) result = (double)max_interval_us;
+    *out_prediction = result;
+    return TRUE;
+}
+
 static BOOL npgb_best_of_recent(double *predictions, const double *errors,
                                 const UINT32 *samples, UINT32 min_samples,
                                 UINT32 min_interval_us, UINT32 max_interval_us,
@@ -4446,7 +4494,8 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
             } else {
                 p = holt_p;
             }
-            if (gc->EnableBestOfEnsemble && do_long && do_pll &&
+            if (gc->EnableBestOfEnsemble &&
+                (model_logic == 2u || (do_long && do_pll)) &&
                 key->Protocol == WDNP_IPPROTO_UDP) {
                 double candidates[4] = { holt_p, fast_p,
                     f->TxLongPredIntervalUs, f->TxPllPredIntervalUs };
@@ -4460,9 +4509,16 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
                     (f->TxPllSamples < f->TxPllErrSamples) ? f->TxPllSamples : f->TxPllErrSamples
                 };
                 double best_prediction;
-                if (npgb_best_of_recent(candidates, errors, samples,
+                BOOL best_ok;
+                if (model_logic == 2u)
+                    best_ok = npgb_l2_best_of_recent(candidates, errors, samples,
                         gc->BayesianMinSamples, dc->PredictionMinIntervalUs,
-                        dc->PredictionMaxIntervalUs, &best_prediction)) {
+                        dc->PredictionMaxIntervalUs, &best_prediction);
+                else
+                    best_ok = npgb_best_of_recent(candidates, errors, samples,
+                        gc->BayesianMinSamples, dc->PredictionMinIntervalUs,
+                        dc->PredictionMaxIntervalUs, &best_prediction);
+                if (best_ok) {
                     p = best_prediction;
                     if (model_logic == 2u) f->TxL2BestOfPredIntervalUs = best_prediction;
                 }
@@ -5051,7 +5107,8 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
             } else {
                 p = holt_p;
             }
-            if (gc->EnableBestOfEnsemble && do_long && do_pll &&
+            if (gc->EnableBestOfEnsemble &&
+                (model_logic == 2u || (do_long && do_pll)) &&
                 key->Protocol == WDNP_IPPROTO_UDP) {
                 double candidates[4] = { holt_p, fast_p,
                     f->RxLongPredIntervalUs, f->RxPllPredIntervalUs };
@@ -5065,9 +5122,16 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
                     (f->RxPllSamples < f->RxPllErrSamples) ? f->RxPllSamples : f->RxPllErrSamples
                 };
                 double best_prediction;
-                if (npgb_best_of_recent(candidates, errors, samples,
+                BOOL best_ok;
+                if (model_logic == 2u)
+                    best_ok = npgb_l2_best_of_recent(candidates, errors, samples,
                         gc->BayesianMinSamples, dc->PredictionMinIntervalUs,
-                        dc->PredictionMaxIntervalUs, &best_prediction)) {
+                        dc->PredictionMaxIntervalUs, &best_prediction);
+                else
+                    best_ok = npgb_best_of_recent(candidates, errors, samples,
+                        gc->BayesianMinSamples, dc->PredictionMinIntervalUs,
+                        dc->PredictionMaxIntervalUs, &best_prediction);
+                if (best_ok) {
                     p = best_prediction;
                     if (model_logic == 2u) f->RxL2BestOfPredIntervalUs = best_prediction;
                 }
