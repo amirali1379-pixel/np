@@ -3673,6 +3673,13 @@ static VOID npgb_l2_make_effective_config(const WDNP_CFG_GAME_BUBBLE *src,
     UINT32 mask;
     if (!src || !dst) return;
     *dst = *src;
+    /* Logic 2 sigma deadline adjustment is ON by owner decision. The old
+     * zero K default means unset here; bit 15 is the dedicated disable switch.
+     * Preserve all explicit nonzero user values. This is L2-private config. */
+    if (dst->L3DeadlineSigmaKPermille == 0u)
+        dst->L3DeadlineSigmaKPermille = 180u;
+    if (dst->L3DeadlineCvReferencePermille == 0u)
+        dst->L3DeadlineCvReferencePermille = 88u;
     mask = src->L2TechniqueDisableMask;
     dst->EnableLongTimescalePrediction = (mask & WDNP_GB_L2_DISABLE_LONG_TIMESCALE) == 0u;
     dst->EnablePhaseLockedPrediction = (mask & WDNP_GB_L2_DISABLE_PHASE_PLL) == 0u;

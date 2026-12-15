@@ -142,3 +142,8 @@ The post-fix review of the selector-3-only branches found two additional items a
 - **Confidence against incumbent error:** Logic 2's `NextArrivalUs` is built from the final published union forecast. At the next packet, the shared error calculation `abs(now - NextArrivalUs)` is algebraically `abs(observed_interval - prior_union_forecast)`; it already measures the final Logic 2 forecast error. Logic 3 needs its explicit incumbent-error override because its scheduled deadline follows the incumbent while its shadow mixture is separate. No extra L2 confidence path is needed, and the shared min-confidence gate remains unchanged.
 
 The 45 inline math helpers were cross-checked against production C and replay tests. L2 directly calls the variable-count blend and best-expert override; L3's fixed-seven helpers remain composed through `WdnpGameBubbleL3SelectPrediction`. Test-only helpers remain test-only; no additional forecast/deadline capability gap was found in this pass.
+
+
+## Follow-up — sigma deadline shift default
+
+The config loader's historical default is K=0, so merely leaving D7 bit 15 clear did not activate the approved Logic 2 sigma shift. The selector-2 effective config now defaults unset K/CV-reference values to 180/88, preserving explicit nonzero user values. D7 bit 15 still disables it independently; Logic 0/1/3 are unaffected. The production-linked test compares default K=180 with explicit K=360, checks bit-15 disable, and proves the forecast and NextArrivalUs remain unchanged. CI validation pending.

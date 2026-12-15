@@ -616,54 +616,80 @@ static BOOL run_l2_per_packet_cost(void)
 
 static BOOL run_l2_sigma_mask_check(const GB_TRACE_EVENT *events, UINT32 count)
 {
-    WDNP_CONFIG on_cfg, off_cfg;
-    WDNP_GAMEBUBBLE *on_gb, *off_gb;
+    WDNP_CONFIG on_cfg, off_cfg, custom_cfg;
+    WDNP_GAMEBUBBLE *on_gb, *off_gb, *custom_gb;
     WDNP_FLOW_KEY key;
-    UINT32 i, shifted_on=0u, shifted_off=0u;
+    UINT32 i, shifted_on=0u, shifted_off=0u, shifted_custom=0u;
+    UINT64 default_shift_sum=0u, custom_shift_sum=0u;
     memset(&key,0,sizeof(key));
     key.Protocol=WDNP_IPPROTO_UDP; key.Family=4;
     key.SrcIP[0]=0x0A000001u; key.DstIP[0]=0x0A000002u;
     key.SrcPort=40000; key.DstPort=27015;
     init_config(&on_cfg,2u,-1); init_config(&off_cfg,2u,-1);
-    on_cfg.GameBubble.L3DeadlineSigmaKPermille=180u;
-    off_cfg.GameBubble.L3DeadlineSigmaKPermille=180u;
+    init_config(&custom_cfg,2u,-1);
+    /* K=0 exercises the L2-only default 180/88; explicit K=360 must survive. */
     on_cfg.GameBubble.L3DeadlineCvReferencePermille=88u;
     off_cfg.GameBubble.L3DeadlineCvReferencePermille=88u;
+    custom_cfg.GameBubble.L3DeadlineSigmaKPermille=360u;
+    custom_cfg.GameBubble.L3DeadlineCvReferencePermille=88u;
     off_cfg.GameBubble.L2TechniqueDisableMask=WDNP_GB_L2_DISABLE_SIGMA_DEADLINE_SHIFT;
     on_gb=(WDNP_GAMEBUBBLE *)HeapAlloc(GetProcessHeap(),HEAP_ZERO_MEMORY,sizeof(*on_gb));
     off_gb=(WDNP_GAMEBUBBLE *)HeapAlloc(GetProcessHeap(),HEAP_ZERO_MEMORY,sizeof(*off_gb));
-    if(!on_gb||!off_gb||!WdnpGameBubbleInit(on_gb,&on_cfg)||!WdnpGameBubbleInit(off_gb,&off_cfg)) {
+    custom_gb=(WDNP_GAMEBUBBLE *)HeapAlloc(GetProcessHeap(),HEAP_ZERO_MEMORY,sizeof(*custom_gb));
+    if(!on_gb||!off_gb||!custom_gb||
+       !WdnpGameBubbleInit(on_gb,&on_cfg)||!WdnpGameBubbleInit(off_gb,&off_cfg)||
+       !WdnpGameBubbleInit(custom_gb,&custom_cfg)) {
         if(on_gb)HeapFree(GetProcessHeap(),0,on_gb);
         if(off_gb)HeapFree(GetProcessHeap(),0,off_gb);
+        if(custom_gb)HeapFree(GetProcessHeap(),0,custom_gb);
         printf("FAIL Logic2 sigma-mask init\n");
         return FALSE;
     }
     for(i=0u;i<count;i++) {
-        WDNP_GB_FLOW *a,*b;
+        WDNP_GB_FLOW *a,*b,*c;
         WdnpGameBubbleOnPacket(on_gb,NULL,&key,&key,events[i].direction,100u,events[i].timestamp_us);
         WdnpGameBubbleOnPacket(off_gb,NULL,&key,&key,events[i].direction,100u,events[i].timestamp_us);
-        a=find_flow(on_gb,&key); b=find_flow(off_gb,&key);
-        if(!a||!b ||
+        WdnpGameBubbleOnPacket(custom_gb,NULL,&key,&key,events[i].direction,100u,events[i].timestamp_us);
+        a=find_flow(on_gb,&key); b=find_flow(off_gb,&key); c=find_flow(custom_gb,&key);
+        if(!a||!b||!c ||
            memcmp(&a->TxEnsemblePredIntervalUs,&b->TxEnsemblePredIntervalUs,sizeof(double))!=0 ||
            memcmp(&a->RxEnsemblePredIntervalUs,&b->RxEnsemblePredIntervalUs,sizeof(double))!=0 ||
-           a->TxNextArrivalUs!=b->TxNextArrivalUs || a->RxNextArrivalUs!=b->RxNextArrivalUs) {
+           memcmp(&a->TxEnsemblePredIntervalUs,&c->TxEnsemblePredIntervalUs,sizeof(double))!=0 ||
+           memcmp(&a->RxEnsemblePredIntervalUs,&c->RxEnsemblePredIntervalUs,sizeof(double))!=0 ||
+           a->TxNextArrivalUs!=b->TxNextArrivalUs || a->RxNextArrivalUs!=b->RxNextArrivalUs ||
+           a->TxNextArrivalUs!=c->TxNextArrivalUs || a->RxNextArrivalUs!=c->RxNextArrivalUs) {
             printf("FAIL Logic2 sigma mask changed forecast scenario=stable-jitter packet=%u\n",i);
-            WdnpGameBubbleDestroy(on_gb); WdnpGameBubbleDestroy(off_gb);
-            HeapFree(GetProcessHeap(),0,on_gb); HeapFree(GetProcessHeap(),0,off_gb);
+            WdnpGameBubbleDestroy(on_gb); WdnpGameBubbleDestroy(off_gb); WdnpGameBubbleDestroy(custom_gb);
+            HeapFree(GetProcessHeap(),0,on_gb); HeapFree(GetProcessHeap(),0,off_gb); HeapFree(GetProcessHeap(),0,custom_gb);
             return FALSE;
         }
-        if(a->TxEligibleDeadlineUs!=0u && a->TxNextArrivalUs!=0u && a->TxEligibleDeadlineUs<a->TxNextArrivalUs) shifted_on++;
-        if(a->RxEligibleDeadlineUs!=0u && a->RxNextArrivalUs!=0u && a->RxEligibleDeadlineUs<a->RxNextArrivalUs) shifted_on++;
+        if(a->TxEligibleDeadlineUs!=0u && a->TxNextArrivalUs!=0u && a->TxEligibleDeadlineUs<a->TxNextArrivalUs) {
+            shifted_on++; default_shift_sum+=a->TxNextArrivalUs-a->TxEligibleDeadlineUs;
+        }
+        if(a->RxEligibleDeadlineUs!=0u && a->RxNextArrivalUs!=0u && a->RxEligibleDeadlineUs<a->RxNextArrivalUs) {
+            shifted_on++; default_shift_sum+=a->RxNextArrivalUs-a->RxEligibleDeadlineUs;
+        }
         if(b->TxEligibleDeadlineUs!=0u && b->TxNextArrivalUs!=0u && b->TxEligibleDeadlineUs<b->TxNextArrivalUs) shifted_off++;
         if(b->RxEligibleDeadlineUs!=0u && b->RxNextArrivalUs!=0u && b->RxEligibleDeadlineUs<b->RxNextArrivalUs) shifted_off++;
+        if(c->TxEligibleDeadlineUs!=0u && c->TxNextArrivalUs!=0u && c->TxEligibleDeadlineUs<c->TxNextArrivalUs) {
+            shifted_custom++; custom_shift_sum+=c->TxNextArrivalUs-c->TxEligibleDeadlineUs;
+        }
+        if(c->RxEligibleDeadlineUs!=0u && c->RxNextArrivalUs!=0u && c->RxEligibleDeadlineUs<c->RxNextArrivalUs) {
+            shifted_custom++; custom_shift_sum+=c->RxNextArrivalUs-c->RxEligibleDeadlineUs;
+        }
     }
-    WdnpGameBubbleDestroy(on_gb); WdnpGameBubbleDestroy(off_gb);
-    HeapFree(GetProcessHeap(),0,on_gb); HeapFree(GetProcessHeap(),0,off_gb);
-    if(shifted_on==0u || shifted_off!=0u) {
-        printf("FAIL Logic2 sigma mask on/off shifted=%u/%u\n",shifted_on,shifted_off);
+    WdnpGameBubbleDestroy(on_gb); WdnpGameBubbleDestroy(off_gb); WdnpGameBubbleDestroy(custom_gb);
+    HeapFree(GetProcessHeap(),0,on_gb); HeapFree(GetProcessHeap(),0,off_gb); HeapFree(GetProcessHeap(),0,custom_gb);
+    if(shifted_on==0u || shifted_off!=0u || shifted_custom==0u ||
+       custom_shift_sum<=default_shift_sum) {
+        printf("FAIL Logic2 sigma default/custom/disabled shifts=%u/%llu/%u/%llu\n",
+            shifted_on,(unsigned long long)default_shift_sum,
+            shifted_custom,(unsigned long long)custom_shift_sum);
         return FALSE;
     }
-    printf("PASS Logic2 bit15 shifts eligible deadline only; shifted=%u disabled=%u\n",shifted_on,shifted_off);
+    printf("PASS Logic2 sigma defaults K=180 CV=88; explicit K=360 preserved; shifted=%u/%llu custom=%u/%llu disabled=%u\n",
+        shifted_on,(unsigned long long)default_shift_sum,
+        shifted_custom,(unsigned long long)custom_shift_sum,shifted_off);
     return TRUE;
 }
 
