@@ -957,3 +957,45 @@ PASS Logic2 N5 then Sigma: TX shifts accumulate; RX has no positive N5 offset an
 ```
 
 The initial Step-III test incorrectly required a positive N5 shift on RX. The production trace demonstrated RX's active-regime N5 offset is exactly zero; the test now asserts the measured directional behavior rather than inventing an RX shift. The combined TX adjustment is exactly the sum of N5 and Sigma on this trace; RX is Sigma-only. No Logic 0/1/3 shared path changes.
+
+
+## Step IV — production-linked deadline no-publication reason replay (2026-12-15)
+
+**Status: DONE — production-linked MSVC and GCC CI passed.** No production code was changed in this step; the replay adds test-only reason classification around the actual Logic 2 production packet path.
+
+- Compared bit-21-clear (confidence bypass ON) with bit-21-set (confidence gate restored) across seven production-linked synthetic traces: idle gaps, timestamp rollback, bursts, change points, noisy, stable-jitter, and random-jitter.
+- Counted each direction's decision opportunities and classified the pre-packet deadline state into eligible, confidence-gate suppression, warm-up/no prediction, missing next arrival after warm-up, invalid forecast, out-of-bounds forecast, direction disabled, predictive timer disabled, or other.
+- Added a confidence-stress arm (ConfidenceMinSamples=UINT32_MAX, minimum confidence 100%) to prove that bit 21 removes only the confidence suppression while leaving warm-up and other guards intact.
+- Added explicit direction-disabled and timer-disabled control replays. They remain independent suppression causes even when confidence bypass is ON.
+- Every per-direction count must reconcile exactly to the number of trace events. Both default and confidence-stress arms assert that the bypass arm has no confidence-gate suppression and still produces eligible deadlines, while the gated arm has confidence-gate suppression.
+
+### Step IV measured default-profile results (per direction; TX and RX were identical on these symmetric traces)
+
+| Scenario | Opportunities | Bypass eligible | Bypass warm-up | Gated eligible | Gated confidence-gated | Gated warm-up |
+|---|---:|---:|---:|---:|---:|---:|
+| Idle gaps | 8 | 6 | 2 | 0 | 6 | 2 |
+| Timestamp rollback | 8 | 5 | 3 | 0 | 5 | 3 |
+| Bursts | 8 | 6 | 2 | 1 | 5 | 2 |
+| Change points | 8 | 6 | 2 | 3 | 3 | 2 |
+| Noisy | 8 | 6 | 2 | 3 | 3 | 2 |
+| Stable jitter | 8 | 6 | 2 | 3 | 3 | 2 |
+| Random jitter | 8 | 6 | 2 | 3 | 3 | 2 |
+| **Total** | **56** | **41** | **15** | **13** | **28** | **15** |
+
+The 28 confidence-gated opportunities per direction are exactly the opportunities recovered by clearing bit 21. The 15 warm-up opportunities remain unavailable in both arms. Across these seven short traces, there were zero missing-next-after-warm-up, invalid-forecast, out-of-bounds, or unexplained/other events. These zero counts are fixture observations, not a claim that such conditions cannot occur in production.
+
+### Guard controls
+
+- With outbound disabled: TX recorded 8/8 direction_disabled; RX remained 6 eligible + 2 warm-up.
+- With predictive timer disabled: TX and RX each recorded 8/8 timer_disabled, independently of prediction state.
+- In the confidence-stress replay, bypass ON produced 41 eligible + 15 warm-up per direction; bit 21 set produced 41 confidence-gated + 15 warm-up. This deliberately severe profile verifies the gate-bypass mechanism, not normal-game confidence behavior.
+
+### CI evidence
+
+Run 49526026531: GameBubble regressions (MSVC) PASS and Portable Logic 3 math tests (GCC) PASS. The MSVC production-linked output includes all per-scenario reason rows and:
+
+```text
+PASS Logic2 deadline-reason replay: bypass removes only confidence suppression; warm-up, invalid/bounds, direction and timer reasons remain distinct
+```
+
+All traces here are synthetic fixtures. No parameter tuning, production predictor changes, shared scheduler changes, or Logic 0/1/3 changes were made.

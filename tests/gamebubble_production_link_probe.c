@@ -1374,13 +1374,12 @@ static BOOL run_l2_deadline_reason_replay(void)
     UINT32 i,d;
     for(i=0u;i<7u;i++){
         if(!run_l2_deadline_reason_arm(names[i],traces[i],counts[i],TRUE,FALSE,bypass)||
-           !run_l2_deadline_reason_arm(names[i],traces[i],counts[i],FALSE,FALSE,gated)||
-           !run_l2_deadline_reason_arm(names[i],traces[i],counts[i],TRUE,TRUE,bypass)||
-           !run_l2_deadline_reason_arm(names[i],traces[i],counts[i],FALSE,TRUE,gated))
+           !run_l2_deadline_reason_arm(names[i],traces[i],counts[i],FALSE,FALSE,gated))
             return FALSE;
         for(d=0u;d<2u;d++){
             if(bypass[d].total!=gated[d].total||
-               bypass[d].confidence_gate!=0u||
+               bypass[d].confidence_gate!=0u||gated[d].confidence_gate==0u||
+               bypass[d].eligible==0u||
                (bypass[d].eligible+bypass[d].warmup+bypass[d].missing_next+
                 bypass[d].invalid_forecast+bypass[d].out_of_bounds+
                 bypass[d].direction_disabled+bypass[d].timer_disabled+
@@ -1389,7 +1388,27 @@ static BOOL run_l2_deadline_reason_replay(void)
                 gated[d].invalid_forecast+gated[d].out_of_bounds+
                 gated[d].direction_disabled+gated[d].timer_disabled+
                 gated[d].confidence_gate+gated[d].other)!=gated[d].total){
-                printf("FAIL Logic2 deadline-reason accounting scenario=%s dir=%s\n",
+                printf("FAIL Logic2 default deadline-reason accounting scenario=%s dir=%s\\n",
+                    names[i],d==0u?"TX":"RX");
+                return FALSE;
+            }
+        }
+        if(!run_l2_deadline_reason_arm(names[i],traces[i],counts[i],TRUE,TRUE,bypass)||
+           !run_l2_deadline_reason_arm(names[i],traces[i],counts[i],FALSE,TRUE,gated))
+            return FALSE;
+        for(d=0u;d<2u;d++){
+            if(bypass[d].total!=gated[d].total||
+               bypass[d].confidence_gate!=0u||gated[d].confidence_gate==0u||
+               bypass[d].eligible==0u||
+               (bypass[d].eligible+bypass[d].warmup+bypass[d].missing_next+
+                bypass[d].invalid_forecast+bypass[d].out_of_bounds+
+                bypass[d].direction_disabled+bypass[d].timer_disabled+
+                bypass[d].other)!=bypass[d].total||
+               (gated[d].eligible+gated[d].warmup+gated[d].missing_next+
+                gated[d].invalid_forecast+gated[d].out_of_bounds+
+                gated[d].direction_disabled+gated[d].timer_disabled+
+                gated[d].confidence_gate+gated[d].other)!=gated[d].total){
+                printf("FAIL Logic2 stress deadline-reason accounting scenario=%s dir=%s\\n",
                     names[i],d==0u?"TX":"RX");
                 return FALSE;
             }
