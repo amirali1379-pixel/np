@@ -709,3 +709,16 @@ The runtime disable handlers now call one shared npgb_l2_reset_direction_state r
 The opposite direction is preserved. RX reset also clears TX's reverse-lag learner because its observations depend on RX timestamps. The production-linked reset regression now exercises both directions and verifies Legacy, union, MAD, Cycle, quantile, and cross-direction isolation.
 
 Validation: CI run 49487006914 passed both GCC portable math tests and the MSVC GameBubble regression job. The MSVC run includes the production translation-unit compile and Logic 2 direction-reset regression.
+
+
+## Follow-up — active-path capability audit (2026-12-15)
+
+Re-traced the actual dispatcher and the complete Post64641ad execution path for selector 2. The earlier Union implementation is reachable in production: both TX and RX Post-path prediction blocks call npgb_l2_union_predict, and both directions execute their own expert scoring, regime/historical updates, MAD shadow, Cycle, N1/N2/N3/N4, residual/bias, and quantile learning before publishing the union forecast.
+
+- Selector 2 receives the stack-local effective config before entering Post64641ad. Long, PLL, Bayesian, Best-of, AR2, RX lag-pattern, MAD candidates, Adaptive output, calibration, change-point detection, and Wilson calibration are force-enabled unless their dedicated D7 mask bit applies.
+- The Legacy Pre shadow runs after the active Post update under the existing flow lock, unless D7 bit 10 is set. Its independent forecast is retained as slot 8 for the next union prediction.
+- The 19 union slots map to raw Holt/Fast/Long/PLL/AR2, Cycle, Bayesian, RX lag, Legacy Pre, Post composite fallback, Best-of, Adaptive, MAD Holt/Fast, post-gap Holt, and N1–N4. The Post composite is fallback-only.
+- The final union forecast is published to EnsemblePredIntervalUs and NextArrivalUs. Shared calibration, recovery, tail-error lead, and confidence scheduling consume that published forecast. N5 and sigma shift only eligible deadlines; the separate bit-9 quantile offset is applied after the union to the forecast/deadline pair.
+- Shared recovery and stable-tick fallback remain governed by the caller's config; they were not force-enabled as predictor experts. No changes were made to Logic 0, 1, or 3 packet-prediction paths in this audit.
+
+This pass found no additional missing Union call site or D7 expert path. The direction-reset correction is validated by MSVC and GCC CI run 49487006914. Synthetic replay evidence remains distinct from real-game A/B validation.
