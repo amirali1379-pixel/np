@@ -83,6 +83,8 @@ jobs:
         run: python3 tests/check_dns_mux_response_validation.py
       - name: Compile and run DNS Mux domain matching tests
         run: gcc -std=c11 -O2 -Wall -Wextra -Werror -pedantic tests/dns_mux_domain_match_test.c -o dns_mux_domain_match_test && ./dns_mux_domain_match_test
+      - name: Compile and run DNS Mux persistence time tests
+        run: gcc -std=c11 -O2 -Wall -Wextra -Werror -pedantic tests/dns_mux_persist_time_test.c -o dns_mux_persist_time_test && ./dns_mux_persist_time_test
       - name: Compile and run passive TCP RTT state tests
         run: gcc -std=c11 -O2 -Wall -Wextra -Werror -pedantic tests/gamebubble_tcp_rtt_state_test.c -o gamebubble_tcp_rtt_state_test && ./gamebubble_tcp_rtt_state_test
       - name: Compile and run IPv6 flow-key byte-order tests
@@ -168,6 +170,13 @@ jobs:
           cl.exe /nologo /W4 /WX /TC tests\\dns_mux_domain_match_test.c /Fe:$env:TEMP\\dns_mux_domain_match_test.exe
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & "$env:TEMP\\dns_mux_domain_match_test.exe"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Compile and run DNS Mux persistence time tests (MSVC)
+        shell: pwsh
+        run: |
+          cl.exe /nologo /W4 /WX /TC tests\\dns_mux_persist_time_test.c /Fe:$env:TEMP\\dns_mux_persist_time_test.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & "$env:TEMP\\dns_mux_persist_time_test.exe"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Verify QoS NP/GameBubble override decision behavior (MSVC)
         shell: pwsh
