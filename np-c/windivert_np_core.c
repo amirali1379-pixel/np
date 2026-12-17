@@ -1809,7 +1809,7 @@ static WDNP_PACKET_ACTION wdnp_core_process_l3_internal(
                 (dir == WDNP_TCPI_DIR_C2S) ? 0u : 1u, capture_time_us)))
             WdnpGameBubbleOnCapturePacket(&c->GameBubble, c, &game_key, &key,
                                     (dir == WDNP_TCPI_DIR_C2S) ? 0 : 1,
-                                    len, capture_time_us ? capture_time_us : WdnpNowUs(),
+                                    raw, l4_off, len, capture_time_us ? capture_time_us : WdnpNowUs(),
                                     capture_time_us != 0);
         if (__ptrace_on) {
             WdnpPtiEndStep(&c->Pti);
@@ -1918,7 +1918,7 @@ static WDNP_PACKET_ACTION wdnp_core_process_l3_internal(
                         (dir == WDNP_TCPI_DIR_C2S) ? 0u : 1u, capture_time_us)))
                     WdnpGameBubbleOnCapturePacket(&c->GameBubble, c, &game_key, &key,
                                             (dir == WDNP_TCPI_DIR_C2S) ? 0 : 1,
-                                            len, capture_time_us ? capture_time_us : WdnpNowUs(),
+                                            raw, l4_off, len, capture_time_us ? capture_time_us : WdnpNowUs(),
                                             capture_time_us != 0);
                 if (__ptrace_on) {
                     WdnpPtiEndStep(&c->Pti);
@@ -2717,7 +2717,7 @@ BOOL WdnpCoreObserveGameBubbleCaptureAt(
         return FALSE;
 
     WdnpGameBubbleOnCapturePacket(&c->GameBubble, c, &game_key, &key,
-                                  direction, len, capture_time_us, TRUE);
+                                  direction, raw, l4_off, len, capture_time_us, TRUE);
     return TRUE;
 }
 
