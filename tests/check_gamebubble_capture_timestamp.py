@@ -115,6 +115,21 @@ require("ThreadGameBubbleTick" in relay and
         relay.index("WinDivertSetPolicyBypass(FALSE)"),
         "dedicated GameBubble worker must be joined before NP/Relay teardown completes")
 
+# QPC telemetry measures actual start-to-start cadence and execution duration;
+# the 1ms wait is only a scheduling target, never reported as measured truth.
+require("QueryPerformanceFrequency(&frequency)" in gb_tick and
+        "QueryPerformanceCounter(&tick_start)" in gb_tick and
+        "QueryPerformanceCounter(&tick_end)" in gb_tick and
+        "rly_qpc_delta_us(" in gb_tick and
+        "GameBubbleTickIntervalMaxUs" in relay and
+        "GameBubbleTickDurationMaxUs" in relay and
+        "GameBubbleTickLateCount" in relay and
+        "late_gt_2ms" in gb_tick,
+        "GameBubble worker must expose QPC-measured cadence, duration and >2ms lateness")
+require("interval_avg_us" in gb_tick and "duration_avg_us" in gb_tick and
+        "QueryPerformanceFrequency" in relay,
+        "GameBubble tick telemetry must report measured averages, not assumed 1ms cadence")
+
 require("WinDivertNpObserveGameBubbleCaptureAt(" in relay and
         "INT64 capture_qpc_ticks,\n    BOOL pre_nat)" in np_entry and
         "INT64 capture_qpc_ticks)" in np_entry and
