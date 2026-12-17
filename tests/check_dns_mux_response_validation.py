@@ -60,7 +60,7 @@ for source in (ROOT / "DNSM-C").rglob("*"):
     if source.suffix.lower() not in {".c", ".h"}:
         continue
     text = source.read_text(encoding="utf-8")
-    for include in re.findall(r'^\\s*#include\\s+"([^"]+)"', text, re.MULTILINE):
+    for include in re.findall(r'^\s*#include\s+"([^"]+)"', text, re.MULTILINE):
         local = source.parent / include
         rooted = ROOT / include
         require(local.exists() or rooted.exists(),
@@ -68,7 +68,7 @@ for source in (ROOT / "DNSM-C").rglob("*"):
 
 project = ET.parse(ROOT / "windivert.vcxproj").getroot()
 project_items = {
-    item.attrib.get("Include", "").replace("\\\\", "/")
+    item.attrib.get("Include", "").replace("\\", "/")
     for item in project.iter()
     if item.tag.rsplit("}", 1)[-1] in {"ClCompile", "ClInclude"}
 }
