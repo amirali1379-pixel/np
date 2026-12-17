@@ -733,6 +733,7 @@ BOOL DnsMuxCacheSaveToDisk(const char *path)
 
 BOOL DnsMuxCacheValidatePersist(const void *data, UINT32 size)
 {
+    if (!CAP_ON(CAP_PERSIST_VALIDATION)) return TRUE;
     if (!data || size < sizeof(DNSMUX_PERSIST_HDR)) return FALSE;
 
     const DNSMUX_PERSIST_HDR *hdr = (const DNSMUX_PERSIST_HDR *)data;
