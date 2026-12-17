@@ -2575,6 +2575,9 @@ BOOL WdnpCoreObserveGameBubbleCaptureAt(
     BOOL known_game = FALSE;
     WDNP_FLOW_KEY key, game_key;
     WDNP_FP_TYPE fp_type;
+    UINT32 rate_pps = 0, pkt_count = 0;
+    UINT16 avg_size = 0;
+    BOOL rate_ok;
 
     if (!c || !c->Inited || !raw || len < 20 || direction > 1u ||
         !capture_time_us || !c->Cfg.GameBubble.Enabled)
@@ -2635,6 +2638,21 @@ BOOL WdnpCoreObserveGameBubbleCaptureAt(
             fp_type == WDNP_FP_TYPE_REALTIME) {
             known_game = (WdnpFingerprintGetConfidence(
                 &c->Fingerprint, &game_key) >= WDNP_FP_CONF_MEDIUM);
+        }
+
+        /* Match the established read-only UDP rate/size promotion rule too.
+         * This lets already-learned rate-classified flows be observed before
+         * QoS without feeding or mutating Fingerprint a second time. */
+        if (!known_game && proto == WDNP_IPPROTO_UDP &&
+            WdnpFingerprintGetRateStats(&c->Fingerprint, &game_key,
+                                        WdnpNowMs(), &rate_pps,
+                                        &avg_size, &pkt_count)) {
+            rate_ok =
+                (rate_pps >= 15  && rate_pps <= 30)  ||
+                (rate_pps >= 48  && rate_pps <= 80)  ||
+                (rate_pps >= 80  && rate_pps <= 160) ||
+                (rate_pps >= 180 && rate_pps <= 300);
+            known_game = rate_ok && avg_size >= 40 && avg_size <= 400;
         }
     }
     if (!known_game)
