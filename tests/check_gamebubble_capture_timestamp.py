@@ -62,6 +62,23 @@ require(core.count("WdnpGameBubbleOnCapturePacket(") == 2 and
 require("WdnpCoreProcessL3DirMappedAt(" in core_header,
         "Core timestamp-aware API must be declared")
 
+# Pre-QoS observer must run before WqeProcessBridge in both NAT directions,
+# while the later NP decision path remains in place for all other modules.
+in_pre = relay.index("rly_np_observe_gamebubble_capture(pkt, rlen, &addr);")
+in_qos = relay.index("WqeProcessBridge(pkt, &qos_len, &addr,", in_pre)
+out_pre = relay.index("rly_np_observe_gamebubble_capture(pkt, len, addr);")
+out_qos = relay.index("WqeProcessBridge(pkt, &qos_len, addr,", out_pre)
+require(in_pre < in_qos and out_pre < out_qos,
+        "observer-only GameBubble sample must precede QoS on IN and OUT")
+require("WinDivertNpObserveGameBubbleCaptureAt(" in relay and
+        "WdnpCoreObserveGameBubbleCaptureAt(" in core and
+        "WdnpCoreObserveGameBubbleCaptureAt" in core_header,
+        "pre-QoS observer must use additive observer-only NP/Core APIs")
+observer_start = core.index("BOOL WdnpCoreObserveGameBubbleCaptureAt(")
+observer_end = core.index("/* Compatibility API", observer_start)
+require("WdnpFingerprintOnPacket" not in core[observer_start:observer_end],
+        "pre-QoS observer must not mutate Fingerprint learning")
+
 # A late packet delivered out of capture order must not trigger predictor reset.
 gb_start = gb.index("VOID WdnpGameBubbleOnCapturePacket(")
 gb_end = gb.index("\n}\n", gb_start) + 3
@@ -70,11 +87,13 @@ guard = gb_entry.find("if (capture_timestamp && now_us != 0 && key && dir <= 1u)
 dispatch = gb_entry.find("WdnpGameBubbleOnPacket(gb, core, key, rtt_key, dir, pkt_len, now_us)")
 require(guard >= 0 and dispatch > guard,
         "capture-order guard must run before the established GameBubble observer")
-require("if (last_arrival != 0 && now_us < last_arrival) {\n            LeaveCriticalSection(&gb->Lock);\n            return;" in gb_entry,
+require("if (last_arrival != 0 && now_us <= last_arrival) {\n            LeaveCriticalSection(&gb->Lock);\n            return;" in gb_entry,
         "stale capture observations must be skipped before model rollback/reset")
 require("BOOL capture_timestamp" in gb_header,
         "GameBubble capture wrapper flag must be declared")
 
+print("PASS: pre-QoS GameBubble observation is observer-only and precedes QoS in both directions.")
+print("PASS: duplicate post-QoS delivery of the same capture timestamp is suppressed.")
 print("PASS: original WinDivert QPC timestamp reaches both immediate and deferred NP processing.")
 print("PASS: GameBubble receives capture-time microseconds for both initial and upgraded game flows.")
 print("PASS: late out-of-order capture samples are ignored without resetting predictor state.")
