@@ -60,7 +60,7 @@ require("WdnpCoreProcessL3DirMappedAt(" in core_header,
         "Core timestamp-aware API must be declared")
 
 # A late packet delivered out of capture order must not trigger predictor reset.
-gb_start = gb.index("VOID WdnpGameBubbleOnPacket(")
+gb_start = gb.index("VOID WdnpGameBubbleOnCapturePacket(")
 gb_end = gb.index("\n}\n", gb_start) + 3
 gb_entry = gb[gb_start:gb_end]
 guard = gb_entry.find("if (capture_timestamp && now_us != 0)")
@@ -70,7 +70,7 @@ require(guard >= 0 and dispatch > guard,
 require("if (last_arrival != 0 && now_us < last_arrival) {\n            LeaveCriticalSection(&gb->Lock);\n            return;" in gb_entry,
         "stale capture observations must be skipped before model rollback/reset")
 require("BOOL capture_timestamp" in gb_header,
-        "GameBubble capture timestamp flag must be declared")
+        "GameBubble capture wrapper flag must be declared")
 
 print("PASS: original WinDivert QPC timestamp reaches both immediate and deferred NP processing.")
 print("PASS: GameBubble receives capture-time microseconds for both initial and upgraded game flows.")
