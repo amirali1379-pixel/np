@@ -462,7 +462,8 @@ WDNP_PACKET_ACTION WinDivertNpProcessL3DirMapped(
  * ownership or any NP action semantics. */
 WDNP_PACKET_ACTION WinDivertNpProcessL3DirMappedAt(
     UINT8 *raw, UINT len, UINT64 context_id, UINT8 dir,
-    UINT32 relay_fake_ip, UINT32 relay_real_ip, INT64 capture_qpc_ticks)
+    UINT32 relay_fake_ip, UINT32 relay_real_ip, INT64 capture_qpc_ticks,
+    BOOL pre_nat)
 {
     WDNP_PACKET_ACTION np_act;
     UINT64 capture_time_us;
@@ -494,7 +495,7 @@ BOOL WinDivertNpObserveGameBubbleCaptureAt(
     if (capture_time_us != 0)
         observed = WdnpCoreObserveGameBubbleCaptureAt(
             &g_np_core, raw, len, dir, relay_fake_ip, relay_real_ip,
-            capture_time_us);
+            capture_time_us, pre_nat);
     NpLeaveCoreCall();
     return observed;
 }
