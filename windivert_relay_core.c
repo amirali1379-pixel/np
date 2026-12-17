@@ -3182,7 +3182,8 @@ dns_mux_done:
             /* RCH remains initialized for accounting/loop observations.
              * It must not veto this game packet before QoS has evaluated it. */
 
-            rly_np_observe_gamebubble_capture(pkt, len, addr, FALSE);
+            /* OUT capture observation is owned by the MT Reader before lane
+             * enqueue. Do not sample again in this post-lane Relay hook. */
             qrc = WqeProcessBridge(pkt, &qos_len, addr, wd_handle,
                                     TRUE, &qos_copies);
 

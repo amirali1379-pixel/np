@@ -591,6 +591,9 @@ VOID   WdnpGameBubbleOnCapturePacket(WDNP_GAMEBUBBLE *gb, WDNP_CORE *core,
                                       const WDNP_FLOW_KEY *rtt_key, UINT8 dir,
                                       UINT32 pkt_len, UINT64 now_us,
                                       BOOL capture_timestamp);
+BOOL   WdnpGameBubbleWasCaptureObserved(WDNP_GAMEBUBBLE *gb,
+                                         const WDNP_FLOW_KEY *key,
+                                         UINT8 dir, UINT64 now_us);
 VOID   WdnpGameBubbleTick(WDNP_GAMEBUBBLE *gb, UINT64 now_ms);
 char  *WdnpGameBubbleStatsJson(WDNP_GAMEBUBBLE *gb);
 

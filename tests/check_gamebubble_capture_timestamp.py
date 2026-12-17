@@ -60,8 +60,10 @@ require(core.count("capture_time_us ? capture_time_us : WdnpNowUs()") == 2,
 require(core.count("capture_time_us != 0") == 2,
         "both GameBubble paths must identify capture-timestamp observations")
 require(core.count("WdnpGameBubbleOnCapturePacket(") == 3 and
-        "WdnpGameBubbleOnCapturePacket" in gb_header,
-        "Core must use the additive capture wrapper without changing legacy OnPacket")
+        "WdnpGameBubbleOnCapturePacket" in gb_header and
+        "WdnpGameBubbleWasCaptureObserved" in core and
+        "WdnpGameBubbleWasCaptureObserved" in gb_header,
+        "Core must skip post-QoS samples already owned by the pre-QoS observer")
 require("WdnpCoreProcessL3DirMappedAt(" in core_header,
         "Core timestamp-aware API must be declared")
 
@@ -71,8 +73,10 @@ in_pre = relay.index("rly_np_observe_gamebubble_capture(pkt, rlen, &addr, FALSE)
 in_qos = relay.index("WqeProcessBridge(pkt, &qos_len, &addr,", in_pre)
 out_pre = relay.index("rly_np_observe_gamebubble_capture(pkt, len, addr, FALSE);")
 out_qos = relay.index("WqeProcessBridge(pkt, &qos_len, addr,", out_pre)
-require(in_pre < in_qos and out_pre < out_qos,
-        "observer-only GameBubble sample must precede QoS on IN and OUT")
+require(in_pre < in_qos,
+        "IN observer-only GameBubble sample must precede QoS")
+require("rly_np_observe_gamebubble_capture(pkt, len, addr, FALSE);" not in relay,
+        "OUT Relay hook must not duplicate the MT Reader-owned capture sample")
 reader_start = mt_runtime.index("DWORD WINAPI wdmt_reader_thread(")
 reader_parse = mt_runtime.index("if (!WinDivertParserParse(packet, len, &info))", reader_start)
 reader_observe = mt_runtime.index("WinDivertRelayObserveGameBubbleCapturePreNat(packet, len, &addr);", reader_start)
@@ -100,7 +104,8 @@ require("WinDivertNpObserveGameBubbleCaptureAt(" in relay and
         "WinDivertRelayObserveGameBubbleCapturePreNat(packet, len, &addr);" in mt_runtime and
         mt_runtime.index("WinDivertRelayObserveGameBubbleCapturePreNat(packet, len, &addr);") < mt_runtime.index("WdmLaneEnqueue(") and
         "BOOL pre_nat" in np_header and "BOOL pre_nat" in core_header and
-        "if (pre_nat && direction == 0u && ipv4 && relay_real_ip != 0)" in core and
+        "if (pre_nat && direction == 0u && ipv4 && relay_fake_ip != 0" in core and
+        "key.SrcIP[0] == relay_fake_ip" in core and
         "WdnpCoreObserveGameBubbleCaptureAt(" in core and
         "WdnpCoreObserveGameBubbleCaptureAt" in core_header,
         "pre-QoS observer must use additive observer-only NP/Core APIs")
@@ -149,3 +154,7 @@ print("PASS: duplicate post-QoS delivery of the same capture timestamp is suppre
 print("PASS: original WinDivert QPC timestamp reaches both immediate and deferred NP processing.")
 print("PASS: GameBubble receives capture-time microseconds for both initial and upgraded game flows.")
 print("PASS: late out-of-order capture samples are ignored without resetting predictor state.")
+
+require("BOOL WdnpGameBubbleWasCaptureObserved(" in gb and
+        "last_arrival == now_us" in gb,
+        "post-QoS Core must use the pre-QoS timestamp owner rather than run the predictor twice")

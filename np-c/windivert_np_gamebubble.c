@@ -5946,6 +5946,28 @@ VOID WdnpGameBubbleOnCapturePacket(WDNP_GAMEBUBBLE *gb, WDNP_CORE *core,
     WdnpGameBubbleOnPacket(gb, core, key, rtt_key, dir, pkt_len, now_us);
 }
 
+/* Fast post-QoS duplicate check. The pre-QoS observer owns the sample for
+ * this capture timestamp; Core must not re-enter the full predictor path. */
+BOOL WdnpGameBubbleWasCaptureObserved(WDNP_GAMEBUBBLE *gb,
+                                      const WDNP_FLOW_KEY *key,
+                                      UINT8 dir, UINT64 now_us)
+{
+    WDNP_GB_FLOW *existing;
+    UINT64 last_arrival;
+    BOOL observed = FALSE;
+    if (!gb || !gb->Cfg || !key || dir > 1u || now_us == 0)
+        return FALSE;
+    EnterCriticalSection(&gb->Lock);
+    existing = npgb_find(gb, key, FALSE);
+    if (existing) {
+        last_arrival = dir == 0u ? existing->TxLastArrivalUs :
+                                   existing->RxLastArrivalUs;
+        observed = (last_arrival == now_us);
+    }
+    LeaveCriticalSection(&gb->Lock);
+    return observed;
+}
+
 
 
 

@@ -1802,7 +1802,10 @@ static WDNP_PACKET_ACTION wdnp_core_process_l3_internal(
      * packet straight through. No DSCP/TTL edits, queue ownership transfer,
      * pacing, fragmentation, reliability, deadline, dedup or policy drops. */
     if (flow->CpuClass == WDNP_CPU_CLASS_GAMING) {
-        if (c->Cfg.GameBubble.Enabled)
+        if (c->Cfg.GameBubble.Enabled &&
+            !(capture_time_us && WdnpGameBubbleWasCaptureObserved(
+                &c->GameBubble, &game_key,
+                (dir == WDNP_TCPI_DIR_C2S) ? 0u : 1u, capture_time_us)))
             WdnpGameBubbleOnCapturePacket(&c->GameBubble, c, &game_key, &key,
                                     (dir == WDNP_TCPI_DIR_C2S) ? 0 : 1,
                                     len, capture_time_us ? capture_time_us : WdnpNowUs(),
@@ -1908,7 +1911,10 @@ static WDNP_PACKET_ACTION wdnp_core_process_l3_internal(
 
             if (upgrade) {
                 flow->CpuClass = WDNP_CPU_CLASS_GAMING;
-                if (c->Cfg.GameBubble.Enabled)
+                if (c->Cfg.GameBubble.Enabled &&
+                    !(capture_time_us && WdnpGameBubbleWasCaptureObserved(
+                        &c->GameBubble, &game_key,
+                        (dir == WDNP_TCPI_DIR_C2S) ? 0u : 1u, capture_time_us)))
                     WdnpGameBubbleOnCapturePacket(&c->GameBubble, c, &game_key, &key,
                                             (dir == WDNP_TCPI_DIR_C2S) ? 0 : 1,
                                             len, capture_time_us ? capture_time_us : WdnpNowUs(),
@@ -2618,7 +2624,8 @@ BOOL WdnpCoreObserveGameBubbleCaptureAt(
 
     /* MT observes outbound packets before Relay NAT rewrites SrcIP to RealIP.
      * Normalize only the GameBubble observer tuple to the same post-NAT key. */
-    if (pre_nat && direction == 0u && ipv4 && relay_real_ip != 0)
+    if (pre_nat && direction == 0u && ipv4 && relay_fake_ip != 0 &&
+        relay_real_ip != 0 && key.SrcIP[0] == relay_fake_ip)
         key.SrcIP[0] = relay_real_ip;
 
     game_key = key;

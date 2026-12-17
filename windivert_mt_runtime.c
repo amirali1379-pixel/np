@@ -1065,9 +1065,9 @@ DWORD WINAPI wdmt_reader_thread(LPVOID param)
             continue;
         }
 
-        /* Sample GameBubble at the capture edge, before WFQ/DRR lane
-         * residence or fallback dispatch can reorder observer callbacks.
-         * This API is observer-only; it never changes MT/QoS packet flow. */
+        /* Sole OUT capture-observation owner: sample once before WFQ/DRR lane
+         * residence and fallback dispatch. Relay hook/Core skip this timestamp
+         * after the observer records it; packet routing is unchanged. */
         WinDivertRelayObserveGameBubbleCapturePreNat(packet, len, &addr);
 
         {
