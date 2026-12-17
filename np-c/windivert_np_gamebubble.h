@@ -175,6 +175,13 @@ typedef struct {
     WDNP_FLOW_KEY Key;
     BOOL          InUse;
 
+    /* Conservative passive TCP RTT correlation. One outstanding segment per
+     * direction is tracked; overlapping sends/retransmits invalidate it. */
+    UINT32        TcpRttPendingSeqEnd[2];
+    UINT64        TcpRttPendingSentUs[2];
+    BOOL          TcpRttPendingValid[2];
+    BOOL          TcpRttPendingAmbiguous[2];
+
     /* Holt double-EWMA per direction */
     double        TxLevelUs,  TxTrendUs,  TxVarUs;
     double        RxLevelUs,  RxTrendUs,  RxVarUs;
@@ -589,6 +596,7 @@ VOID   WdnpGameBubbleOnPacket(WDNP_GAMEBUBBLE *gb, WDNP_CORE *core,
 VOID   WdnpGameBubbleOnCapturePacket(WDNP_GAMEBUBBLE *gb, WDNP_CORE *core,
                                       const WDNP_FLOW_KEY *key,
                                       const WDNP_FLOW_KEY *rtt_key, UINT8 dir,
+                                      const UINT8 *raw, UINT l4_off,
                                       UINT32 pkt_len, UINT64 now_us,
                                       BOOL capture_timestamp);
 BOOL   WdnpGameBubbleWasCaptureObserved(WDNP_GAMEBUBBLE *gb,
