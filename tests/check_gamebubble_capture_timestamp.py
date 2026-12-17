@@ -73,7 +73,7 @@ out_qos = relay.index("WqeProcessBridge(pkt, &qos_len, addr,", out_pre)
 require(in_pre < in_qos and out_pre < out_qos,
         "observer-only GameBubble sample must precede QoS on IN and OUT")
 require("WinDivertNpObserveGameBubbleCaptureAt(" in relay and
-        "INT64 capture_qpc_ticks, BOOL pre_nat" in np_entry and
+        "INT64 capture_qpc_ticks,\n    BOOL pre_nat)" in np_entry and
         "INT64 capture_qpc_ticks)" in np_entry and
         "WinDivertNpProcessL3DirMappedAt(" in np_entry and
         "BOOL pre_nat" not in np_entry[np_entry.index("WDNP_PACKET_ACTION WinDivertNpProcessL3DirMappedAt("):np_entry.index("/* Pre-QoS observer-only entry") ] and
