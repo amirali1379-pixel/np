@@ -66,7 +66,7 @@ require("WdnpCoreProcessL3DirMappedAt(" in core_header,
 gb_start = gb.index("VOID WdnpGameBubbleOnCapturePacket(")
 gb_end = gb.index("\n}\n", gb_start) + 3
 gb_entry = gb[gb_start:gb_end]
-guard = gb_entry.find("if (capture_timestamp && now_us != 0)")
+guard = gb_entry.find("if (capture_timestamp && now_us != 0 && key && dir <= 1u)")
 dispatch = gb_entry.find("WdnpGameBubbleOnPacket(gb, core, key, rtt_key, dir, pkt_len, now_us)")
 require(guard >= 0 and dispatch > guard,
         "capture-order guard must run before the established GameBubble observer")
