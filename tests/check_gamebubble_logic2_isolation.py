@@ -97,6 +97,27 @@ def main() -> int:
         head_game_check = head_game_check.replace("    if (np_game_override) return TRUE;\n\n", "")
         if head_game_check != base_game_check:
             raise AssertionError("legacy QoS classifier/endpoint/warmup heuristics changed beyond the additive NP override")
+        base_action_start = base_qos.index("if (has_action) {\\n        int is_game_traffic")
+        head_action_start = qos_source.index("if (has_action) {\\n        int is_game_traffic")
+        def braced_block(source, start):
+            opening = source.index("{", start)
+            depth = 0
+            for index in range(opening, len(source)):
+                if source[index] == "{":
+                    depth += 1
+                elif source[index] == "}":
+                    depth -= 1
+                    if depth == 0:
+                        return source[start:index + 1]
+            raise AssertionError("unterminated QoS game safety block")
+        base_action = braced_block(base_qos, base_action_start)
+        head_action = braced_block(qos_source, head_action_start)
+        head_action = head_action.replace("WqeIsGamingBehavior(flow, &parsed, now, np_game_override)", "WqeIsGamingBehavior(flow, &parsed, now)")
+        if head_action != base_action:
+            raise AssertionError("QoS delay/pacing/rate-limit/drop/DSCP action override changed beyond the NP identity input")
+        relay_source = source_at("HEAD", "windivert_relay_core.c")
+        if relay_source.count("WqeProcessBridge(") < 2:
+            raise AssertionError("both Relay directions must continue through WqeProcessBridge")
         helper_source = source_at("HEAD", "QOS-c/qos_engine/wqe_gamebubble_override.h")
         if (
             '#include "windivert_np.h"' not in qos_source
