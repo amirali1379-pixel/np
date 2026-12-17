@@ -43,7 +43,14 @@ require("rly_np_process_packet" in callback,
 require("return WinDivertSend(wd, pkt, len, wlen, addr);" in callback,
         "QoS deferred send callback must retain the terminal send")
 
-# Candidate API must check configured game ports and learned fingerprint flows.
+# Candidate API must honor the GameBubble enable switch, configured ports,
+# and learned fingerprint flows.
+np_source = Path("np-c/windivert_np.c").read_text(encoding="utf-8")
+require("g_np_core.Cfg.GameBubble.Enabled &&" in np_source,
+        "disabled GameBubble must not change QoS behavior")
+require("WdnpFlowIsGamePort(&g_np_core.Cfg, src_port)" in np_source and
+        "WdnpGameBubbleContainsFlow(&g_np_core.GameBubble, key)" in np_source,
+        "NP candidate API must cover configured ports and learned flows")
 helper_matches = list(re.finditer(r"(?m)^static BOOL rly_is_gamebubble_candidate\(", source))
 require(len(helper_matches) >= 2, "GameBubble candidate helper definition missing")
 helper_start = helper_matches[-1].start()
