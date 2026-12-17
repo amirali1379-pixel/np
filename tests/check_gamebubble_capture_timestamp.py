@@ -1,0 +1,77 @@
+#!/usr/bin/env python3
+"""Regression guard for WinDivert capture-time propagation into GameBubble."""
+from pathlib import Path
+import re
+
+relay = Path("windivert_relay_core.c").read_text(encoding="utf-8")
+np_entry = Path("np-c/windivert_np.c").read_text(encoding="utf-8")
+np_header = Path("np-c/windivert_np.h").read_text(encoding="utf-8")
+core = Path("np-c/windivert_np_core.c").read_text(encoding="utf-8")
+core_header = Path("np-c/windivert_np_core.h").read_text(encoding="utf-8")
+gb = Path("np-c/windivert_np_gamebubble.c").read_text(encoding="utf-8")
+gb_header = Path("np-c/windivert_np_gamebubble.h").read_text(encoding="utf-8")
+
+def require(condition, message):
+    if not condition:
+        raise SystemExit("FAIL: " + message)
+
+# Relay uses one NP decision helper for both immediate and QoS-deferred sends.
+relay_helper_start = relay.index("static WDNP_PACKET_ACTION rly_np_process_packet(")
+relay_helper_end = relay.index("/* Scheduler-deferred QoS packets", relay_helper_start)
+relay_helper = relay[relay_helper_start:relay_helper_end]
+require("WinDivertNpProcessL3DirMappedAt(" in relay_helper,
+        "Relay must call the capture-time-aware NP entry")
+require("addr->Timestamp" in relay_helper,
+        "Relay must pass the original WinDivert capture timestamp")
+require("WinDivertNpProcessL3DirMapped(" not in relay_helper,
+        "Relay must not silently fall back to processing-time NP entry")
+
+# The existing immediate IN/OUT and deferred callback paths all reuse the
+# same helper; this preserves the original packet ownership/QoS decisions.
+require(relay.count("rly_np_process_packet(pkt,") >= 2,
+        "immediate Relay paths must continue to use the common NP helper")
+require("rly_np_process_packet((UINT8 *)pkt, len, addr, wd)" in relay,
+        "QoS-deferred send callback must continue to use the common NP helper")
+
+# QPC conversion must use the same cached QueryPerformanceFrequency as NowUs.
+convert_start = np_entry.index("static UINT64 WdnpQpcTicksToUs(")
+convert_end = np_entry.index("/* ---- Flow key helpers", convert_start)
+convert = np_entry[convert_start:convert_end]
+require("InitOnceExecuteOnce(&g_qpc_once" in convert and
+        "g_qpc_freq.QuadPart" in convert and
+        "ticks / frequency" in convert,
+        "capture timestamp must be converted in the WdnpNowUs QPC domain")
+require("WinDivertNpProcessL3DirMappedAt" in np_header,
+        "capture-time-aware NP API must be declared")
+entry_start = np_entry.index("WDNP_PACKET_ACTION WinDivertNpProcessL3DirMappedAt(")
+entry_end = np_entry.index("/* Backward-compatible API", entry_start)
+entry = np_entry[entry_start:entry_end]
+require("WdnpQpcTicksToUs(capture_qpc_ticks)" in entry and
+        "WdnpCoreProcessL3DirMappedAt(" in entry,
+        "NP entry must convert and forward capture time to Core")
+
+# Both GameBubble observation sites use capture time when present, otherwise
+# retain the legacy processing-time fallback.
+require(core.count("capture_time_us ? capture_time_us : WdnpNowUs()") == 2,
+        "both initial-game and fingerprint-upgrade samples must use capture time")
+require(core.count("capture_time_us != 0") == 2,
+        "both GameBubble paths must identify capture-timestamp observations")
+require("WdnpCoreProcessL3DirMappedAt(" in core_header,
+        "Core timestamp-aware API must be declared")
+
+# A late packet delivered out of capture order must not trigger predictor reset.
+gb_start = gb.index("VOID WdnpGameBubbleOnPacket(")
+gb_end = gb.index("\n}\n", gb_start) + 3
+gb_entry = gb[gb_start:gb_end]
+guard = gb_entry.find("if (capture_timestamp && now_us != 0)")
+dispatch = gb_entry.find("if (model_logic == 2u)")
+require(guard >= 0 and dispatch > guard,
+        "capture-order guard must run before Logic 0/1/2/3 dispatch")
+require("if (last_arrival != 0 && now_us < last_arrival)\n            return;" in gb_entry,
+        "stale capture observations must be skipped before model rollback/reset")
+require("BOOL capture_timestamp" in gb_header,
+        "GameBubble capture timestamp flag must be declared")
+
+print("PASS: original WinDivert QPC timestamp reaches both immediate and deferred NP processing.")
+print("PASS: GameBubble receives capture-time microseconds for both initial and upgraded game flows.")
+print("PASS: late out-of-order capture samples are ignored without resetting predictor state.")
