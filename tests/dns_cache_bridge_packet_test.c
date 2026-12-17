@@ -256,10 +256,11 @@ static UINT build_response(const UINT8 *query, UINT query_len,
 {
     UINT ihl = (query[0] & 0x0Fu) * 4u;
     UINT dns_off = ihl + 8u;
+    char query_domain[DNS_DOMAIN_MAX];
     UINT q_end = DnsMuxParseQuestion(query + dns_off,
                                     query_len - dns_off,
-                                    (char[DNS_DOMAIN_MAX]){0},
-                                    DNS_DOMAIN_MAX, NULL, NULL);
+                                    query_domain, sizeof(query_domain),
+                                    NULL, NULL);
     UINT off;
     memcpy(response, query, query_len);
     {
@@ -268,6 +269,7 @@ static UINT build_response(const UINT8 *query, UINT query_len,
         memcpy(response + 12, response + 16, 4);
         memcpy(response + 16, tmp, 4);
     }
+    put32(response + 16, 0xC0000201u);
     put16(response + ihl, 53);
     put16(response + ihl + 2,
           (UINT16)(get16(query + ihl) + (change_port ? 1u : 0u)));
