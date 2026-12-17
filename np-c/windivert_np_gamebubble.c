@@ -5887,13 +5887,13 @@ VOID WdnpGameBubbleOnPacket(WDNP_GAMEBUBBLE *gb, WDNP_CORE *core,
     UINT32 model_logic;
     BOOL use_post_64641ad;
     BOOL capture_lock_held = FALSE;
-    if (!gb || !gb->Cfg || !key || dir > 1u) return;
+    if (!gb || !gb->Cfg) return;
 
     /* QoS/worker delivery may complete packets out of capture order. A late
      * capture timestamp must not trigger the legacy timestamp-rollback reset
      * in any predictor. Ignore only that stale observation; never alter the
      * flow model or the packet's forwarding/ownership path. */
-    if (capture_timestamp && now_us != 0) {
+    if (capture_timestamp && now_us != 0 && key && dir <= 1u) {
         WDNP_GB_FLOW *existing;
         UINT64 last_arrival = 0;
         EnterCriticalSection(&gb->Lock);
