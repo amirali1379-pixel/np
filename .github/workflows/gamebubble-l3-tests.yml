@@ -17,6 +17,7 @@ on:
       - "np-c/windivert_np.h"
       - "QOS-c/qos_engine/wqe_core.c"
       - "QOS-c/qos_engine/wqe_gamebubble_override.h"
+      - "tools/build/build_win_divert.ps1"
       - "windivert_relay_core.c"
       - "دستور کار.md"
       - "np_config.ini"
@@ -41,6 +42,7 @@ on:
       - "np-c/windivert_np.h"
       - "QOS-c/qos_engine/wqe_core.c"
       - "QOS-c/qos_engine/wqe_gamebubble_override.h"
+      - "tools/build/build_win_divert.ps1"
       - "windivert_relay_core.c"
       - "دستور کار.md"
       - "np_config.ini"
@@ -111,6 +113,9 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.x"
+      - name: Verify non-destructive Windows build layout inventory
+        shell: pwsh
+        run: .\\tools\\build\\build_win_divert.ps1 -InventoryOnly
       - name: Verify Logic 2 production-path isolation
         shell: pwsh
         run: python .\tests\check_gamebubble_logic2_isolation.py
