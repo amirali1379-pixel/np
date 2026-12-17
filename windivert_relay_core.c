@@ -2959,23 +2959,24 @@ fail:
 
 /* Capture-time GameBubble observer before QoS. It has no packet-action
  * return value and cannot affect QoS classification, queueing or ownership. */
-static VOID rly_np_observe_gamebubble_capture(
+static BOOL rly_np_observe_gamebubble_capture(
     const UINT8 *pkt, UINT len, const WINDIVERT_ADDRESS *addr, BOOL pre_nat)
 {
     if (!pkt || len == 0 || !addr ||
         !WinDivertNpIsEnabled() || addr->Timestamp == 0)
-        return;
-    (VOID)WinDivertNpObserveGameBubbleCaptureAt(
+        return FALSE;
+    return WinDivertNpObserveGameBubbleCaptureAt(
         pkt, len, addr->Outbound ? 0u : 1u,
         g_rly.Cfg.FakeIP, g_rly.Cfg.RealIP, addr->Timestamp, pre_nat);
 }
 
-/* Public observer entry for MT's receive thread. This runs before MT lane
- * scheduling and uses the same capture timestamp/Relay mapping as the hook. */
-VOID WinDivertRelayObserveGameBubbleCapturePreNat(
+/* Public observer entry for MT's receive thread. TRUE means the capture
+ * observer accepted this packet as a known GameBubble flow and updated its
+ * model before MT chooses a queue lane. */
+BOOL WinDivertRelayObserveGameBubbleCapturePreNat(
     const UINT8 *pkt, UINT len, const WINDIVERT_ADDRESS *addr)
 {
-    rly_np_observe_gamebubble_capture(pkt, len, addr, TRUE);
+    return rly_np_observe_gamebubble_capture(pkt, len, addr, TRUE);
 }
 
 /* One Relay-owned NP decision point for both NAT-rewritten directions.
