@@ -65,7 +65,7 @@ static UINT32 cache_hash(const char *domain)
         h ^= c;
         h *= 0x01000193u;
     }
-    return (h ^ (h >> 16)) & (DNSMUX_CACHE_MAX_ENTRIES - 1);
+    return (h ^ (h >> 16)) % g_cache_size;
 }
 
 static BOOL cache_domain_eq(const char *a, const char *b)
@@ -173,8 +173,9 @@ VOID DnsMuxCacheShutdown(VOID)
 static DNSMUX_CACHE_ENTRY *cache_find_locked(const char *domain)
 {
     UINT32 h = cache_hash(domain);
-    for (UINT32 i = 0; i < 16; i++) {
-        DNSMUX_CACHE_ENTRY *e = &g_cache[(h + i) % DNSMUX_CACHE_MAX_ENTRIES];
+    UINT32 probe_count = g_cache_size < 16 ? g_cache_size : 16;
+    for (UINT32 i = 0; i < probe_count; i++) {
+        DNSMUX_CACHE_ENTRY *e = &g_cache[(h + i) % g_cache_size];
         if (!(e->Flags & DNSMUX_CEF_VALID)) continue;
         if (cache_domain_eq(e->Domain, domain)) return e;
     }
@@ -289,20 +290,21 @@ BOOL DnsMuxCacheLookupStale(const char *domain,
 static DNSMUX_CACHE_ENTRY *cache_alloc_locked(const char *domain)
 {
     UINT32 h = cache_hash(domain);
+    UINT32 probe_count = g_cache_size < 16 ? g_cache_size : 16;
 
     /* ─── ۱. جستجوی existing ─── */
     DNSMUX_CACHE_ENTRY *e = cache_find_locked(domain);
     if (e) return e;
 
     /* ─── ۲. جای خالی ─── */
-    for (UINT32 i = 0; i < 16; i++) {
-        DNSMUX_CACHE_ENTRY *c = &g_cache[(h + i) % DNSMUX_CACHE_MAX_ENTRIES];
+    for (UINT32 i = 0; i < probe_count; i++) {
+        DNSMUX_CACHE_ENTRY *c = &g_cache[(h + i) % g_cache_size];
         if (!(c->Flags & DNSMUX_CEF_VALID)) return c;
     }
 
     /* ─── ۳. جای منقضی ─── */
-    for (UINT32 i = 0; i < 16; i++) {
-        DNSMUX_CACHE_ENTRY *c = &g_cache[(h + i) % DNSMUX_CACHE_MAX_ENTRIES];
+    for (UINT32 i = 0; i < probe_count; i++) {
+        DNSMUX_CACHE_ENTRY *c = &g_cache[(h + i) % g_cache_size];
         if (cache_is_expired(c)) {
             InterlockedExchange(&c->Active, 0);
             InterlockedIncrement64(&g_st_expired);
@@ -311,11 +313,11 @@ static DNSMUX_CACHE_ENTRY *cache_alloc_locked(const char *domain)
     }
 
     /* ─── ۴. Evict کم‌استفاده‌ترین ─── */
-    DNSMUX_CACHE_ENTRY *victim = &g_cache[h % DNSMUX_CACHE_MAX_ENTRIES];
+    DNSMUX_CACHE_ENTRY *victim = &g_cache[h % g_cache_size];
     LONG64 min_hits = victim->HitCount;
 
-    for (UINT32 i = 1; i < 16; i++) {
-        DNSMUX_CACHE_ENTRY *c = &g_cache[(h + i) % DNSMUX_CACHE_MAX_ENTRIES];
+    for (UINT32 i = 1; i < probe_count; i++) {
+        DNSMUX_CACHE_ENTRY *c = &g_cache[(h + i) % g_cache_size];
         if (c->HitCount < min_hits) {
             victim = c;
             min_hits = c->HitCount;
@@ -440,7 +442,7 @@ VOID DnsMuxCacheInvalidateByIp(UINT32 ip_be)
     UINT32 count = 0;
 
     EnterCriticalSection(&g_cache_lock);
-    for (UINT32 i = 0; i < DNSMUX_CACHE_MAX_ENTRIES; i++) {
+    for (UINT32 i = 0; i < g_cache_size; i++) {
         DNSMUX_CACHE_ENTRY *e = &g_cache[i];
         if (!(e->Flags & DNSMUX_CEF_VALID)) continue;
         for (UINT32 j = 0; j < e->IPv4Count; j++) {
@@ -467,7 +469,7 @@ VOID DnsMuxCacheFlush(VOID)
     if (!InterlockedCompareExchange(&g_cache_inited, 0, 0)) return;
 
     EnterCriticalSection(&g_cache_lock);
-    for (UINT32 i = 0; i < DNSMUX_CACHE_MAX_ENTRIES; i++) {
+    for (UINT32 i = 0; i < g_cache_size; i++) {
         _InterlockedExchange8((volatile char *)&g_cache[i].Flags, 0);
         InterlockedExchange(&g_cache[i].Active, 0);
     }
@@ -486,6 +488,7 @@ BOOL DnsMuxCacheTryLock(const char *domain)
     if (!InterlockedCompareExchange(&g_cache_inited, 0, 0)) return FALSE;
 
     UINT32 h = cache_hash(domain);
+    UINT32 probe_count = g_cache_size < 16 ? g_cache_size : 16;
 
     EnterCriticalSection(&g_cache_lock);
 
@@ -501,8 +504,8 @@ BOOL DnsMuxCacheTryLock(const char *domain)
 
     /* اگه entry نداریم، بساز و lock کن */
     if (!e) {
-        for (UINT32 i = 0; i < 16; i++) {
-            DNSMUX_CACHE_ENTRY *c = &g_cache[(h + i) % DNSMUX_CACHE_MAX_ENTRIES];
+        for (UINT32 i = 0; i < probe_count; i++) {
+            DNSMUX_CACHE_ENTRY *c = &g_cache[(h + i) % g_cache_size];
             if (!(c->Flags & DNSMUX_CEF_VALID)) {
                 cache_copy_domain(c->Domain, sizeof(c->Domain), domain);
                 c->DomainHash = h;
@@ -550,7 +553,7 @@ VOID DnsMuxCacheCleanupExpired(VOID)
     UINT32 removed = 0;
 
     EnterCriticalSection(&g_cache_lock);
-    for (UINT32 i = 0; i < DNSMUX_CACHE_MAX_ENTRIES; i++) {
+    for (UINT32 i = 0; i < g_cache_size; i++) {
         DNSMUX_CACHE_ENTRY *e = &g_cache[i];
         if (!(e->Flags & DNSMUX_CEF_VALID)) continue;
         if (now > e->StaleUntilMs) {
@@ -573,7 +576,7 @@ UINT64 DnsMuxCacheMemoryUsage(VOID)
 
     UINT64 total = 0;
     EnterCriticalSection(&g_cache_lock);
-    for (UINT32 i = 0; i < DNSMUX_CACHE_MAX_ENTRIES; i++) {
+    for (UINT32 i = 0; i < g_cache_size; i++) {
         if (g_cache[i].Flags & DNSMUX_CEF_VALID)
             total += sizeof(DNSMUX_CACHE_ENTRY);
     }
@@ -587,7 +590,7 @@ UINT32 DnsMuxCacheCount(VOID)
 
     UINT32 count = 0;
     EnterCriticalSection(&g_cache_lock);
-    for (UINT32 i = 0; i < DNSMUX_CACHE_MAX_ENTRIES; i++)
+    for (UINT32 i = 0; i < g_cache_size; i++)
         if (g_cache[i].Flags & DNSMUX_CEF_VALID) count++;
     LeaveCriticalSection(&g_cache_lock);
     return count;
@@ -612,7 +615,7 @@ VOID DnsMuxCacheMemoryBudget(VOID)
         LONG64 min_hits = 0x7FFFFFFFFFFFFFFFLL;
         DNSMUX_CACHE_ENTRY *victim = NULL;
 
-        for (UINT32 i = 0; i < DNSMUX_CACHE_MAX_ENTRIES; i++) {
+        for (UINT32 i = 0; i < g_cache_size; i++) {
             DNSMUX_CACHE_ENTRY *e = &g_cache[i];
             if (!(e->Flags & DNSMUX_CEF_VALID)) continue;
             if (e->HitCount < min_hits) {
@@ -667,7 +670,7 @@ BOOL DnsMuxCacheSaveToDisk(const char *path)
     /* شمارش */
     UINT32 count = 0;
     EnterCriticalSection(&g_cache_lock);
-    for (UINT32 i = 0; i < DNSMUX_CACHE_MAX_ENTRIES; i++) {
+    for (UINT32 i = 0; i < g_cache_size; i++) {
         if (g_cache[i].Flags & DNSMUX_CEF_VALID) count++;
     }
     hdr.EntryCount = count;
@@ -676,7 +679,7 @@ BOOL DnsMuxCacheSaveToDisk(const char *path)
     fwrite(&hdr, sizeof(hdr), 1, f);
 
     /* نوشتن entryها */
-    for (UINT32 i = 0; i < DNSMUX_CACHE_MAX_ENTRIES; i++) {
+    for (UINT32 i = 0; i < g_cache_size; i++) {
         DNSMUX_CACHE_ENTRY *e = &g_cache[i];
         if (!(e->Flags & DNSMUX_CEF_VALID)) continue;
         fwrite(e, sizeof(*e), 1, f);
@@ -761,7 +764,7 @@ BOOL DnsMuxCacheLoadFromDisk(const char *path)
         if (now > tmp.StaleUntilMs) continue;
 
         /* جای خالی */
-        for (UINT32 j = 0; j < DNSMUX_CACHE_MAX_ENTRIES; j++) {
+        for (UINT32 j = 0; j < g_cache_size; j++) {
             if (!(g_cache[j].Flags & DNSMUX_CEF_VALID)) {
                 g_cache[j] = tmp;
                 g_cache[j].Flags |= DNSMUX_CEF_VALID;
