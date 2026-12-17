@@ -2923,8 +2923,8 @@ static BOOL rly_is_gamebubble_candidate(
                                              parsed.DstPort);
 }
 
-/* QoS-deferred packets have already passed through NP before they were
- * accepted by WqeProcessBridge. This callback performs only the final send. */
+/* Non-game packets deferred by QoS enter NP here, matching the immediate
+ * QoS->NP path before their terminal send. GameBubble candidates bypass QoS. */
 BOOL WinDivertRelaySendQueuedPacket(HANDLE wd, const void *pkt,
                                     UINT len, UINT *wlen,
                                     WINDIVERT_ADDRESS *addr, void *user)
