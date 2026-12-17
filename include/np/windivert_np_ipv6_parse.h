@@ -44,8 +44,12 @@ WDNP_IPV6_INLINE int WdnpIpv6ParseL3(const uint8_t *packet, uint32_t length,
     if (!packet || !result || length < 40u || (packet[0] >> 4) != 6u)
         return 0;
     payload_len = WdnpIpv6ReadBe16(packet + 4u);
-    if (payload_len == 0u) return 0; /* jumbograms are not supported */
-    packet_end = 40u + (uint32_t)payload_len;
+    if (payload_len == 0u) {
+        if (packet[6u] != 59u) return 0; /* no jumbograms */
+        packet_end = 40u; /* valid empty No-Next-Header packet */
+    } else {
+        packet_end = 40u + (uint32_t)payload_len;
+    }
     if (packet_end > length) return 0;
 
     result->SrcPort = 0u;
