@@ -501,9 +501,9 @@ WDNP_PACKET_ACTION WinDivertNpProcessL2(UINT8 *raw, UINT len)
     if (!NpEnterCoreCall()) return WDNP_ACTION_FORWARD;
     np_act = WdnpCoreProcessL2(&g_np_core, raw, len);
     if (np_act == WDNP_ACTION_DROP)
-        WdxControlLog("NP L2 DROP len=%u\n", len);
+        WdxControlLog("NP L2 DROP len=%u\\n", len);
     else if (np_act == WDNP_ACTION_MODIFY)
-        WdxControlLog("NP L2 MODIFY len=%u\n", len);
+        WdxControlLog("NP L2 MODIFY len=%u\\n", len);
     NpLeaveCoreCall();
     return np_act;
 }
