@@ -1249,6 +1249,7 @@
     <ClInclude Include="DNSM-C\dns_mux\windivert_dns_mux_policy.h" />
     <ClInclude Include="DNSM-C\dns_mux\windivert_dns_mux_resolver.h" />
     <ClInclude Include="DNSM-C\dns_mux\windivert_dns_mux_calibration.h" />
+    <ClInclude Include="DNSM-C\dns_mux\windivert_dns_mux_domain_match.h" />
         <ClInclude Include="DNSM-C\windivert_control_center.h" />
     <!-- REMOVED: windivert_cake.h -->
     <ClInclude Include="..\include\mirror_buffer.h" />
