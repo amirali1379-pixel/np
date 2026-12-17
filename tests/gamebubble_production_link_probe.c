@@ -1854,7 +1854,7 @@ static DWORD WINAPI gb_capture_reader_thread(LPVOID context)
     WaitForSingleObject(arg->start_event, INFINITE);
     QueryPerformanceCounter(&before);
     WdnpGameBubbleOnCapturePacket(arg->gb, NULL, &arg->key, &arg->key,
-                                  0u, 100u, arg->timestamp_us, TRUE);
+                                  0u, NULL, 0u, 100u, arg->timestamp_us, TRUE);
     QueryPerformanceCounter(&after);
     elapsed_us = (UINT64)(after.QuadPart - before.QuadPart) * 1000000ULL /
                  (UINT64)arg->metrics->Frequency.QuadPart;
@@ -1928,7 +1928,7 @@ static BOOL run_capture_timestamp_multireader_idle_reset(void)
         goto cleanup;
     }
     for (i = 0u; i < 8u; ++i) {
-        WdnpGameBubbleOnCapturePacket(gb, NULL, &key, &key, 0u, 100u,
+        WdnpGameBubbleOnCapturePacket(gb, NULL, &key, &key, 0u, NULL, 0u, 100u,
                                       timestamp, TRUE);
         timestamp += 16667ULL;
     }
@@ -1988,7 +1988,7 @@ release_threads:
            metrics.Calls, (double)metrics.TotalUs / (double)metrics.Calls, metrics.MaxUs);
 
     timestamp = expected_latest + 5000000ULL;
-    WdnpGameBubbleOnCapturePacket(gb, NULL, &key, &key, 0u, 100u,
+    WdnpGameBubbleOnCapturePacket(gb, NULL, &key, &key, 0u, NULL, 0u, 100u,
                                   timestamp, TRUE);
     flow = find_flow(gb, &key);
     if (!flow || flow->TxLastArrivalUs != timestamp ||
