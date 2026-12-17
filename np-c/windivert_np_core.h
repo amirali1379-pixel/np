@@ -222,6 +222,9 @@ WDNP_PACKET_ACTION  WdnpCoreProcessL3Dir(WDNP_CORE *c, UINT8 *raw, UINT len,
 WDNP_PACKET_ACTION  WdnpCoreProcessL3DirMapped(
     WDNP_CORE *c, UINT8 *raw, UINT len, UINT64 context_id, UINT8 direction,
     UINT32 relay_fake_ip, UINT32 relay_real_ip);
+WDNP_PACKET_ACTION  WdnpCoreProcessL3DirMappedAt(
+    WDNP_CORE *c, UINT8 *raw, UINT len, UINT64 context_id, UINT8 direction,
+    UINT32 relay_fake_ip, UINT32 relay_real_ip, UINT64 capture_time_us);
 WDNP_PACKET_ACTION  WdnpCoreProcessL2(WDNP_CORE *c, UINT8 *raw, UINT len);
 
 VOID                WdnpCoreTick(WDNP_CORE *c);
