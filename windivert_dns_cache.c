@@ -406,20 +406,22 @@ void WinDivertDnsInsertResponse(const UINT8 *resp_pkt, UINT resp_len)
 {
     if (!g_dns.inited || !g_dns.cfg.Enabled) return;
     if (!resp_pkt || resp_len < 20 + 8 + 12) return;
-
+    if ((resp_pkt[0] >> 4) != 4 || resp_pkt[9] != IPPROTO_UDP) return;
     UINT ihl = (resp_pkt[0] & 0x0F) * 4;
-    if (ihl < 20) return;
-    if (resp_len < ihl + 8 + 12) return;
-
+    if (ihl < 20 || resp_len < ihl + 8 + 12) return;
+    UINT ip_total_len = ((UINT)resp_pkt[2] << 8) | resp_pkt[3];
+    UINT fragment = ((UINT)resp_pkt[6] << 8) | resp_pkt[7];
+    if (ip_total_len != resp_len || (fragment & 0x3FFF) != 0) return;
+    UINT udp_off = ihl;
+    UINT udp_len = ((UINT)resp_pkt[udp_off + 4] << 8) | resp_pkt[udp_off + 5];
+    UINT src_port = ((UINT)resp_pkt[udp_off] << 8) | resp_pkt[udp_off + 1];
+    if (src_port != 53 || udp_len < 8 + 12 || udp_len != ip_total_len - ihl) return;
     UINT dns_off = ihl + 8;
-    UINT dns_len = resp_len - dns_off;
-
-    /* ─── پارس کامل پاسخ با parser جدید ─── */
+    UINT dns_len = udp_len - 8;
+    if (!DnsMuxParseValidate(resp_pkt + dns_off, dns_len) ||
+        !DnsMuxParseValidateCompression(resp_pkt + dns_off, dns_len)) return;
     DNSMUX_PARSED parsed;
-    if (!DnsMuxParseResponse(resp_pkt + dns_off, dns_len, &parsed)) {
-        return;
-    }
-
+    if (!DnsMuxParseResponse(resp_pkt + dns_off, dns_len, &parsed)) return;
     if (parsed.IPv4Count == 0) return;
     if (parsed.Domain[0] == '\0') return;
 
