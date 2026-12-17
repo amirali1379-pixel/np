@@ -92,6 +92,7 @@ def main() -> int:
         r"    if \(capture_timestamp && now_us != 0 && key && dir <= 1u\) \{.*?\n    \}\n",
         re.S)
     normalized,count_guard=capture_guard.subn("",normalized,count=1)
+    normalized=normalized.replace("if (!gb || !gb->Cfg) return;\\n\\n    gc =", "if (!gb || !gb->Cfg) return;\\n    gc =")
     branch=re.compile(
         r"    if \(model_logic == 2u\) \{\n"
         r"        WdnpGameBubbleOnPacketLogic2\(gb, core, key, rtt_key, dir, pkt_len, now_us\);\n"
