@@ -16,7 +16,7 @@ def require(condition, message):
         raise SystemExit("FAIL: " + message)
 
 # Relay uses one NP decision helper for both immediate and QoS-deferred sends.
-relay_helper_start = relay.index("static WDNP_PACKET_ACTION rly_np_process_packet(")
+relay_helper_start = relay.rindex("static WDNP_PACKET_ACTION rly_np_process_packet(")
 relay_helper_end = relay.index("/* Scheduler-deferred QoS packets", relay_helper_start)
 relay_helper = relay[relay_helper_start:relay_helper_end]
 require("WinDivertNpProcessL3DirMappedAt(" in relay_helper,
