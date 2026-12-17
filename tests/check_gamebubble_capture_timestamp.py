@@ -189,6 +189,37 @@ require("if (last_arrival != 0 && now_us <= last_arrival) {\n            LeaveCr
 require("BOOL capture_timestamp" in gb_header,
         "GameBubble capture wrapper flag must be declared")
 
+# Passive GameBubble RTT is TCP ACK-correlated, direction-correct and fail-closed.
+gb_rtt_header = gb_header
+rtt_observer_start = gb.index("static VOID npgb_observe_tcp_rtt(")
+rtt_observer_end = gb.index("/* Capture-time Relay wrapper.", rtt_observer_start)
+rtt_observer = gb[rtt_observer_start:rtt_observer_end]
+require("TcpRttPendingSeqEnd[2]" in gb_rtt_header and
+        "TcpRttPendingSentUs[2]" in gb_rtt_header and
+        "TcpRttPendingAmbiguous[2]" in gb_rtt_header,
+        "GameBubble must retain bounded per-flow, per-direction TCP RTT correlation state")
+require("flags & 0x10u" in rtt_observer and
+        "ack_delta == 0" in rtt_observer and
+        "TcpRttPendingAmbiguous[ack_dir]" in rtt_observer and
+        "sample_ms <= 10000.0" in rtt_observer,
+        "RTT samples require an exact ACK of a non-ambiguous pending sequence boundary")
+require("payload_len != 0u" in rtt_observer and
+        "TcpRttPendingAmbiguous[dir] = TRUE" in rtt_observer and
+        "now_us - sent_us > 10000000ULL" in rtt_observer,
+        "pipelined data, retransmission and stale pending segments must fail closed")
+require("WdnpRttOnSample(&core->Rtt, &sample_key" in rtt_observer and
+        "sample_key.SrcPort = rtt_key->DstPort" in rtt_observer and
+        "sample_key.DstPort = rtt_key->SrcPort" in rtt_observer,
+        "RTT must be stored against the acknowledged data direction, not the ACK packet direction")
+require("key->Protocol != WDNP_IPPROTO_TCP" in rtt_observer and
+        "WdnpRttOnSample" in rtt_observer and
+        "UDP" in rtt_observer,
+        "the passive estimator must be TCP-only; UDP inter-arrival must never become RTT")
+require("const UINT8 *raw, UINT l4_off" in gb_rtt_header and
+        "raw, l4_off, len" in core and
+        "npgb_observe_tcp_rtt(gb, core, key, rtt_key" in gb,
+        "capture packet bytes and L4 offset must reach the GameBubble RTT observer")
+
 print("PASS: MT reader samples GameBubble before lane enqueue using the post-NAT-equivalent flow key.")
 print("PASS: pre-QoS GameBubble observation is observer-only and precedes QoS in both directions.")
 print("PASS: duplicate post-QoS delivery of the same capture timestamp is suppressed.")
