@@ -21,6 +21,7 @@
 #include "windivert_dns_mux_core.h"
 #include "windivert_dns_mux_control.h"
 #include "windivert_dns_mux_cache.h"
+#include "windivert_dns_mux_persist_time.h"
 
 /* ═══════════════════════════════════════════════════════════
  *  GLOBALS
@@ -136,6 +137,14 @@ BOOL DnsMuxCacheInit(const DNSMUX_CONFIG *cfg)
     /* ★ CAP 27: OS cache flush — فقط یک بار */
     if (cfg && cfg->FlushDnsOnStartup) {
         DnsMuxCacheFlushOS();
+    }
+
+    /* Load the optional persistent cache after the in-memory table is ready. */
+    if (cfg && CAP_ON(CAP_PERSISTENT_CACHE) && cfg->IniDir[0]) {
+        char path[MAX_PATH * 2];
+        _snprintf_s(path, sizeof(path), _TRUNCATE,
+                    "%s\\dns_cache.bin", cfg->IniDir);
+        DnsMuxCacheLoadFromDisk(path);
     }
 
     return TRUE;
@@ -645,7 +654,9 @@ VOID DnsMuxCacheMemoryBudget(VOID)
  *  PERSISTENCE
  * ═══════════════════════════════════════════════════════════ */
 #define DNSMUX_CACHE_PERSIST_MAGIC   0x444E5343u   /* "DNSC" */
-#define DNSMUX_CACHE_PERSIST_VERSION 0x00010000u
+#define DNSMUX_CACHE_PERSIST_VERSION 0x00020000u
+#define DNSMUX_CACHE_PERSIST_VERSION_LEGACY 0x00010000u
+#define DNSMUX_CACHE_PERSIST_STALE_MS (300ULL * 1000ULL)
 
 typedef struct {
     UINT32 Magic;
@@ -663,57 +674,81 @@ BOOL DnsMuxCacheSaveToDisk(const char *path)
     FILE *f = NULL;
     if (fopen_s(&f, path, "wb") != 0 || !f) {
         InterlockedIncrement64(&g_st_persist_errors);
-        CAP_ERR(CAP_PERSISTENT_CACHE, "cannot open %s for save\n", path);
+        CAP_ERR(CAP_PERSISTENT_CACHE, "cannot open %s for save\\n", path);
         return FALSE;
     }
 
+    UINT64 now = cache_now_ms();
     DNSMUX_PERSIST_HDR hdr = {0};
-    hdr.Magic      = DNSMUX_CACHE_PERSIST_MAGIC;
-    hdr.Version    = DNSMUX_CACHE_PERSIST_VERSION;
+    hdr.Magic = DNSMUX_CACHE_PERSIST_MAGIC;
+    hdr.Version = DNSMUX_CACHE_PERSIST_VERSION;
 
-    /* شمارش */
+    BOOL write_ok = TRUE;
     UINT32 count = 0;
     EnterCriticalSection(&g_cache_lock);
     for (UINT32 i = 0; i < g_cache_size; i++) {
-        if (g_cache[i].Flags & DNSMUX_CEF_VALID) count++;
+        DNSMUX_CACHE_ENTRY *e = &g_cache[i];
+        UINT64 expire_remaining = 0, stale_remaining = 0;
+        if (!(e->Flags & DNSMUX_CEF_VALID)) continue;
+        if (DnsMuxPersistCaptureRemaining(now, e->ExpireMs, e->StaleUntilMs,
+                                          &expire_remaining, &stale_remaining))
+            count++;
     }
+
     hdr.EntryCount = count;
     hdr.Crc = hdr.Magic ^ hdr.Version ^ hdr.EntryCount;
+    if (fwrite(&hdr, sizeof(hdr), 1, f) != 1) write_ok = FALSE;
 
-    fwrite(&hdr, sizeof(hdr), 1, f);
-
-    /* نوشتن entryها */
-    for (UINT32 i = 0; i < g_cache_size; i++) {
+    for (UINT32 i = 0; write_ok && i < g_cache_size; i++) {
         DNSMUX_CACHE_ENTRY *e = &g_cache[i];
+        DNSMUX_CACHE_ENTRY saved;
+        UINT64 expire_remaining = 0, stale_remaining = 0;
         if (!(e->Flags & DNSMUX_CEF_VALID)) continue;
-        fwrite(e, sizeof(*e), 1, f);
+        if (!DnsMuxPersistCaptureRemaining(now, e->ExpireMs, e->StaleUntilMs,
+                                           &expire_remaining, &stale_remaining))
+            continue;
+
+        saved = *e;
+        saved.InsertedMs = 0;
+        saved.ExpireMs = expire_remaining;
+        saved.StaleUntilMs = stale_remaining;
+        saved.Flags = (UINT8)(saved.Flags & ~DNSMUX_CEF_LOCKED);
+        saved.Lock = 0;
+        saved.Active = 0;
+        if (fwrite(&saved, sizeof(saved), 1, f) != 1) write_ok = FALSE;
+    }
+    LeaveCriticalSection(&g_cache_lock);
+
+    if (fclose(f) != 0) write_ok = FALSE;
+    if (!write_ok) {
+        InterlockedIncrement64(&g_st_persist_errors);
+        CAP_ERR(CAP_PERSISTENT_CACHE, "failed writing cache file %s\\n", path);
+        return FALSE;
     }
 
-    LeaveCriticalSection(&g_cache_lock);
-    fclose(f);
-
     InterlockedIncrement64(&g_st_persist_saves);
-    CAP_LOG(CAP_PERSISTENT_CACHE, "saved %u entries to %s\n", count, path);
+    CAP_LOG(CAP_PERSISTENT_CACHE, "saved %u entries to %s\\n", count, path);
     return TRUE;
 }
 
 BOOL DnsMuxCacheValidatePersist(const void *data, UINT32 size)
 {
-    if (!CAP_ON(CAP_PERSIST_VALIDATION)) return TRUE;
     if (!data || size < sizeof(DNSMUX_PERSIST_HDR)) return FALSE;
 
     const DNSMUX_PERSIST_HDR *hdr = (const DNSMUX_PERSIST_HDR *)data;
     if (hdr->Magic != DNSMUX_CACHE_PERSIST_MAGIC) return FALSE;
     if (hdr->Version != DNSMUX_CACHE_PERSIST_VERSION) return FALSE;
+    if (hdr->EntryCount > DNSMUX_CACHE_MAX_ENTRIES) return FALSE;
 
     UINT32 crc = hdr->Magic ^ hdr->Version ^ hdr->EntryCount;
     if (crc != hdr->Crc) return FALSE;
 
-    UINT32 expected = sizeof(DNSMUX_PERSIST_HDR) +
-                      hdr->EntryCount * sizeof(DNSMUX_CACHE_ENTRY);
-    if (size < expected) return FALSE;
+    UINT64 expected = sizeof(DNSMUX_PERSIST_HDR) +
+                      (UINT64)hdr->EntryCount * sizeof(DNSMUX_CACHE_ENTRY);
+    if ((UINT64)size != expected) return FALSE;
 
-    CAP_HIT(CAP_PERSIST_VALIDATION);
+    if (CAP_ON(CAP_PERSIST_VALIDATION))
+        CAP_HIT(CAP_PERSIST_VALIDATION);
     return TRUE;
 }
 
@@ -725,65 +760,116 @@ BOOL DnsMuxCacheLoadFromDisk(const char *path)
 
     FILE *f = NULL;
     if (fopen_s(&f, path, "rb") != 0 || !f) {
-        CAP_LOG(CAP_PERSISTENT_CACHE, "no persist file %s\n", path);
+        CAP_LOG(CAP_PERSISTENT_CACHE, "no persist file %s\\n", path);
         return FALSE;
     }
 
-    fseek(f, 0, SEEK_END);
+    if (fseek(f, 0, SEEK_END) != 0) {
+        fclose(f);
+        return FALSE;
+    }
     long fsize = ftell(f);
-    fseek(f, 0, SEEK_SET);
-
-    if (fsize < (long)sizeof(DNSMUX_PERSIST_HDR)) {
+    if (fsize < (long)sizeof(DNSMUX_PERSIST_HDR) ||
+        fseek(f, 0, SEEK_SET) != 0) {
         fclose(f);
         return FALSE;
     }
 
-    DNSMUX_PERSIST_HDR hdr;
-    if (fread(&hdr, sizeof(hdr), 1, f) != 1) {
-        fclose(f);
-        return FALSE;
-    }
-
-    if (hdr.Magic != DNSMUX_CACHE_PERSIST_MAGIC ||
-        hdr.Version != DNSMUX_CACHE_PERSIST_VERSION) {
+    UINT8 *data = (UINT8 *)malloc((size_t)fsize);
+    if (!data) {
         fclose(f);
         InterlockedIncrement64(&g_st_persist_errors);
         return FALSE;
     }
+    BOOL read_ok = fread(data, 1, (size_t)fsize, f) == (size_t)fsize;
+    fclose(f);
+    if (!read_ok) {
+        free(data);
+        InterlockedIncrement64(&g_st_persist_errors);
+        return FALSE;
+    }
 
-    if (hdr.EntryCount > DNSMUX_CACHE_MAX_ENTRIES) {
-        fclose(f);
+    const DNSMUX_PERSIST_HDR *hdr = (const DNSMUX_PERSIST_HDR *)data;
+    if (hdr->Magic != DNSMUX_CACHE_PERSIST_MAGIC ||
+        (hdr->Version != DNSMUX_CACHE_PERSIST_VERSION &&
+         hdr->Version != DNSMUX_CACHE_PERSIST_VERSION_LEGACY) ||
+        hdr->EntryCount > DNSMUX_CACHE_MAX_ENTRIES) {
+        free(data);
+        InterlockedIncrement64(&g_st_persist_errors);
+        return FALSE;
+    }
+
+    UINT64 expected = sizeof(DNSMUX_PERSIST_HDR) +
+                      (UINT64)hdr->EntryCount * sizeof(DNSMUX_CACHE_ENTRY);
+    UINT32 expected_crc = hdr->Magic ^ hdr->Version ^ hdr->EntryCount;
+    if ((UINT64)fsize != expected || hdr->Crc != expected_crc ||
+        (hdr->Version == DNSMUX_CACHE_PERSIST_VERSION &&
+         CAP_ON(CAP_PERSIST_VALIDATION) &&
+         !DnsMuxCacheValidatePersist(data, (UINT32)fsize))) {
+        free(data);
+        InterlockedIncrement64(&g_st_persist_errors);
         return FALSE;
     }
 
     UINT64 now = cache_now_ms();
     UINT32 loaded = 0;
+    const DNSMUX_CACHE_ENTRY *entries =
+        (const DNSMUX_CACHE_ENTRY *)(data + sizeof(DNSMUX_PERSIST_HDR));
 
     EnterCriticalSection(&g_cache_lock);
-    for (UINT32 i = 0; i < hdr.EntryCount; i++) {
+    for (UINT32 i = 0; i < hdr->EntryCount; i++) {
         DNSMUX_CACHE_ENTRY tmp;
-        if (fread(&tmp, sizeof(tmp), 1, f) != 1) break;
+        memcpy(&tmp, &entries[i], sizeof(tmp));
 
-        /* رد expired */
-        if (now > tmp.StaleUntilMs) continue;
-
-        /* جای خالی */
-        for (UINT32 j = 0; j < g_cache_size; j++) {
-            if (!(g_cache[j].Flags & DNSMUX_CEF_VALID)) {
-                g_cache[j] = tmp;
-                g_cache[j].Flags |= DNSMUX_CEF_VALID;
-                InterlockedExchange(&g_cache[j].Active, 1);
-                loaded++;
-                break;
-            }
+        if (!(tmp.Flags & DNSMUX_CEF_VALID) || !tmp.Domain[0] ||
+            !memchr(tmp.Domain, '\\0', sizeof(tmp.Domain)) ||
+            tmp.IPv4Count > DNSMUX_CACHE_MAX_RRSET ||
+            tmp.TTL == 0 || tmp.TTL > DNSMUX_CACHE_MAX_TTL) {
+            continue;
         }
+
+        if (hdr->Version == DNSMUX_CACHE_PERSIST_VERSION) {
+            UINT64 restored_expire = 0, restored_stale = 0;
+            if (!DnsMuxPersistRestoreRemaining(
+                    now, tmp.ExpireMs, tmp.StaleUntilMs,
+                    ((UINT64)DNSMUX_CACHE_MAX_TTL * 1000ULL) +
+                        DNSMUX_CACHE_PERSIST_STALE_MS,
+                    &restored_expire, &restored_stale))
+                continue;
+            tmp.ExpireMs = restored_expire;
+            tmp.StaleUntilMs = restored_stale;
+        } else {
+            /* Legacy v1 stored GetTickCount64 absolute values. Those values
+             * cannot survive reboot; migrate using the bounded saved TTL. */
+            tmp.ExpireMs = now + ((UINT64)tmp.TTL * 1000ULL);
+            tmp.StaleUntilMs = tmp.ExpireMs +
+                ((tmp.Flags & DNSMUX_CEF_NEGATIVE) ? 0 :
+                 DNSMUX_CACHE_PERSIST_STALE_MS);
+        }
+
+        if ((tmp.Flags & DNSMUX_CEF_NEGATIVE) && tmp.IPv4Count != 0)
+            continue;
+        if (!(tmp.Flags & DNSMUX_CEF_NEGATIVE) && tmp.IPv4Count == 0)
+            continue;
+
+        tmp.InsertedMs = now;
+        tmp.DomainHash = cache_hash(tmp.Domain);
+        tmp.Flags = (UINT8)((tmp.Flags | DNSMUX_CEF_VALID) &
+                            ~DNSMUX_CEF_LOCKED);
+        tmp.Lock = 0;
+        tmp.Active = 0;
+
+        DNSMUX_CACHE_ENTRY *slot = cache_alloc_locked(tmp.Domain);
+        if (!slot) continue;
+        *slot = tmp;
+        InterlockedExchange(&slot->Active, 1);
+        loaded++;
     }
     LeaveCriticalSection(&g_cache_lock);
 
-    fclose(f);
-
-    InterlockedIncrement64(&g_st_persist_loads);
-    CAP_LOG(CAP_PERSISTENT_CACHE, "loaded %u entries from %s\n", loaded, path);
+    free(data);
+    if (loaded) InterlockedIncrement64(&g_st_persist_loads);
+    CAP_LOG(CAP_PERSISTENT_CACHE, "loaded %u entries from %s\\n", loaded, path);
     return loaded > 0;
 }
 
