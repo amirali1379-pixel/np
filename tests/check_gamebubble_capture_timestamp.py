@@ -211,6 +211,8 @@ require("WdnpRttOnSample(&core->Rtt, &sample_key" in rtt_observer and
         "sample_key.SrcPort = rtt_key->DstPort" in rtt_observer and
         "sample_key.DstPort = rtt_key->SrcPort" in rtt_observer,
         "RTT must be stored against the acknowledged data direction, not the ACK packet direction")
+require("frag_field & 0x3FFFu" in rtt_observer and "key->Family == 4u" in rtt_observer,
+        "fragmented IPv4 packets must never be interpreted as TCP sequence/ACK samples")
 require("key->Protocol != WDNP_IPPROTO_TCP" in rtt_observer and
         "WdnpRttOnSample" in rtt_observer and
         "WDNP_IPPROTO_UDP" not in rtt_observer,
