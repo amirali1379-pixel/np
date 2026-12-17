@@ -4,6 +4,10 @@ from pathlib import Path
 import re
 
 relay = Path("windivert_relay_core.c").read_text(encoding="utf-8")
+relay_header = Path("windivert_relay_core.h").read_text(encoding="utf-8")
+mt_runtime = Path("windivert_mt_runtime.c").read_text(encoding="utf-8")
+np_header = Path("np-c/windivert_np.h").read_text(encoding="utf-8")
+core_header = Path("np-c/windivert_np_core.h").read_text(encoding="utf-8")
 np_entry = Path("np-c/windivert_np.c").read_text(encoding="utf-8")
 np_header = Path("np-c/windivert_np.h").read_text(encoding="utf-8")
 core = Path("np-c/windivert_np_core.c").read_text(encoding="utf-8")
@@ -71,6 +75,11 @@ out_qos = relay.index("WqeProcessBridge(pkt, &qos_len, addr,", out_pre)
 require(in_pre < in_qos and out_pre < out_qos,
         "observer-only GameBubble sample must precede QoS on IN and OUT")
 require("WinDivertNpObserveGameBubbleCaptureAt(" in relay and
+        "WinDivertRelayObserveGameBubbleCapturePreNat" in relay_header and
+        "WinDivertRelayObserveGameBubbleCapturePreNat(packet, len, &addr);" in mt_runtime and
+        mt_runtime.index("WinDivertRelayObserveGameBubbleCapturePreNat(packet, len, &addr);") < mt_runtime.index("WdmLaneEnqueue(") and
+        "BOOL pre_nat" in np_header and "BOOL pre_nat" in core_header and
+        "if (pre_nat && direction == 0u && ipv4 && relay_real_ip != 0)" in core and
         "WdnpCoreObserveGameBubbleCaptureAt(" in core and
         "WdnpCoreObserveGameBubbleCaptureAt" in core_header,
         "pre-QoS observer must use additive observer-only NP/Core APIs")
