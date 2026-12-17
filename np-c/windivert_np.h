@@ -143,7 +143,7 @@ WDNP_PACKET_ACTION WinDivertNpProcessL3DirMapped(
  * A zero timestamp falls back to processing time for legacy callers. */
 BOOL WinDivertNpObserveGameBubbleCaptureAt(
     const UINT8 *raw, UINT len, UINT8 dir, UINT32 relay_fake_ip,
-    UINT32 relay_real_ip, INT64 capture_qpc_ticks);
+    UINT32 relay_real_ip, INT64 capture_qpc_ticks, BOOL pre_nat);
 WDNP_PACKET_ACTION WinDivertNpProcessL3DirMappedAt(
     UINT8 *raw, UINT len, UINT64 context_id, UINT8 dir,
     UINT32 relay_fake_ip, UINT32 relay_real_ip, INT64 capture_qpc_ticks);
