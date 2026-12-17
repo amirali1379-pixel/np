@@ -110,4 +110,17 @@ require(cache_source.count("probe_count = g_cache_size < 16 ? g_cache_size : 16;
 require("if (!e) {\n            LeaveCriticalSection(&g_cache_lock);\n            return FALSE; /* fail closed: no lock was acquired */" in cache_source,
         "stampede protection must not claim success when no lock slot was acquired")
 
+require('"windivert_dns_mux_persist_time.h"' in cache_source,
+        "DNS cache must use portable reboot-safe persistence time helpers")
+require("DNSMUX_CACHE_PERSIST_VERSION 0x00020000u" in cache_source and
+        "DNSMUX_CACHE_PERSIST_VERSION_LEGACY 0x00010000u" in cache_source,
+        "DNS cache persistence must version the reboot-safe format and retain legacy migration")
+require("DnsMuxPersistCaptureRemaining" in cache_source and
+        "DnsMuxPersistRestoreRemaining" in cache_source,
+        "DNS cache persistence must save and rebase remaining monotonic lifetimes")
+require("DnsMuxCacheLoadFromDisk(path);" in cache_source,
+        "persistent DNS cache must be loaded automatically during cache initialization")
+require("DnsMuxCacheValidatePersist(data, (UINT32)fsize)" in cache_source,
+        "versioned DNS cache files must use the persistence validator when enabled")
+
 print("PASS: DNS Mux multi-question offsets, upstream endpoint validation, response matching, and negative-answer handling")
