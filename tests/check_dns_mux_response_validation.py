@@ -1,0 +1,53 @@
+#!/usr/bin/env python3
+"""Static regression guards for DNS Mux response parsing and trust checks."""
+
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+PARSE = (ROOT / "DNSM-C/dns_mux/windivert_dns_mux_parse.c").read_text(encoding="utf-8")
+RESOLVER = (ROOT / "DNSM-C/dns_mux/windivert_dns_mux_resolver.c").read_text(encoding="utf-8")
+
+
+def require(condition: bool, message: str) -> None:
+    if not condition:
+        raise SystemExit(f"FAIL: {message}")
+
+
+response_start = PARSE.index("BOOL DnsMuxParseResponse(")
+response_end = PARSE.index("/* ═", response_start + 1)
+response_body = PARSE[response_start:response_end]
+require("DnsMuxParseName(pkt, pkt_len, off, qname" in response_body,
+        "response parser must decode each question from the current offset")
+require("off = DnsMuxParseQuestion(pkt, pkt_len" not in response_body,
+        "response parser must not restart every question at DNS byte 12")
+require("off += 4; /* QTYPE + QCLASS */" in response_body,
+        "response parser must advance past each QTYPE/QCLASS pair")
+
+udp_start = RESOLVER.index("BOOL DnsMuxResolverUDP(")
+udp_end = RESOLVER.index("/* ═", udp_start + 1)
+udp_body = RESOLVER[udp_start:udp_end]
+require("from.sin_addr.s_addr != htonl(server_ip)" in udp_body and
+        "from.sin_port != htons(server_port)" in udp_body,
+        "UDP resolver must validate both source address and source port")
+
+resolve_start = RESOLVER.index("BOOL DnsMuxResolverResolve(")
+resolve_end = RESOLVER.index("/* ═", resolve_start + 1)
+resolve_body = RESOLVER[resolve_start:resolve_end]
+checks = [
+    "DnsMuxParseValidate(resp, resp_len)",
+    "DnsMuxParseValidateMatch(query, qlen, resp, resp_len)",
+    "DnsMuxParseValidateCompression(resp, resp_len)",
+    "DnsMuxParseIsServerFailure(resp, resp_len)",
+    "DnsMuxParseValidateNegative(resp, resp_len)",
+]
+positions = [resolve_body.find(item) for item in checks]
+require(all(pos >= 0 for pos in positions),
+        "resolver must apply structural, query-match, compression and negative-response validation")
+require(positions == sorted(positions),
+        "resolver validation must run before accepting/handling response data")
+require("if (parsed.IPv4Count == 0) {\n            DnsMuxResolverMarkSuccess(idx, lat);\n            return FALSE;" in resolve_body,
+        "valid responses without A records must not mark the upstream DNS as failed")
+require("if (DnsMuxParseDetectPoisoning(&parsed))" in resolve_body,
+        "poisoning detection must remain active for parsed A answers")
+
+print("PASS: DNS Mux multi-question offsets, upstream endpoint validation, response matching, and negative-answer handling")
