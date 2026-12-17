@@ -20,6 +20,7 @@ on:
     branches:
       - "feat/gamebubble-hybrid-logic3"
       - "gamebubble-hybrid-logic2"
+      - "feat/np-gamebubble-full-coexistence"
     paths:
       - "include/np/windivert_np_gamebubble_math.h"
       - "np-c/windivert_np_gamebubble.c"
