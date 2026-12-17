@@ -46,6 +46,7 @@ int main(void)
     put_tcp(p, 40u);
     if (!check(WdnpIpv6ParseL3(p, 60u, 8u, &r), "base IPv6 TCP parsed") ||
         !check(r.Protocol == 6u && r.L4Offset == 40u, "base TCP protocol and offset") ||
+        !check(!r.IsFragment && !r.IsFirstFragment, "unfragmented packet has no fragment flags") ||
         !check(r.SrcPort == 0x1388u && r.DstPort == 443u, "base TCP ports") ||
         !check(r.SrcIP[0] == 0x20u && r.DstIP[0] == 0x26u, "128-bit addresses copied"))
         return 1;
