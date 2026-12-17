@@ -431,7 +431,7 @@ VOID DnsMuxResolverMarkSuccess(UINT32 idx, DWORD latency_ms)
     if (CAP_ON(CAP_RECOVERY_DETECTION) && previous_state == 2) {
         CAP_HIT(CAP_RECOVERY_DETECTION);
         CAP_LOG(CAP_RECOVERY_DETECTION,
-                "DNS[%u] %s recovered (previous=%ums current=%ums)\\n",
+                "DNS[%u] %s recovered (previous=%ums current=%ums)\n",
                 idx, s->Name, previous_ping, latency_ms);
     }
     LeaveCriticalSection(&g_res_lock);
