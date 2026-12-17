@@ -5886,6 +5886,7 @@ VOID WdnpGameBubbleOnPacket(WDNP_GAMEBUBBLE *gb, WDNP_CORE *core,
     const WDNP_CFG_GAME_BUBBLE *gc;
     UINT32 model_logic;
     BOOL use_post_64641ad;
+    BOOL capture_lock_held = FALSE;
     if (!gb || !gb->Cfg || !key || dir > 1u) return;
 
     /* QoS/worker delivery may complete packets out of capture order. A late
@@ -5896,13 +5897,15 @@ VOID WdnpGameBubbleOnPacket(WDNP_GAMEBUBBLE *gb, WDNP_CORE *core,
         WDNP_GB_FLOW *existing;
         UINT64 last_arrival = 0;
         EnterCriticalSection(&gb->Lock);
+        capture_lock_held = TRUE;
         existing = npgb_find(gb, key, FALSE);
         if (existing)
             last_arrival = dir == 0 ? existing->TxLastArrivalUs :
                                       existing->RxLastArrivalUs;
-        LeaveCriticalSection(&gb->Lock);
-        if (last_arrival != 0 && now_us < last_arrival)
+        if (last_arrival != 0 && now_us < last_arrival) {
+            LeaveCriticalSection(&gb->Lock);
             return;
+        }
     }
     gc = &gb->Cfg->GameBubble;
     model_logic = (dir == 0) ?
@@ -5910,6 +5913,7 @@ VOID WdnpGameBubbleOnPacket(WDNP_GAMEBUBBLE *gb, WDNP_CORE *core,
         gc->InboundUseResetBasedModelLogic;
     if (model_logic == 2u) {
         WdnpGameBubbleOnPacketLogic2(gb, core, key, rtt_key, dir, pkt_len, now_us);
+        if (capture_lock_held) LeaveCriticalSection(&gb->Lock);
         return;
     }
     use_post_64641ad = (model_logic != 0u);
@@ -5932,6 +5936,7 @@ VOID WdnpGameBubbleOnPacket(WDNP_GAMEBUBBLE *gb, WDNP_CORE *core,
         WdnpGameBubbleOnPacketPost64641ad(gb, core, key, rtt_key, dir, pkt_len, now_us);
     else
         WdnpGameBubbleOnPacketPre64641ad(gb, core, key, rtt_key, dir, pkt_len, now_us);
+    if (capture_lock_held) LeaveCriticalSection(&gb->Lock);
 }
 
 
