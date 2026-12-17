@@ -55,7 +55,7 @@ WDNP_IPV6_INLINE int WdnpIpv6ParseL3(const uint8_t *packet, uint32_t length,
     result->SrcPort = 0u;
     result->DstPort = 0u;
     result->IsFragment = 0u;
-    result->IsFirstFragment = 1u;
+    result->IsFirstFragment = 0u;
     result->MoreFragments = 0u;
     result->L4Offset = 40u;
     next = packet[6u];
