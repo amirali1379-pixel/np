@@ -77,10 +77,10 @@ def main() -> int:
         "tests/gamebubble_logic3_replay_test.c",
     }
     deletions = [
-        (x.split("\\t")[1], x.split("\\t")[2])
+        (x.split("\t")[1], x.split("\t")[2])
         for x in numstat.splitlines()
-        if len(x.split("\\t")) == 3 and x.split("\\t")[1] != "0"
-        and x.split("\\t")[2] in protected_paths
+        if len(x.split("\t")) == 3 and x.split("\t")[1] != "0"
+        and x.split("\t")[2] in protected_paths
     ]
     qos_changes = run("git", "diff", "--name-only", base_tree, head_tree, "--", "QOS-c")
     if qos_changes.strip():
@@ -89,7 +89,7 @@ def main() -> int:
         c_diff = run("git", "diff", "--unified=0", base_tree, head_tree, "--", "np-c/windivert_np_gamebubble.c")
         removed = [line for line in c_diff.splitlines() if line.startswith("-") and not line.startswith("---")]
         print("=== deleted lines in production source ===")
-        print("\\n".join(removed))
+        print("\n".join(removed))
 
     base_c=source_at(BASE,"np-c/windivert_np_gamebubble.c")
     head_c=source_at("HEAD","np-c/windivert_np_gamebubble.c")
