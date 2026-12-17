@@ -144,6 +144,10 @@ WDNP_PACKET_ACTION WinDivertNpProcessL3DirMapped(
 BOOL WinDivertNpObserveGameBubbleCaptureAt(
     const UINT8 *raw, UINT len, UINT8 dir, UINT32 relay_fake_ip,
     UINT32 relay_real_ip, INT64 capture_qpc_ticks, BOOL pre_nat);
+/* Read-only QoS bridge; false when NP or GameBubble is disabled. */
+BOOL WinDivertNpIsGameFlow(UINT32 src_ip, UINT16 src_port,
+                           UINT32 dst_ip, UINT16 dst_port,
+                           UINT8 protocol, BOOL outbound);
 WDNP_PACKET_ACTION WinDivertNpProcessL3DirMappedAt(
     UINT8 *raw, UINT len, UINT64 context_id, UINT8 dir,
     UINT32 relay_fake_ip, UINT32 relay_real_ip, INT64 capture_qpc_ticks);

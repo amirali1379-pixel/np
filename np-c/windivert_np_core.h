@@ -70,6 +70,8 @@ typedef struct WDNP_CORE {
     WDNP_CONFIG         Cfg;
     BOOL                Inited;
     volatile LONG       Stopping;       /* ★ برای shutdown امن */
+    volatile LONG       RelayFakeIp;
+    volatile LONG       RelayRealIp;
         
     /* ---- ماژول‌های اصلی ---- */
     WDNP_FLOW_TABLE     Flows;
@@ -226,6 +228,9 @@ BOOL                WdnpCoreObserveGameBubbleCaptureAt(
     WDNP_CORE *c, const UINT8 *raw, UINT len, UINT8 direction,
     UINT32 relay_fake_ip, UINT32 relay_real_ip, UINT64 capture_time_us,
     BOOL pre_nat);
+BOOL                WdnpCoreIsGameFlow(
+    WDNP_CORE *c, UINT32 src_ip, UINT16 src_port,
+    UINT32 dst_ip, UINT16 dst_port, UINT8 protocol, BOOL outbound);
 WDNP_PACKET_ACTION  WdnpCoreProcessL3DirMappedAt(
     WDNP_CORE *c, UINT8 *raw, UINT len, UINT64 context_id, UINT8 direction,
     UINT32 relay_fake_ip, UINT32 relay_real_ip, UINT64 capture_time_us);
