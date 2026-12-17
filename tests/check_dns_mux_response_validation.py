@@ -101,7 +101,7 @@ require("strstr(domain" not in core_source,
 
 relay_source = (ROOT / "windivert_relay_core.c").read_text(encoding="utf-8")
 relay_dns_start = relay_source.index("/* DNS-Mux fallback.")
-relay_dns_end = relay_source.index("\\n dns_mux_done:", relay_dns_start)
+relay_dns_end = relay_source.index("\\ndns_mux_done:", relay_dns_start)
 relay_dns_block = relay_source[relay_dns_start:relay_dns_end]
 require("DnsMuxCacheTryLock(qdomain)" in relay_dns_block,
         "Relay must acquire the per-domain DNS Mux lock before upstream resolution")
@@ -112,9 +112,9 @@ require(relay_dns_block.index("DnsMuxResolveDomain(qdomain") <
         relay_dns_block.index("DnsMuxCacheInsert(qdomain") <
         relay_dns_block.index("WinDivertSend(wd_handle, reply"),
         "the in-flight lock must cover resolve, optional cache insertion and reply injection")
-require("DnsMuxCacheUnlock(qdomain);\\n                            return WDMT_HOOK_DROP;" in relay_dns_block,
+require("DnsMuxCacheUnlock(qdomain);\n                            return WDMT_HOOK_DROP;" in relay_dns_block,
         "successful local DNS reply must release the in-flight lock before dropping the query")
-require("if (dns_mux_locked)\\n                    DnsMuxCacheUnlock(qdomain);" in relay_dns_block,
+require("if (dns_mux_locked)\n                    DnsMuxCacheUnlock(qdomain);" in relay_dns_block,
         "all failed/unsent resolver paths must release an acquired in-flight lock")
 require("DnsMuxCacheNoteCoalesced();" in relay_dns_block,
         "concurrent same-domain queries must be counted as coalesced")
