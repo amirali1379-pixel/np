@@ -8,7 +8,7 @@
 #include <stdarg.h>
 #include <string.h>
 
-#include "config/windivert_control_center.h"
+#include "windivert_control_center.h"
 
 /* ── Log levels ── */
 #define CC_LOG_OFF     0   /* هیچ لاگ زندهای — فقط SUMMARY آخر */
