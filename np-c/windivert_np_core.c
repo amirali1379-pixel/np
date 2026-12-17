@@ -12,6 +12,7 @@
 #include <string.h>
 
 #include "windivert_np_core.h"
+#include "windivert_np_gameflow.h"
 #include "windivert_mt.h"
 
 extern BOOL WinDivertMtGetLatencyTelemetryStatsInternal(
@@ -2575,38 +2576,34 @@ BOOL WdnpCoreIsGameFlow(
     UINT32 dst_ip, UINT16 dst_port, UINT8 protocol, BOOL outbound)
 {
     WDNP_FLOW_KEY game_key;
+    WDNP_GAMEFLOW_TUPLE tuple;
     UINT32 fake_ip, real_ip;
 
     if (!c || !c->Inited || !c->Cfg.GameBubble.Enabled)
         return FALSE;
-    if (WdnpFlowIsGamePort(&c->Cfg, src_port) ||
-        WdnpFlowIsGamePort(&c->Cfg, dst_port))
+    if (WdnpGameFlowHasExplicitGamePort(
+            WdnpFlowIsGamePort(&c->Cfg, src_port),
+            WdnpFlowIsGamePort(&c->Cfg, dst_port)))
         return TRUE;
     if (protocol != WDNP_IPPROTO_TCP && protocol != WDNP_IPPROTO_UDP)
         return FALSE;
 
-    WdnpZero(&game_key, sizeof(game_key));
-    game_key.SrcIP[0] = src_ip;
-    game_key.DstIP[0] = dst_ip;
-    game_key.SrcPort = src_port;
-    game_key.DstPort = dst_port;
-    game_key.Protocol = protocol;
-    game_key.Family = 4u;
-
-    if (!outbound) {
-        UINT32 ip_tmp = game_key.SrcIP[0];
-        UINT16 port_tmp = game_key.SrcPort;
-        game_key.SrcIP[0] = game_key.DstIP[0];
-        game_key.DstIP[0] = ip_tmp;
-        game_key.SrcPort = game_key.DstPort;
-        game_key.DstPort = port_tmp;
-    }
-
     fake_ip = (UINT32)InterlockedCompareExchange(&c->RelayFakeIp, 0, 0);
     real_ip = (UINT32)InterlockedCompareExchange(&c->RelayRealIp, 0, 0);
-    if (fake_ip != 0u && real_ip != 0u && game_key.SrcIP[0] == fake_ip)
-        game_key.SrcIP[0] = real_ip;
+    tuple.SrcIP = src_ip;
+    tuple.DstIP = dst_ip;
+    tuple.SrcPort = src_port;
+    tuple.DstPort = dst_port;
+    tuple.Protocol = protocol;
+    WdnpGameFlowNormalizeTuple(&tuple, outbound, fake_ip, real_ip);
 
+    WdnpZero(&game_key, sizeof(game_key));
+    game_key.SrcIP[0] = tuple.SrcIP;
+    game_key.DstIP[0] = tuple.DstIP;
+    game_key.SrcPort = tuple.SrcPort;
+    game_key.DstPort = tuple.DstPort;
+    game_key.Protocol = tuple.Protocol;
+    game_key.Family = 4u;
     return WdnpGameBubbleIsKnownFlow(&c->GameBubble, &game_key);
 }
 
