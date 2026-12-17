@@ -71,8 +71,6 @@ require("WdnpCoreProcessL3DirMappedAt(" in core_header,
 # while the later NP decision path remains in place for all other modules.
 in_pre = relay.index("rly_np_observe_gamebubble_capture(pkt, rlen, &addr, FALSE);")
 in_qos = relay.index("WqeProcessBridge(pkt, &qos_len, &addr,", in_pre)
-out_pre = relay.index("rly_np_observe_gamebubble_capture(pkt, len, addr, FALSE);")
-out_qos = relay.index("WqeProcessBridge(pkt, &qos_len, addr,", out_pre)
 require(in_pre < in_qos,
         "IN observer-only GameBubble sample must precede QoS")
 require("rly_np_observe_gamebubble_capture(pkt, len, addr, FALSE);" not in relay,
