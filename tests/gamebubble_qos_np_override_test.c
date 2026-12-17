@@ -3,12 +3,12 @@
 
 int main(void)
 {
-    /* NP/GameBubble disabled: a legacy non-game veto remains a veto. */
+    /* NP/GameBubble disabled: the legacy non-game veto remains unchanged. */
     assert(!WqeGameBubblePassesClassifierVeto(0, 1));
-    /* Legacy flows without a classifier veto continue through the untouched
-     * QoS endpoint/warmup heuristics; this helper does not force them to game. */
+    /* No veto means the original endpoint/warmup heuristics still run; this
+     * bridge does not turn an otherwise-unknown flow into a game. */
     assert(WqeGameBubblePassesClassifierVeto(0, 0));
-    /* Positive NP identity is ORed and cannot be rejected by the classifier. */
+    /* A positive NP identity wins the high-confidence non-game veto. */
     assert(WqeGameBubblePassesClassifierVeto(1, 1));
     assert(WqeGameBubblePassesClassifierVeto(1, 0));
     return 0;
