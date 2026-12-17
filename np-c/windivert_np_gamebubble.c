@@ -5935,7 +5935,7 @@ VOID WdnpGameBubbleOnCapturePacket(WDNP_GAMEBUBBLE *gb, WDNP_CORE *core,
         if (existing)
             last_arrival = dir == 0 ? existing->TxLastArrivalUs :
                                       existing->RxLastArrivalUs;
-        if (last_arrival != 0 && now_us < last_arrival) {
+        if (last_arrival != 0 && now_us <= last_arrival) {
             LeaveCriticalSection(&gb->Lock);
             return;
         }
