@@ -1825,6 +1825,122 @@ static BOOL run_l2_stats_json_check(void)
     return TRUE;
 }
 
+typedef struct {
+    WDNP_GAMEBUBBLE *gb;
+    WDNP_FLOW_KEY key;
+    UINT64 timestamp_us;
+    HANDLE start_event;
+} GB_CAPTURE_THREAD_ARG;
+
+static DWORD WINAPI gb_capture_reader_thread(LPVOID context)
+{
+    GB_CAPTURE_THREAD_ARG *arg = (GB_CAPTURE_THREAD_ARG *)context;
+    WaitForSingleObject(arg->start_event, INFINITE);
+    WdnpGameBubbleOnCapturePacket(arg->gb, NULL, &arg->key, &arg->key,
+                                  0u, 100u, arg->timestamp_us, TRUE);
+    return 0;
+}
+
+/* Exercise the production capture wrapper with multiple concurrent readers.
+ * Older callbacks must never roll the model back; a later idle gap must still
+ * enter Logic 3's normal warm-start path. */
+static BOOL run_capture_timestamp_multireader_idle_reset(void)
+{
+    WDNP_CONFIG cfg;
+    WDNP_GAMEBUBBLE *gb = NULL;
+    WDNP_FLOW_KEY key;
+    WDNP_GB_FLOW *flow;
+    HANDLE start_event = NULL;
+    HANDLE threads[6] = { NULL, NULL, NULL, NULL, NULL, NULL };
+    GB_CAPTURE_THREAD_ARG args[6];
+    static const UINT32 order[6] = { 3u, 1u, 6u, 2u, 5u, 4u };
+    UINT64 timestamp = 1000000ULL, expected_latest;
+    UINT32 i, created = 0u;
+    BOOL ok = FALSE;
+
+    init_config(&cfg, 3u, -1);
+    cfg.GameBubble.OutboundIdleResetMs = 2000u;
+    memset(&key, 0, sizeof(key));
+    key.Protocol = WDNP_IPPROTO_UDP;
+    key.Family = 4u;
+    key.SrcIP[0] = 0x0A000001u;
+    key.DstIP[0] = 0x0A000002u;
+    key.SrcPort = 40000u;
+    key.DstPort = 27015u;
+
+    gb = (WDNP_GAMEBUBBLE *)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*gb));
+    if (!gb || !WdnpGameBubbleInit(gb, &cfg)) {
+        puts("FAIL capture multireader init");
+        goto cleanup;
+    }
+    for (i = 0u; i < 8u; ++i) {
+        WdnpGameBubbleOnCapturePacket(gb, NULL, &key, &key, 0u, 100u,
+                                      timestamp, TRUE);
+        timestamp += 16667ULL;
+    }
+
+    start_event = CreateEventA(NULL, TRUE, FALSE, NULL);
+    if (!start_event) {
+        puts("FAIL capture multireader start event");
+        goto cleanup;
+    }
+    expected_latest = timestamp + 6ULL * 16667ULL;
+    for (i = 0u; i < 6u; ++i) {
+        args[i].gb = gb;
+        args[i].key = key;
+        args[i].timestamp_us = timestamp + (UINT64)order[i] * 16667ULL;
+        args[i].start_event = start_event;
+        threads[i] = CreateThread(NULL, 0, gb_capture_reader_thread, &args[i], 0, NULL);
+        if (!threads[i]) {
+            puts("FAIL capture multireader thread creation");
+            goto release_threads;
+        }
+        created++;
+    }
+
+release_threads:
+    SetEvent(start_event);
+    if (created != 0u)
+        WaitForMultipleObjects(created, threads, TRUE, INFINITE);
+    for (i = 0u; i < created; ++i) {
+        CloseHandle(threads[i]);
+        threads[i] = NULL;
+    }
+    if (created != 6u)
+        goto cleanup;
+
+    flow = find_flow(gb, &key);
+    if (!flow || flow->TxLastArrivalUs != expected_latest ||
+        !WdnpGameBubbleWasCaptureObserved(gb, &key, 0u, expected_latest) ||
+        !WdnpGameBubbleWasCaptureObserved(gb, &key, 0u, expected_latest - 1ULL)) {
+        puts("FAIL capture multireader accepted timestamp did not remain monotonic");
+        goto cleanup;
+    }
+
+    timestamp = expected_latest + 5000000ULL;
+    WdnpGameBubbleOnCapturePacket(gb, NULL, &key, &key, 0u, 100u,
+                                  timestamp, TRUE);
+    flow = find_flow(gb, &key);
+    if (!flow || flow->TxLastArrivalUs != timestamp ||
+        flow->TxL3WarmStartPending == 0u) {
+        puts("FAIL capture idle gap did not preserve Logic 3 idle warm-start behavior");
+        goto cleanup;
+    }
+    puts("PASS production capture wrapper: concurrent readers monotonic; stale duplicates skipped; idle reset/warm-start retained");
+    ok = TRUE;
+
+cleanup:
+    for (i = 0u; i < 6u; ++i) {
+        if (threads[i]) CloseHandle(threads[i]);
+    }
+    if (start_event) CloseHandle(start_event);
+    if (gb) {
+        WdnpGameBubbleDestroy(gb);
+        HeapFree(GetProcessHeap(), 0, gb);
+    }
+    return ok;
+}
+
 int main(void)
 {
     UINT64 l2_dispatch_before = WdnpGameBubbleTestL2DispatchCount();
@@ -1832,6 +1948,7 @@ int main(void)
     UINT32 mode, trace;
     const char *trace_names[] = { "idle-gaps", "timestamp-rollback", "bursts", "change-points" };
     const GB_TRACE_EVENT *traces[] = { g_idle_gap, g_rollback, g_bursts, g_change_point };
+    if (!run_capture_timestamp_multireader_idle_reset()) return 1;
     const UINT32 trace_counts[] = {
         (UINT32)(sizeof(g_idle_gap) / sizeof(g_idle_gap[0])),
         (UINT32)(sizeof(g_rollback) / sizeof(g_rollback[0])),
