@@ -1055,6 +1055,11 @@ DWORD WINAPI wdmt_reader_thread(LPVOID param)
         wdmt_addr_set_instance(&addr, instance);
 
         if (!WinDivertParserParse(packet, len, &info)) {
+            /* The independent NP observer can still recognize valid IP game
+             * traffic when the MT classifier cannot. Keep GameBubble capture
+             * prediction before QoS in this fail-open path as well. */
+            (VOID)WinDivertRelayObserveGameBubbleCapturePreNat(
+                packet, len, &addr);
             /* Parse failure is still a single pass through the common hook
              * before fail-open delivery. */
             wdmt_send_fallback(h, packet, len, &addr);
