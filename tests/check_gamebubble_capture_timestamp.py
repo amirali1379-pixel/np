@@ -96,7 +96,7 @@ require("BOOL pre_nat" not in core_internal_sig,
 # GameBubble deadline maintenance must have a dedicated lifecycle-managed
 # worker; general NP housekeeping and ACK reinjection remain on their worker.
 gb_tick_start = relay.index("static DWORD WINAPI rly_thread_gamebubble_tick(")
-np_tick_marker = "/* ============================================================ */\\n/*  rly_thread_np_tick_ack"
+np_tick_marker = "/* ============================================================ */\n/*  rly_thread_np_tick_ack"
 np_tick_boundary = relay.index(np_tick_marker, gb_tick_start)
 gb_tick = relay[gb_tick_start:np_tick_boundary]
 np_tick_start = relay.index("static DWORD WINAPI rly_thread_np_tick_ack(", np_tick_boundary)
