@@ -422,16 +422,17 @@ VOID DnsMuxResolverMarkSuccess(UINT32 idx, DWORD latency_ms)
     if (!s) return;
 
     EnterCriticalSection(&g_res_lock);
-    InterlockedExchange(&s->State, 1);   /* GOOD */
+    LONG previous_state = InterlockedExchange(&s->State, 1); /* GOOD */
+    DWORD previous_ping = s->PingMs;
     s->PingMs = latency_ms;
     s->LastSuccessAt = GetTickCount();
     s->CooldownUntil = 0;
 
-    if (CAP_ON(CAP_RECOVERY_DETECTION) &&
-        (UINT64)s->PingMs < latency_ms) {
-        /* recovered */
+    if (CAP_ON(CAP_RECOVERY_DETECTION) && previous_state == 2) {
+        CAP_HIT(CAP_RECOVERY_DETECTION);
         CAP_LOG(CAP_RECOVERY_DETECTION,
-                "DNS[%u] %s recovered (%ums)\n", idx, s->Name, latency_ms);
+                "DNS[%u] %s recovered (previous=%ums current=%ums)\\n",
+                idx, s->Name, previous_ping, latency_ms);
     }
     LeaveCriticalSection(&g_res_lock);
 
