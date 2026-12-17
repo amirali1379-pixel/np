@@ -494,6 +494,22 @@ BOOL WinDivertNpGameBubbleContainsFlowKey(const WDNP_FLOW_KEY *key)
     return found;
 }
 
+/* Pre-QoS candidate check. Configured game ports are known before the first
+ * packet is processed; an already learned GameBubble flow also remains a
+ * candidate when fingerprinting promoted it without a configured port. */
+BOOL WinDivertNpGameBubbleIsCandidate(const WDNP_FLOW_KEY *key,
+                                      UINT16 src_port, UINT16 dst_port)
+{
+    BOOL candidate;
+    if (!key || !NpEnterCoreCall()) return FALSE;
+    candidate = g_np_core.Cfg.GameBubble.Enabled &&
+                (WdnpFlowIsGamePort(&g_np_core.Cfg, src_port) ||
+                 WdnpFlowIsGamePort(&g_np_core.Cfg, dst_port) ||
+                 WdnpGameBubbleContainsFlow(&g_np_core.GameBubble, key));
+    NpLeaveCoreCall();
+    return candidate;
+}
+
 /* ============================================================ */
 /* Pending ACKs                                                  */
 /* ============================================================ */

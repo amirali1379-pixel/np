@@ -202,6 +202,8 @@ UINT32 WinDivertNpPopPendingRetransmits(WDNP_RETX_PACKET *out, UINT32 max_out);
 VOID WinDivertNpTick(VOID);
 VOID WinDivertNpGameBubbleTick(VOID);
 BOOL WinDivertNpGameBubbleContainsFlowKey(const WDNP_FLOW_KEY *key);
+BOOL WinDivertNpGameBubbleIsCandidate(const WDNP_FLOW_KEY *key,
+                                      UINT16 src_port, UINT16 dst_port);
 
 /* ============================================================ */
 /* Stats / diagnostics (JSON strings; caller frees)              */

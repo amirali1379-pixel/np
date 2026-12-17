@@ -77,6 +77,8 @@ static WDMT_HOOK_RESULT RelayProcessHook(
     void              *user_data);
 static WDNP_PACKET_ACTION rly_np_process_packet(
     UINT8 *pkt, UINT len, WINDIVERT_ADDRESS *addr, HANDLE wd_handle);
+static BOOL rly_is_gamebubble_candidate(
+    const UINT8 *pkt, UINT len, const WINDIVERT_ADDRESS *addr);
 
         
 
@@ -1966,17 +1968,26 @@ static DWORD WINAPI rly_thread_in(LPVOID param)
             addr.Network.IfIdx    = g_rly.Cfg.InIfIndex;
             addr.Network.SubIfIdx = 0;
 
-            /* Same NP action/ownership contract as OUT. CAKE remains inside
-             * NP Core; a QUEUED result transfers this exact packet/address to
-             * the shared dequeue/reinject worker and must not be sent here. */
-            /* The real IN path is rly_thread_in (MT owns OUT only).
-             * QoS classifies/queues after reverse-NAT. Deferred packets
-             * enter NP/CAKE from the shared QoS send callback. */
+            /* Only a configured/learned GameBubble candidate moves ahead
+             * of QoS. All other traffic retains the established QoS->NP order. */
+            BOOL game_candidate =
+                rly_is_gamebubble_candidate(pkt, rlen, &addr);
             UINT qos_len = rlen;
             UINT qos_copies = 1;
-            WQE_RESULT qrc = WqeProcessBridge(pkt, &qos_len, &addr,
-                                               g_rly.HandleIn, FALSE,
-                                               &qos_copies);
+            WQE_RESULT qrc = WQE_RESULT_PASS;
+
+            if (game_candidate) {
+                WDNP_PACKET_ACTION np =
+                    rly_np_process_packet(pkt, rlen, &addr, g_rly.HandleIn);
+                if (np == WDNP_ACTION_DROP || np == WDNP_ACTION_QUEUED) {
+                    rly_report_deferred_spin_episode(&spin_report_pending, &spin_report_packet,
+                        spin_report_tuple_valid, FALSE, spin_report_empty_polls, spin_report_busy_us);
+                    continue;
+                }
+            } else {
+                qrc = WqeProcessBridge(pkt, &qos_len, &addr,
+                                       g_rly.HandleIn, FALSE, &qos_copies);
+            }
             if (qrc == WQE_RESULT_DROP || qrc == WQE_RESULT_QUEUED) {
                 rly_report_deferred_spin_episode(&spin_report_pending, &spin_report_packet,
                     spin_report_tuple_valid, FALSE, spin_report_empty_polls, spin_report_busy_us);
@@ -1999,7 +2010,7 @@ static DWORD WINAPI rly_thread_in(LPVOID param)
                 continue;
             }
 
-            {
+            if (!game_candidate) {
                 WDNP_PACKET_ACTION np =
                     rly_np_process_packet(pkt, qos_len, &addr, g_rly.HandleIn);
                 if (np == WDNP_ACTION_DROP || np == WDNP_ACTION_QUEUED) {
@@ -2877,9 +2888,43 @@ static WDNP_PACKET_ACTION rly_np_process_packet(
     return action;
 }
 
-/* Scheduler-deferred QoS packets must pass through NP/CAKE before their
- * final WinDivertSend. A QUEUED NP result means NP has copied and assumed
- * ownership; DROP is also a handled terminal policy result. */
+/* Query GameBubble using its canonical client->server tuple after
+ * Relay's NAT rewrite. OUT packets are RealIP->server; IN packets are
+ * server->FakeIP and must be reversed to the same canonical tuple. */
+static BOOL rly_is_gamebubble_candidate(
+    const UINT8 *pkt, UINT len, const WINDIVERT_ADDRESS *addr)
+{
+    RLY_PARSED parsed;
+    WDNP_FLOW_KEY key;
+
+    if (!pkt || !addr || !rly_parse(pkt, len, &parsed) ||
+        (parsed.Proto != 6 && parsed.Proto != 17))
+        return FALSE;
+
+    ZeroMemory(&key, sizeof(key));
+    key.Family = 4;
+    key.Protocol = parsed.Proto;
+    if (addr->Outbound) {
+        if (parsed.SrcIP != g_rly.Cfg.RealIP)
+            return FALSE;
+        key.SrcIP[0] = parsed.SrcIP;
+        key.DstIP[0] = parsed.DstIP;
+        key.SrcPort = parsed.SrcPort;
+        key.DstPort = parsed.DstPort;
+    } else {
+        if (parsed.DstIP != g_rly.Cfg.FakeIP)
+            return FALSE;
+        key.SrcIP[0] = g_rly.Cfg.RealIP;
+        key.DstIP[0] = parsed.SrcIP;
+        key.SrcPort = parsed.DstPort;
+        key.DstPort = parsed.SrcPort;
+    }
+    return WinDivertNpGameBubbleIsCandidate(&key, parsed.SrcPort,
+                                             parsed.DstPort);
+}
+
+/* Non-game packets deferred by QoS enter NP here, matching the immediate
+ * QoS->NP path before their terminal send. GameBubble candidates bypass QoS. */
 BOOL WinDivertRelaySendQueuedPacket(HANDLE wd, const void *pkt,
                                     UINT len, UINT *wlen,
                                     WINDIVERT_ADDRESS *addr, void *user)
@@ -2891,10 +2936,11 @@ BOOL WinDivertRelaySendQueuedPacket(HANDLE wd, const void *pkt,
         !wd || wd == INVALID_HANDLE_VALUE)
         return FALSE;
 
+    /* Only non-game packets can enter the QoS deferred queue. Preserve the
+     * original NP processing point immediately before their terminal send. */
     np = rly_np_process_packet((UINT8 *)pkt, len, addr, wd);
     if (np == WDNP_ACTION_DROP || np == WDNP_ACTION_QUEUED)
         return TRUE;
-
     return WinDivertSend(wd, pkt, len, wlen, addr);
 }
 
@@ -3151,12 +3197,20 @@ dns_mux_done:
         {
             UINT  qos_len   = len;
             UINT  qos_copies = 1;
-            WQE_RESULT qrc;
-            /* RCH remains initialized for accounting/loop observations.
-             * It must not veto this game packet before QoS has evaluated it. */
+            WQE_RESULT qrc = WQE_RESULT_PASS;
+            BOOL game_candidate =
+                rly_is_gamebubble_candidate(pkt, len, addr);
 
-            qrc = WqeProcessBridge(pkt, &qos_len, addr, wd_handle,
-                                    TRUE, &qos_copies);
+            if (game_candidate) {
+                WDNP_PACKET_ACTION np =
+                    rly_np_process_packet(pkt, len, addr, wd_handle);
+                if (np == WDNP_ACTION_DROP || np == WDNP_ACTION_QUEUED)
+                    return WDMT_HOOK_DROP;
+            } else {
+                /* Preserve the established QoS->NP order for non-game traffic. */
+                qrc = WqeProcessBridge(pkt, &qos_len, addr, wd_handle,
+                                       TRUE, &qos_copies);
+            }
 
             /* This is a game-traffic egress path: policy may classify and
              * schedule, but it must not multiply one original datagram into
@@ -3190,10 +3244,7 @@ dns_mux_done:
                 return WDMT_HOOK_DROP;
             }
 
-            /* QoS owns classification/queueing first. Only packets that
-             * remain in the immediate path enter NP here; packets queued
-             * by QoS enter NP/CAKE from WinDivertRelaySendQueuedPacket. */
-            {
+            if (!game_candidate) {
                 WDNP_PACKET_ACTION np =
                     rly_np_process_packet(pkt, qos_len, addr, wd_handle);
                 if (np == WDNP_ACTION_DROP || np == WDNP_ACTION_QUEUED)
