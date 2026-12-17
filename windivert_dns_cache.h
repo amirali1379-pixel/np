@@ -40,6 +40,12 @@ BOOL WinDivertDnsLookupAndBuildReply(
 /*
  * Insert پاسخ از پکت response.
  */
+/* Register an outbound A/IN query that is about to be NAT-forwarded.
+ * translated_client_ip is the IPv4 source address after Relay NAT. */
+BOOL WinDivertDnsTrackQuery(const UINT8 *query_pkt, UINT query_len,
+                            UINT32 translated_client_ip);
+
+/* Learn only a response matching one live pending transaction. */
 void WinDivertDnsInsertResponse(const UINT8 *resp_pkt, UINT resp_len);
 
 /* Stats */
