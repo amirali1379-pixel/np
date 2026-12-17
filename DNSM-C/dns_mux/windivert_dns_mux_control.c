@@ -17,8 +17,8 @@
 #include <stdarg.h>
 #include <string.h>
 
-#include "config/windivert_control_center.h"
-#include "config/dns_mux/windivert_dns_mux_control.h"
+#include "../windivert_control_center.h"
+#include "windivert_dns_mux_control.h"
 
 /* ═══════════════════════════════════════════════════════════
  *  GLOBALS
