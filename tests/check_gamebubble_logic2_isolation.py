@@ -98,10 +98,7 @@ def main() -> int:
         r"        WdnpGameBubbleOnPacketLogic2\(gb, core, key, rtt_key, dir, pkt_len, now_us\);\n"
         r"        if \(capture_lock_held\) LeaveCriticalSection\(&gb->Lock\);\n"
         r"        return;\n    \}\n")
-    normalized,count=branch.subn(
-        "    if (model_logic == 2u) {\n"
-        "        WdnpGameBubbleOnPacketLogic2(gb, core, key, rtt_key, dir, pkt_len, now_us);\n"
-        "        return;\n    }\n", normalized, count=1)
+    normalized,count=branch.subn("", normalized, count=1)
     normalized=normalized.replace("    if (capture_lock_held) LeaveCriticalSection(&gb->Lock);\n", "")
     if count_guard!=1 or count!=1 or normalized!=base_packet:
         raise AssertionError("capture-time wrapper changed the established selector dispatch body")
