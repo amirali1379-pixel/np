@@ -12,6 +12,7 @@ np_entry = Path("np-c/windivert_np.c").read_text(encoding="utf-8")
 core = Path("np-c/windivert_np_core.c").read_text(encoding="utf-8")
 gb = Path("np-c/windivert_np_gamebubble.c").read_text(encoding="utf-8")
 gb_header = Path("np-c/windivert_np_gamebubble.h").read_text(encoding="utf-8")
+fingerprint = Path("np-c/windivert_np_fingerprint.c").read_text(encoding="utf-8")
 
 def require(condition, message):
     if not condition:
@@ -107,6 +108,27 @@ observer_start = core.index("BOOL WdnpCoreObserveGameBubbleCaptureAt(")
 observer_end = core.index("/* Compatibility API", observer_start)
 require("WdnpFingerprintOnPacket" not in core[observer_start:observer_end],
         "pre-QoS observer must not mutate Fingerprint learning")
+observer = core[observer_start:observer_end]
+require("WdnpFlowLookupOrCreate" not in observer and
+        "WdnpFingerprintGetType" in observer and
+        "WdnpFingerprintGetConfidence" in observer and
+        "WdnpFingerprintGetRateStats" in observer and
+        "if (!known_game)\n        return FALSE;" in observer,
+        "observer must only query existing flow classification and reject unknown flows")
+for threshold in ("rate_pps >= 15", "rate_pps <= 30",
+                  "rate_pps >= 48", "rate_pps <= 80",
+                  "rate_pps >= 80", "rate_pps <= 160",
+                  "rate_pps >= 180", "rate_pps <= 300",
+                  "avg_size >= 40", "avg_size <= 400"):
+    require(threshold in observer,
+            "observer UDP rate/size gates must match production thresholds: " + threshold)
+rate_stats_start = fingerprint.index("BOOL WdnpFingerprintGetRateStats(")
+rate_stats_end = fingerprint.index("BOOL WdnpFingerprintGetFull(", rate_stats_start)
+rate_stats = fingerprint[rate_stats_start:rate_stats_end]
+require("now_ms >= f->FlowStartMs + 1000ULL" in rate_stats and
+        "f->SizeCount >= WDNP_FP_MIN_SAMPLES" in rate_stats and
+        "f->IntervalCount >= 4" in rate_stats,
+        "rate/size promotion must retain the established minimum learning age and sample counts")
 
 # A late packet delivered out of capture order must not trigger predictor reset.
 gb_start = gb.index("VOID WdnpGameBubbleOnCapturePacket(")
