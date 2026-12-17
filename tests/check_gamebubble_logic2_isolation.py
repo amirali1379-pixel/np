@@ -81,27 +81,10 @@ def main() -> int:
             raise AssertionError(f"protected shared production function changed: {marker}")
     base_packet=extract_function(base_c,"VOID WdnpGameBubbleOnPacket(")
     head_packet=extract_function(head_c,"VOID WdnpGameBubbleOnPacket(")
-    # Capture-time protection is an additive wrapper around the established
-    # selector dispatch. Remove only that wrapper before comparing the legacy
-    # dispatch body byte-for-byte with the pinned baseline.
-    normalized=head_packet
-    normalized=re.sub(r",\s*BOOL capture_timestamp\)", ")", normalized, count=1)
-    normalized=normalized.replace("    BOOL capture_lock_held = FALSE;\n", "")
-    capture_guard=re.compile(
-        r"\n    /\* QoS/worker delivery may complete packets out of capture order\..*?"
-        r"    if \(capture_timestamp && now_us != 0 && key && dir <= 1u\) \{.*?\n    \}\n",
-        re.S)
-    normalized,count_guard=capture_guard.subn("",normalized,count=1)
-    normalized=normalized.replace("if (!gb || !gb->Cfg) return;\n\n    gc =", "if (!gb || !gb->Cfg) return;\n    gc =")
-    branch=re.compile(
-        r"    if \(model_logic == 2u\) \{\n"
-        r"        WdnpGameBubbleOnPacketLogic2\(gb, core, key, rtt_key, dir, pkt_len, now_us\);\n"
-        r"        if \(capture_lock_held\) LeaveCriticalSection\(&gb->Lock\);\n"
-        r"        return;\n    \}\n")
-    normalized,count=branch.subn("", normalized, count=1)
-    normalized=normalized.replace("    if (capture_lock_held) LeaveCriticalSection(&gb->Lock);\n", "")
-    if count_guard!=1 or count!=1 or normalized!=base_packet:
-        raise AssertionError("capture-time wrapper changed the established selector dispatch body")
+    branch=re.compile(r"    if \(model_logic == 2u\) \{\n        WdnpGameBubbleOnPacketLogic2\(gb, core, key, rtt_key, dir, pkt_len, now_us\);\n        return;\n    \}\n")
+    normalized,count=branch.subn("",head_packet,count=1)
+    if count!=1 or normalized!=base_packet:
+        raise AssertionError("selector-2 dispatch is not additive; legacy OnPacket body changed")
 
     base_stats=extract_function(base_c,"char *WdnpGameBubbleStatsJson(")
     head_stats=extract_function(head_c,"char *WdnpGameBubbleStatsJson(")
