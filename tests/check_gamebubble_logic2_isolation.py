@@ -92,9 +92,9 @@ def main() -> int:
         qos_source = source_at("HEAD", "QOS-c/qos_engine/wqe_core.c")
         base_game_check = extract_function(base_qos, "static __forceinline BOOL WqeIsGamingBehavior(")
         head_game_check = extract_function(qos_source, "static __forceinline BOOL WqeIsGamingBehavior(")
-        head_game_check = head_game_check.replace(",\\n                                                BOOL np_game_override", "")
+        head_game_check = head_game_check.replace(",\n                                                BOOL np_game_override", "")
         head_game_check = head_game_check.replace("return WqeGameBubblePassesClassifierVeto(np_game_override, TRUE);", "return FALSE;")
-        head_game_check = head_game_check.replace("    if (np_game_override) return TRUE;\\n\\n", "")
+        head_game_check = head_game_check.replace("    if (np_game_override) return TRUE;\n\n", "")
         if head_game_check != base_game_check:
             raise AssertionError("legacy QoS classifier/endpoint/warmup heuristics changed beyond the additive NP override")
         helper_source = source_at("HEAD", "QOS-c/qos_engine/wqe_gamebubble_override.h")
