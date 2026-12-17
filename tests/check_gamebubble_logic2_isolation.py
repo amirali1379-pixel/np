@@ -85,23 +85,23 @@ def main() -> int:
     # selector dispatch. Remove only that wrapper before comparing the legacy
     # dispatch body byte-for-byte with the pinned baseline.
     normalized=head_packet
-    normalized=re.sub(r",\\s*BOOL capture_timestamp\\)", ")", normalized, count=1)
-    normalized=normalized.replace("    BOOL capture_lock_held = FALSE;\\n", "")
+    normalized=re.sub(r",\s*BOOL capture_timestamp\)", ")", normalized, count=1)
+    normalized=normalized.replace("    BOOL capture_lock_held = FALSE;\n", "")
     capture_guard=re.compile(
-        r"\\n    /\\* QoS/worker delivery may complete packets out of capture order\\..*?"
-        r"    if \(capture_timestamp && now_us != 0\) \{.*?\\n    \}\\n",
+        r"\n    /\* QoS/worker delivery may complete packets out of capture order\..*?"
+        r"    if \(capture_timestamp && now_us != 0\) \{.*?\n    \}\n",
         re.S)
     normalized,count_guard=capture_guard.subn("",normalized,count=1)
     branch=re.compile(
-        r"    if \(model_logic == 2u\) \{\\n"
-        r"        WdnpGameBubbleOnPacketLogic2\(gb, core, key, rtt_key, dir, pkt_len, now_us\);\\n"
-        r"        if \(capture_lock_held\) LeaveCriticalSection\(&gb->Lock\);\\n"
-        r"        return;\\n    \}\\n")
+        r"    if \(model_logic == 2u\) \{\n"
+        r"        WdnpGameBubbleOnPacketLogic2\(gb, core, key, rtt_key, dir, pkt_len, now_us\);\n"
+        r"        if \(capture_lock_held\) LeaveCriticalSection\(&gb->Lock\);\n"
+        r"        return;\n    \}\n")
     normalized,count=branch.subn(
-        "    if (model_logic == 2u) {\\n"
-        "        WdnpGameBubbleOnPacketLogic2(gb, core, key, rtt_key, dir, pkt_len, now_us);\\n"
-        "        return;\\n    }\\n", normalized, count=1)
-    normalized=normalized.replace("    if (capture_lock_held) LeaveCriticalSection(&gb->Lock);\\n", "")
+        "    if (model_logic == 2u) {\n"
+        "        WdnpGameBubbleOnPacketLogic2(gb, core, key, rtt_key, dir, pkt_len, now_us);\n"
+        "        return;\n    }\n", normalized, count=1)
+    normalized=normalized.replace("    if (capture_lock_held) LeaveCriticalSection(&gb->Lock);\n", "")
     if count_guard!=1 or count!=1 or normalized!=base_packet:
         raise AssertionError("capture-time wrapper changed the established selector dispatch body")
 
