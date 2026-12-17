@@ -65,6 +65,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: Compile and run passive TCP RTT state tests
         run: gcc -std=c11 -O2 -Wall -Wextra -Werror -pedantic tests/gamebubble_tcp_rtt_state_test.c -o gamebubble_tcp_rtt_state_test && ./gamebubble_tcp_rtt_state_test
+      - name: Compile and run IPv6 flow-key byte-order tests
+        run: gcc -std=c11 -O2 -Wall -Wextra -Werror -pedantic tests/gamebubble_ipv6_flow_key_test.c -o gamebubble_ipv6_flow_key_test && ./gamebubble_ipv6_flow_key_test
       - name: Compile Logic 3 tests with strict warnings
         run: gcc -std=c11 -O2 -Wall -Wextra -Werror -pedantic tests/gamebubble_logic3_online_expert_test.c -o gamebubble_logic3_online_expert_test
       - name: Run Logic 3 tests
@@ -124,6 +126,9 @@ jobs:
       - name: Verify Logic 2 production-path isolation
         shell: pwsh
         run: python .\tests\check_gamebubble_logic2_isolation.py
+      - name: Verify IPv6 flow-key constructor and 128-bit identity
+        shell: pwsh
+        run: python .\\tests\\check_ipv6_flow_key.py
       - name: Verify bidirectional Fingerprint flow identity
         shell: pwsh
         run: python .\\tests\\check_gamebubble_fingerprint_bidirectional.py
@@ -145,6 +150,13 @@ jobs:
           cl.exe /nologo /W4 /WX /TC tests\\gamebubble_tcp_rtt_state_test.c /Fe:$env:TEMP\\gamebubble_tcp_rtt_state_test.exe
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & "$env:TEMP\\gamebubble_tcp_rtt_state_test.exe"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Compile and run IPv6 flow-key byte-order tests (MSVC)
+        shell: pwsh
+        run: |
+          cl.exe /nologo /W4 /WX /TC tests\\gamebubble_ipv6_flow_key_test.c /Fe:$env:TEMP\\gamebubble_ipv6_flow_key_test.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & "$env:TEMP\\gamebubble_ipv6_flow_key_test.exe"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Run idle/reseed and Logic 3 tests
         shell: pwsh
