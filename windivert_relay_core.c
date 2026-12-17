@@ -292,8 +292,9 @@ typedef struct {
      *
      * Previously nobody in the DLL called either function — they
      * were exported via windivert.def but unused. The Rust host was
-     * expected to call them, but the audit showed it does not. We
-     * now run a dedicated thread that calls both at a 1ms cadence.
+     * expected to call them, but the audit showed it does not. The
+     * NP worker now owns housekeeping and pending-ACK reinjection;
+     * GameBubble deadline maintenance has a separate worker.
      * ───────────────────────────────────────────────────────────── */
     HANDLE                 ThreadNpTickAck;
     DWORD                  ThreadNpTickAckId;
@@ -2717,11 +2718,9 @@ BOOL WinDivertRelayStart(const WINDIVERT_RELAY_CONFIG *cfg)
     dbg_log("    NP dequeue/reinject consumer enabled");
 
     /* ─────────────────────────────────────────────────────────────
-     * Issue 10 — start the NP tick & ACK reinject thread. This calls
-     * WinDivertNpTick at 1ms cadence and drains WinDivertNpPopPendingAcks
-     * through WinDivertSend on the OUT handle. The thread must be
-     * created BEFORE the OUT handle is closed in WinDivertRelayStop
-     * (it observes g_rly.Stop and exits before handle close).
+     * Start the NP housekeeping/ACK worker. GameBubble deadline
+     * maintenance is started separately below; the two workers share
+     * the NP lifecycle guard but never share packet-handle ownership.
      * ───────────────────────────────────────────────────────────── */
     g_rly.NpTickAckStop = 0;
     g_rly.ThreadNpTickAck = CreateThread(NULL, 0, rly_thread_np_tick_ack,
