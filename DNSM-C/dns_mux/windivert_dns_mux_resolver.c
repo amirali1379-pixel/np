@@ -221,8 +221,9 @@ BOOL DnsMuxResolverUDP(UINT32 server_ip, UINT16 server_port,
                          (struct sockaddr*)&from, &fromlen);
         if (n <= 0) continue;
 
-        /* ─── چک از طرف سرور درست ─── */
-        if (from.sin_addr.s_addr != htonl(server_ip)) continue;
+        /* Accept responses only from the configured DNS endpoint. */
+        if (from.sin_addr.s_addr != htonl(server_ip) ||
+            from.sin_port != htons(server_port)) continue;
 
         /* ─── چک Query ID ─── */
         if (n >= 2) {
@@ -609,23 +610,54 @@ BOOL DnsMuxResolverResolve(const char *domain, UINT16 port,
             continue;
         }
 
-        /* ─── parse ─── */
-        UINT32 ips[DNSMUX_MAX_IPS];
-        UINT32 ic = 0;
-        UINT32 ttl = 0;
-
-        if (!DnsMuxResolverParseResponse(resp, resp_len, ips, &ic, &ttl)) {
+        /* Validate the received message against the exact query before
+         * trusting any answer records. UDP source endpoint + ID alone are
+         * not sufficient to establish that this is the matching response. */
+        if (!DnsMuxParseValidate(resp, resp_len) ||
+            !DnsMuxParseValidateMatch(query, qlen, resp, resp_len) ||
+            !DnsMuxParseValidateCompression(resp, resp_len)) {
             DnsMuxResolverMarkFailed(idx);
             continue;
         }
 
-        /* ─── موفق ─── */
+        if (DnsMuxParseIsServerFailure(resp, resp_len)) {
+            DnsMuxResolverMarkFailed(idx);
+            continue;
+        }
+
+        DNSMUX_PARSED parsed;
+        if (!DnsMuxParseResponse(resp, resp_len, &parsed)) {
+            DnsMuxResolverMarkFailed(idx);
+            continue;
+        }
+
+        if (parsed.IsNegative &&
+            !DnsMuxParseValidateNegative(resp, resp_len)) {
+            DnsMuxResolverMarkFailed(idx);
+            continue;
+        }
+
+        /* NXDOMAIN, NODATA, AAAA-only, and CNAME-only answers are valid DNS
+         * outcomes, not evidence that the upstream server is dead. This
+         * resolver API only returns IPv4 A records; let Relay pass the
+         * original query upstream when no A answer can be synthesized. */
         DWORD lat = GetTickCount() - t0;
+        if (parsed.IPv4Count == 0) {
+            DnsMuxResolverMarkSuccess(idx, lat);
+            return FALSE;
+        }
+
+        if (DnsMuxParseDetectPoisoning(&parsed)) {
+            DnsMuxResolverMarkFailed(idx);
+            continue;
+        }
+
         DnsMuxResolverMarkSuccess(idx, lat);
 
-        for (UINT32 i = 0; i < ic; i++) ips_out[i] = ips[i];
-        *ip_count_out = ic;
-        if (ttl_out) *ttl_out = ttl;
+        for (UINT32 i = 0; i < parsed.IPv4Count; i++)
+            ips_out[i] = parsed.IPv4[i];
+        *ip_count_out = parsed.IPv4Count;
+        if (ttl_out) *ttl_out = parsed.TTL;
 
         if (CAP_ON(CAP_LATENCY_LOG)) {
             CAP_LOG(CAP_LATENCY_LOG,
