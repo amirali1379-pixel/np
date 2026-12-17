@@ -1826,24 +1826,73 @@ static BOOL run_l2_stats_json_check(void)
 }
 
 typedef struct {
+    volatile LONG64 TotalUs;
+    volatile LONG64 MaxUs;
+    volatile LONG64 Calls;
+    LARGE_INTEGER Frequency;
+} GB_CAPTURE_METRICS;
+
+typedef struct {
     WDNP_GAMEBUBBLE *gb;
     WDNP_FLOW_KEY key;
     UINT64 timestamp_us;
     HANDLE start_event;
+    GB_CAPTURE_METRICS *metrics;
 } GB_CAPTURE_THREAD_ARG;
+
+typedef struct {
+    WDNP_GAMEBUBBLE *gb;
+    HANDLE start_event;
+} GB_CAPTURE_AUX_ARG;
 
 static DWORD WINAPI gb_capture_reader_thread(LPVOID context)
 {
     GB_CAPTURE_THREAD_ARG *arg = (GB_CAPTURE_THREAD_ARG *)context;
+    LARGE_INTEGER before, after;
+    UINT64 elapsed_us;
+    LONG64 old_max;
     WaitForSingleObject(arg->start_event, INFINITE);
+    QueryPerformanceCounter(&before);
     WdnpGameBubbleOnCapturePacket(arg->gb, NULL, &arg->key, &arg->key,
                                   0u, 100u, arg->timestamp_us, TRUE);
+    QueryPerformanceCounter(&after);
+    elapsed_us = (UINT64)(after.QuadPart - before.QuadPart) * 1000000ULL /
+                 (UINT64)arg->metrics->Frequency.QuadPart;
+    InterlockedAdd64(&arg->metrics->TotalUs, (LONG64)elapsed_us);
+    InterlockedIncrement64(&arg->metrics->Calls);
+    old_max = InterlockedCompareExchange64(&arg->metrics->MaxUs, 0, 0);
+    while (elapsed_us > (UINT64)old_max) {
+        LONG64 seen = InterlockedCompareExchange64(&arg->metrics->MaxUs,
+                                                    (LONG64)elapsed_us, old_max);
+        if (seen == old_max) break;
+        old_max = seen;
+    }
     return 0;
 }
 
-/* Exercise the production capture wrapper with multiple concurrent readers.
- * Older callbacks must never roll the model back; a later idle gap must still
- * enter Logic 3's normal warm-start path. */
+/* Exercise production capture with concurrent readers, Tick and the lock-free
+ * spin-deadline reader; capture call latency includes lock wait + update time. */
+static DWORD WINAPI gb_capture_tick_thread(LPVOID context)
+{
+    GB_CAPTURE_AUX_ARG *arg = (GB_CAPTURE_AUX_ARG *)context;
+    UINT32 i;
+    WaitForSingleObject(arg->start_event, INFINITE);
+    for (i = 0u; i < 128u; ++i)
+        WdnpGameBubbleTick(arg->gb, (UINT64)i + 1ULL);
+    return 0;
+}
+
+static DWORD WINAPI gb_capture_spin_reader_thread(LPVOID context)
+{
+    GB_CAPTURE_AUX_ARG *arg = (GB_CAPTURE_AUX_ARG *)context;
+    UINT32 i;
+    WaitForSingleObject(arg->start_event, INFINITE);
+    for (i = 0u; i < 250000u; ++i)
+        (VOID)InterlockedCompareExchange64(
+            (volatile LONG64 *)&arg->gb->EarliestNextArrivalUs, 0, 0);
+    return 0;
+}
+
 static BOOL run_capture_timestamp_multireader_idle_reset(void)
 {
     WDNP_CONFIG cfg;
@@ -1851,13 +1900,18 @@ static BOOL run_capture_timestamp_multireader_idle_reset(void)
     WDNP_FLOW_KEY key;
     WDNP_GB_FLOW *flow;
     HANDLE start_event = NULL;
-    HANDLE threads[6] = { NULL, NULL, NULL, NULL, NULL, NULL };
+    HANDLE threads[8] = { NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL };
     GB_CAPTURE_THREAD_ARG args[6];
+    GB_CAPTURE_AUX_ARG aux;
+    GB_CAPTURE_METRICS metrics;
     static const UINT32 order[6] = { 3u, 1u, 6u, 2u, 5u, 4u };
     UINT64 timestamp = 1000000ULL, expected_latest;
     UINT32 i, created = 0u;
     BOOL ok = FALSE;
 
+    memset(&metrics, 0, sizeof(metrics));
+    if (!QueryPerformanceFrequency(&metrics.Frequency) || metrics.Frequency.QuadPart <= 0)
+        return FALSE;
     init_config(&cfg, 3u, -1);
     cfg.GameBubble.OutboundIdleResetMs = 2000u;
     memset(&key, 0, sizeof(key));
@@ -1884,12 +1938,15 @@ static BOOL run_capture_timestamp_multireader_idle_reset(void)
         puts("FAIL capture multireader start event");
         goto cleanup;
     }
+    aux.gb = gb;
+    aux.start_event = start_event;
     expected_latest = timestamp + 6ULL * 16667ULL;
     for (i = 0u; i < 6u; ++i) {
         args[i].gb = gb;
         args[i].key = key;
         args[i].timestamp_us = timestamp + (UINT64)order[i] * 16667ULL;
         args[i].start_event = start_event;
+        args[i].metrics = &metrics;
         threads[i] = CreateThread(NULL, 0, gb_capture_reader_thread, &args[i], 0, NULL);
         if (!threads[i]) {
             puts("FAIL capture multireader thread creation");
@@ -1897,6 +1954,12 @@ static BOOL run_capture_timestamp_multireader_idle_reset(void)
         }
         created++;
     }
+    threads[6] = CreateThread(NULL, 0, gb_capture_tick_thread, &aux, 0, NULL);
+    if (!threads[6]) goto release_threads;
+    created++;
+    threads[7] = CreateThread(NULL, 0, gb_capture_spin_reader_thread, &aux, 0, NULL);
+    if (!threads[7]) goto release_threads;
+    created++;
 
 release_threads:
     SetEvent(start_event);
@@ -1906,7 +1969,7 @@ release_threads:
         CloseHandle(threads[i]);
         threads[i] = NULL;
     }
-    if (created != 6u)
+    if (created != 8u)
         goto cleanup;
 
     flow = find_flow(gb, &key);
@@ -1916,6 +1979,9 @@ release_threads:
         puts("FAIL capture multireader accepted timestamp did not remain monotonic");
         goto cleanup;
     }
+
+    printf("capture lock contention: reader_calls=%lld tick_calls=128 spin_reads=250000 avg=%.3f us max=%lld us\\n",
+           metrics.Calls, (double)metrics.TotalUs / (double)metrics.Calls, metrics.MaxUs);
 
     timestamp = expected_latest + 5000000ULL;
     WdnpGameBubbleOnCapturePacket(gb, NULL, &key, &key, 0u, 100u,
@@ -1930,7 +1996,7 @@ release_threads:
     ok = TRUE;
 
 cleanup:
-    for (i = 0u; i < 6u; ++i) {
+    for (i = 0u; i < 8u; ++i) {
         if (threads[i]) CloseHandle(threads[i]);
     }
     if (start_event) CloseHandle(start_event);
