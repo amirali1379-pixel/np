@@ -5948,6 +5948,19 @@ VOID WdnpGameBubbleOnCapturePacket(WDNP_GAMEBUBBLE *gb, WDNP_CORE *core,
 
 /* Fast post-QoS duplicate check. The pre-QoS observer owns the sample for
  * this capture timestamp; Core must not re-enter the full predictor path. */
+
+BOOL WdnpGameBubbleIsKnownFlow(WDNP_GAMEBUBBLE *gb,
+                               const WDNP_FLOW_KEY *key)
+{
+    BOOL known = FALSE;
+    if (!gb || !gb->Cfg || !key || !gb->Cfg->GameBubble.Enabled)
+        return FALSE;
+    EnterCriticalSection(&gb->Lock);
+    known = (npgb_find(gb, key, FALSE) != NULL);
+    LeaveCriticalSection(&gb->Lock);
+    return known;
+}
+
 BOOL WdnpGameBubbleWasCaptureObserved(WDNP_GAMEBUBBLE *gb,
                                       const WDNP_FLOW_KEY *key,
                                       UINT8 dir, UINT64 now_us)

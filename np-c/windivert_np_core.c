@@ -2567,6 +2567,49 @@ WDNP_PACKET_ACTION WdnpCoreProcessL3DirMappedAt(
                                          capture_time_us);
 }
 
+
+/* Read-only QoS bridge. Normalize the observed packet tuple to the canonical
+ * client-to-server GameBubble key, including reverse-NAT FakeIP restoration. */
+BOOL WdnpCoreIsGameFlow(
+    WDNP_CORE *c, UINT32 src_ip, UINT16 src_port,
+    UINT32 dst_ip, UINT16 dst_port, UINT8 protocol, BOOL outbound)
+{
+    WDNP_FLOW_KEY game_key;
+    UINT32 fake_ip, real_ip;
+
+    if (!c || !c->Inited || !c->Cfg.GameBubble.Enabled)
+        return FALSE;
+    if (WdnpFlowIsGamePort(&c->Cfg, src_port) ||
+        WdnpFlowIsGamePort(&c->Cfg, dst_port))
+        return TRUE;
+    if (protocol != WDNP_IPPROTO_TCP && protocol != WDNP_IPPROTO_UDP)
+        return FALSE;
+
+    WdnpZero(&game_key, sizeof(game_key));
+    game_key.SrcIP[0] = src_ip;
+    game_key.DstIP[0] = dst_ip;
+    game_key.SrcPort = src_port;
+    game_key.DstPort = dst_port;
+    game_key.Protocol = protocol;
+    game_key.Family = 4u;
+
+    if (!outbound) {
+        UINT32 ip_tmp = game_key.SrcIP[0];
+        UINT16 port_tmp = game_key.SrcPort;
+        game_key.SrcIP[0] = game_key.DstIP[0];
+        game_key.DstIP[0] = ip_tmp;
+        game_key.SrcPort = game_key.DstPort;
+        game_key.DstPort = port_tmp;
+    }
+
+    fake_ip = (UINT32)InterlockedCompareExchange(&c->RelayFakeIp, 0, 0);
+    real_ip = (UINT32)InterlockedCompareExchange(&c->RelayRealIp, 0, 0);
+    if (fake_ip != 0u && real_ip != 0u && game_key.SrcIP[0] == fake_ip)
+        game_key.SrcIP[0] = real_ip;
+
+    return WdnpGameBubbleIsKnownFlow(&c->GameBubble, &game_key);
+}
+
 /* Observer-only pre-QoS sample. This path parses and classifies read-only;
  * it never creates NP flow state, updates Fingerprint, or returns a packet action. */
 BOOL WdnpCoreObserveGameBubbleCaptureAt(
@@ -2589,6 +2632,9 @@ BOOL WdnpCoreObserveGameBubbleCaptureAt(
     if (!c || !c->Inited || !raw || len < 20 || direction > 1u ||
         !capture_time_us || !c->Cfg.GameBubble.Enabled)
         return FALSE;
+
+    InterlockedExchange(&c->RelayFakeIp, (LONG)relay_fake_ip);
+    InterlockedExchange(&c->RelayRealIp, (LONG)relay_real_ip);
 
     ipv4 = ((raw[0] >> 4) == 4);
     if (ipv4) {

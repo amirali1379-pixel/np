@@ -457,6 +457,20 @@ WDNP_PACKET_ACTION WinDivertNpProcessL3DirMapped(
     return np_act;
 }
 
+/* Read-only GameBubble flow query used by QoS's existing game-safety override. */
+BOOL WinDivertNpIsGameFlow(UINT32 src_ip, UINT16 src_port,
+                           UINT32 dst_ip, UINT16 dst_port,
+                           UINT8 protocol, BOOL outbound)
+{
+    BOOL is_game = FALSE;
+    if (!NpEnterCoreCall())
+        return FALSE;
+    is_game = WdnpCoreIsGameFlow(&g_np_core, src_ip, src_port,
+                                 dst_ip, dst_port, protocol, outbound);
+    NpLeaveCoreCall();
+    return is_game;
+}
+
 /* Capture-time-aware Relay entry. The WinDivert timestamp is converted to
  * QPC-derived microseconds once, then propagated without changing packet
  * ownership or any NP action semantics. */
