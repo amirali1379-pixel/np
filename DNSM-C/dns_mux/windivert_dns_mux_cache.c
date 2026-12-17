@@ -22,6 +22,7 @@
 #include "windivert_dns_mux_control.h"
 #include "windivert_dns_mux_cache.h"
 #include "windivert_dns_mux_persist_time.h"
+#include "windivert_dns_mux_persist_crc.h"
 
 /* ═══════════════════════════════════════════════════════════
  *  GLOBALS
@@ -652,8 +653,9 @@ VOID DnsMuxCacheMemoryBudget(VOID)
  *  PERSISTENCE
  * ═══════════════════════════════════════════════════════════ */
 #define DNSMUX_CACHE_PERSIST_MAGIC   0x444E5343u   /* "DNSC" */
-#define DNSMUX_CACHE_PERSIST_VERSION 0x00020000u
-#define DNSMUX_CACHE_PERSIST_VERSION_LEGACY 0x00010000u
+#define DNSMUX_CACHE_PERSIST_VERSION 0x00030000u
+#define DNSMUX_CACHE_PERSIST_VERSION_V2 0x00020000u
+#define DNSMUX_CACHE_PERSIST_VERSION_V1 0x00010000u
 #define DNSMUX_CACHE_PERSIST_STALE_MS (300ULL * 1000ULL)
 
 typedef struct {
@@ -683,6 +685,7 @@ BOOL DnsMuxCacheSaveToDisk(const char *path)
 
     BOOL write_ok = TRUE;
     UINT32 count = 0;
+    UINT32 crc_state = 0xFFFFFFFFu;
     EnterCriticalSection(&g_cache_lock);
     for (UINT32 i = 0; i < g_cache_size; i++) {
         DNSMUX_CACHE_ENTRY *e = &g_cache[i];
@@ -694,7 +697,7 @@ BOOL DnsMuxCacheSaveToDisk(const char *path)
     }
 
     hdr.EntryCount = count;
-    hdr.Crc = hdr.Magic ^ hdr.Version ^ hdr.EntryCount;
+    hdr.Crc = 0; /* finalized after the serialized payload is written */
     if (fwrite(&hdr, sizeof(hdr), 1, f) != 1) write_ok = FALSE;
 
     for (UINT32 i = 0; write_ok && i < g_cache_size; i++) {
@@ -713,10 +716,21 @@ BOOL DnsMuxCacheSaveToDisk(const char *path)
         saved.Flags = (UINT8)(saved.Flags & ~DNSMUX_CEF_LOCKED);
         saved.Lock = 0;
         saved.Active = 0;
-        if (fwrite(&saved, sizeof(saved), 1, f) != 1) write_ok = FALSE;
+        if (fwrite(&saved, sizeof(saved), 1, f) != 1) {
+            write_ok = FALSE;
+        } else {
+            crc_state = DnsMuxPersistCrc32Update(
+                crc_state, &saved, sizeof(saved));
+        }
     }
     LeaveCriticalSection(&g_cache_lock);
 
+    if (write_ok) {
+        hdr.Crc = DnsMuxPersistCrc32Finalize(crc_state);
+        if (fseek(f, 0, SEEK_SET) != 0 ||
+            fwrite(&hdr, sizeof(hdr), 1, f) != 1)
+            write_ok = FALSE;
+    }
     if (fclose(f) != 0) write_ok = FALSE;
     if (!write_ok) {
         InterlockedIncrement64(&g_st_persist_errors);
@@ -739,12 +753,14 @@ BOOL DnsMuxCacheValidatePersist(const void *data, UINT32 size)
     if (hdr->Version != DNSMUX_CACHE_PERSIST_VERSION) return FALSE;
     if (hdr->EntryCount > DNSMUX_CACHE_MAX_ENTRIES) return FALSE;
 
-    UINT32 crc = hdr->Magic ^ hdr->Version ^ hdr->EntryCount;
-    if (crc != hdr->Crc) return FALSE;
-
     UINT64 expected = sizeof(DNSMUX_PERSIST_HDR) +
                       (UINT64)hdr->EntryCount * sizeof(DNSMUX_CACHE_ENTRY);
     if ((UINT64)size != expected) return FALSE;
+
+    const UINT8 *payload = (const UINT8 *)data + sizeof(DNSMUX_PERSIST_HDR);
+    UINT32 crc = DnsMuxPersistCrc32(
+        payload, size - (UINT32)sizeof(DNSMUX_PERSIST_HDR));
+    if (crc != hdr->Crc) return FALSE;
 
     if (CAP_ON(CAP_PERSIST_VALIDATION))
         CAP_HIT(CAP_PERSIST_VALIDATION);
@@ -768,7 +784,10 @@ BOOL DnsMuxCacheLoadFromDisk(const char *path)
         return FALSE;
     }
     long fsize = ftell(f);
+    UINT64 max_file_size = sizeof(DNSMUX_PERSIST_HDR) +
+        (UINT64)DNSMUX_CACHE_MAX_ENTRIES * sizeof(DNSMUX_CACHE_ENTRY);
     if (fsize < (long)sizeof(DNSMUX_PERSIST_HDR) ||
+        (UINT64)fsize > max_file_size ||
         fseek(f, 0, SEEK_SET) != 0) {
         fclose(f);
         return FALSE;
@@ -791,7 +810,8 @@ BOOL DnsMuxCacheLoadFromDisk(const char *path)
     const DNSMUX_PERSIST_HDR *hdr = (const DNSMUX_PERSIST_HDR *)data;
     if (hdr->Magic != DNSMUX_CACHE_PERSIST_MAGIC ||
         (hdr->Version != DNSMUX_CACHE_PERSIST_VERSION &&
-         hdr->Version != DNSMUX_CACHE_PERSIST_VERSION_LEGACY) ||
+         hdr->Version != DNSMUX_CACHE_PERSIST_VERSION_V2 &&
+         hdr->Version != DNSMUX_CACHE_PERSIST_VERSION_V1) ||
         hdr->EntryCount > DNSMUX_CACHE_MAX_ENTRIES) {
         free(data);
         InterlockedIncrement64(&g_st_persist_errors);
@@ -800,7 +820,16 @@ BOOL DnsMuxCacheLoadFromDisk(const char *path)
 
     UINT64 expected = sizeof(DNSMUX_PERSIST_HDR) +
                       (UINT64)hdr->EntryCount * sizeof(DNSMUX_CACHE_ENTRY);
-    UINT32 expected_crc = hdr->Magic ^ hdr->Version ^ hdr->EntryCount;
+    UINT32 expected_crc;
+    if (hdr->Version == DNSMUX_CACHE_PERSIST_VERSION ||
+            hdr->Version == DNSMUX_CACHE_PERSIST_VERSION_V2) {
+        expected_crc = DnsMuxPersistCrc32(
+            data + sizeof(DNSMUX_PERSIST_HDR),
+            (size_t)fsize - sizeof(DNSMUX_PERSIST_HDR));
+    } else {
+        /* v1/v2 used a header-only XOR checksum; keep migration support. */
+        expected_crc = hdr->Magic ^ hdr->Version ^ hdr->EntryCount;
+    }
     if ((UINT64)fsize != expected || hdr->Crc != expected_crc ||
         (hdr->Version == DNSMUX_CACHE_PERSIST_VERSION &&
          CAP_ON(CAP_PERSIST_VALIDATION) &&
