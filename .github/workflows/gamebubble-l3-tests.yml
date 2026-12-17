@@ -162,6 +162,13 @@ jobs:
         run: python .\\tests\\check_dns_mux_response_validation.py
       - name: Configure MSVC environment
         uses: ilammy/msvc-dev-cmd@v1
+      - name: Compile and run DNS Mux domain matching tests (MSVC)
+        shell: pwsh
+        run: |
+          cl.exe /nologo /W4 /WX /TC tests\\dns_mux_domain_match_test.c /Fe:$env:TEMP\\dns_mux_domain_match_test.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & "$env:TEMP\\dns_mux_domain_match_test.exe"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Verify QoS NP/GameBubble override decision behavior (MSVC)
         shell: pwsh
         run: |
