@@ -88,4 +88,15 @@ required_project_items = [
 for item in required_project_items:
     require(item in project_items, f"Visual Studio project is missing {item}")
 
+policy_source = (ROOT / "DNSM-C/dns_mux/windivert_dns_mux_policy.c").read_text(encoding="utf-8")
+core_source = (ROOT / "DNSM-C/dns_mux/windivert_dns_mux_core.c").read_text(encoding="utf-8")
+require('#include "windivert_dns_mux_domain_match.h"' in policy_source,
+        "policy must use the shared domain-boundary matcher")
+require("DnsMuxDomainMatches(domain," in policy_source,
+        "whitelist, blacklist, game-domain and domain-DNS rules must use DNS suffix semantics")
+require("return DnsMuxPolicyIsGameDomain(domain);" in core_source,
+        "public core game-domain query must honor the policy capability and matching semantics")
+require("strstr(domain" not in core_source,
+        "core game-domain query must not use unsafe substring matching")
+
 print("PASS: DNS Mux multi-question offsets, upstream endpoint validation, response matching, and negative-answer handling")
