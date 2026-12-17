@@ -69,6 +69,8 @@
 #include "wqe_profiles.h"
 #include "wqe_control.h"
 #include "wqe_drop_gate.h"
+#include "wqe_gamebubble_override.h"
+#include "windivert_np.h"
 
 #include <string.h>
 #include <stdio.h>
@@ -149,62 +151,57 @@ static void game_ep_add(uint32_t ip, uint16_t port, uint8_t proto) {
 
 static __forceinline BOOL WqeIsGamingBehavior(WQE_FLOW *flow,
                                                 const WQE_PARSED *parsed,
-                                                WQE_TIME_MS now_ms)
+                                                WQE_TIME_MS now_ms,
+                                                BOOL np_game_override)
 {
-    uint32_t     total_pkts, total_bytes, pps, avg_size;
-    WQE_TIME_MS  age_ms;
+    uint32_t total_pkts, total_bytes, pps, avg_size;
+    WQE_TIME_MS age_ms;
+    BOOL classifier_veto = FALSE;
+    BOOL legacy_game = FALSE;
 
     if (!parsed) return FALSE;
 
-
-    /* ── وتوی سخت: اگر کلاسیفایر با اطمینان گفته این بازی نیست، احترام بگذار ── */
+    /* The original classifier veto remains authoritative for QoS heuristics,
+     * but a positive read-only NP/GameBubble identity wins the final OR. */
     if (flow && (flow->flags & WQE_FLOW_F_CLASSIFIED) &&
         flow->cls != WQE_CLASS_GAME &&
         flow->cls != WQE_CLASS_UNKNOWN &&
         flow->cls_confidence_permille >= 600) {
-        return FALSE;
+        classifier_veto = TRUE;
     }
 
-    /* ── مسیر سریع ۱: endpoint قبلاً به‌عنوان بازی تأیید شده ── */
+    /* Preserve the existing QoS destination-endpoint cache semantics. */
     if (game_ep_lookup(parsed->view.dst_ip, parsed->view.dst_port,
                         parsed->view.proto)) {
-        return TRUE;
-    }
-
-    /* ── مسیر سریع ۲: کلاسیفایر خودش بازی تشخیص داده → کش کن برای flow بعدی ── */
-    if (flow && (flow->flags & WQE_FLOW_F_CLASSIFIED) &&
-        flow->cls == WQE_CLASS_GAME) {
+        legacy_game = TRUE;
+    } else if (flow && (flow->flags & WQE_FLOW_F_CLASSIFIED) &&
+               flow->cls == WQE_CLASS_GAME) {
         game_ep_add(parsed->view.dst_ip, parsed->view.dst_port,
                     parsed->view.proto);
-        return TRUE;
+        legacy_game = TRUE;
+    } else if (flow) {
+        /* Existing warmup heuristic: age >=150ms, >=4 packets, pps/size gates. */
+        age_ms = now_ms - flow->first_seen_ms;
+        if (age_ms >= 150) {
+            total_pkts = (uint32_t)(flow->pkt_in + flow->pkt_out);
+            if (total_pkts >= 4) {
+                pps = flow->pps_in + flow->pps_out;
+                total_bytes = (uint32_t)(flow->bytes_in + flow->bytes_out);
+                avg_size = total_pkts ? total_bytes / total_pkts : 0;
+                if (pps >= 8 && pps <= 500 && avg_size >= 40 && avg_size <= 1500) {
+                    if (parsed->is_udp) {
+                        legacy_game = TRUE;
+                    } else if (parsed->is_tcp && pps >= 15 && pps <= 200 &&
+                               avg_size <= 400) {
+                        legacy_game = TRUE;
+                    }
+                }
+            }
+        }
     }
 
-    /* ── warmup heuristic: از پاکت چهارم به بعد قابل اعتماد است ── */
-    if (!flow) return FALSE;
-
-    age_ms = now_ms - flow->first_seen_ms;
-    if (age_ms < 150) return FALSE;
-
-    total_pkts = (uint32_t)(flow->pkt_in + flow->pkt_out);
-    if (total_pkts < 4) return FALSE;
-
-    pps         = flow->pps_in + flow->pps_out;
-    total_bytes = (uint32_t)(flow->bytes_in + flow->bytes_out);
-    avg_size    = total_pkts ? total_bytes / total_pkts : 0;
-
-    if (pps < 8 || pps > 500)            return FALSE;
-    /* PATCH: Rust snapshot تا 1500B می‌رسه (raid، base بزرگ). سقف
-     * 600B باعث می‌شد این flowها بازی تشخیص داده نشن. */
-    if (avg_size < 40 || avg_size > 1500) return FALSE;
-
-    /* TCP بازی نادر است (لابی/لاگین) — سخت‌گیرانه‌تر. */
-    if (!parsed->is_udp) {
-        if (!parsed->is_tcp)           return FALSE;
-        if (pps < 15 || pps > 200)     return FALSE;
-        if (avg_size > 400)            return FALSE;
-    }
-
-    return TRUE;
+    return WqeGameBubbleOverrideDecision(np_game_override,
+                                         classifier_veto, legacy_game);
 }
 
 /* ═══════════════════════════════════════════════════════════════════════
@@ -1726,6 +1723,13 @@ WQE_RESULT WqeCoreProcessInternal(uint8_t *pkt, UINT *len,
 
     int has_action = 0;
 
+    /* Query NP/GameBubble once per packet. It is read-only and returns false
+     * when NP or GameBubble is disabled, preserving the legacy QoS decision. */
+    BOOL np_game_override = WinDivertNpIsGameFlow(
+        parsed.view.src_ip, parsed.view.src_port,
+        parsed.view.dst_ip, parsed.view.dst_port,
+        parsed.view.proto, is_outbound ? TRUE : FALSE);
+
     /* PATCH 18 — track game traffic activity.
      * Update the global "last seen game packet" timestamp whenever
      * we identify a packet as belonging to the game class. This is
@@ -1735,7 +1739,7 @@ WQE_RESULT WqeCoreProcessInternal(uint8_t *pkt, UINT *len,
      * We also update on gaming ports as a fast-path (before
      * classification finishes warming up). */
     if (cls_result.cls == WQE_CLASS_GAME ||
-        WqeIsGamingBehavior(flow, &parsed, now)) {
+        WqeIsGamingBehavior(flow, &parsed, now, np_game_override)) {
         InterlockedExchange64(&g_engine.last_game_packet_ms,
                                (LONG64)now);
     }
@@ -1792,7 +1796,7 @@ WQE_RESULT WqeCoreProcessInternal(uint8_t *pkt, UINT *len,
         int is_game_traffic =
             (cls_result.cls == WQE_CLASS_GAME) ||
             (action.cls == WQE_CLASS_GAME) ||
-            (flow && WqeIsGamingBehavior(flow, &parsed, now));
+            WqeIsGamingBehavior(flow, &parsed, now, np_game_override);
 
         if (is_game_traffic) {
             /* ── 1. حذف تأخیرهای مصنوعی ── */
@@ -2287,7 +2291,7 @@ WQE_RESULT WqeCoreProcessInternal(uint8_t *pkt, UINT *len,
          * accidentally sets pacing_ms, we override it here. */
         int is_game_flow = (flow &&
             (flow->cls == WQE_CLASS_GAME ||
-             WqeIsGamingBehavior(flow, &parsed, now)));
+             WqeIsGamingBehavior(flow, &parsed, now, np_game_override)));
         if (flow && !is_game_flow &&
             (action.action_flags & WQE_ACTION_F_PACE) &&
             action.pacing_ms > 0) {
@@ -2301,7 +2305,7 @@ WQE_RESULT WqeCoreProcessInternal(uint8_t *pkt, UINT *len,
         /* ===== Gaming fast-lane: تشخیص رفتاری =====
          * بدون پورت، بدون IP. اگر WqeIsGamingBehavior تأیید کند،
          * پاکت به بالاترین سطح strict می‌رود. */
-        if (WqeIsGamingBehavior(flow, &parsed, now)) {
+        if (WqeIsGamingBehavior(flow, &parsed, now, np_game_override)) {
             item.level = WQE_SCHED_LEVEL_HIGHEST;   /* = 0 */
             item.flags |= WQE_SCHED_ITEM_F_FASTLANE;
             item.flags |= WQE_SCHED_ITEM_F_STRICT;
