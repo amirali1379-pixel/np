@@ -43,6 +43,36 @@ static struct {
 
 static volatile LONG g_dns_next_id = 0;
 
+#define DNS_PENDING_CAPACITY       512
+#define DNS_PENDING_QUERY_MAX      512
+#define DNS_PENDING_TIMEOUT_MS     30000
+
+typedef struct _DNS_PENDING_QUERY {
+    BOOL   Valid;
+    UINT32 ServerIp;
+    UINT32 ClientIp;
+    UINT16 ClientPort;
+    UINT16 QueryLength;
+    UINT64 ExpiresAtMs;
+    UINT8  Query[DNS_PENDING_QUERY_MAX];
+} DNS_PENDING_QUERY;
+
+static DNS_PENDING_QUERY g_dns_pending[DNS_PENDING_CAPACITY];
+static CRITICAL_SECTION g_dns_pending_lock;
+static volatile LONG g_dns_pending_lock_ready = 0;
+
+static BOOL dns_domain_equal(const char *a, const char *b)
+{
+    if (!a || !b) return FALSE;
+    while (*a && *b) {
+        char ca = *a++, cb = *b++;
+        if (ca >= 'A' && ca <= 'Z') ca = (char)(ca - 'A' + 'a');
+        if (cb >= 'A' && cb <= 'Z') cb = (char)(cb - 'A' + 'a');
+        if (ca != cb) return FALSE;
+    }
+    return *a == '\0' && *b == '\0';
+}
+
 
 /* ═══════════════════════════════════════════════════════════
  *  HELPERS
@@ -274,6 +304,10 @@ BOOL WinDivertDnsInit(const WINDIVERT_DNS_CONFIG *cfg)
         return TRUE;
     }
 
+    InitializeCriticalSection(&g_dns_pending_lock);
+    ZeroMemory(g_dns_pending, sizeof(g_dns_pending));
+    InterlockedExchange(&g_dns_pending_lock_ready, 1);
+
     g_dns.cfg = *cfg;
     g_dns.inited = TRUE;
 
@@ -288,7 +322,13 @@ void WinDivertDnsShutdown(void)
 {
     if (!g_dns.inited) return;
     g_dns.inited = FALSE;
-    WdxControlLogAt(CC_LOG_INFO, "[DNS-BRIDGE] shutdown\n");
+    if (InterlockedExchange(&g_dns_pending_lock_ready, 0)) {
+        EnterCriticalSection(&g_dns_pending_lock);
+        ZeroMemory(g_dns_pending, sizeof(g_dns_pending));
+        LeaveCriticalSection(&g_dns_pending_lock);
+        DeleteCriticalSection(&g_dns_pending_lock);
+    }
+    WdxControlLogAt(CC_LOG_INFO, "[DNS-BRIDGE] shutdown\\n");
 }
 
 void WinDivertDnsUpdateConfig(const WINDIVERT_DNS_CONFIG *cfg)
@@ -297,6 +337,141 @@ void WinDivertDnsUpdateConfig(const WINDIVERT_DNS_CONFIG *cfg)
     g_dns.cfg = *cfg;
 }
 
+
+/* ═══════════════════════════════════════════════════════════
+ *  PENDING QUERY CORRELATION
+ * ═══════════════════════════════════════════════════════════ */
+BOOL WinDivertDnsTrackQuery(const UINT8 *query_pkt, UINT query_len,
+                            UINT32 translated_client_ip)
+{
+    if (!g_dns.inited || !g_dns.cfg.Enabled ||
+        !InterlockedCompareExchange(&g_dns_pending_lock_ready, 0, 0))
+        return FALSE;
+    if (!query_pkt || query_len < 40 || translated_client_ip == 0)
+        return FALSE;
+    if ((query_pkt[0] >> 4) != 4 || query_pkt[9] != IPPROTO_UDP)
+        return FALSE;
+
+    UINT ihl = (query_pkt[0] & 0x0F) * 4;
+    if (ihl < 20 || query_len < ihl + 20) return FALSE;
+    UINT ip_total_len = ((UINT)query_pkt[2] << 8) | query_pkt[3];
+    UINT fragment = ((UINT)query_pkt[6] << 8) | query_pkt[7];
+    if (ip_total_len != query_len || (fragment & 0x3FFF) != 0) return FALSE;
+
+    UINT udp_off = ihl;
+    UINT udp_len = ((UINT)query_pkt[udp_off + 4] << 8) | query_pkt[udp_off + 5];
+    UINT client_port = ((UINT)query_pkt[udp_off] << 8) | query_pkt[udp_off + 1];
+    UINT server_port = ((UINT)query_pkt[udp_off + 2] << 8) | query_pkt[udp_off + 3];
+    if (server_port != 53 || udp_len < 20 || udp_len != ip_total_len - ihl)
+        return FALSE;
+
+    UINT dns_off = ihl + 8;
+    UINT dns_len = udp_len - 8;
+    UINT16 flags = ((UINT16)query_pkt[dns_off + 2] << 8) | query_pkt[dns_off + 3];
+    UINT16 qdcount = ((UINT16)query_pkt[dns_off + 4] << 8) | query_pkt[dns_off + 5];
+    if ((flags & 0x8000) != 0 || (flags & 0x7800) != 0 || qdcount != 1)
+        return FALSE;
+
+    char domain[DNS_DOMAIN_MAX];
+    UINT16 qtype = 0, qclass = 0;
+    UINT question_end = DnsMuxParseQuestion(query_pkt + dns_off, dns_len,
+                                             domain, sizeof(domain),
+                                             &qtype, &qclass);
+    if (question_end == 0 || question_end > DNS_PENDING_QUERY_MAX ||
+        qtype != 1 || qclass != 1)
+        return FALSE;
+
+    DNS_PENDING_QUERY pending;
+    ZeroMemory(&pending, sizeof(pending));
+    pending.Valid = TRUE;
+    pending.ServerIp = dns_be32(query_pkt + 16);
+    pending.ClientIp = translated_client_ip;
+    pending.ClientPort = (UINT16)client_port;
+    pending.QueryLength = (UINT16)question_end;
+    pending.ExpiresAtMs = GetTickCount64() + DNS_PENDING_TIMEOUT_MS;
+    CopyMemory(pending.Query, query_pkt + dns_off, question_end);
+
+    EnterCriticalSection(&g_dns_pending_lock);
+    UINT32 slot = DNS_PENDING_CAPACITY;
+    UINT64 oldest_expiry = ~(UINT64)0;
+    UINT64 now = GetTickCount64();
+    for (UINT32 i = 0; i < DNS_PENDING_CAPACITY; ++i) {
+        DNS_PENDING_QUERY *entry = &g_dns_pending[i];
+        if (!entry->Valid || entry->ExpiresAtMs <= now) {
+            slot = i;
+            break;
+        }
+        if (entry->ExpiresAtMs < oldest_expiry) {
+            oldest_expiry = entry->ExpiresAtMs;
+            slot = i;
+        }
+    }
+    if (slot < DNS_PENDING_CAPACITY)
+        g_dns_pending[slot] = pending;
+    LeaveCriticalSection(&g_dns_pending_lock);
+    return slot < DNS_PENDING_CAPACITY;
+}
+
+static BOOL dns_pending_match_response(const UINT8 *resp_pkt, UINT ihl,
+                                       UINT dns_off, UINT dns_len)
+{
+    if (!InterlockedCompareExchange(&g_dns_pending_lock_ready, 0, 0))
+        return FALSE;
+
+    UINT16 flags = ((UINT16)resp_pkt[dns_off + 2] << 8) | resp_pkt[dns_off + 3];
+    UINT16 qdcount = ((UINT16)resp_pkt[dns_off + 4] << 8) | resp_pkt[dns_off + 5];
+    if ((flags & 0x8000) == 0 || (flags & 0x7800) != 0 || qdcount != 1)
+        return FALSE;
+
+    char response_domain[DNS_DOMAIN_MAX];
+    UINT16 response_type = 0, response_class = 0;
+    if (DnsMuxParseQuestion(resp_pkt + dns_off, dns_len,
+                            response_domain, sizeof(response_domain),
+                            &response_type, &response_class) == 0)
+        return FALSE;
+
+    UINT32 server_ip = dns_be32(resp_pkt + 12);
+    UINT32 client_ip = dns_be32(resp_pkt + 16);
+    UINT response_client_port = ((UINT)resp_pkt[ihl + 2] << 8) |
+                                 resp_pkt[ihl + 3];
+    UINT16 response_id = ((UINT16)resp_pkt[dns_off] << 8) |
+                          resp_pkt[dns_off + 1];
+    UINT64 now = GetTickCount64();
+    BOOL matched = FALSE;
+
+    EnterCriticalSection(&g_dns_pending_lock);
+    for (UINT32 i = 0; i < DNS_PENDING_CAPACITY; ++i) {
+        DNS_PENDING_QUERY *entry = &g_dns_pending[i];
+        if (!entry->Valid) continue;
+        if (entry->ExpiresAtMs <= now) {
+            entry->Valid = FALSE;
+            continue;
+        }
+        if (entry->ServerIp != server_ip || entry->ClientIp != client_ip ||
+            entry->ClientPort != response_client_port || entry->QueryLength < 12)
+            continue;
+
+        UINT16 query_id = ((UINT16)entry->Query[0] << 8) | entry->Query[1];
+        if (query_id != response_id) continue;
+
+        char query_domain[DNS_DOMAIN_MAX];
+        UINT16 query_type = 0, query_class = 0;
+        if (DnsMuxParseQuestion(entry->Query, entry->QueryLength,
+                                query_domain, sizeof(query_domain),
+                                &query_type, &query_class) == 0)
+            continue;
+        if (query_type != response_type || query_class != response_class ||
+            !dns_domain_equal(query_domain, response_domain))
+            continue;
+
+        /* Consume exactly once; a duplicate/replayed response cannot refill cache. */
+        entry->Valid = FALSE;
+        matched = TRUE;
+        break;
+    }
+    LeaveCriticalSection(&g_dns_pending_lock);
+    return matched;
+}
 
 /* ═══════════════════════════════════════════════════════════
  *  MAIN — Lookup + (اگه miss) Resolve + Build reply
@@ -354,38 +529,26 @@ BOOL WinDivertDnsLookupAndBuildReply(
     UINT32 ip_count = 0;
     UINT32 ttl = 0;
 
-    /* ═══ ۱. Cache Lookup ═══ */
-    if (DnsMuxCacheLookup(domain, ips, &ip_count, &ttl)) {
+    /* Cache miss must pass through; a positive hit is answered locally. */
+    if (!DnsMuxCacheLookup(domain, ips, &ip_count, &ttl)) {
         WdxControlLogAt(CC_LOG_TRACE,
-            "[DNS-BRIDGE] CACHE HIT domain=%s count=%u ttl=%u\n",
-            domain, ip_count, ttl);
-    }
-        /* Cache lookup does not expose NXDOMAIN versus NODATA. Never turn a
-         * negative hit into a misleading NOERROR response with zero answers. */
-        if (ip_count == 0) return FALSE;
-    /* ═══ ۲. Cache Miss — Issue 7 ═══
-     *
-     * Previously this branch called DnsMuxResolveDomain synchronously
-     * from inside the MT packet-processing thread, which could block
-     * for up to timeout_ms × retry_count (800ms × 2 by default) per
-     * query. With DnsMux enabled, that pinned the MT thread and
-     * starved every other packet. Worse, a Sleep(CacheDelayMs) was
-     * inserted before any lookup, adding extra latency even on hits.
-     *
-     * Now we no longer resolve inline. On cache miss we return FALSE
-     * so the caller (relay) lets the original DNS query flow upstream
-     * through the OUT path. When the upstream answer comes back via
-     * the IN path, WinDivertDnsInsertResponse learns from it and
-     * future queries for the same domain will be served from cache.
-     *
-     * If you genuinely need prefetch / inline resolve, schedule it on
-     * a dedicated resolver worker — never inside the MT hook. */
-    else {
-        WdxControlLogAt(CC_LOG_TRACE,
-            "[DNS-BRIDGE] CACHE MISS domain=%s — passing through to upstream "
-            "(response will be learned on the way back)\n", domain);
+            "[DNS-BRIDGE] CACHE MISS domain=%s — passing through to upstream\\n",
+            domain);
         return FALSE;
     }
+
+    /* Negative entries do not expose NXDOMAIN/NODATA subtype or SOA TTL yet.
+     * Do not fabricate a NOERROR response with zero answers. */
+    if (ip_count == 0) {
+        WdxControlLogAt(CC_LOG_TRACE,
+            "[DNS-BRIDGE] negative cache hit domain=%s — upstream fallback\\n",
+            domain);
+        return FALSE;
+    }
+
+    WdxControlLogAt(CC_LOG_TRACE,
+        "[DNS-BRIDGE] CACHE HIT domain=%s count=%u ttl=%u\\n",
+        domain, ip_count, ttl);
 
     /* ═══ ۴. Build reply packet ═══ */
     if (!dns_build_reply(query_pkt, query_len, ips, ip_count, ttl,
@@ -420,6 +583,9 @@ void WinDivertDnsInsertResponse(const UINT8 *resp_pkt, UINT resp_len)
     UINT dns_len = udp_len - 8;
     if (!DnsMuxParseValidate(resp_pkt + dns_off, dns_len) ||
         !DnsMuxParseValidateCompression(resp_pkt + dns_off, dns_len)) return;
+    if (!dns_pending_match_response(resp_pkt, ihl, dns_off, dns_len))
+        return;
+
     DNSMUX_PARSED parsed;
     if (!DnsMuxParseResponse(resp_pkt + dns_off, dns_len, &parsed)) return;
     if (parsed.IPv4Count == 0) return;
