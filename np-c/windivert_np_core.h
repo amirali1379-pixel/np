@@ -224,7 +224,8 @@ WDNP_PACKET_ACTION  WdnpCoreProcessL3DirMapped(
     UINT32 relay_fake_ip, UINT32 relay_real_ip);
 BOOL                WdnpCoreObserveGameBubbleCaptureAt(
     WDNP_CORE *c, const UINT8 *raw, UINT len, UINT8 direction,
-    UINT32 relay_fake_ip, UINT32 relay_real_ip, UINT64 capture_time_us);
+    UINT32 relay_fake_ip, UINT32 relay_real_ip, UINT64 capture_time_us,
+    BOOL pre_nat);
 WDNP_PACKET_ACTION  WdnpCoreProcessL3DirMappedAt(
     WDNP_CORE *c, UINT8 *raw, UINT len, UINT64 context_id, UINT8 direction,
     UINT32 relay_fake_ip, UINT32 relay_real_ip, UINT64 capture_time_us);
