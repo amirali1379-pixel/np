@@ -1619,7 +1619,7 @@ WDNP_PACKET_ACTION WdnpCoreProcessL2(WDNP_CORE *c, UINT8 *raw, UINT len)
 
 static WDNP_PACKET_ACTION wdnp_core_process_l3_internal(
     WDNP_CORE *c, UINT8 *raw, UINT len, UINT64 context_id, UINT8 direction,
-    UINT32 relay_fake_ip, UINT32 relay_real_ip)
+    UINT32 relay_fake_ip, UINT32 relay_real_ip, UINT64 capture_time_us)
 {
     UINT ihl = 0, l4_off = 0;
     UINT8 proto = 0;
@@ -1805,7 +1805,7 @@ static WDNP_PACKET_ACTION wdnp_core_process_l3_internal(
         if (c->Cfg.GameBubble.Enabled)
             WdnpGameBubbleOnPacket(&c->GameBubble, c, &game_key, &key,
                                     (dir == WDNP_TCPI_DIR_C2S) ? 0 : 1,
-                                    len, WdnpNowUs());
+                                    len, capture_time_us ? capture_time_us : WdnpNowUs());
         if (__ptrace_on) {
             WdnpPtiEndStep(&c->Pti);
             WdnpPtiEndPacket(&c->Pti);
@@ -1910,7 +1910,7 @@ static WDNP_PACKET_ACTION wdnp_core_process_l3_internal(
                 if (c->Cfg.GameBubble.Enabled)
                     WdnpGameBubbleOnPacket(&c->GameBubble, c, &game_key, &key,
                                             (dir == WDNP_TCPI_DIR_C2S) ? 0 : 1,
-                                            len, WdnpNowUs());
+                                            len, capture_time_us ? capture_time_us : WdnpNowUs());
                 if (__ptrace_on) {
                     WdnpPtiEndStep(&c->Pti);
                     WdnpPtiEndPacket(&c->Pti);
@@ -2531,26 +2531,30 @@ static WDNP_PACKET_ACTION wdnp_core_process_l3_internal(
 WDNP_PACKET_ACTION WdnpCoreProcessL3Dir(
     WDNP_CORE *c, UINT8 *raw, UINT len, UINT64 context_id, UINT8 direction)
 {
-    return WdnpCoreProcessL3DirMapped(c, raw, len, context_id, direction, 0, 0);
+    return WdnpCoreProcessL3DirMappedAt(c, raw, len, context_id, direction,
+                                        0, 0, 0);
 }
 
-/* Relay-aware GameBubble key normalization. The address mapping is applied
- * only to the RX GameBubble key, never to the original packet/RTT/NP tuple. */
-WDNP_PACKET_ACTION WdnpCoreProcessL3DirMapped(
+/* Relay-aware GameBubble key normalization and capture-time propagation.
+ * capture_time_us is in the same QPC-derived microsecond domain as WdnpNowUs;
+ * zero preserves the legacy processing-time fallback for non-Relay callers. */
+WDNP_PACKET_ACTION WdnpCoreProcessL3DirMappedAt(
     WDNP_CORE *c, UINT8 *raw, UINT len, UINT64 context_id, UINT8 direction,
-    UINT32 relay_fake_ip, UINT32 relay_real_ip)
+    UINT32 relay_fake_ip, UINT32 relay_real_ip, UINT64 capture_time_us)
 {
     if (direction > 1u)
         return WDNP_ACTION_FORWARD;
     return wdnp_core_process_l3_internal(c, raw, len, context_id, direction,
-                                         relay_fake_ip, relay_real_ip);
+                                         relay_fake_ip, relay_real_ip,
+                                         capture_time_us);
 }
 
 /* Compatibility API: preserve the historical private/public IP heuristic. */
 WDNP_PACKET_ACTION WdnpCoreProcessL3Ex(
     WDNP_CORE *c, UINT8 *raw, UINT len, UINT64 context_id)
 {
-    return wdnp_core_process_l3_internal(c, raw, len, context_id, 0xFFu, 0, 0);
+    return wdnp_core_process_l3_internal(c, raw, len, context_id,
+                                         0xFFu, 0, 0, 0);
 }
 
 /* Legacy API: without a caller context, packets must not enter Relay-owned CAKE queue. */
