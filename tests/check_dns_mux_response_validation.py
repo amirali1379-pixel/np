@@ -138,8 +138,8 @@ require("i < DNSMUX_CACHE_MAX_ENTRIES" not in cache_source and
         "DNS cache scans must stay within the configured capacity")
 require(cache_source.count("probe_count = g_cache_size < 16 ? g_cache_size : 16;") >= 2,
         "DNS cache probing must be bounded by both configured capacity and probe limit")
-require("if (!e) {\n            LeaveCriticalSection(&g_cache_lock);\n            return FALSE; /* fail closed: no lock was acquired */" in cache_source,
-        "stampede protection must not claim success when no lock slot was acquired")
+require("if (!e) {\n        e = cache_alloc_locked(domain);\n        if (!e) {\n            LeaveCriticalSection(&g_cache_lock);\n            return FALSE;" in cache_source,
+        "stampede protection must not claim success when cache allocation fails")
 
 require('"windivert_dns_mux_persist_time.h"' in cache_source,
         "DNS cache must use portable reboot-safe persistence time helpers")
