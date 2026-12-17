@@ -122,7 +122,7 @@ Write-Host "Project: $(Join-Path $sourceStage 'windivert.vcxproj')"
 if ($missing.Count -gt 0) {
     Write-Host "Missing project files ($($missing.Count)); no empty shims were created and no project entries were removed:"
     foreach ($entry in $missing) { Write-Host "  $entry" }
-    if ($InventoryOnly) { exit 0 }
+    # InventoryOnly is a CI validation gate: unresolved project items must fail the job.
     exit 2
 }
 if ($InventoryOnly) {
