@@ -11,7 +11,7 @@
 #define __WINDIVERT_DNS_MUX_CALIBRATION_H
 
 #include <windows.h>
-#include "config/dns_mux/windivert_dns_mux_core.h"
+#include "windivert_dns_mux_core.h"
 
 #ifdef __cplusplus
 extern "C" {
