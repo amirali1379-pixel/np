@@ -5,6 +5,7 @@ from pathlib import Path
 np_h = Path("np-c/windivert_np.h").read_text(encoding="utf-8")
 np_c = Path("np-c/windivert_np.c").read_text(encoding="utf-8")
 helper = Path("include/np/windivert_np_flow_key.h").read_text(encoding="utf-8")
+gameflow = Path("np-c/windivert_np_gameflow.h").read_text(encoding="utf-8")
 
 def require(condition, message):
     if not condition:
@@ -33,4 +34,15 @@ hash_end = np_c.index("\n}", hash_start) + 2
 hash_fn = np_c[hash_start:hash_end]
 require("i < 4" in hash_fn and "a->Family" in hash_fn,
         "flow hash must include all four words and address family")
+require("typedef struct _WDNP_GAMEFLOW_TUPLE {" in gameflow and
+        "uint32_t SrcIP;" in gameflow,
+        "legacy IPv4-only GameFlow tuple must remain source-compatible")
+require("typedef struct _WDNP_GAMEFLOW_TUPLE_V2 {" in gameflow and
+        "uint32_t SrcIP[4]" in gameflow and
+        "uint32_t DstIP[4]" in gameflow and
+        "tuple->Family == 6u" in gameflow,
+        "new GameFlow tuple API must represent full 128-bit IPv6 addresses")
+require("tuple->Family == 4u" in gameflow and
+        "tuple->SrcIP[0] == fake_ipv4" in gameflow,
+        "NAT source rewrite must remain IPv4-only in the new API")
 print("PASS: IPv6 constructor API, wire byte order and 128-bit flow identity.")
