@@ -78,14 +78,18 @@ require("rly_np_observe_gamebubble_capture(pkt, len, addr, FALSE);" not in relay
         "OUT Relay hook must not duplicate the MT Reader-owned capture sample")
 reader_start = mt_runtime.index("DWORD WINAPI wdmt_reader_thread(")
 reader_parse = mt_runtime.index("if (!WinDivertParserParse(packet, len, &info))", reader_start)
-reader_observe = mt_runtime.index("WinDivertRelayObserveGameBubbleCapturePreNat(packet, len, &addr);", reader_start)
-reader_enqueue = mt_runtime.index("WdmLaneEnqueue(", reader_observe)
-require(reader_parse < reader_observe < reader_enqueue,
-        "MT observer must run only after a successful parse and before lane enqueue")
-relay_observer_start = relay.index("static VOID rly_np_observe_gamebubble_capture(", relay.index("WinDivertRelayStart"))
+reader_observe = mt_runtime.index("BOOL gamebubble_observed =", reader_start)
+reader_promote = mt_runtime.index("WdnpGameBubblePromoteMtLane(", reader_observe)
+reader_enqueue = mt_runtime.index("WdmLaneEnqueue(", reader_promote)
+require(reader_parse < reader_observe < reader_promote < reader_enqueue,
+        "MT must use the successful GameBubble observation to select its lane before enqueue")
+relay_observer_start = relay.index("static BOOL rly_np_observe_gamebubble_capture(", relay.index("WinDivertRelayStart"))
 relay_observer_end = relay.index("/* Public observer entry", relay_observer_start)
-require("addr->Timestamp, pre_nat" in relay[relay_observer_start:relay_observer_end],
-        "Relay observer must forward the pre-NAT mode to the NP observer")
+relay_observer = relay[relay_observer_start:relay_observer_end]
+require("addr->Timestamp, pre_nat" in relay_observer and
+        "return WinDivertNpObserveGameBubbleCaptureAt(" in relay_observer and
+        "return FALSE;" in relay_observer,
+        "Relay must return TRUE only when the timestamp-valid NP GameBubble observer accepted the flow")
 require("INT64 capture_qpc_ticks,\n    BOOL pre_nat)" in np_entry and
         "BOOL pre_nat" not in np_entry[np_entry.index("WDNP_PACKET_ACTION WinDivertNpProcessL3DirMappedAt("):np_entry.index("/* Pre-QoS observer-only entry")],
         "pre-NAT flag must be confined to observer API, not NP packet processing")
@@ -141,8 +145,10 @@ require("WinDivertNpObserveGameBubbleCaptureAt(" in relay and
         "WinDivertNpProcessL3DirMappedAt(" in np_entry and
         "BOOL pre_nat" not in np_entry[np_entry.index("WDNP_PACKET_ACTION WinDivertNpProcessL3DirMappedAt("):np_entry.index("/* Pre-QoS observer-only entry") ] and
         "WinDivertRelayObserveGameBubbleCapturePreNat" in relay_header and
+        "BOOL gamebubble_observed =" in mt_runtime and
         "WinDivertRelayObserveGameBubbleCapturePreNat(packet, len, &addr);" in mt_runtime and
-        mt_runtime.index("WinDivertRelayObserveGameBubbleCapturePreNat(packet, len, &addr);") < mt_runtime.index("WdmLaneEnqueue(") and
+        mt_runtime.index("BOOL gamebubble_observed =") < mt_runtime.index("WdnpGameBubblePromoteMtLane(") and
+        mt_runtime.index("WdnpGameBubblePromoteMtLane(") < mt_runtime.index("WdmLaneEnqueue(") and
         "BOOL pre_nat" in np_header and "BOOL pre_nat" in core_header and
         "if (pre_nat && direction == 0u && ipv4 && relay_fake_ip != 0" in core and
         "key.SrcIP[0] == relay_fake_ip" in core and
