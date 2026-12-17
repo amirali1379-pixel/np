@@ -497,37 +497,35 @@ BOOL DnsMuxCacheTryLock(const char *domain)
     if (!InterlockedCompareExchange(&g_cache_inited, 0, 0)) return FALSE;
 
     UINT32 h = cache_hash(domain);
-    UINT32 probe_count = g_cache_size < 16 ? g_cache_size : 16;
 
     EnterCriticalSection(&g_cache_lock);
 
-    /* اگه entry وجود داره */
+    /* An existing in-flight query owns this domain. */
     DNSMUX_CACHE_ENTRY *e = cache_find_locked(domain);
     if (e && (e->Flags & DNSMUX_CEF_LOCKED)) {
         LeaveCriticalSection(&g_cache_lock);
         InterlockedIncrement64(&g_st_stampede);
         CAP_HIT(CAP_STAMPEDE_PROTECTION);
-        CAP_LOG(CAP_STAMPEDE_PROTECTION, "LOCKED %s — coalesce\n", domain);
+        CAP_LOG(CAP_STAMPEDE_PROTECTION, "LOCKED %s — coalesce\\n", domain);
         return FALSE;
     }
 
-    /* اگه entry نداریم، یک slot از ظرفیت تنظیم‌شده بساز و lock کن. */
+    /* Reuse the bounded free/expired/LFU allocator instead of failing just
+     * because the first 16 probe slots happen to be occupied. */
     if (!e) {
-        for (UINT32 i = 0; i < probe_count; i++) {
-            DNSMUX_CACHE_ENTRY *c = &g_cache[(h + i) % g_cache_size];
-            if (!(c->Flags & DNSMUX_CEF_VALID)) {
-                cache_copy_domain(c->Domain, sizeof(c->Domain), domain);
-                c->DomainHash = h;
-                c->Flags = DNSMUX_CEF_VALID | DNSMUX_CEF_LOCKED;
-                InterlockedExchange(&c->Active, 1);
-                e = c;
-                break;
-            }
-        }
+        e = cache_alloc_locked(domain);
         if (!e) {
             LeaveCriticalSection(&g_cache_lock);
-            return FALSE; /* fail closed: no lock was acquired */
+            return FALSE;
         }
+        cache_copy_domain(e->Domain, sizeof(e->Domain), domain);
+        e->DomainHash = h;
+        e->IPv4Count = 0;
+        e->TTL = 0;
+        e->ExpireMs = 0;
+        e->StaleUntilMs = 0;
+        e->Flags = DNSMUX_CEF_VALID | DNSMUX_CEF_LOCKED;
+        InterlockedExchange(&e->Active, 1);
     } else {
         e->Flags |= DNSMUX_CEF_LOCKED;
     }
