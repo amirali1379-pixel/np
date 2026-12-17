@@ -106,9 +106,14 @@ int main(void)
                "ESP remains opaque terminal protocol"))
         return 1;
 
+    init_packet(p, 59u, 0u);
+    if (!check(WdnpIpv6ParseL3(p, 40u, 8u, &r) &&
+               r.Protocol == 59u && r.L4Offset == 40u,
+               "valid empty No-Next-Header packet accepted"))
+        return 1;
     init_packet(p, 6u, 0u);
     if (!check(!WdnpIpv6ParseL3(p, 40u, 8u, &r),
-               "zero payload jumbogram/empty payload rejected"))
+               "zero-payload jumbogram/nonempty protocol rejected"))
         return 1;
 
     init_packet(p, 6u, 20u);
