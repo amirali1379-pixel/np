@@ -54,12 +54,10 @@ WDNP_IPV6_INLINE int WdnpIpv6ParseL3(const uint8_t *packet, uint32_t length,
     result->IsFirstFragment = 1u;
     result->MoreFragments = 0u;
     result->L4Offset = 40u;
+    next = packet[6u];
     for (ext_count = 0u; ext_count < 16u; ++ext_count) {
         /* Extension count is capped by caller and by a hard safety ceiling. */
         uint32_t ext_len;
-        uint8_t current = packet[offset < packet_end ? offset - 1u : 6u];
-        (void)current;
-        next = packet[offset == 40u ? 6u : offset - 1u];
 
         if (next == 0u || next == 43u || next == 60u) {
             if (ext_count >= (max_ext_headers ? max_ext_headers :
@@ -95,7 +93,6 @@ WDNP_IPV6_INLINE int WdnpIpv6ParseL3(const uint8_t *packet, uint32_t length,
         ext_bytes += ext_len;
         next = packet[offset];
         offset += ext_len;
-        ext_count++;
     }
     if (ext_count == 16u) return 0;
 
