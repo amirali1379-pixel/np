@@ -118,6 +118,23 @@ UINT64 WdnpNowUs(VOID)
                (UINT64)g_qpc_freq.QuadPart;
 }
 
+/* WinDivert ADDRESS.Timestamp is a QueryPerformanceCounter tick value.
+ * Convert with the same frequency/domain used by WdnpNowUs so GameBubble
+ * intervals remain comparable across Relay and NP worker scheduling. */
+static UINT64 WdnpQpcTicksToUs(INT64 qpc_ticks)
+{
+    UINT64 ticks, frequency;
+    if (qpc_ticks <= 0)
+        return 0;
+    InitOnceExecuteOnce(&g_qpc_once, WdnpQpcInitOnce, NULL, NULL);
+    if (g_qpc_freq.QuadPart <= 0)
+        return 0;
+    ticks = (UINT64)qpc_ticks;
+    frequency = (UINT64)g_qpc_freq.QuadPart;
+    return (ticks / frequency) * 1000000ULL +
+           ((ticks % frequency) * 1000000ULL) / frequency;
+}
+
 /* ---- Flow key helpers (shared by flow/ack/rel tables) ---- */
 
 BOOL WdnpKeyEqual(const WDNP_FLOW_KEY *a, const WDNP_FLOW_KEY *b)
@@ -427,15 +444,29 @@ WDNP_PACKET_ACTION WinDivertNpProcessL3DirMapped(
     UINT8 *raw, UINT len, UINT64 context_id, UINT8 dir,
     UINT32 relay_fake_ip, UINT32 relay_real_ip)
 {
+    return WinDivertNpProcessL3DirMappedAt(raw, len, context_id, dir,
+                                            relay_fake_ip, relay_real_ip, 0);
+}
+
+/* Capture-time-aware Relay entry. The WinDivert timestamp is converted to
+ * QPC-derived microseconds once, then propagated without changing packet
+ * ownership or any NP action semantics. */
+WDNP_PACKET_ACTION WinDivertNpProcessL3DirMappedAt(
+    UINT8 *raw, UINT len, UINT64 context_id, UINT8 dir,
+    UINT32 relay_fake_ip, UINT32 relay_real_ip, INT64 capture_qpc_ticks)
+{
     WDNP_PACKET_ACTION np_act;
+    UINT64 capture_time_us;
     if (dir > 1u || !NpEnterCoreCall())
         return WDNP_ACTION_FORWARD;
-    np_act = WdnpCoreProcessL3DirMapped(&g_np_core, raw, len, context_id, dir,
-                                        relay_fake_ip, relay_real_ip);
+    capture_time_us = WdnpQpcTicksToUs(capture_qpc_ticks);
+    np_act = WdnpCoreProcessL3DirMappedAt(
+        &g_np_core, raw, len, context_id, dir,
+        relay_fake_ip, relay_real_ip, capture_time_us);
     if (np_act == WDNP_ACTION_DROP)
-        WdxControlLog("NP L3 DROP len=%u\n", len);
+        WdxControlLog("NP L3 DROP len=%u\\n", len);
     else if (np_act == WDNP_ACTION_MODIFY)
-        WdxControlLog("NP L3 MODIFY len=%u\n", len);
+        WdxControlLog("NP L3 MODIFY len=%u\\n", len);
     NpLeaveCoreCall();
     return np_act;
 }
