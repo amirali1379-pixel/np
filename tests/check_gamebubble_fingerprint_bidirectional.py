@@ -23,6 +23,8 @@ required = {
 for description, pattern in required.items():
     if not re.search(pattern, block):
         raise SystemExit(f"FAIL: {description}")
+if "!dpc_critical &&" in block:
+    raise SystemExit("FAIL: DPC-critical state still suppresses Fingerprint learning")
 if re.search(r"WdnpFingerprint(?:OnPacket|GetType|GetConfidence|GetRateStats)\([^;]*&key", block, re.S):
     raise SystemExit("FAIL: directional/original tuple is still used by Fingerprint in this block")
 print("PASS: Fingerprint samples, classification and rate lookup share the canonical bidirectional key.")
