@@ -8,6 +8,15 @@
 #include "windivert_np_core.h"
 #include "windivert_np_rtt.h"
 
+VOID WdnpCopy(PVOID d, const VOID *src, SIZE_T n) { memcpy(d, src, n); }
+UINT32 WdnpBe32(const UINT8 *p) {
+    return ((UINT32)p[0] << 24) | ((UINT32)p[1] << 16) |
+           ((UINT32)p[2] << 8) | (UINT32)p[3];
+}
+VOID WdnpRttOnSample(WDNP_RTT_TRACKER *tracker, const WDNP_FLOW_KEY *key,
+                     double rtt_ms, UINT64 now_ms) {
+    (void)tracker; (void)key; (void)rtt_ms; (void)now_ms;
+}
 VOID WdnpZero(PVOID p, SIZE_T n) { memset(p, 0, n); }
 UINT64 WdnpNowMs(VOID) { return 1; }
 UINT64 WdnpNowUs(VOID) { return 1; }
