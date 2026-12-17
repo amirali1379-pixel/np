@@ -67,7 +67,7 @@ guard = gb_entry.find("if (capture_timestamp && now_us != 0)")
 dispatch = gb_entry.find("if (model_logic == 2u)")
 require(guard >= 0 and dispatch > guard,
         "capture-order guard must run before Logic 0/1/2/3 dispatch")
-require("if (last_arrival != 0 && now_us < last_arrival)\n            return;" in gb_entry,
+require("if (last_arrival != 0 && now_us < last_arrival) {\n            LeaveCriticalSection(&gb->Lock);\n            return;" in gb_entry,
         "stale capture observations must be skipped before model rollback/reset")
 require("BOOL capture_timestamp" in gb_header,
         "GameBubble capture timestamp flag must be declared")
