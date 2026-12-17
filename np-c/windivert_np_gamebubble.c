@@ -5975,7 +5975,7 @@ BOOL WdnpGameBubbleWasCaptureObserved(WDNP_GAMEBUBBLE *gb,
     if (existing) {
         last_arrival = dir == 0u ? existing->TxLastArrivalUs :
                                    existing->RxLastArrivalUs;
-        observed = (last_arrival == now_us);
+        observed = (last_arrival >= now_us);
     }
     LeaveCriticalSection(&gb->Lock);
     return observed;

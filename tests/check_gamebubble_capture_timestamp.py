@@ -154,5 +154,5 @@ print("PASS: GameBubble receives capture-time microseconds for both initial and 
 print("PASS: late out-of-order capture samples are ignored without resetting predictor state.")
 
 require("BOOL WdnpGameBubbleWasCaptureObserved(" in gb and
-        "last_arrival == now_us" in gb,
+        "last_arrival >= now_us" in gb,
         "post-QoS Core must use the pre-QoS timestamp owner rather than run the predictor twice")

@@ -2714,7 +2714,9 @@ BOOL WdnpCoreObserveGameBubbleCaptureAt(
             known_game = rate_ok && avg_size >= 40 && avg_size <= 400;
         }
     }
-    if (!known_game)
+    if (!known_game ||
+        (direction == 0u && !c->Cfg.GameBubble.EnableOutbound) ||
+        (direction == 1u && !c->Cfg.GameBubble.EnableInbound))
         return FALSE;
 
     WdnpGameBubbleOnCapturePacket(&c->GameBubble, c, &game_key, &key,
