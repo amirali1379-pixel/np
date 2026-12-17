@@ -191,11 +191,11 @@ require("BOOL capture_timestamp" in gb_header,
         "GameBubble capture wrapper flag must be declared")
 
 # Passive GameBubble RTT is TCP ACK-correlated, direction-correct and fail-closed.
-gb_rtt_header = gb_header
+gb_rtt_header = Path("include/np/windivert_np_tcp_rtt.h").read_text(encoding="utf-8")
 rtt_observer_start = gb.index("static VOID npgb_observe_tcp_rtt(")
 rtt_observer_end = gb.index("/* Capture-time Relay wrapper.", rtt_observer_start)
 rtt_observer = gb[rtt_observer_start:rtt_observer_end]
-require("WDNP_TCP_RTT_PENDING TcpRttPending[2]" in gb_rtt_header and
+require("WDNP_TCP_RTT_PENDING TcpRttPending[2]" in gb_header and
         "../include/np/windivert_np_tcp_rtt.h" in gb_header and
         "WdnpTcpRttProcessAck(" in gb_rtt_header and
         "WdnpTcpRttTrackSegment(" in gb_rtt_header,
