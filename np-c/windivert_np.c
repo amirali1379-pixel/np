@@ -480,6 +480,25 @@ WDNP_PACKET_ACTION WinDivertNpProcessL3DirMappedAt(
     return np_act;
 }
 
+/* Pre-QoS observer-only entry. It cannot make NP packet decisions or
+ * acquire packet ownership; it only feeds a recognized game flow to GameBubble. */
+BOOL WinDivertNpObserveGameBubbleCaptureAt(
+    const UINT8 *raw, UINT len, UINT8 dir,
+    UINT32 relay_fake_ip, UINT32 relay_real_ip, INT64 capture_qpc_ticks)
+{
+    BOOL observed = FALSE;
+    UINT64 capture_time_us;
+    if (dir > 1u || !NpEnterCoreCall())
+        return FALSE;
+    capture_time_us = WdnpQpcTicksToUs(capture_qpc_ticks);
+    if (capture_time_us != 0)
+        observed = WdnpCoreObserveGameBubbleCaptureAt(
+            &g_np_core, raw, len, dir, relay_fake_ip, relay_real_ip,
+            capture_time_us);
+    NpLeaveCoreCall();
+    return observed;
+}
+
 /* Backward-compatible API for callers without capture-direction metadata. */
 WDNP_PACKET_ACTION WinDivertNpProcessL3Ex(UINT8 *raw, UINT len, UINT64 context_id)
 {
