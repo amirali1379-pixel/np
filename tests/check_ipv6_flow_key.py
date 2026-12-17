@@ -47,7 +47,7 @@ require("tuple->Family == 4u" in gameflow and
         "tuple->SrcIP[0] == fake_ipv4" in gameflow,
         "NAT source rewrite must remain IPv4-only in the new API")
 parser_start = core.index("BOOL WdnpCoreParseIpv6(")
-parser_end = core.index("\\n}", parser_start) + 2
+parser_end = core.index("\n}", parser_start) + 2
 parser_wrapper = core[parser_start:parser_end]
 require("WdnpIpv6ParseL3(raw" in parser_wrapper and
         "WDNP_IPV6_MAX_EXT_HEADERS" in parser_wrapper,
