@@ -116,7 +116,9 @@ require("WdnpFlowLookupOrCreate" not in observer and
         "WdnpFingerprintGetType" in observer and
         "WdnpFingerprintGetConfidence" in observer and
         "WdnpFingerprintGetRateStats" in observer and
-        "if (!known_game)\n        return FALSE;" in observer,
+        "if (!known_game ||" in observer and
+        "direction == 0u && !c->Cfg.GameBubble.EnableOutbound" in observer and
+        "direction == 1u && !c->Cfg.GameBubble.EnableInbound" in observer,
         "observer must only query existing flow classification and reject unknown flows")
 for threshold in ("rate_pps >= 15", "rate_pps <= 30",
                   "rate_pps >= 48", "rate_pps <= 80",
