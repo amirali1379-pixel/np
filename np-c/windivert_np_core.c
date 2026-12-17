@@ -1912,7 +1912,7 @@ static WDNP_PACKET_ACTION wdnp_core_process_l3_internal(
                     WdnpGameBubbleOnPacket(&c->GameBubble, c, &game_key, &key,
                                             (dir == WDNP_TCPI_DIR_C2S) ? 0 : 1,
                                             len, capture_time_us ? capture_time_us : WdnpNowUs(),
-                                    capture_time_us != 0);
+                                            capture_time_us != 0);
                 if (__ptrace_on) {
                     WdnpPtiEndStep(&c->Pti);
                     WdnpPtiEndPacket(&c->Pti);
