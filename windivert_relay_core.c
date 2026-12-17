@@ -2132,6 +2132,7 @@ static DWORD WINAPI rly_thread_gamebubble_tick(LPVOID param)
             have_qpc ? 1u : 0u);
 
     while (!g_rly.GameBubbleTickStop && !g_rly.Stop) {
+        ZeroMemory(&tick_start, sizeof(tick_start));
         if (have_qpc && QueryPerformanceCounter(&tick_start)) {
             if (previous_tick.QuadPart != 0) {
                 UINT64 interval_us = rly_qpc_delta_us(
