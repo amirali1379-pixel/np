@@ -251,7 +251,7 @@
     </ClCompile>
 
     <!-- ============ Engine Config ============ -->
-    <ClCompile Include="config\windivert_engine.c">
+    <ClCompile Include="DNSM-C\windivert_engine.c">
       <TreatWarningAsError>false</TreatWarningAsError>
       <Optimization>MaxSpeed</Optimization>
       <IntrinsicFunctions>true</IntrinsicFunctions>
@@ -261,7 +261,7 @@
       <PreprocessorDefinitions>WIN32;NDEBUG;_WINDOWS;_USRDLL;DLL_EXPORTS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
         
-        <ClCompile Include="config\windivert_dispatch.c">
+        <ClCompile Include="DNSM-C\windivert_dispatch.c">
       <TreatWarningAsError>false</TreatWarningAsError>
       <Optimization>MaxSpeed</Optimization>
       <IntrinsicFunctions>true</IntrinsicFunctions>
@@ -271,7 +271,7 @@
       <PreprocessorDefinitions>WIN32;NDEBUG;_WINDOWS;_USRDLL;DLL_EXPORTS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
 
-    <ClCompile Include="config\windivert_dns_mux.c">
+    <ClCompile Include="DNSM-C\windivert_dns_mux.c">
       <TreatWarningAsError>false</TreatWarningAsError>
       <Optimization>MaxSpeed</Optimization>
       <IntrinsicFunctions>true</IntrinsicFunctions>
@@ -284,7 +284,7 @@
     <!-- ═══════════════════════════════════════════════════════
          DnsMux Modular — 7 new files
          ═══════════════════════════════════════════════════════ -->
-    <ClCompile Include="config\dns_mux\windivert_dns_mux_core.c">
+    <ClCompile Include="DNSM-C\dns_mux\windivert_dns_mux_core.c">
       <TreatWarningAsError>false</TreatWarningAsError>
       <Optimization>MaxSpeed</Optimization>
       <IntrinsicFunctions>true</IntrinsicFunctions>
@@ -294,7 +294,7 @@
       <PreprocessorDefinitions>WIN32;NDEBUG;_WINDOWS;_USRDLL;DLL_EXPORTS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
 
-    <ClCompile Include="config\dns_mux\windivert_dns_mux_control.c">
+    <ClCompile Include="DNSM-C\dns_mux\windivert_dns_mux_control.c">
       <TreatWarningAsError>false</TreatWarningAsError>
       <Optimization>MaxSpeed</Optimization>
       <IntrinsicFunctions>true</IntrinsicFunctions>
@@ -304,7 +304,7 @@
       <PreprocessorDefinitions>WIN32;NDEBUG;_WINDOWS;_USRDLL;DLL_EXPORTS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
 
-    <ClCompile Include="config\dns_mux\windivert_dns_mux_parse.c">
+    <ClCompile Include="DNSM-C\dns_mux\windivert_dns_mux_parse.c">
       <TreatWarningAsError>false</TreatWarningAsError>
       <Optimization>MaxSpeed</Optimization>
       <IntrinsicFunctions>true</IntrinsicFunctions>
@@ -314,7 +314,7 @@
       <PreprocessorDefinitions>WIN32;NDEBUG;_WINDOWS;_USRDLL;DLL_EXPORTS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
 
-    <ClCompile Include="config\dns_mux\windivert_dns_mux_cache.c">
+    <ClCompile Include="DNSM-C\dns_mux\windivert_dns_mux_cache.c">
       <TreatWarningAsError>false</TreatWarningAsError>
       <Optimization>MaxSpeed</Optimization>
       <IntrinsicFunctions>true</IntrinsicFunctions>
@@ -324,7 +324,7 @@
       <PreprocessorDefinitions>WIN32;NDEBUG;_WINDOWS;_USRDLL;DLL_EXPORTS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
 
-    <ClCompile Include="config\dns_mux\windivert_dns_mux_policy.c">
+    <ClCompile Include="DNSM-C\dns_mux\windivert_dns_mux_policy.c">
       <TreatWarningAsError>false</TreatWarningAsError>
       <Optimization>MaxSpeed</Optimization>
       <IntrinsicFunctions>true</IntrinsicFunctions>
@@ -334,7 +334,7 @@
       <PreprocessorDefinitions>WIN32;NDEBUG;_WINDOWS;_USRDLL;DLL_EXPORTS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
 
-    <ClCompile Include="config\dns_mux\windivert_dns_mux_resolver.c">
+    <ClCompile Include="DNSM-C\dns_mux\windivert_dns_mux_resolver.c">
       <TreatWarningAsError>false</TreatWarningAsError>
       <Optimization>MaxSpeed</Optimization>
       <IntrinsicFunctions>true</IntrinsicFunctions>
@@ -344,7 +344,7 @@
       <PreprocessorDefinitions>WIN32;NDEBUG;_WINDOWS;_USRDLL;DLL_EXPORTS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
 
-    <ClCompile Include="config\dns_mux\windivert_dns_mux_calibration.c">
+    <ClCompile Include="DNSM-C\dns_mux\windivert_dns_mux_calibration.c">
       <TreatWarningAsError>false</TreatWarningAsError>
       <Optimization>MaxSpeed</Optimization>
       <IntrinsicFunctions>true</IntrinsicFunctions>
@@ -1238,18 +1238,18 @@
 	<ClInclude Include="..\include\relay\qos_engine\wqe_drop_gate.h" />
 
     <!-- ★ Config headers — پوشه جدا -->
-    <ClInclude Include="..\include\config\windivert_engine.h" />
-        <ClInclude Include="..\include\config\windivert_dispatch.h" />
-    <ClInclude Include="..\include\config\windivert_dns_mux.h" />
+    <ClInclude Include="DNSM-C\windivert_engine.h" />
+        <ClInclude Include="DNSM-C\windivert_dispatch.h" />
+    <ClInclude Include="DNSM-C\windivert_dns_mux.h" />
             <!-- ═══ DnsMux Modular Headers ═══ -->
-    <ClInclude Include="..\include\config\dns_mux\windivert_dns_mux_core.h" />
-    <ClInclude Include="..\include\config\dns_mux\windivert_dns_mux_control.h" />
-    <ClInclude Include="..\include\config\dns_mux\windivert_dns_mux_parse.h" />
-    <ClInclude Include="..\include\config\dns_mux\windivert_dns_mux_cache.h" />
-    <ClInclude Include="..\include\config\dns_mux\windivert_dns_mux_policy.h" />
-    <ClInclude Include="..\include\config\dns_mux\windivert_dns_mux_resolver.h" />
-    <ClInclude Include="..\include\config\dns_mux\windivert_dns_mux_calibration.h" />
-        <ClInclude Include="..\include\config\windivert_control_center.h" />
+    <ClInclude Include="DNSM-C\dns_mux\windivert_dns_mux_core.h" />
+    <ClInclude Include="DNSM-C\dns_mux\windivert_dns_mux_control.h" />
+    <ClInclude Include="DNSM-C\dns_mux\windivert_dns_mux_parse.h" />
+    <ClInclude Include="DNSM-C\dns_mux\windivert_dns_mux_cache.h" />
+    <ClInclude Include="DNSM-C\dns_mux\windivert_dns_mux_policy.h" />
+    <ClInclude Include="DNSM-C\dns_mux\windivert_dns_mux_resolver.h" />
+    <ClInclude Include="DNSM-C\dns_mux\windivert_dns_mux_calibration.h" />
+        <ClInclude Include="DNSM-C\windivert_control_center.h" />
     <!-- REMOVED: windivert_cake.h -->
     <ClInclude Include="..\include\mirror_buffer.h" />
     <ClInclude Include="..\include\windivert_dns_cache.h" />
