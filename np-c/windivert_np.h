@@ -139,6 +139,11 @@ WDNP_PACKET_ACTION WinDivertNpProcessL3Dir(UINT8 *raw, UINT len,
 WDNP_PACKET_ACTION WinDivertNpProcessL3DirMapped(
     UINT8 *raw, UINT len, UINT64 context_id, UINT8 dir,
     UINT32 relay_fake_ip, UINT32 relay_real_ip);
+/* Relay variant that supplies the original WinDivert QPC capture timestamp.
+ * A zero timestamp falls back to processing time for legacy callers. */
+WDNP_PACKET_ACTION WinDivertNpProcessL3DirMappedAt(
+    UINT8 *raw, UINT len, UINT64 context_id, UINT8 dir,
+    UINT32 relay_fake_ip, UINT32 relay_real_ip, INT64 capture_qpc_ticks);
 
 /*
  * L2 (Ethernet + optional VLAN). Returns the action.
