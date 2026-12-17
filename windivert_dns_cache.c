@@ -18,6 +18,7 @@
 
 #include <winsock2.h>
 #include <windows.h>
+#include <string.h>
 
 #include "windivert_dns_cache.h"
 #include "DNSM-C/dns_mux/windivert_dns_mux_core.h"
@@ -45,7 +46,7 @@ static volatile LONG g_dns_next_id = 0;
 
 #define DNS_PENDING_CAPACITY       512
 #define DNS_PENDING_QUERY_MAX      512
-#define DNS_PENDING_TIMEOUT_MS     30000
+#define DNS_PENDING_TIMEOUT_MS     10000
 
 typedef struct _DNS_PENDING_QUERY {
     BOOL   Valid;
@@ -397,7 +398,23 @@ BOOL WinDivertDnsTrackQuery(const UINT8 *query_pkt, UINT query_len,
     UINT64 now = GetTickCount64();
     for (UINT32 i = 0; i < DNS_PENDING_CAPACITY; ++i) {
         DNS_PENDING_QUERY *entry = &g_dns_pending[i];
-        if (!entry->Valid || entry->ExpiresAtMs <= now) {
+        if (entry->Valid && entry->ExpiresAtMs <= now)
+            entry->Valid = FALSE;
+
+        /* Retransmissions of the exact same DNS transaction share one slot,
+         * so a duplicate response cannot consume a second pending copy. */
+        if (entry->Valid &&
+            entry->ServerIp == pending.ServerIp &&
+            entry->ClientIp == pending.ClientIp &&
+            entry->ClientPort == pending.ClientPort &&
+            entry->QueryLength == pending.QueryLength &&
+            memcmp(entry->Query, pending.Query, pending.QueryLength) == 0) {
+            entry->ExpiresAtMs = pending.ExpiresAtMs;
+            LeaveCriticalSection(&g_dns_pending_lock);
+            return TRUE;
+        }
+
+        if (!entry->Valid) {
             slot = i;
             break;
         }
@@ -464,7 +481,7 @@ static BOOL dns_pending_match_response(const UINT8 *resp_pkt, UINT ihl,
             !dns_domain_equal(query_domain, response_domain))
             continue;
 
-        /* Consume exactly once; a duplicate/replayed response cannot refill cache. */
+        /* Consume this transaction exactly once; retransmitted queries share one slot. */
         entry->Valid = FALSE;
         matched = TRUE;
         break;
