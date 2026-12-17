@@ -78,7 +78,7 @@ static WDMT_HOOK_RESULT RelayProcessHook(
 static WDNP_PACKET_ACTION rly_np_process_packet(
     UINT8 *pkt, UINT len, WINDIVERT_ADDRESS *addr, HANDLE wd_handle);
 static VOID rly_np_observe_gamebubble_capture(
-    const UINT8 *pkt, UINT len, const WINDIVERT_ADDRESS *addr);
+    const UINT8 *pkt, UINT len, const WINDIVERT_ADDRESS *addr, BOOL pre_nat);
 
         
 
@@ -1974,7 +1974,7 @@ static DWORD WINAPI rly_thread_in(LPVOID param)
             /* The real IN path is rly_thread_in (MT owns OUT only).
              * QoS classifies/queues after reverse-NAT. Deferred packets
              * enter NP/CAKE from the shared QoS send callback. */
-            rly_np_observe_gamebubble_capture(pkt, rlen, &addr);
+            rly_np_observe_gamebubble_capture(pkt, rlen, &addr, FALSE);
             UINT qos_len = rlen;
             UINT qos_copies = 1;
             WQE_RESULT qrc = WqeProcessBridge(pkt, &qos_len, &addr,
@@ -2821,14 +2821,22 @@ fail:
 /* Capture-time GameBubble observer before QoS. It has no packet-action
  * return value and cannot affect QoS classification, queueing or ownership. */
 static VOID rly_np_observe_gamebubble_capture(
-    const UINT8 *pkt, UINT len, const WINDIVERT_ADDRESS *addr)
+    const UINT8 *pkt, UINT len, const WINDIVERT_ADDRESS *addr, BOOL pre_nat)
 {
     if (!pkt || len == 0 || !addr ||
         !WinDivertNpIsEnabled() || addr->Timestamp == 0)
         return;
     (VOID)WinDivertNpObserveGameBubbleCaptureAt(
         pkt, len, addr->Outbound ? 0u : 1u,
-        g_rly.Cfg.FakeIP, g_rly.Cfg.RealIP, addr->Timestamp);
+        g_rly.Cfg.FakeIP, g_rly.Cfg.RealIP, addr->Timestamp, pre_nat);
+}
+
+/* Public observer entry for MT's receive thread. This runs before MT lane
+ * scheduling and uses the same capture timestamp/Relay mapping as the hook. */
+VOID WinDivertRelayObserveGameBubbleCapturePreNat(
+    const UINT8 *pkt, UINT len, const WINDIVERT_ADDRESS *addr)
+{
+    rly_np_observe_gamebubble_capture(pkt, len, addr, TRUE);
 }
 
 /* One Relay-owned NP decision point for both NAT-rewritten directions.
@@ -3174,7 +3182,7 @@ dns_mux_done:
             /* RCH remains initialized for accounting/loop observations.
              * It must not veto this game packet before QoS has evaluated it. */
 
-            rly_np_observe_gamebubble_capture(pkt, len, addr);
+            rly_np_observe_gamebubble_capture(pkt, len, addr, FALSE);
             qrc = WqeProcessBridge(pkt, &qos_len, addr, wd_handle,
                                     TRUE, &qos_copies);
 
