@@ -127,8 +127,11 @@ require("QueryPerformanceFrequency(&frequency)" in gb_tick and
         "late_gt_2ms" in gb_tick,
         "GameBubble worker must expose QPC-measured cadence, duration and >2ms lateness")
 require("interval_avg_us" in gb_tick and "duration_avg_us" in gb_tick and
+        "duration_count" in gb_tick and
+        "duration_count > 0 ? duration_sum / duration_count : 0" in gb_tick and
+        "ZeroMemory(&tick_start, sizeof(tick_start));" in gb_tick and
         "QueryPerformanceFrequency" in relay,
-        "GameBubble tick telemetry must report measured averages, not assumed 1ms cadence")
+        "GameBubble tick telemetry must report measured averages over valid QPC samples")
 
 require("WinDivertNpObserveGameBubbleCaptureAt(" in relay and
         "INT64 capture_qpc_ticks,\n    BOOL pre_nat)" in np_entry and
