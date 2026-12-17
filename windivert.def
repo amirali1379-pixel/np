@@ -1,0 +1,276 @@
+LIBRARY WinDivert
+EXPORTS
+    ; ===== WinDivert core (protected) =====
+    WinDivertOpen
+    WinDivertRecv
+    WinDivertRecvEx
+    WinDivertSend
+    WinDivertSendEx
+    WinDivertShutdown
+    WinDivertClose
+    WinDivertSetParam
+    WinDivertGetParam
+
+    ; ===== WinDivert helper API =====
+    WinDivertHelperCalcChecksums
+    WinDivertHelperDecrementTTL
+    WinDivertHelperHashPacket
+    WinDivertHelperParsePacket
+    WinDivertHelperParseIPv4Address
+    WinDivertHelperParseIPv6Address
+    WinDivertHelperFormatIPv4Address
+    WinDivertHelperFormatIPv6Address
+    WinDivertHelperCompileFilter
+    WinDivertHelperEvalFilter
+    WinDivertHelperFormatFilter
+    WinDivertHelperNtohs
+    WinDivertHelperHtons
+    WinDivertHelperNtohl
+    WinDivertHelperHtonl
+    WinDivertHelperNtohll
+    WinDivertHelperHtonll
+    WinDivertHelperNtohIPv6Address
+    WinDivertHelperHtonIPv6Address
+    WinDivertHelperNtohIpv6Address
+    WinDivertHelperHtonIpv6Address
+
+    ; ===== eBPF runtime =====
+    WinDivertEbpfLoad
+    WinDivertEbpfUnload
+    WinDivertEbpfVerifyFile
+    WinDivertEbpfVerifyMemory
+    WinDivertEbpfLastError
+
+    ; ----- WinDivert+ Stage 3+ -----
+    WinDivertPlus_EbpfVerifyWithReport
+    WinDivertPlus_EbpfVerifyMemoryWithReport
+
+    ; ===== WinDivert+ eBPF API =====
+    WinDivertPlus_EbpfVerifier
+    WinDivertPlus_EbpfLoadProgram
+    WinDivertPlus_EbpfUnloadProgram
+    WinDivertPlus_EbpfAttach
+    WinDivertPlus_EbpfDetach
+    WinDivertPlus_EbpfCreateContext
+    WinDivertPlus_EbpfExecute
+    WinDivertPlus_EbpfGetDecision
+    WinDivertPlus_EbpfMapCreate
+    WinDivertPlus_EbpfMapLookup
+    WinDivertPlus_EbpfMapUpdate
+    WinDivertPlus_EbpfMapDelete
+    WinDivertPlus_EbpfFlowState
+
+    ; ===== WinDivert+ unified engine =====
+    WinDivertPlus_EngineDecide
+    WinDivertPlus_EngineRecv
+    WinDivertPlus_EngineSend
+
+    ; ===== WinDivert+ L2 (Npcap-style, self-contained) =====
+    WinDivertL2LastError
+    WinDivertL2EnumAdapters
+    WinDivertL2GetAdapter
+    WinDivertL2FindByName
+    WinDivertL2FindByGuid
+    WinDivertL2FindByDeviceName
+    WinDivertL2ResolveForAddress
+    WinDivertL2RecvEx
+    WinDivertL2CaptureOpen
+    WinDivertL2CaptureRecv
+    WinDivertL2CaptureSend
+    WinDivertL2CaptureClose
+    WinDivertL2AdapterHasIP
+    WinDivertL2AdapterHasGateway
+    WinDivertL2AdapterFormatIP
+    WinDivertL2AdapterFormatGateway
+
+    ; ===== WinDivert+ Parser (L2 / L3 / L4) =====
+    WinDivertParserParse
+    WinDivertParserParseL2
+    WinDivertParserParseL3
+    WinDivertParserParseL4
+    WinDivertParserMakeFlowKey
+    WinDivertParserReverseFlowKey
+    WinDivertParserProtocolName
+
+    ; ===== Config =====
+    WinDivertConfigLoad
+    WinDivertConfigLoadFrom
+    WinDivertConfigReload
+    WinDivertConfigGetDllDir
+    WinDivertCpuTopology
+
+    ; ===== MT =====
+    WinDivertMtInit
+    WinDivertMtShutdown
+    WinDivertMtReloadConfig
+    WinDivertMtIsEnabled
+    WinDivertMtOpen
+    WinDivertMtRecv
+    WinDivertMtSend
+    WinDivertMtClose
+    WinDivertMtGetStats
+    WinDivertMtGetAggregateStats
+    WinDivertMtGetPoolInfo
+    WinDivertMtClassifyPacket
+
+    ; ===== WinDivert+ Relay =====
+    WinDivertRelayStart
+    WinDivertRelayStop
+    WinDivertRelayGetStats
+    WinDivertRelayIsRunning
+    WinDivertRelayStartFromConfig
+    WinDivertRelayConfigSize
+    WinDivertDetachFastPath
+
+    ; =========================================================
+    ; ===== NetPriority (NP) =====
+    ; =========================================================
+    ; Lifecycle
+    WinDivertNpInit
+    WinDivertNpOnHandleClosed
+    WinDivertNpIsEnabled
+    WinDivertNpReloadConfig
+
+    ; Per-packet entry points
+    WinDivertNpProcessL3
+    WinDivertNpProcessL3Ex
+    WinDivertNpProcessL2
+
+    ; Periodic tick
+    WinDivertNpTick
+
+    ; Pending outbound ACKs
+    WinDivertNpPopPendingAcks
+
+    ; FIX: Pending UDP-reliability retransmits
+    WinDivertNpPopPendingRetransmits
+
+    ; ---- Diagnostics (aggregate) ----
+    WinDivertNpGetStatsJson
+    WinDivertNpGetSystemTweaksJson
+
+    ; ---- ★ NEW: Per-subsystem diagnostics ----
+    WinDivertNpGetAdaptiveJson
+    WinDivertNpGetBbrJson
+    WinDivertNpGetEcnJson
+    WinDivertNpGetQueueJson
+    WinDivertNpGetDedupJson
+    WinDivertNpGetRttJson
+    WinDivertNpGetProcessJson
+
+    ; ---- ★ NEW: Runtime control ----
+    WinDivertNpSetTuningMode          ; 0=auto, 1=manual
+    WinDivertNpGetTuningMode
+    WinDivertNpForceQuality           ; force quality tier (override brain)
+    WinDivertNpClearForcedQuality
+    WinDivertNpResetCounters
+
+    ; ---- Test / forced-enable ----
+    WinDivertNpForceEnable
+
+    ; ---- ★ Extended Analyzers - JSON diagnostics ----
+    WinDivertNpGetPathTraceJson
+    WinDivertNpGetQueueResidenceJson
+    WinDivertNpGetBufferbloatJson
+    WinDivertNpGetShaperJson
+    WinDivertNpGetTcpInferJson
+    WinDivertNpGetAckCompressJson
+    WinDivertNpGetFragmentJson
+    WinDivertNpGetPlpmtudJson
+    WinDivertNpGetCongestionFusionJson
+    WinDivertNpGetDeadlineJson
+    WinDivertNpGetFairnessJson
+    WinDivertNpGetFingerprintJson
+    WinDivertNpGetCadenceJson
+    WinDivertNpGetLossClassifierJson
+    WinDivertNpGetPathAnomalyJson
+    WinDivertNpGetFeatureScorerJson
+    WinDivertNpGetRollbackJson
+    WinDivertNpGetProfileJson
+    WinDivertNpGetFeatureMatrixJson
+    WinDivertNpGetPoolJson
+
+    ; ---- ★ Extended Analyzers - Control ----
+    WinDivertNpGetProfileName
+    WinDivertNpForceProfile
+    WinDivertNpClearForcedProfile
+    WinDivertNpGetCongestionScore
+    WinDivertNpGetCongestionVerdict
+    WinDivertNpResetRollback
+    WinDivertNpResetPoolStats
+    WinDivertNpSetShaperCapacity
+    WinDivertNpSetTunnelOverhead
+    WinDivertNpResetPlpmtud
+    WinDivertNpResetFingerprint
+    WinDivertNpGetFeatureBenefit
+        
+        ; ---- ★★ Phase 3 — crosslayer / RSFEC / CB / Ablation ----
+    WinDivertNpGetCrossLayerJson
+    WinDivertNpGetRsFecJson
+    WinDivertNpGetCircuitBreakerJson
+    WinDivertNpGetAblationJson
+
+    ; ---- ★★ Phase 4 — Performance ----
+    WinDivertNpGetDpcJson
+    WinDivertNpGetPtiJson
+    WinDivertNpGetCpuSteerJson
+    WinDivertNpGetLockfreeContention
+
+    ; ===== XDP Fast Path — INTERNAL, not exported =====
+    ; (WdxInitialize, WdxOpen, WdxRecv, WdxSend, WdxClose,
+    ;  WdxGlueAttach, WdxGlueDetach, WdxGlueTryRecv, WdxGlueTrySend
+    ;  are intentionally NOT listed here.)
+
+    ; ===== Mirror Buffer =====
+    L2CapMirrorInit
+    L2CapMirrorShutdown
+    L2CapMirrorPush
+    L2CapMirrorGetBase
+
+    ; ===== CAKE (REMOVED — moved to NP layer) =====
+
+    ; ===== DNS Cache =====
+    WinDivertDnsInit
+    WinDivertDnsShutdown
+    WinDivertDnsUpdateConfig
+    WinDivertDnsLookupAndBuildReply
+    WinDivertDnsInsertResponse
+    WinDivertDnsGetStats
+
+    ; ===== Engine Config =====
+    WeInit
+    WeShutdown
+    WeIsEnabled
+
+    WeGetEngineForPort
+    WeGetLayerForEngine
+    WeShouldBypassDedup
+    WeShouldBypassRate
+    WeShouldBypassLoop
+    WeShouldBypassCake
+
+    WePacketInfoInit
+    WePacketInfoShutdown
+    WePacketInfoRecord
+    WeGetPacketInfo
+    WeGetLastPackets
+    WeGetPacketInfoByFlow
+    WeGetPacketsByFlow
+    WeGetStats
+    WeClearPacketInfo
+
+    WeEngineName
+    WeLayerName
+    WeFlagsString
+
+    WeDumpConfig
+
+    WdShouldAllow
+    WdGetDispatchStats
+
+    WqeInit
+    WqeShutdown
+    WqeReloadConfig
+    WqeProcess
+    WqeGetStats
+    WqeGetRuleStats
