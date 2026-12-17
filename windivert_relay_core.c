@@ -298,6 +298,9 @@ typedef struct {
     HANDLE                 ThreadNpTickAck;
     DWORD                  ThreadNpTickAckId;
     volatile LONG          NpTickAckStop;
+    HANDLE                 ThreadGameBubbleTick;
+    DWORD                  ThreadGameBubbleTickId;
+    volatile LONG          GameBubbleTickStop;
 
     volatile LONG64        OutRecvCount;
     volatile LONG64        InRecvCount;
@@ -2081,6 +2084,29 @@ BOOL WinDivertDetachFastPath(HANDLE handle)
     return TRUE;
 }
 
+/* GameBubble has its own cadence thread. It deliberately performs no
+ * NP housekeeping or ACK injection; the lifecycle guard inside the API
+ * makes this safe against concurrent NP shutdown/reload. */
+static DWORD WINAPI rly_thread_gamebubble_tick(LPVOID param)
+{
+    HANDLE timer_event;
+    (VOID)param;
+    timer_event = CreateEventW(NULL, FALSE, FALSE, NULL);
+    RLY_LOG(RLY_LOG_INFO, "[GAMEBUBBLE-TICK] worker started");
+
+    while (!g_rly.GameBubbleTickStop && !g_rly.Stop) {
+        WinDivertNpGameBubbleTick();
+        if (timer_event)
+            (VOID)WaitForSingleObject(timer_event, 1);
+        else
+            Sleep(1);
+    }
+
+    if (timer_event) CloseHandle(timer_event);
+    RLY_LOG(RLY_LOG_INFO, "[GAMEBUBBLE-TICK] worker stopped");
+    return 0;
+}
+
 /* ============================================================ */
 /*  rly_thread_np_tick_ack — Issue 10                            */
 /* ============================================================ */
@@ -2116,9 +2142,7 @@ static DWORD WINAPI rly_thread_np_tick_ack(LPVOID param)
 
         /* 1. Tick NP housekeeping (only if NP is enabled). */
         if (WinDivertNpIsEnabled()) {
-            /* GameBubble deadline/timer maintenance is independent of the
-             * general NP housekeeping tick. */
-            WinDivertNpGameBubbleTick();
+            /* GameBubble deadline maintenance runs on its own Relay thread. */
             WinDivertNpTick();
 
             /* 2. Drain pending ACKs and inject them on the OUT handle.
@@ -2711,6 +2735,21 @@ BOOL WinDivertRelayStart(const WINDIVERT_RELAY_CONFIG *cfg)
     if (g_rly.PreferPerformanceCores)
         WinDivertApplyPerformanceCpuSets(g_rly.ThreadNpTickAck);
     dbg_log("    NP tick/ACK worker started");
+
+    /* GameBubble deadline maintenance has an independent 1ms cadence so
+     * general NP housekeeping and ACK draining cannot delay its wakeups. */
+    g_rly.GameBubbleTickStop = 0;
+    g_rly.ThreadGameBubbleTick = CreateThread(NULL, 0,
+        rly_thread_gamebubble_tick, NULL, 0, &g_rly.ThreadGameBubbleTickId);
+    if (!g_rly.ThreadGameBubbleTick) {
+        dbg_log("    GameBubble tick worker creation FAILED err=%lu", GetLastError());
+        goto fail;
+    }
+    if (g_rly.ReaderThreadBoost)
+        WinDivertDisableThreadPowerThrottling(g_rly.ThreadGameBubbleTick);
+    if (g_rly.PreferPerformanceCores)
+        WinDivertApplyPerformanceCpuSets(g_rly.ThreadGameBubbleTick);
+    dbg_log("    GameBubble tick worker started");
 
     /* ─────────────────────────────────────────────────────────────
      * Issue 0 — XDP Fast Path intentionally disabled on Windows.
@@ -3380,6 +3419,16 @@ VOID WinDivertRelayStop(VOID)
      * meant the QoS tick thread could still be sending on a closed
      * handle (use-after-close).
      * ───────────────────────────────────────────────────────────── */
+
+    /* Stop GameBubble maintenance before NP teardown. The worker has no
+     * packet handle ownership, but it must leave the NP lifecycle guard
+     * before the Core can be destroyed. */
+    InterlockedExchange(&g_rly.GameBubbleTickStop, 1);
+    if (g_rly.ThreadGameBubbleTick) {
+        WaitForSingleObject(g_rly.ThreadGameBubbleTick, INFINITE);
+        CloseHandle(g_rly.ThreadGameBubbleTick);
+        g_rly.ThreadGameBubbleTick = NULL;
+    }
 
     /* ── ۲a) Issue 10 — stop the NP tick/ACK worker BEFORE closing
      *     HandleOut, since the worker calls WinDivertSend(HandleOut). ── */
