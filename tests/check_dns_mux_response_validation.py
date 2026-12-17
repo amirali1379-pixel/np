@@ -99,6 +99,12 @@ require("return DnsMuxPolicyIsGameDomain(domain);" in core_source,
 require("strstr(domain" not in core_source,
         "core game-domain query must not use unsafe substring matching")
 
+resolver_source = (ROOT / "DNSM-C/dns_mux/windivert_dns_mux_resolver.c").read_text(encoding="utf-8")
+require("domain, idx, srv->Name, lat, parsed.IPv4Count);" in resolver_source,
+        "resolver success telemetry must report the parsed IPv4 answer count")
+require("domain, idx, srv->Name, lat, ic);" not in resolver_source,
+        "resolver must not reference an undeclared answer-count identifier")
+
 cache_source = (ROOT / "DNSM-C/dns_mux/windivert_dns_mux_cache.c").read_text(encoding="utf-8")
 require("return (h ^ (h >> 16)) % g_cache_size;" in cache_source,
         "DNS cache hash must use the configured capacity, not the compile-time maximum")
