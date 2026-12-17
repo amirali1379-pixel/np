@@ -78,6 +78,12 @@ require("rly_np_observe_gamebubble_capture(pkt, len, addr, FALSE);" not in relay
         "OUT Relay hook must not duplicate the MT Reader-owned capture sample")
 reader_start = mt_runtime.index("DWORD WINAPI wdmt_reader_thread(")
 reader_parse = mt_runtime.index("if (!WinDivertParserParse(packet, len, &info))", reader_start)
+reader_parse_fail_end = mt_runtime.index("/* Sole OUT capture-observation owner", reader_parse)
+reader_parse_fail = mt_runtime[reader_parse:reader_parse_fail_end]
+require("WinDivertRelayObserveGameBubbleCapturePreNat(" in reader_parse_fail and
+        reader_parse_fail.index("WinDivertRelayObserveGameBubbleCapturePreNat(") <
+        reader_parse_fail.index("wdmt_send_fallback("),
+        "MT parse-failure fallback must still observe GameBubble before QoS")
 reader_observe = mt_runtime.index("BOOL gamebubble_observed =", reader_start)
 reader_promote = mt_runtime.index("WdnpGameBubblePromoteMtLane(", reader_observe)
 reader_enqueue = mt_runtime.index("WdmLaneEnqueue(", reader_promote)
