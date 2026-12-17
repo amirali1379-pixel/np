@@ -25,6 +25,7 @@ on:
       - "QOS-c/qos_engine/wqe_gamebubble_override.h"
       - "tools/build/build_win_divert.ps1"
       - "windivert_relay_core.c"
+      - "DNSM-C/**"
       - "دستور کار.md"
       - "np_config.ini"
       - "PacketConfig/np_config.ini"
@@ -55,6 +56,7 @@ on:
       - "QOS-c/qos_engine/wqe_gamebubble_override.h"
       - "tools/build/build_win_divert.ps1"
       - "windivert_relay_core.c"
+      - "DNSM-C/**"
       - "دستور کار.md"
       - "np_config.ini"
       - "PacketConfig/np_config.ini"
@@ -75,6 +77,8 @@ jobs:
         run: gcc -std=c11 -O2 -Wall -Wextra -Werror -pedantic tests/gamebubble_mt_lane_priority_test.c -o gamebubble_mt_lane_priority_test && ./gamebubble_mt_lane_priority_test
       - name: Verify capture-time prediction controls eligible MT lanes
         run: python3 tests/check_gamebubble_capture_timestamp.py
+      - name: Verify DNS Mux response validation and parser offsets
+        run: python3 tests/check_dns_mux_response_validation.py
       - name: Compile and run passive TCP RTT state tests
         run: gcc -std=c11 -O2 -Wall -Wextra -Werror -pedantic tests/gamebubble_tcp_rtt_state_test.c -o gamebubble_tcp_rtt_state_test && ./gamebubble_tcp_rtt_state_test
       - name: Compile and run IPv6 flow-key byte-order tests
@@ -149,6 +153,9 @@ jobs:
       - name: Verify capture timestamp propagation and reorder safety
         shell: pwsh
         run: python .\\tests\\check_gamebubble_capture_timestamp.py
+      - name: Verify DNS Mux response validation and parser offsets
+        shell: pwsh
+        run: python .\\tests\\check_dns_mux_response_validation.py
       - name: Configure MSVC environment
         uses: ilammy/msvc-dev-cmd@v1
       - name: Verify QoS NP/GameBubble override decision behavior (MSVC)
