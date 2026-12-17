@@ -14,7 +14,7 @@ static int check(int condition, const char *name)
 
 static void init_packet(uint8_t *p, uint8_t next, uint16_t payload)
 {
-    memset(p, 0, 512);
+    memset(p, 0, 1024);
     p[0] = 0x60u;
     p[4] = (uint8_t)(payload >> 8);
     p[5] = (uint8_t)payload;
@@ -39,7 +39,7 @@ static void put_tcp(uint8_t *p, uint32_t off)
 
 int main(void)
 {
-    uint8_t p[512];
+    uint8_t p[1024];
     WDNP_IPV6_PARSE_RESULT r;
 
     init_packet(p, 6u, 20u);
@@ -119,6 +119,14 @@ int main(void)
     }
     if (!check(!WdnpIpv6ParseL3(p, 120u, 8u, &r),
                "extension header count limit enforced"))
+        return 1;
+
+    init_packet(p, 60u, 520u);
+    p[40] = 60u; p[41] = 31u; /* 256-byte extension. */
+    p[296] = 17u; p[297] = 31u; /* Second 256-byte extension exceeds budget. */
+    put_udp(p, 552u);
+    if (!check(!WdnpIpv6ParseL3(p, 560u, 8u, &r),
+               "aggregate extension byte budget enforced"))
         return 1;
 
     init_packet(p, 50u, 8u);
