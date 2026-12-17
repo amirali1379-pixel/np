@@ -1832,11 +1832,14 @@ static WDNP_PACKET_ACTION wdnp_core_process_l3_internal(
         }
         payload_len = (len > payload_off) ? (len - payload_off) : 0;
 
+        /* Fingerprint uses the same bidirectional client->server tuple as GameBubble.
+         * The direction argument carries C2S/S2C identity; keeping the tuple
+         * canonical prevents RX from creating a second, unrelated classifier flow. */
         /* Fingerprint — جهت واقعی */
         if (!dpc_critical && flow->CpuClass != WDNP_CPU_CLASS_GAMING &&
             c->Cfg.FingerprintCfg.Enabled) {
             UINT8 fp_dir = (dir == WDNP_TCPI_DIR_C2S) ? 0 : 1;
-            WdnpFingerprintOnPacket(&c->Fingerprint, &key, len,
+            WdnpFingerprintOnPacket(&c->Fingerprint, &game_key, len,
                                      fp_dir, now_ms);
         }
 
@@ -1854,12 +1857,12 @@ static WDNP_PACKET_ACTION wdnp_core_process_l3_internal(
         if (flow->CpuClass != WDNP_CPU_CLASS_GAMING &&
             c->Cfg.FingerprintCfg.Enabled) {
             BOOL upgrade = FALSE;
-            WDNP_FP_TYPE fp_t = WdnpFingerprintGetType(&c->Fingerprint, &key);
+            WDNP_FP_TYPE fp_t = WdnpFingerprintGetType(&c->Fingerprint, &game_key);
 
             /* مسیر A */
             if (fp_t == WDNP_FP_TYPE_GAMING || fp_t == WDNP_FP_TYPE_REALTIME) {
                 WDNP_FP_CONFIDENCE fp_conf =
-                    WdnpFingerprintGetConfidence(&c->Fingerprint, &key);
+                    WdnpFingerprintGetConfidence(&c->Fingerprint, &game_key);
                 if (fp_conf >= WDNP_FP_CONF_MEDIUM)
                     upgrade = TRUE;
             }
@@ -1869,7 +1872,7 @@ static WDNP_PACKET_ACTION wdnp_core_process_l3_internal(
                 UINT32 rate_pps = 0, pkt_count = 0;
                 UINT16 avg_size = 0;
 
-                if (WdnpFingerprintGetRateStats(&c->Fingerprint, &key,
+                if (WdnpFingerprintGetRateStats(&c->Fingerprint, &game_key,
                                                  now_ms,
                                                  &rate_pps, &avg_size,
                                                  &pkt_count)) {
@@ -1959,7 +1962,7 @@ static WDNP_PACKET_ACTION wdnp_core_process_l3_internal(
             UINT32 importance = (len < 300) ? 80 : 40;
             WDNP_DL_CLASS dl_class = WDNP_DL_CLASS_UNKNOWN;
             {
-                WDNP_FP_TYPE fp_t = WdnpFingerprintGetType(&c->Fingerprint, &key);
+                WDNP_FP_TYPE fp_t = WdnpFingerprintGetType(&c->Fingerprint, &game_key);
                 if (flow->CpuClass == WDNP_CPU_CLASS_GAMING)
                     fp_t = WDNP_FP_TYPE_GAMING;
                 switch (fp_t) {
@@ -1994,7 +1997,7 @@ static WDNP_PACKET_ACTION wdnp_core_process_l3_internal(
         flow->CpuClass != WDNP_CPU_CLASS_GAMING) {
         WDNP_FAIR_CLASS fc = WDNP_FAIR_CLASS_UNKNOWN;
         {
-            WDNP_FP_TYPE fp_t = WdnpFingerprintGetType(&c->Fingerprint, &key);
+            WDNP_FP_TYPE fp_t = WdnpFingerprintGetType(&c->Fingerprint, &game_key);
             if (flow->CpuClass == WDNP_CPU_CLASS_GAMING)
                 fp_t = WDNP_FP_TYPE_GAMING;
             switch (fp_t) {
