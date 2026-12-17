@@ -2834,9 +2834,12 @@ static WDNP_PACKET_ACTION rly_np_process_packet(
 
     token = rly_np_track_begin(wd_handle, addr);
     /* Capture metadata is authoritative after Relay/NAT: OUT=TX, IN=RX. */
-    action = WinDivertNpProcessL3DirMapped(
+    /* Preserve the original WinDivert capture clock across QoS-deferred
+     * delivery. NP converts this QPC tick value to its WdnpNowUs domain;
+     * QoS queue timing therefore cannot masquerade as packet-arrival jitter. */
+    action = WinDivertNpProcessL3DirMappedAt(
         pkt, len, token, addr->Outbound ? 0u : 1u,
-        g_rly.Cfg.FakeIP, g_rly.Cfg.RealIP);
+        g_rly.Cfg.FakeIP, g_rly.Cfg.RealIP, addr->Timestamp);
 
     if (action == WDNP_ACTION_QUEUED) {
         if (token != 0) {
