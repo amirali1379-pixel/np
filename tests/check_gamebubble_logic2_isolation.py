@@ -97,8 +97,8 @@ def main() -> int:
         head_game_check = head_game_check.replace("    if (np_game_override) return TRUE;\n\n", "")
         if head_game_check != base_game_check:
             raise AssertionError("legacy QoS classifier/endpoint/warmup heuristics changed beyond the additive NP override")
-        base_action_start = base_qos.index("if (has_action) {\\n        int is_game_traffic")
-        head_action_start = qos_source.index("if (has_action) {\\n        int is_game_traffic")
+        base_action_start = base_qos.index("if (has_action) {\n        int is_game_traffic")
+        head_action_start = qos_source.index("if (has_action) {\n        int is_game_traffic")
         def braced_block(source, start):
             opening = source.index("{", start)
             depth = 0
