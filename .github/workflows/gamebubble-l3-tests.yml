@@ -15,6 +15,7 @@ on:
       - "np-c/windivert_np_core.c"
       - "np-c/windivert_np_core.h"
       - "np-c/windivert_np.h"
+      - "np-c/windivert_np_gameflow.h"
       - "QOS-c/qos_engine/wqe_core.c"
       - "QOS-c/qos_engine/wqe_gamebubble_override.h"
       - "tools/build/build_win_divert.ps1"
@@ -40,6 +41,7 @@ on:
       - "np-c/windivert_np_core.c"
       - "np-c/windivert_np_core.h"
       - "np-c/windivert_np.h"
+      - "np-c/windivert_np_gameflow.h"
       - "QOS-c/qos_engine/wqe_core.c"
       - "QOS-c/qos_engine/wqe_gamebubble_override.h"
       - "tools/build/build_win_divert.ps1"
@@ -156,14 +158,10 @@ jobs:
           cl.exe /nologo /W4 /TC /c "/I$env:GITHUB_WORKSPACE\np-c" "/I$env:GITHUB_WORKSPACE\include" "$env:GITHUB_WORKSPACE\np-c\windivert_np_config.c" "/Fo$env:TEMP\windivert_np_config.obj"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Remove-Item (Join-Path $env:GITHUB_WORKSPACE "windivert_config.h")
-      - name: Compile NP and QoS bridge translation units (MSVC)
+      - name: Compile QoS bridge translation unit (MSVC)
         shell: pwsh
         run: |
           $common = @('/nologo', '/W4', '/c', '/DWIN32_LEAN_AND_MEAN', '/I.', '/Inp-c', '/Iinclude', '/Iinclude\\np', '/IQOS-c', '/IQOS-c\\qos_engine')
-          cl.exe @common np-c\\windivert_np.c "/Fo:$env:TEMP\\windivert_np.obj"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cl.exe @common np-c\\windivert_np_core.c "/Fo:$env:TEMP\\windivert_np_core.obj"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cl.exe @common QOS-c\\qos_engine\\wqe_core.c "/Fo:$env:TEMP\\wqe_core.obj"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Compile production GameBubble translation unit (logger-only shim)
