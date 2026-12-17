@@ -14,6 +14,15 @@ BOOL WdnpGameBubbleTestLegacyShadowStep(const WDNP_CFG_GAME_BUBBLE *, const WDNP
 BOOL WdnpGameBubbleTestL2EffectiveConfig(const WDNP_CFG_GAME_BUBBLE *, WDNP_CFG_GAME_BUBBLE *);
 BOOL WdnpGameBubbleTestL2UnionResetDirection(BOOL outbound);
 
+VOID WdnpCopy(PVOID d, const VOID *s, SIZE_T n) { memcpy(d, s, n); }
+UINT32 WdnpBe32(const UINT8 *p) {
+    return ((UINT32)p[0] << 24) | ((UINT32)p[1] << 16) |
+           ((UINT32)p[2] << 8) | (UINT32)p[3];
+}
+VOID WdnpRttOnSample(WDNP_RTT_TRACKER *tracker, const WDNP_FLOW_KEY *key,
+                     double rtt_ms, UINT64 now_ms) {
+    (void)tracker; (void)key; (void)rtt_ms; (void)now_ms;
+}
 VOID WdnpZero(PVOID p, SIZE_T n) { memset(p, 0, n); }
 UINT64 WdnpNowMs(VOID) { return 1; }
 UINT64 WdnpNowUs(VOID) { return 1; }
