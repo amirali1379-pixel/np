@@ -143,9 +143,16 @@ require("if (!e) {\n        e = cache_alloc_locked(domain);\n        if (!e) {\n
 
 require('"windivert_dns_mux_persist_time.h"' in cache_source,
         "DNS cache must use portable reboot-safe persistence time helpers")
-require("DNSMUX_CACHE_PERSIST_VERSION 0x00020000u" in cache_source and
-        "DNSMUX_CACHE_PERSIST_VERSION_LEGACY 0x00010000u" in cache_source,
-        "DNS cache persistence must version the reboot-safe format and retain legacy migration")
+require("DNSMUX_CACHE_PERSIST_VERSION 0x00030000u" in cache_source and
+        "DNSMUX_CACHE_PERSIST_VERSION_V2 0x00020000u" in cache_source and
+        "DNSMUX_CACHE_PERSIST_VERSION_V1 0x00010000u" in cache_source,
+        "DNS cache persistence must version payload CRC and retain v1/v2 migration")
+require("DnsMuxPersistCrc32Update" in cache_source and
+        "DnsMuxPersistCrc32Finalize" in cache_source and
+        "DnsMuxPersistCrc32(" in cache_source,
+        "DNS cache persistence must checksum serialized entry payloads")
+require("(UINT64)fsize > max_file_size" in cache_source,
+        "DNS cache loader must reject oversized files before allocation")
 require("DnsMuxPersistCaptureRemaining" in cache_source and
         "DnsMuxPersistRestoreRemaining" in cache_source,
         "DNS cache persistence must save and rebase remaining monotonic lifetimes")
