@@ -5928,6 +5928,7 @@ static VOID npgb_observe_tcp_rtt(WDNP_GAMEBUBBLE *gb, WDNP_CORE *core,
     WDNP_GB_FLOW *f;
     UINT tcp_hlen, payload_len;
     UINT32 seq, ack, seq_end;
+    UINT64 sample_us = 0;
     UINT16 frag_field;
     UINT8 flags;
     UINT8 ack_dir;
@@ -5958,48 +5959,23 @@ static VOID npgb_observe_tcp_rtt(WDNP_GAMEBUBBLE *gb, WDNP_CORE *core,
     EnterCriticalSection(&gb->Lock);
     f = npgb_find(gb, key, TRUE);
     if (f) {
-        if (f->TcpRttPendingValid[ack_dir]) {
-            UINT64 sent_us = f->TcpRttPendingSentUs[ack_dir];
-            if (now_us > sent_us && now_us - sent_us > 10000000ULL) {
-                f->TcpRttPendingValid[ack_dir] = FALSE;
-                f->TcpRttPendingAmbiguous[ack_dir] = FALSE;
-            } else if ((flags & 0x10u) != 0u) {
-                INT32 ack_delta = (INT32)(ack -
-                    f->TcpRttPendingSeqEnd[ack_dir]);
-                if (ack_delta == 0 &&
-                    !f->TcpRttPendingAmbiguous[ack_dir] &&
-                    now_us > sent_us &&
-                    now_us - sent_us <= 10000000ULL) {
-                    sample_ms = (double)(now_us - sent_us) / 1000.0;
-                    have_sample = (sample_ms > 0.0 && sample_ms <= 10000.0);
-                }
-                /* ACK beyond the exact boundary is cumulative/ambiguous.
-                 * Retire it without inventing a per-segment RTT. */
-                if (ack_delta >= 0) {
-                    f->TcpRttPendingValid[ack_dir] = FALSE;
-                    f->TcpRttPendingAmbiguous[ack_dir] = FALSE;
-                }
+        if ((flags & 0x10u) != 0u) {
+            have_sample = WdnpTcpRttProcessAck(
+                &f->TcpRttPending[ack_dir], ack, now_us, &sample_us);
+            if (have_sample) {
+                sample_ms = (double)sample_us / 1000.0;
+                have_sample = (sample_ms > 0.0 && sample_ms <= 10000.0);
             }
         }
 
         /* Sequence space includes SYN and FIN. Pure ACKs do not create
-         * pending samples. A second outstanding segment invalidates the
-         * single-segment estimator until the cumulative ACK retires it. */
+         * pending samples. The portable helper applies Karn ambiguity rules. */
         if (payload_len != 0u || (flags & 0x02u) != 0u ||
             (flags & 0x01u) != 0u) {
             seq_end = seq + payload_len +
                       (((flags & 0x02u) != 0u) ? 1u : 0u) +
                       (((flags & 0x01u) != 0u) ? 1u : 0u);
-            if (!f->TcpRttPendingValid[dir]) {
-                f->TcpRttPendingSeqEnd[dir] = seq_end;
-                f->TcpRttPendingSentUs[dir] = now_us;
-                f->TcpRttPendingValid[dir] = TRUE;
-                f->TcpRttPendingAmbiguous[dir] = FALSE;
-            } else {
-                /* Retransmission or pipelined data: do not sample this
-                 * outstanding window. Keep the original boundary only. */
-                f->TcpRttPendingAmbiguous[dir] = TRUE;
-            }
+            WdnpTcpRttTrackSegment(&f->TcpRttPending[dir], seq_end, now_us);
         }
     }
     LeaveCriticalSection(&gb->Lock);
