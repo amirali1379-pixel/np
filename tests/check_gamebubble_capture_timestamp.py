@@ -93,6 +93,28 @@ core_internal_sig = core[core_internal_start:core.index("{", core_internal_start
 require("BOOL pre_nat" not in core_internal_sig,
         "pre-NAT observer mode must not alter the main NP processing signature")
 
+# GameBubble deadline maintenance must have a dedicated lifecycle-managed
+# worker; general NP housekeeping and ACK reinjection remain on their worker.
+gb_tick_start = relay.index("static DWORD WINAPI rly_thread_gamebubble_tick(")
+gb_tick_end = relay.index("static DWORD WINAPI rly_thread_np_tick_ack(", gb_tick_start)
+gb_tick = relay[gb_tick_start:gb_tick_end]
+np_tick_start = gb_tick_end
+np_tick_end = relay.index("/* ============================================================ */", np_tick_start)
+np_tick = relay[np_tick_start:np_tick_end]
+require("WinDivertNpGameBubbleTick();" in gb_tick and
+        "WinDivertNpTick();" not in gb_tick and
+        "WinDivertNpPopPendingAcks(" not in gb_tick,
+        "dedicated GameBubble worker must only run GameBubble maintenance")
+require("WinDivertNpGameBubbleTick();" not in np_tick and
+        "WinDivertNpTick();" in np_tick and
+        "WinDivertNpPopPendingAcks(" in np_tick,
+        "NP housekeeping and ACK draining must remain on the existing worker")
+require("ThreadGameBubbleTick" in relay and
+        "GameBubbleTickStop" in relay and
+        relay.index("InterlockedExchange(&g_rly.GameBubbleTickStop, 1);") <
+        relay.index("WinDivertSetPolicyBypass(FALSE)"),
+        "dedicated GameBubble worker must be joined before NP/Relay teardown completes")
+
 require("WinDivertNpObserveGameBubbleCaptureAt(" in relay and
         "INT64 capture_qpc_ticks,\n    BOOL pre_nat)" in np_entry and
         "INT64 capture_qpc_ticks)" in np_entry and
