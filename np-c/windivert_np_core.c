@@ -2551,6 +2551,15 @@ WDNP_PACKET_ACTION WdnpCoreProcessL3DirMappedAt(
                                          capture_time_us);
 }
 
+/* Backward-compatible mapped entry: retain processing-time semantics. */
+WDNP_PACKET_ACTION WdnpCoreProcessL3DirMapped(
+    WDNP_CORE *c, UINT8 *raw, UINT len, UINT64 context_id, UINT8 direction,
+    UINT32 relay_fake_ip, UINT32 relay_real_ip)
+{
+    return WdnpCoreProcessL3DirMappedAt(c, raw, len, context_id, direction,
+                                        relay_fake_ip, relay_real_ip, 0);
+}
+
 /* Compatibility API: preserve the historical private/public IP heuristic. */
 WDNP_PACKET_ACTION WdnpCoreProcessL3Ex(
     WDNP_CORE *c, UINT8 *raw, UINT len, UINT64 context_id)
