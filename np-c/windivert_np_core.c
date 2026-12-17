@@ -1619,8 +1619,7 @@ WDNP_PACKET_ACTION WdnpCoreProcessL2(WDNP_CORE *c, UINT8 *raw, UINT len)
 
 static WDNP_PACKET_ACTION wdnp_core_process_l3_internal(
     WDNP_CORE *c, UINT8 *raw, UINT len, UINT64 context_id, UINT8 direction,
-    UINT32 relay_fake_ip, UINT32 relay_real_ip, UINT64 capture_time_us,
-    BOOL pre_nat)
+    UINT32 relay_fake_ip, UINT32 relay_real_ip, UINT64 capture_time_us)
 {
     UINT ihl = 0, l4_off = 0;
     UINT8 proto = 0;
@@ -2566,7 +2565,8 @@ WDNP_PACKET_ACTION WdnpCoreProcessL3DirMappedAt(
  * it never creates NP flow state, updates Fingerprint, or returns a packet action. */
 BOOL WdnpCoreObserveGameBubbleCaptureAt(
     WDNP_CORE *c, const UINT8 *raw, UINT len, UINT8 direction,
-    UINT32 relay_fake_ip, UINT32 relay_real_ip, UINT64 capture_time_us)
+    UINT32 relay_fake_ip, UINT32 relay_real_ip, UINT64 capture_time_us,
+    BOOL pre_nat)
 {
     UINT ihl = 0, l4_off = 0;
     UINT8 proto = 0, s6[16] = {0}, d6[16] = {0};
