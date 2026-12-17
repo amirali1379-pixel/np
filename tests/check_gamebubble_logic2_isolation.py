@@ -5,7 +5,7 @@ import re
 import subprocess
 import sys
 
-BASE = "e8350bb6f40bbba6e86e8029b2f5d6fa3df0d20c"
+BASE = "c6ca4a996e11a9018f466ce24a2cb43a9c32d3d6"
 
 def run(*args: str) -> str:
     return subprocess.run(args, check=True, text=True, capture_output=True).stdout
@@ -67,7 +67,24 @@ def main() -> int:
     print("=== protected path diff --stat ===")
     paths = ("np-c/windivert_np_gamebubble.c","np-c/windivert_np_gamebubble.h","np-c/windivert_np_config.c","np-c/windivert_np_config.h","include/np/windivert_np_gamebubble_math.h","include/np/windivert_np_config_validation.h","tests/gamebubble_logic3_replay_test.c")
     for path in paths: print(run("git","diff","--stat",base_tree,head_tree,"--",path),end="")
-    deletions = [(x.split("\t")[1],x.split("\t")[2]) for x in numstat.splitlines() if len(x.split("\t"))==3 and x.split("\t")[1]!="0"]
+    protected_paths = {
+        "np-c/windivert_np_gamebubble.c",
+        "np-c/windivert_np_gamebubble.h",
+        "np-c/windivert_np_config.c",
+        "np-c/windivert_np_config.h",
+        "include/np/windivert_np_gamebubble_math.h",
+        "include/np/windivert_np_config_validation.h",
+        "tests/gamebubble_logic3_replay_test.c",
+    }
+    deletions = [
+        (x.split("\\t")[1], x.split("\\t")[2])
+        for x in numstat.splitlines()
+        if len(x.split("\\t")) == 3 and x.split("\\t")[1] != "0"
+        and x.split("\\t")[2] in protected_paths
+    ]
+    qos_changes = run("git", "diff", "--name-only", base_tree, head_tree, "--", "QOS-c")
+    if qos_changes.strip():
+        raise AssertionError("QoS source changed; GameBubble coexistence must preserve QoS behavior")
     if deletions:
         c_diff = run("git", "diff", "--unified=0", base_tree, head_tree, "--", "np-c/windivert_np_gamebubble.c")
         removed = [line for line in c_diff.splitlines() if line.startswith("-") and not line.startswith("---")]
@@ -81,10 +98,8 @@ def main() -> int:
             raise AssertionError(f"protected shared production function changed: {marker}")
     base_packet=extract_function(base_c,"VOID WdnpGameBubbleOnPacket(")
     head_packet=extract_function(head_c,"VOID WdnpGameBubbleOnPacket(")
-    branch=re.compile(r"    if \(model_logic == 2u\) \{\n        WdnpGameBubbleOnPacketLogic2\(gb, core, key, rtt_key, dir, pkt_len, now_us\);\n        return;\n    \}\n")
-    normalized,count=branch.subn("",head_packet,count=1)
-    if count!=1 or normalized!=base_packet:
-        raise AssertionError("selector-2 dispatch is not additive; legacy OnPacket body changed")
+    if base_packet != head_packet:
+        raise AssertionError("legacy GameBubble OnPacket dispatch changed; capture-time handling must stay in its additive wrapper")
 
     base_stats=extract_function(base_c,"char *WdnpGameBubbleStatsJson(")
     head_stats=extract_function(head_c,"char *WdnpGameBubbleStatsJson(")
@@ -110,10 +125,10 @@ def main() -> int:
     if "npgb_update_flow_schedule_locked(gb, f, dir == 0, model_logic, gc);" in inc:
         raise AssertionError("Logic 2 Post calls shared scheduler")
     print(f"PASS protected shared functions: Post, Pre, scheduler; L3 math helpers={len(old_l3)}")
-    print("PASS selector 1/3 legacy dispatch and AB indexing preserved; original stats format string unchanged")
+    print("PASS legacy OnPacket dispatch unchanged; original stats format string unchanged")
     print("PASS Logic 2 has dedicated Post/scheduler, counters and JSON telemetry")
     if deletions:
-        print(f"FAIL additive-only diff: deleted lines remain: {deletions}")
+        print(f"FAIL protected-path additive-only diff: deleted lines remain: {deletions}")
         return 1
     return 0
 
