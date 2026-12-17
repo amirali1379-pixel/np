@@ -4,6 +4,7 @@
 #include "windivert_np.h"
 #include "windivert_np_config.h"
 #include "../include/np/windivert_np_gamebubble_math.h"
+#include "../include/np/windivert_np_tcp_rtt.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -177,10 +178,7 @@ typedef struct {
 
     /* Conservative passive TCP RTT correlation. One outstanding segment per
      * direction is tracked; overlapping sends/retransmits invalidate it. */
-    UINT32        TcpRttPendingSeqEnd[2];
-    UINT64        TcpRttPendingSentUs[2];
-    BOOL          TcpRttPendingValid[2];
-    BOOL          TcpRttPendingAmbiguous[2];
+    WDNP_TCP_RTT_PENDING TcpRttPending[2];
 
     /* Holt double-EWMA per direction */
     double        TxLevelUs,  TxTrendUs,  TxVarUs;
