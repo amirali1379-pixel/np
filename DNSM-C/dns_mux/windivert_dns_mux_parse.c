@@ -219,9 +219,16 @@ BOOL DnsMuxParseResponse(const UINT8 *pkt, UINT pkt_len, DNSMUX_PARSED *out)
 
     for (UINT q = 0; q < qdcount; q++) {
         UINT16 qtype = 0;
-        off = DnsMuxParseQuestion(pkt, pkt_len, qname, sizeof(qname),
-                                   &qtype, NULL);
-        if (off == 0) return FALSE;
+
+        /* Advance from the current question offset. DnsMuxParseQuestion()
+         * intentionally starts at byte 12, so it is only suitable for the
+         * first question in a DNS message. */
+        off = DnsMuxParseName(pkt, pkt_len, off, qname, sizeof(qname));
+        if (off == 0 || off + 4 > pkt_len) return FALSE;
+
+        qtype = parse_be16(pkt + off);
+        (void)qtype;
+        off += 4; /* QTYPE + QCLASS */
 
         if (q == 0) {
             strcpy_s(out->Domain, sizeof(out->Domain), qname);
