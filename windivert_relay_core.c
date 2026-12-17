@@ -302,6 +302,13 @@ typedef struct {
     HANDLE                 ThreadGameBubbleTick;
     DWORD                  ThreadGameBubbleTickId;
     volatile LONG          GameBubbleTickStop;
+    volatile LONG64        GameBubbleTickCount;
+    volatile LONG64        GameBubbleTickIntervalCount;
+    volatile LONG64        GameBubbleTickIntervalSumUs;
+    volatile LONG64        GameBubbleTickIntervalMaxUs;
+    volatile LONG64        GameBubbleTickLateCount;
+    volatile LONG64        GameBubbleTickDurationSumUs;
+    volatile LONG64        GameBubbleTickDurationMaxUs;
 
     volatile LONG64        OutRecvCount;
     volatile LONG64        InRecvCount;
@@ -2088,15 +2095,105 @@ BOOL WinDivertDetachFastPath(HANDLE handle)
 /* GameBubble has its own cadence thread. It deliberately performs no
  * NP housekeeping or ACK injection; the lifecycle guard inside the API
  * makes this safe against concurrent NP shutdown/reload. */
+static VOID rly_atomic_max64(volatile LONG64 *target, UINT64 value)
+{
+    LONG64 observed;
+    if (!target) return;
+    observed = InterlockedCompareExchange64(target, 0, 0);
+    while ((UINT64)observed < value) {
+        LONG64 prior = InterlockedCompareExchange64(
+            target, (LONG64)value, observed);
+        if (prior == observed) break;
+        observed = prior;
+    }
+}
+
+static UINT64 rly_qpc_delta_us(LONGLONG delta, LONGLONG frequency)
+{
+    if (delta <= 0 || frequency <= 0) return 0;
+    return (UINT64)((delta / frequency) * 1000000LL) +
+           (UINT64)(((delta % frequency) * 1000000LL) / frequency);
+}
+
 static DWORD WINAPI rly_thread_gamebubble_tick(LPVOID param)
 {
     HANDLE timer_event;
+    LARGE_INTEGER frequency, previous_tick, tick_start, tick_end;
+    UINT64 last_report_ms;
+    BOOL have_qpc;
     (VOID)param;
+
+    have_qpc = QueryPerformanceFrequency(&frequency) &&
+               frequency.QuadPart > 0;
+    ZeroMemory(&previous_tick, sizeof(previous_tick));
+    last_report_ms = GetTickCount64();
     timer_event = CreateEventW(NULL, FALSE, FALSE, NULL);
-    RLY_LOG(RLY_LOG_INFO, "[GAMEBUBBLE-TICK] worker started");
+    RLY_LOG(RLY_LOG_INFO, "[GAMEBUBBLE-TICK] worker started qpc=%u",
+            have_qpc ? 1u : 0u);
 
     while (!g_rly.GameBubbleTickStop && !g_rly.Stop) {
+        if (have_qpc && QueryPerformanceCounter(&tick_start)) {
+            if (previous_tick.QuadPart != 0) {
+                UINT64 interval_us = rly_qpc_delta_us(
+                    tick_start.QuadPart - previous_tick.QuadPart,
+                    frequency.QuadPart);
+                InterlockedIncrement64(&g_rly.GameBubbleTickIntervalCount);
+                InterlockedExchangeAdd64(
+                    &g_rly.GameBubbleTickIntervalSumUs,
+                    (LONG64)interval_us);
+                rly_atomic_max64(&g_rly.GameBubbleTickIntervalMaxUs,
+                                 interval_us);
+                if (interval_us > 2000u)
+                    InterlockedIncrement64(&g_rly.GameBubbleTickLateCount);
+            }
+            previous_tick = tick_start;
+        }
+
+        InterlockedIncrement64(&g_rly.GameBubbleTickCount);
         WinDivertNpGameBubbleTick();
+
+        if (have_qpc && QueryPerformanceCounter(&tick_end) &&
+            tick_start.QuadPart != 0) {
+            UINT64 duration_us = rly_qpc_delta_us(
+                tick_end.QuadPart - tick_start.QuadPart,
+                frequency.QuadPart);
+            InterlockedExchangeAdd64(
+                &g_rly.GameBubbleTickDurationSumUs,
+                (LONG64)duration_us);
+            rly_atomic_max64(&g_rly.GameBubbleTickDurationMaxUs,
+                             duration_us);
+        }
+
+        {
+            UINT64 now_ms = GetTickCount64();
+            if (now_ms - last_report_ms >= 10000u) {
+                LONG64 ticks = InterlockedExchange64(
+                    &g_rly.GameBubbleTickCount, 0);
+                LONG64 intervals = InterlockedExchange64(
+                    &g_rly.GameBubbleTickIntervalCount, 0);
+                LONG64 interval_sum = InterlockedExchange64(
+                    &g_rly.GameBubbleTickIntervalSumUs, 0);
+                LONG64 interval_max = InterlockedExchange64(
+                    &g_rly.GameBubbleTickIntervalMaxUs, 0);
+                LONG64 late = InterlockedExchange64(
+                    &g_rly.GameBubbleTickLateCount, 0);
+                LONG64 duration_sum = InterlockedExchange64(
+                    &g_rly.GameBubbleTickDurationSumUs, 0);
+                LONG64 duration_max = InterlockedExchange64(
+                    &g_rly.GameBubbleTickDurationMaxUs, 0);
+                RLY_LOG(RLY_LOG_INFO,
+                    "[GAMEBUBBLE-TICK] 10s ticks=%I64d interval_avg_us=%I64d "
+                    "interval_max_us=%I64d late_gt_2ms=%I64d "
+                    "duration_avg_us=%I64d duration_max_us=%I64d",
+                    ticks,
+                    intervals > 0 ? interval_sum / intervals : 0,
+                    interval_max, late,
+                    ticks > 0 ? duration_sum / ticks : 0,
+                    duration_max);
+                last_report_ms = now_ms;
+            }
+        }
+
         if (timer_event)
             (VOID)WaitForSingleObject(timer_event, 1);
         else
@@ -2107,7 +2204,6 @@ static DWORD WINAPI rly_thread_gamebubble_tick(LPVOID param)
     RLY_LOG(RLY_LOG_INFO, "[GAMEBUBBLE-TICK] worker stopped");
     return 0;
 }
-
 /* ============================================================ */
 /*  rly_thread_np_tick_ack — Issue 10                            */
 /* ============================================================ */
