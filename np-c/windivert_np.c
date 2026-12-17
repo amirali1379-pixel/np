@@ -444,8 +444,17 @@ WDNP_PACKET_ACTION WinDivertNpProcessL3DirMapped(
     UINT8 *raw, UINT len, UINT64 context_id, UINT8 dir,
     UINT32 relay_fake_ip, UINT32 relay_real_ip)
 {
-    return WinDivertNpProcessL3DirMappedAt(raw, len, context_id, dir,
-                                            relay_fake_ip, relay_real_ip, 0);
+    WDNP_PACKET_ACTION np_act;
+    if (dir > 1u || !NpEnterCoreCall())
+        return WDNP_ACTION_FORWARD;
+    np_act = WdnpCoreProcessL3DirMapped(&g_np_core, raw, len, context_id, dir,
+                                        relay_fake_ip, relay_real_ip);
+    if (np_act == WDNP_ACTION_DROP)
+        WdxControlLog("NP L3 DROP len=%u\n", len);
+    else if (np_act == WDNP_ACTION_MODIFY)
+        WdxControlLog("NP L3 MODIFY len=%u\n", len);
+    NpLeaveCoreCall();
+    return np_act;
 }
 
 /* Capture-time-aware Relay entry. The WinDivert timestamp is converted to
