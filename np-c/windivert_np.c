@@ -502,9 +502,10 @@ BOOL WinDivertNpGameBubbleIsCandidate(const WDNP_FLOW_KEY *key,
 {
     BOOL candidate;
     if (!key || !NpEnterCoreCall()) return FALSE;
-    candidate = WdnpFlowIsGamePort(&g_np_core.Cfg, src_port) ||
-                WdnpFlowIsGamePort(&g_np_core.Cfg, dst_port) ||
-                WdnpGameBubbleContainsFlow(&g_np_core.GameBubble, key);
+    candidate = g_np_core.Cfg.GameBubble.Enabled &&
+                (WdnpFlowIsGamePort(&g_np_core.Cfg, src_port) ||
+                 WdnpFlowIsGamePort(&g_np_core.Cfg, dst_port) ||
+                 WdnpGameBubbleContainsFlow(&g_np_core.GameBubble, key));
     NpLeaveCoreCall();
     return candidate;
 }
