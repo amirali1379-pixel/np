@@ -1980,7 +1980,11 @@ release_threads:
         goto cleanup;
     }
 
-    printf("capture lock contention: reader_calls=%lld tick_calls=128 spin_reads=250000 avg=%.3f us max=%lld us\\n",
+    if (metrics.Calls != 6 || metrics.Frequency.QuadPart <= 0) {
+        puts("FAIL capture lock measurement counters");
+        goto cleanup;
+    }
+    printf("capture callback latency with Tick/spin: readers=%lld tick_calls=128 spin_reads=250000 avg=%.3f us max=%lld us\n",
            metrics.Calls, (double)metrics.TotalUs / (double)metrics.Calls, metrics.MaxUs);
 
     timestamp = expected_latest + 5000000ULL;
