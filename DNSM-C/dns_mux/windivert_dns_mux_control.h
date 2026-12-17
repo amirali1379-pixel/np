@@ -10,8 +10,8 @@
 #define __WINDIVERT_DNS_MUX_CONTROL_H
 
 #include <windows.h>
-#include "config/windivert_control_center.h"
-#include "config/dns_mux/windivert_dns_mux_core.h"
+#include "../windivert_control_center.h"
+#include "windivert_dns_mux_core.h"
 
 #ifdef __cplusplus
 extern "C" {
