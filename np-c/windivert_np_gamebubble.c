@@ -5928,6 +5928,7 @@ static VOID npgb_observe_tcp_rtt(WDNP_GAMEBUBBLE *gb, WDNP_CORE *core,
     WDNP_GB_FLOW *f;
     UINT tcp_hlen, payload_len;
     UINT32 seq, ack, seq_end;
+    UINT16 frag_field;
     UINT8 flags;
     UINT8 ack_dir;
     BOOL have_sample = FALSE;
@@ -5939,6 +5940,12 @@ static VOID npgb_observe_tcp_rtt(WDNP_GAMEBUBBLE *gb, WDNP_CORE *core,
         !core->Cfg.RttTracker.Enabled ||
         l4_off > pkt_len || pkt_len - l4_off < 20u || now_us == 0)
         return;
+
+    /* Never interpret non-initial or MF IPv4 fragments as TCP segments. */
+    if (key->Family == 4u) {
+        frag_field = (UINT16)(((UINT16)raw[6] << 8) | raw[7]);
+        if ((frag_field & 0x3FFFu) != 0u) return;
+    }
 
     tcp_hlen = (UINT)((raw[l4_off + 12u] >> 4) & 0x0Fu) * 4u;
     if (tcp_hlen < 20u || tcp_hlen > pkt_len - l4_off) return;
