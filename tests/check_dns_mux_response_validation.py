@@ -101,7 +101,7 @@ require("strstr(domain" not in core_source,
 
 relay_source = (ROOT / "windivert_relay_core.c").read_text(encoding="utf-8")
 relay_dns_start = relay_source.index("/* DNS-Mux fallback.")
-relay_dns_end = relay_source.index("\\ndns_mux_done:", relay_dns_start)
+relay_dns_end = relay_source.index("\ndns_mux_done:", relay_dns_start)
 relay_dns_block = relay_source[relay_dns_start:relay_dns_end]
 require("DnsMuxCacheTryLock(qdomain)" in relay_dns_block,
         "Relay must acquire the per-domain DNS Mux lock before upstream resolution")
