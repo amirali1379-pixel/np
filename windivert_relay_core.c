@@ -309,6 +309,7 @@ typedef struct {
     volatile LONG64        GameBubbleTickLateCount;
     volatile LONG64        GameBubbleTickDurationSumUs;
     volatile LONG64        GameBubbleTickDurationMaxUs;
+    volatile LONG64        GameBubbleTickDurationCount;
 
     volatile LONG64        OutRecvCount;
     volatile LONG64        InRecvCount;
@@ -2158,6 +2159,7 @@ static DWORD WINAPI rly_thread_gamebubble_tick(LPVOID param)
             UINT64 duration_us = rly_qpc_delta_us(
                 tick_end.QuadPart - tick_start.QuadPart,
                 frequency.QuadPart);
+            InterlockedIncrement64(&g_rly.GameBubbleTickDurationCount);
             InterlockedExchangeAdd64(
                 &g_rly.GameBubbleTickDurationSumUs,
                 (LONG64)duration_us);
@@ -2178,6 +2180,8 @@ static DWORD WINAPI rly_thread_gamebubble_tick(LPVOID param)
                     &g_rly.GameBubbleTickIntervalMaxUs, 0);
                 LONG64 late = InterlockedExchange64(
                     &g_rly.GameBubbleTickLateCount, 0);
+                LONG64 duration_count = InterlockedExchange64(
+                    &g_rly.GameBubbleTickDurationCount, 0);
                 LONG64 duration_sum = InterlockedExchange64(
                     &g_rly.GameBubbleTickDurationSumUs, 0);
                 LONG64 duration_max = InterlockedExchange64(
@@ -2189,7 +2193,7 @@ static DWORD WINAPI rly_thread_gamebubble_tick(LPVOID param)
                     ticks,
                     intervals > 0 ? interval_sum / intervals : 0,
                     interval_max, late,
-                    ticks > 0 ? duration_sum / ticks : 0,
+                    duration_count > 0 ? duration_sum / duration_count : 0,
                     duration_max);
                 last_report_ms = now_ms;
             }
