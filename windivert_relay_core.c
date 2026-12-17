@@ -3264,6 +3264,16 @@ static WDMT_HOOK_RESULT RelayProcessHook(
         }
 
 dns_mux_done:
+        /* Register only queries that reached the upstream-forwarding path.
+         * The packet still carries the original client source/port and is
+         * about to be NAT-rewritten to RealIP. */
+        if (p.Proto == 17 && p.DstPort == 53 && g_rly.Cfg.DnsCacheEnabled) {
+            if (!WinDivertDnsTrackQuery(pkt, len, g_rly.Cfg.RealIP)) {
+                RLY_LOG(RLY_LOG_TRACE,
+                        "[DNS-CACHE] pending-query slot/validation unavailable; response will not be cached");
+            }
+        }
+
         /* ─── CAKE ─── */
         /* ★★ REMOVED: CAKE in NP layer now (windivert_np_cake.c) */
 
