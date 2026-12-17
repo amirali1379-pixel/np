@@ -5880,40 +5880,18 @@ static VOID WdnpGameBubbleOnPacketLogic2(WDNP_GAMEBUBBLE *gb, WDNP_CORE *core, c
 VOID WdnpGameBubbleOnPacket(WDNP_GAMEBUBBLE *gb, WDNP_CORE *core,
                              const WDNP_FLOW_KEY *key,
                              const WDNP_FLOW_KEY *rtt_key, UINT8 dir,
-                             UINT32 pkt_len, UINT64 now_us,
-                             BOOL capture_timestamp)
+                             UINT32 pkt_len, UINT64 now_us)
 {
     const WDNP_CFG_GAME_BUBBLE *gc;
     UINT32 model_logic;
     BOOL use_post_64641ad;
-    BOOL capture_lock_held = FALSE;
     if (!gb || !gb->Cfg) return;
-
-    /* QoS/worker delivery may complete packets out of capture order. A late
-     * capture timestamp must not trigger the legacy timestamp-rollback reset
-     * in any predictor. Ignore only that stale observation; never alter the
-     * flow model or the packet's forwarding/ownership path. */
-    if (capture_timestamp && now_us != 0 && key && dir <= 1u) {
-        WDNP_GB_FLOW *existing;
-        UINT64 last_arrival = 0;
-        EnterCriticalSection(&gb->Lock);
-        capture_lock_held = TRUE;
-        existing = npgb_find(gb, key, FALSE);
-        if (existing)
-            last_arrival = dir == 0 ? existing->TxLastArrivalUs :
-                                      existing->RxLastArrivalUs;
-        if (last_arrival != 0 && now_us < last_arrival) {
-            LeaveCriticalSection(&gb->Lock);
-            return;
-        }
-    }
     gc = &gb->Cfg->GameBubble;
     model_logic = (dir == 0) ?
         gc->OutboundUseResetBasedModelLogic :
         gc->InboundUseResetBasedModelLogic;
     if (model_logic == 2u) {
         WdnpGameBubbleOnPacketLogic2(gb, core, key, rtt_key, dir, pkt_len, now_us);
-        if (capture_lock_held) LeaveCriticalSection(&gb->Lock);
         return;
     }
     use_post_64641ad = (model_logic != 0u);
@@ -5936,8 +5914,38 @@ VOID WdnpGameBubbleOnPacket(WDNP_GAMEBUBBLE *gb, WDNP_CORE *core,
         WdnpGameBubbleOnPacketPost64641ad(gb, core, key, rtt_key, dir, pkt_len, now_us);
     else
         WdnpGameBubbleOnPacketPre64641ad(gb, core, key, rtt_key, dir, pkt_len, now_us);
-    if (capture_lock_held) LeaveCriticalSection(&gb->Lock);
 }
+/* Capture-time Relay wrapper. Hold the GameBubble lock across the stale-time
+ * check and the normal observation so concurrent workers cannot race a newer
+ * capture timestamp between validation and model update. Critical sections
+ * are recursive on Windows; the established Logic 0/1/2/3 handlers keep their
+ * original locking and prediction behavior. */
+VOID WdnpGameBubbleOnCapturePacket(WDNP_GAMEBUBBLE *gb, WDNP_CORE *core,
+                                   const WDNP_FLOW_KEY *key,
+                                   const WDNP_FLOW_KEY *rtt_key, UINT8 dir,
+                                   UINT32 pkt_len, UINT64 now_us,
+                                   BOOL capture_timestamp)
+{
+    if (!gb || !gb->Cfg) return;
+    if (capture_timestamp && now_us != 0 && key && dir <= 1u) {
+        WDNP_GB_FLOW *existing;
+        UINT64 last_arrival = 0;
+        EnterCriticalSection(&gb->Lock);
+        existing = npgb_find(gb, key, FALSE);
+        if (existing)
+            last_arrival = dir == 0 ? existing->TxLastArrivalUs :
+                                      existing->RxLastArrivalUs;
+        if (last_arrival != 0 && now_us < last_arrival) {
+            LeaveCriticalSection(&gb->Lock);
+            return;
+        }
+        WdnpGameBubbleOnPacket(gb, core, key, rtt_key, dir, pkt_len, now_us);
+        LeaveCriticalSection(&gb->Lock);
+        return;
+    }
+    WdnpGameBubbleOnPacket(gb, core, key, rtt_key, dir, pkt_len, now_us);
+}
+
 
 
 
