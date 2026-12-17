@@ -674,7 +674,7 @@ BOOL DnsMuxCacheSaveToDisk(const char *path)
     FILE *f = NULL;
     if (fopen_s(&f, path, "wb") != 0 || !f) {
         InterlockedIncrement64(&g_st_persist_errors);
-        CAP_ERR(CAP_PERSISTENT_CACHE, "cannot open %s for save\\n", path);
+        CAP_ERR(CAP_PERSISTENT_CACHE, "cannot open %s for save\n", path);
         return FALSE;
     }
 
@@ -722,12 +722,12 @@ BOOL DnsMuxCacheSaveToDisk(const char *path)
     if (fclose(f) != 0) write_ok = FALSE;
     if (!write_ok) {
         InterlockedIncrement64(&g_st_persist_errors);
-        CAP_ERR(CAP_PERSISTENT_CACHE, "failed writing cache file %s\\n", path);
+        CAP_ERR(CAP_PERSISTENT_CACHE, "failed writing cache file %s\n", path);
         return FALSE;
     }
 
     InterlockedIncrement64(&g_st_persist_saves);
-    CAP_LOG(CAP_PERSISTENT_CACHE, "saved %u entries to %s\\n", count, path);
+    CAP_LOG(CAP_PERSISTENT_CACHE, "saved %u entries to %s\n", count, path);
     return TRUE;
 }
 
@@ -760,7 +760,7 @@ BOOL DnsMuxCacheLoadFromDisk(const char *path)
 
     FILE *f = NULL;
     if (fopen_s(&f, path, "rb") != 0 || !f) {
-        CAP_LOG(CAP_PERSISTENT_CACHE, "no persist file %s\\n", path);
+        CAP_LOG(CAP_PERSISTENT_CACHE, "no persist file %s\n", path);
         return FALSE;
     }
 
@@ -822,7 +822,7 @@ BOOL DnsMuxCacheLoadFromDisk(const char *path)
         memcpy(&tmp, &entries[i], sizeof(tmp));
 
         if (!(tmp.Flags & DNSMUX_CEF_VALID) || !tmp.Domain[0] ||
-            !memchr(tmp.Domain, '\\0', sizeof(tmp.Domain)) ||
+            !memchr(tmp.Domain, '\0', sizeof(tmp.Domain)) ||
             tmp.IPv4Count > DNSMUX_CACHE_MAX_RRSET ||
             tmp.TTL == 0 || tmp.TTL > DNSMUX_CACHE_MAX_TTL) {
             continue;
@@ -869,7 +869,7 @@ BOOL DnsMuxCacheLoadFromDisk(const char *path)
 
     free(data);
     if (loaded) InterlockedIncrement64(&g_st_persist_loads);
-    CAP_LOG(CAP_PERSISTENT_CACHE, "loaded %u entries from %s\\n", loaded, path);
+    CAP_LOG(CAP_PERSISTENT_CACHE, "loaded %u entries from %s\n", loaded, path);
     return loaded > 0;
 }
 
