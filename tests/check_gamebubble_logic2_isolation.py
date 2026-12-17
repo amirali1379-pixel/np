@@ -90,10 +90,12 @@ def main() -> int:
     if changed_qos:
         qos_source = source_at("HEAD", "QOS-c/qos_engine/wqe_core.c")
         helper_source = source_at("HEAD", "QOS-c/qos_engine/wqe_gamebubble_override.h")
-        if '#include "windivert_np.h"' not in qos_source or \\
-           "WinDivertNpIsGameFlow(" not in qos_source or \\
-           "WqeGameBubbleOverrideDecision(np_game_override" not in qos_source or \\
-           qos_source.count("WinDivertNpIsGameFlow(") != 1:
+        if (
+            '#include "windivert_np.h"' not in qos_source
+            or "WinDivertNpIsGameFlow(" not in qos_source
+            or "WqeGameBubbleOverrideDecision(np_game_override" not in qos_source
+            or qos_source.count("WinDivertNpIsGameFlow(") != 1
+        ):
             raise AssertionError("QoS changes must be limited to one read-only NP identity query and the existing game override")
         if "return np_game_override || (!classifier_veto && legacy_game_result);" not in helper_source:
             raise AssertionError("positive NP identity must win the existing classifier veto")
