@@ -56,6 +56,7 @@
 #include "windivert_config.h"
 #include "windivert_parser.h"
 #include "windivert_mt_lane.h"
+#include "windivert_relay_core.h"
 
 /* ★★ NEW — Spin-poll check from NP GameBubble.
  * پیاده‌سازی در windivert_np.c.
@@ -1063,6 +1064,11 @@ DWORD WINAPI wdmt_reader_thread(LPVOID param)
             }
             continue;
         }
+
+        /* Sample GameBubble at the capture edge, before WFQ/DRR lane
+         * residence or fallback dispatch can reorder observer callbacks.
+         * This API is observer-only; it never changes MT/QoS packet flow. */
+        WinDivertRelayObserveGameBubbleCapturePreNat(packet, len, &addr);
 
         {
             UINT32 lane_id = WdmLaneClassify(&info, &g_rt.Cfg);
