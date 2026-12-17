@@ -246,9 +246,10 @@ require(bridge_lookup.index("if (!DnsMuxCacheLookup") <
 pending_start = BRIDGE.index("BOOL WinDivertDnsTrackQuery(")
 pending_end = BRIDGE.index("/* ═", pending_start)
 pending_body = BRIDGE[pending_start:pending_end]
+require("#define DNS_PENDING_TIMEOUT_MS     10000" in BRIDGE,
+        "pending DNS transactions must have a bounded 10-second lifetime")
 for token in (
     "DNS_PENDING_CAPACITY", "DNS_PENDING_TIMEOUT_MS",
-    "#define DNS_PENDING_TIMEOUT_MS     10000",
     "memcmp(entry->Query, pending.Query, pending.QueryLength) == 0",
     "pending.ServerIp = dns_be32(query_pkt + 16)",
     "pending.ClientIp = translated_client_ip",
