@@ -11,6 +11,11 @@ on:
       - "np-c/windivert_np_config.h"
       - "include/np/windivert_np_config_validation.h"
       - "np-c/windivert_np_config_validation.h"
+      - "np-c/windivert_np.c"
+      - "np-c/windivert_np_core.c"
+      - "np-c/windivert_np_core.h"
+      - "windivert_relay_core.c"
+      - "دستور کار.md"
       - "np_config.ini"
       - "PacketConfig/np_config.ini"
       - "np_config_cs2_low_latency.ini"
@@ -27,6 +32,11 @@ on:
       - "np-c/windivert_np_gamebubble.h"
       - "np-c/windivert_np_config.c"
       - "np-c/windivert_np_config_validation.h"
+      - "np-c/windivert_np.c"
+      - "np-c/windivert_np_core.c"
+      - "np-c/windivert_np_core.h"
+      - "windivert_relay_core.c"
+      - "دستور کار.md"
       - "np_config.ini"
       - "PacketConfig/np_config.ini"
       - "np_config_cs2_low_latency.ini"
@@ -97,6 +107,9 @@ jobs:
       - name: Verify bidirectional Fingerprint flow identity
         shell: pwsh
         run: python .\\tests\\check_gamebubble_fingerprint_bidirectional.py
+      - name: Verify capture timestamp propagation and reorder safety
+        shell: pwsh
+        run: python .\\tests\\check_gamebubble_capture_timestamp.py
       - name: Configure MSVC environment
         uses: ilammy/msvc-dev-cmd@v1
       - name: Run idle/reseed and Logic 3 tests
