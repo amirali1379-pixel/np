@@ -3201,9 +3201,16 @@ static WDMT_HOOK_RESULT RelayProcessHook(
                 UINT32 ip_count = 0;
                 UINT32 ttl = 300;
 
-                if (DnsMuxResolveDomain(qdomain, 0,
-                                         ips, &ip_count, &ttl) &&
-                    ip_count > 0) {
+                /* Hold the per-domain in-flight lock through cache
+                 * insertion and reply injection. Releasing inside the
+                 * resolver would leave a race where another packet starts
+                 * a duplicate upstream query before this result is cached. */
+                BOOL dns_mux_locked = DnsMuxCacheTryLock(qdomain);
+                if (!dns_mux_locked) {
+                    DnsMuxCacheNoteCoalesced();
+                } else if (DnsMuxResolveDomain(qdomain, 0,
+                                               ips, &ip_count, &ttl) &&
+                           ip_count > 0) {
 
                     /* Cache the successful mux result so the next query
                      * takes the single DNS-cache reply path instead of
@@ -3234,6 +3241,7 @@ static WDMT_HOOK_RESULT RelayProcessHook(
                                     "sent %u bytes",
                                     qdomain, ip_count, reply_len);
                             /* ★ فقط بعد از Send موفق، بسته‌ی اصلی رو دور بریز */
+                            DnsMuxCacheUnlock(qdomain);
                             return WDMT_HOOK_DROP;
                         } else {
                             InterlockedIncrement64(&g_rly.OutSendFailCount);
@@ -3249,6 +3257,8 @@ static WDMT_HOOK_RESULT RelayProcessHook(
                                 "for %s — falling through", qdomain);
                     }
                 }
+                if (dns_mux_locked)
+                    DnsMuxCacheUnlock(qdomain);
             }
         }
 
