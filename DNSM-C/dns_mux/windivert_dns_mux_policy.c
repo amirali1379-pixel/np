@@ -24,6 +24,7 @@
 #include "windivert_dns_mux_core.h"
 #include "windivert_dns_mux_control.h"
 #include "windivert_dns_mux_policy.h"
+#include "windivert_dns_mux_domain_match.h"
 
 /* ★ از calibration ماژول (هنوز ساخته نشده) */
 extern UINT32 DnsMuxCalibBestDns(VOID);
@@ -50,45 +51,7 @@ static volatile LONG64 g_st_game_hits = 0;
 /* ═══════════════════════════════════════════════════════════
  *  HELPERS
  * ═══════════════════════════════════════════════════════════ */
-static BOOL policy_str_contains_ci(const char *haystack, const char *needle)
-{
-    if (!haystack || !needle) return FALSE;
-    if (!*needle) return TRUE;
 
-    size_t nl = strlen(needle);
-
-    while (*haystack) {
-        BOOL match = TRUE;
-        for (size_t i = 0; i < nl; i++) {
-            char a = haystack[i];
-            char b = needle[i];
-            if (!a) { match = FALSE; break; }
-            if (a >= 'A' && a <= 'Z') a = a - 'A' + 'a';
-            if (b >= 'A' && b <= 'Z') b = b - 'A' + 'a';
-            if (a != b) { match = FALSE; break; }
-        }
-        if (match) return TRUE;
-        haystack++;
-    }
-    return FALSE;
-}
-
-static BOOL policy_str_ends_with_ci(const char *haystack, const char *needle)
-{
-    if (!haystack || !needle) return FALSE;
-    size_t hl = strlen(haystack);
-    size_t nl = strlen(needle);
-    if (nl > hl) return FALSE;
-
-    const char *h = haystack + hl - nl;
-    for (size_t i = 0; i < nl; i++) {
-        char a = h[i], b = needle[i];
-        if (a >= 'A' && a <= 'Z') a = a - 'A' + 'a';
-        if (b >= 'A' && b <= 'Z') b = b - 'A' + 'a';
-        if (a != b) return FALSE;
-    }
-    return TRUE;
-}
 
 /* ═══════════════════════════════════════════════════════════
  *  LIFECYCLE
@@ -159,7 +122,7 @@ BOOL DnsMuxPolicyIsWhitelisted(const char *domain)
     for (UINT32 i = 0; i < g_cfg->WebWhitelistCount; i++) {
         const char *w = g_cfg->WebWhitelist[i];
         if (!w[0]) continue;
-        if (policy_str_contains_ci(domain, w)) {
+        if (DnsMuxDomainMatches(domain, w)) {
             CAP_HIT(CAP_DOMAIN_WHITELIST);
             return TRUE;
         }
@@ -179,7 +142,7 @@ BOOL DnsMuxPolicyIsBlacklisted(const char *domain)
     for (UINT32 i = 0; i < g_cfg->WebBlacklistCount; i++) {
         const char *b = g_cfg->WebBlacklist[i];
         if (!b[0]) continue;
-        if (policy_str_contains_ci(domain, b)) {
+        if (DnsMuxDomainMatches(domain, b)) {
             CAP_HIT(CAP_DOMAIN_BLACKLIST);
             CAP_LOG(CAP_DOMAIN_BLACKLIST, "blacklisted: %s\n", domain);
             return TRUE;
@@ -198,7 +161,7 @@ BOOL DnsMuxPolicyIsGameDomain(const char *domain)
     for (UINT32 i = 0; i < g_cfg->GameDomainCount; i++) {
         const char *g = g_cfg->GameDomains[i];
         if (!g[0]) continue;
-        if (policy_str_contains_ci(domain, g)) {
+        if (DnsMuxDomainMatches(domain, g)) {
             CAP_HIT(CAP_GAME_DOMAIN_LIST);
             return TRUE;
         }
@@ -256,7 +219,7 @@ UINT32 DnsMuxPolicyPickDnsForDomain(const char *domain)
     for (UINT32 i = 0; i < g_cfg->DomainDnsCount; i++) {
         const DNSMUX_DOMAIN_DNS *d = &g_cfg->DomainDns[i];
         if (!d->Domain[0]) continue;
-        if (policy_str_contains_ci(domain, d->Domain)) {
+        if (DnsMuxDomainMatches(domain, d->Domain)) {
             UINT32 idx = d->DnsIdx;
             if (idx > 0 && idx <= g_cfg->ServerCount)
                 idx = idx - 1;   /* 1-based → 0-based */
