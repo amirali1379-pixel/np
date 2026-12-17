@@ -662,7 +662,7 @@ BOOL DnsMuxResolverResolve(const char *domain, UINT16 port,
         if (CAP_ON(CAP_LATENCY_LOG)) {
             CAP_LOG(CAP_LATENCY_LOG,
                     "resolved %s via DNS[%u] %s in %ums (%u IPs)\n",
-                    domain, idx, srv->Name, lat, ic);
+                    domain, idx, srv->Name, lat, parsed.IPv4Count);
         }
 
         return TRUE;
