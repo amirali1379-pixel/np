@@ -72,6 +72,24 @@ out_pre = relay.index("rly_np_observe_gamebubble_capture(pkt, len, addr, FALSE);
 out_qos = relay.index("WqeProcessBridge(pkt, &qos_len, addr,", out_pre)
 require(in_pre < in_qos and out_pre < out_qos,
         "observer-only GameBubble sample must precede QoS on IN and OUT")
+reader_start = mt_runtime.index("DWORD WINAPI wdmt_reader_thread(")
+reader_parse = mt_runtime.index("if (!WinDivertParserParse(packet, len, &info))", reader_start)
+reader_observe = mt_runtime.index("WinDivertRelayObserveGameBubbleCapturePreNat(packet, len, &addr);", reader_start)
+reader_enqueue = mt_runtime.index("WdmLaneEnqueue(", reader_observe)
+require(reader_parse < reader_observe < reader_enqueue,
+        "MT observer must run only after a successful parse and before lane enqueue")
+relay_observer_start = relay.index("static VOID rly_np_observe_gamebubble_capture(", relay.index("WinDivertRelayStart"))
+relay_observer_end = relay.index("/* Public observer entry", relay_observer_start)
+require("addr->Timestamp, pre_nat" in relay[relay_observer_start:relay_observer_end],
+        "Relay observer must forward the pre-NAT mode to the NP observer")
+require("INT64 capture_qpc_ticks,\n    BOOL pre_nat)" in np_entry and
+        "BOOL pre_nat" not in np_entry[np_entry.index("WDNP_PACKET_ACTION WinDivertNpProcessL3DirMappedAt("):np_entry.index("/* Pre-QoS observer-only entry")],
+        "pre-NAT flag must be confined to observer API, not NP packet processing")
+core_internal_start = core.index("static WDNP_PACKET_ACTION wdnp_core_process_l3_internal(")
+core_internal_sig = core[core_internal_start:core.index("{", core_internal_start)]
+require("BOOL pre_nat" not in core_internal_sig,
+        "pre-NAT observer mode must not alter the main NP processing signature")
+
 require("WinDivertNpObserveGameBubbleCaptureAt(" in relay and
         "INT64 capture_qpc_ticks,\n    BOOL pre_nat)" in np_entry and
         "INT64 capture_qpc_ticks)" in np_entry and
