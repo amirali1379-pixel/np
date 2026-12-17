@@ -93,6 +93,9 @@ jobs:
       - name: Verify Logic 2 production-path isolation
         shell: pwsh
         run: python .\tests\check_gamebubble_logic2_isolation.py
+      - name: Verify Relay observes GameBubble before QoS
+        shell: pwsh
+        run: python .\tests\check_gamebubble_relay_order.py
       - name: Configure MSVC environment
         uses: ilammy/msvc-dev-cmd@v1
       - name: Run idle/reseed and Logic 3 tests
