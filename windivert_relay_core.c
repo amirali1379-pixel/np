@@ -1894,12 +1894,6 @@ static DWORD WINAPI rly_thread_in(LPVOID param)
                 continue;
             }
 
-            /* ─── DNS response ─── */
-            if (p.Proto == 17 && p.SrcPort == 53 && g_rly.Cfg.DnsCacheEnabled) {
-                WinDivertDnsInsertResponse(pkt, rlen);
-                RLY_LOG(RLY_LOG_VERBOSE, "[IN] DNS response inserted");
-            }
-
             /* ─── CAKE ─── */
     /* ★★ REMOVED: IN CAKE call — CAKE in NP layer now */
 
@@ -1963,6 +1957,13 @@ static DWORD WINAPI rly_thread_in(LPVOID param)
                 }
 
                 InterlockedIncrement64(&g_rly.InTableHitCount);
+
+                /* Learn DNS only after reverse-NAT confirms this packet belongs
+                 * to an established outbound flow. */
+                if (p.Proto == 17 && p.SrcPort == 53 && g_rly.Cfg.DnsCacheEnabled) {
+                    WinDivertDnsInsertResponse(pkt, rlen);
+                    RLY_LOG(RLY_LOG_VERBOSE, "[IN] tracked DNS response inspected");
+                }
 
                 /* ★★ HIT — مرتبط با رله ★★ */
                 RLY_LOG(RLY_LOG_VERBOSE,
