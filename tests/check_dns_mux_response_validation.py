@@ -50,4 +50,42 @@ require("if (parsed.IPv4Count == 0) {\n            DnsMuxResolverMarkSuccess(idx
 require("if (DnsMuxParseDetectPoisoning(&parsed))" in resolve_body,
         "poisoning detection must remain active for parsed A answers")
 
+
+# Verify that DNSM-C's checked-in source/header layout matches its quoted
+# includes and the Visual Studio project entries (no phantom config/ tree).
+import re
+import xml.etree.ElementTree as ET
+
+for source in (ROOT / "DNSM-C").rglob("*"):
+    if source.suffix.lower() not in {".c", ".h"}:
+        continue
+    text = source.read_text(encoding="utf-8")
+    for include in re.findall(r'^\\s*#include\\s+"([^"]+)"', text, re.MULTILINE):
+        local = source.parent / include
+        rooted = ROOT / include
+        require(local.exists() or rooted.exists(),
+                f"{source.relative_to(ROOT)} includes missing path {include}")
+
+project = ET.parse(ROOT / "windivert.vcxproj").getroot()
+project_items = {
+    item.attrib.get("Include", "").replace("\\\\", "/")
+    for item in project.iter()
+    if item.tag.rsplit("}", 1)[-1] in {"ClCompile", "ClInclude"}
+}
+required_project_items = [
+    "DNSM-C/windivert_engine.c",
+    "DNSM-C/windivert_dispatch.c",
+    "DNSM-C/windivert_dns_mux.c",
+    "DNSM-C/dns_mux/windivert_dns_mux_core.c",
+    "DNSM-C/dns_mux/windivert_dns_mux_control.c",
+    "DNSM-C/dns_mux/windivert_dns_mux_parse.c",
+    "DNSM-C/dns_mux/windivert_dns_mux_cache.c",
+    "DNSM-C/dns_mux/windivert_dns_mux_policy.c",
+    "DNSM-C/dns_mux/windivert_dns_mux_resolver.c",
+    "DNSM-C/dns_mux/windivert_dns_mux_calibration.c",
+    "DNSM-C/windivert_control_center.c",
+]
+for item in required_project_items:
+    require(item in project_items, f"Visual Studio project is missing {item}")
+
 print("PASS: DNS Mux multi-question offsets, upstream endpoint validation, response matching, and negative-answer handling")
