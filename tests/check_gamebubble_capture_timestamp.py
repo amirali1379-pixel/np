@@ -215,6 +215,8 @@ require("key->Protocol != WDNP_IPPROTO_TCP" in rtt_observer and
         "WdnpRttOnSample" in rtt_observer and
         "WDNP_IPPROTO_UDP" not in rtt_observer,
         "the passive estimator must be TCP-only; UDP inter-arrival must never become RTT")
+require(gb.index("if (last_arrival != 0 && now_us <= last_arrival)") < gb.index("npgb_observe_tcp_rtt(gb, core, key, rtt_key"),
+        "stale capture timestamps must be rejected before they can affect TCP RTT correlation")
 require("const UINT8 *raw, UINT l4_off" in gb_rtt_header and
         "raw, l4_off, len" in core and
         "npgb_observe_tcp_rtt(gb, core, key, rtt_key" in gb,
