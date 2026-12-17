@@ -12,6 +12,7 @@ np_entry = Path("np-c/windivert_np.c").read_text(encoding="utf-8")
 core = Path("np-c/windivert_np_core.c").read_text(encoding="utf-8")
 gb = Path("np-c/windivert_np_gamebubble.c").read_text(encoding="utf-8")
 gb_header = Path("np-c/windivert_np_gamebubble.h").read_text(encoding="utf-8")
+gb_rtt_header = Path("include/np/windivert_np_tcp_rtt.h").read_text(encoding="utf-8")
 fingerprint = Path("np-c/windivert_np_fingerprint.c").read_text(encoding="utf-8")
 
 def require(condition, message):
@@ -195,6 +196,7 @@ rtt_observer_start = gb.index("static VOID npgb_observe_tcp_rtt(")
 rtt_observer_end = gb.index("/* Capture-time Relay wrapper.", rtt_observer_start)
 rtt_observer = gb[rtt_observer_start:rtt_observer_end]
 require("WDNP_TCP_RTT_PENDING TcpRttPending[2]" in gb_rtt_header and
+        "../include/np/windivert_np_tcp_rtt.h" in gb_header and
         "WdnpTcpRttProcessAck(" in gb_rtt_header and
         "WdnpTcpRttTrackSegment(" in gb_rtt_header,
         "GameBubble must retain bounded per-flow, per-direction TCP RTT correlation state")
