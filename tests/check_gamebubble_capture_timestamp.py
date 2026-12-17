@@ -9,9 +9,7 @@ mt_runtime = Path("windivert_mt_runtime.c").read_text(encoding="utf-8")
 np_header = Path("np-c/windivert_np.h").read_text(encoding="utf-8")
 core_header = Path("np-c/windivert_np_core.h").read_text(encoding="utf-8")
 np_entry = Path("np-c/windivert_np.c").read_text(encoding="utf-8")
-np_header = Path("np-c/windivert_np.h").read_text(encoding="utf-8")
 core = Path("np-c/windivert_np_core.c").read_text(encoding="utf-8")
-core_header = Path("np-c/windivert_np_core.h").read_text(encoding="utf-8")
 gb = Path("np-c/windivert_np_gamebubble.c").read_text(encoding="utf-8")
 gb_header = Path("np-c/windivert_np_gamebubble.h").read_text(encoding="utf-8")
 
@@ -68,13 +66,17 @@ require("WdnpCoreProcessL3DirMappedAt(" in core_header,
 
 # Pre-QoS observer must run before WqeProcessBridge in both NAT directions,
 # while the later NP decision path remains in place for all other modules.
-in_pre = relay.index("rly_np_observe_gamebubble_capture(pkt, rlen, &addr);")
+in_pre = relay.index("rly_np_observe_gamebubble_capture(pkt, rlen, &addr, FALSE);")
 in_qos = relay.index("WqeProcessBridge(pkt, &qos_len, &addr,", in_pre)
-out_pre = relay.index("rly_np_observe_gamebubble_capture(pkt, len, addr);")
+out_pre = relay.index("rly_np_observe_gamebubble_capture(pkt, len, addr, FALSE);")
 out_qos = relay.index("WqeProcessBridge(pkt, &qos_len, addr,", out_pre)
 require(in_pre < in_qos and out_pre < out_qos,
         "observer-only GameBubble sample must precede QoS on IN and OUT")
 require("WinDivertNpObserveGameBubbleCaptureAt(" in relay and
+        "INT64 capture_qpc_ticks, BOOL pre_nat" in np_entry and
+        "INT64 capture_qpc_ticks)" in np_entry and
+        "WinDivertNpProcessL3DirMappedAt(" in np_entry and
+        "BOOL pre_nat" not in np_entry[np_entry.index("WDNP_PACKET_ACTION WinDivertNpProcessL3DirMappedAt("):np_entry.index("/* Pre-QoS observer-only entry") ] and
         "WinDivertRelayObserveGameBubbleCapturePreNat" in relay_header and
         "WinDivertRelayObserveGameBubbleCapturePreNat(packet, len, &addr);" in mt_runtime and
         mt_runtime.index("WinDivertRelayObserveGameBubbleCapturePreNat(packet, len, &addr);") < mt_runtime.index("WdmLaneEnqueue(") and
@@ -101,6 +103,7 @@ require("if (last_arrival != 0 && now_us <= last_arrival) {\n            LeaveCr
 require("BOOL capture_timestamp" in gb_header,
         "GameBubble capture wrapper flag must be declared")
 
+print("PASS: MT reader samples GameBubble before lane enqueue using the post-NAT-equivalent flow key.")
 print("PASS: pre-QoS GameBubble observation is observer-only and precedes QoS in both directions.")
 print("PASS: duplicate post-QoS delivery of the same capture timestamp is suppressed.")
 print("PASS: original WinDivert QPC timestamp reaches both immediate and deferred NP processing.")
