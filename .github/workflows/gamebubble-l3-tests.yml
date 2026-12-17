@@ -152,6 +152,13 @@ jobs:
         run: |
           cl.exe /nologo /W4 /TC /c "/I$env:GITHUB_WORKSPACE" "/I$env:GITHUB_WORKSPACE\\DNSM-C" "/I$env:GITHUB_WORKSPACE\\DNSM-C\\dns_mux" "$env:GITHUB_WORKSPACE\\windivert_dns_cache.c" "/Fo:$env:TEMP\\windivert_dns_cache.obj"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Compile and run DNS cache bridge packet tests
+        shell: pwsh
+        run: |
+          cl.exe /nologo /W4 /TC tests\\dns_cache_bridge_packet_test.c /Fe:$env:TEMP\\dns_cache_bridge_packet_test.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & "$env:TEMP\\dns_cache_bridge_packet_test.exe"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
   msvc-regressions:
     name: GameBubble regressions (MSVC)
