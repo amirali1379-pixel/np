@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - "include/np/windivert_np_gamebubble_math.h"
+      - "include/np/windivert_np_tcp_rtt.h"
       - "np-c/windivert_np_gamebubble.c"
       - "np-c/windivert_np_gamebubble_logic2.inc"
       - "np-c/windivert_np_gamebubble.h"
@@ -62,6 +63,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Compile and run passive TCP RTT state tests
+        run: gcc -std=c11 -O2 -Wall -Wextra -Werror -pedantic tests/gamebubble_tcp_rtt_state_test.c -o gamebubble_tcp_rtt_state_test && ./gamebubble_tcp_rtt_state_test
       - name: Compile Logic 3 tests with strict warnings
         run: gcc -std=c11 -O2 -Wall -Wextra -Werror -pedantic tests/gamebubble_logic3_online_expert_test.c -o gamebubble_logic3_online_expert_test
       - name: Run Logic 3 tests
@@ -135,6 +138,13 @@ jobs:
           cl.exe /nologo /W4 /WX /TC tests\\gamebubble_qos_np_override_test.c /Fe:$env:TEMP\\gamebubble_qos_np_override_test.exe
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & "$env:TEMP\\gamebubble_qos_np_override_test.exe"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Compile and run passive TCP RTT state tests (MSVC)
+        shell: pwsh
+        run: |
+          cl.exe /nologo /W4 /WX /TC tests\\gamebubble_tcp_rtt_state_test.c /Fe:$env:TEMP\\gamebubble_tcp_rtt_state_test.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & "$env:TEMP\\gamebubble_tcp_rtt_state_test.exe"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Run idle/reseed and Logic 3 tests
         shell: pwsh
