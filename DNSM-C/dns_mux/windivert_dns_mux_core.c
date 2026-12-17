@@ -461,6 +461,7 @@ BOOL DnsMuxCoreInit(const char *ini_path)
         char dll_dir[MAX_PATH] = {0};
         if (!WinDivertConfigGetDllDir(dll_dir, sizeof(dll_dir))) {
             WdxControlLogAt(CC_LOG_ERROR, "DNSMUX-CORE: cannot find dll dir\n");
+            DeleteCriticalSection(&g_core_lock);
             InterlockedExchange(&g_core_init, 0);
             return FALSE;
         }
@@ -477,6 +478,7 @@ BOOL DnsMuxCoreInit(const char *ini_path)
     WSADATA wsa;
     if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) {
         WdxControlLogAt(CC_LOG_ERROR, "DNSMUX-CORE: WSAStartup failed\n");
+        DeleteCriticalSection(&g_core_lock);
         InterlockedExchange(&g_core_init, 0);
         return FALSE;
     }
