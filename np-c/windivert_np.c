@@ -462,8 +462,7 @@ WDNP_PACKET_ACTION WinDivertNpProcessL3DirMapped(
  * ownership or any NP action semantics. */
 WDNP_PACKET_ACTION WinDivertNpProcessL3DirMappedAt(
     UINT8 *raw, UINT len, UINT64 context_id, UINT8 dir,
-    UINT32 relay_fake_ip, UINT32 relay_real_ip, INT64 capture_qpc_ticks,
-    BOOL pre_nat)
+    UINT32 relay_fake_ip, UINT32 relay_real_ip, INT64 capture_qpc_ticks)
 {
     WDNP_PACKET_ACTION np_act;
     UINT64 capture_time_us;
@@ -485,7 +484,8 @@ WDNP_PACKET_ACTION WinDivertNpProcessL3DirMappedAt(
  * acquire packet ownership; it only feeds a recognized game flow to GameBubble. */
 BOOL WinDivertNpObserveGameBubbleCaptureAt(
     const UINT8 *raw, UINT len, UINT8 dir,
-    UINT32 relay_fake_ip, UINT32 relay_real_ip, INT64 capture_qpc_ticks)
+    UINT32 relay_fake_ip, UINT32 relay_real_ip, INT64 capture_qpc_ticks,
+    BOOL pre_nat)
 {
     BOOL observed = FALSE;
     UINT64 capture_time_us;
