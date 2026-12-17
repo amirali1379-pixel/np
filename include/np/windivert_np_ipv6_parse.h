@@ -64,7 +64,7 @@ WDNP_IPV6_INLINE int WdnpIpv6ParseL3(const uint8_t *packet, uint32_t length,
         uint32_t ext_len;
 
         if (next == 0u || next == 43u || next == 60u) {
-            if (ext_count >= (max_ext_headers ? max_ext_headers :
+            if ((next == 0u && offset != 40u) || ext_count >= (max_ext_headers ? max_ext_headers :
                               WDNP_IPV6_MAX_EXT_HEADERS) ||
                 offset + 2u > packet_end) return 0;
             ext_len = ((uint32_t)packet[offset + 1u] + 1u) * 8u;
