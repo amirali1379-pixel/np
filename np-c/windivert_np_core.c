@@ -1803,7 +1803,7 @@ static WDNP_PACKET_ACTION wdnp_core_process_l3_internal(
      * pacing, fragmentation, reliability, deadline, dedup or policy drops. */
     if (flow->CpuClass == WDNP_CPU_CLASS_GAMING) {
         if (c->Cfg.GameBubble.Enabled)
-            WdnpGameBubbleOnPacket(&c->GameBubble, c, &game_key, &key,
+            WdnpGameBubbleOnCapturePacket(&c->GameBubble, c, &game_key, &key,
                                     (dir == WDNP_TCPI_DIR_C2S) ? 0 : 1,
                                     len, capture_time_us ? capture_time_us : WdnpNowUs(),
                                     capture_time_us != 0);
@@ -1909,7 +1909,7 @@ static WDNP_PACKET_ACTION wdnp_core_process_l3_internal(
             if (upgrade) {
                 flow->CpuClass = WDNP_CPU_CLASS_GAMING;
                 if (c->Cfg.GameBubble.Enabled)
-                    WdnpGameBubbleOnPacket(&c->GameBubble, c, &game_key, &key,
+                    WdnpGameBubbleOnCapturePacket(&c->GameBubble, c, &game_key, &key,
                                             (dir == WDNP_TCPI_DIR_C2S) ? 0 : 1,
                                             len, capture_time_us ? capture_time_us : WdnpNowUs(),
                                             capture_time_us != 0);
