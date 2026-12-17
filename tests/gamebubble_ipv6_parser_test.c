@@ -100,6 +100,27 @@ int main(void)
                "duplicate fragment header rejected"))
         return 1;
 
+    init_packet(p, 60u, 16u);
+    p[40] = 0u; p[41] = 0u; /* Hop-by-Hop in an invalid non-first position. */
+    p[48] = 17u; p[49] = 0u; put_udp(p, 56u);
+    if (!check(!WdnpIpv6ParseL3(p, 64u, 8u, &r),
+               "Hop-by-Hop header must be first"))
+        return 1;
+
+    init_packet(p, 60u, 80u);
+    {
+        uint32_t i;
+        for (i = 0u; i < 9u; ++i) {
+            uint32_t off = 40u + i * 8u;
+            p[off] = (i == 8u) ? 17u : 60u;
+            p[off + 1u] = 0u;
+        }
+        put_udp(p, 112u);
+    }
+    if (!check(!WdnpIpv6ParseL3(p, 120u, 8u, &r),
+               "extension header count limit enforced"))
+        return 1;
+
     init_packet(p, 50u, 8u);
     if (!check(WdnpIpv6ParseL3(p, 48u, 8u, &r) &&
                r.Protocol == 50u && r.L4Offset == 40u &&
