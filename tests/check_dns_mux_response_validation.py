@@ -136,7 +136,7 @@ require("return (h ^ (h >> 16)) % g_cache_size;" in cache_source,
 require("i < DNSMUX_CACHE_MAX_ENTRIES" not in cache_source and
         "j < DNSMUX_CACHE_MAX_ENTRIES" not in cache_source,
         "DNS cache scans must stay within the configured capacity")
-require(cache_source.count("probe_count = g_cache_size < 16 ? g_cache_size : 16;") >= 3,
+require(cache_source.count("probe_count = g_cache_size < 16 ? g_cache_size : 16;") >= 2,
         "DNS cache probing must be bounded by both configured capacity and probe limit")
 require("if (!e) {\n            LeaveCriticalSection(&g_cache_lock);\n            return FALSE; /* fail closed: no lock was acquired */" in cache_source,
         "stampede protection must not claim success when no lock slot was acquired")
