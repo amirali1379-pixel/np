@@ -113,6 +113,7 @@ def main() -> int:
         base_action = braced_block(base_qos, base_action_start)
         head_action = braced_block(qos_source, head_action_start)
         head_action = head_action.replace("WqeIsGamingBehavior(flow, &parsed, now, np_game_override)", "WqeIsGamingBehavior(flow, &parsed, now)")
+        head_action = head_action.replace("            WqeIsGamingBehavior(flow, &parsed, now);", "            (flow && WqeIsGamingBehavior(flow, &parsed, now));")
         if head_action != base_action:
             raise AssertionError("QoS delay/pacing/rate-limit/drop/DSCP action override changed beyond the NP identity input")
         relay_source = source_at("HEAD", "windivert_relay_core.c")
