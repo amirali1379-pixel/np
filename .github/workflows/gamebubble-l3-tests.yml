@@ -236,8 +236,21 @@ jobs:
           #define WdxControlLogAt(...) ((void)0)
           #define WdxControlLog(...) ((void)0)
           "@ | Set-Content -Encoding ascii (Join-Path $coreShimConfig "windivert_control_center.h")
+          @"
+          #pragma once
+          typedef struct _WINDIVERT_CONFIG {
+              struct {
+                  const void *GamingUdpPortRanges;
+                  unsigned int GamingUdpPortRangeCount;
+                  const void *GamingTcpPortRanges;
+                  unsigned int GamingTcpPortRangeCount;
+              } Mt;
+          } WINDIVERT_CONFIG;
+          "@ | Set-Content -Encoding ascii (Join-Path $env:GITHUB_WORKSPACE "windivert_config.h")
           cl.exe /nologo /W4 /TC /c "/I$coreShimRoot" "/I$env:GITHUB_WORKSPACE" "/I$env:GITHUB_WORKSPACE\\np-c" "/I$env:GITHUB_WORKSPACE\\include" "/I$env:GITHUB_WORKSPACE\\include\\np" "/I$env:GITHUB_WORKSPACE\\QOS-c" "$env:GITHUB_WORKSPACE\\np-c\\windivert_np_core.c" "/Fo:$env:TEMP\\windivert_np_core.obj"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $compileExit = $LASTEXITCODE
+          Remove-Item (Join-Path $env:GITHUB_WORKSPACE "windivert_config.h") -ErrorAction SilentlyContinue
+          if ($compileExit -ne 0) { exit $compileExit }
       - name: Compile optional UDP trace logging path
         shell: pwsh
         run: |
