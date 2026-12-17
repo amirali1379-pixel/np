@@ -20,10 +20,10 @@
 #include <windows.h>
 
 #include "windivert_dns_cache.h"
-#include "config/dns_mux/windivert_dns_mux_core.h"
-#include "config/dns_mux/windivert_dns_mux_cache.h"
-#include "config/dns_mux/windivert_dns_mux_parse.h"
-#include "config/windivert_control_center.h"
+#include "DNSM-C/dns_mux/windivert_dns_mux_core.h"
+#include "DNSM-C/dns_mux/windivert_dns_mux_cache.h"
+#include "DNSM-C/dns_mux/windivert_dns_mux_parse.h"
+#include "DNSM-C/windivert_control_center.h"
 
 
 /* ═══════════════════════════════════════════════════════════
@@ -73,6 +73,14 @@ static BOOL dns_build_reply(const UINT8 *query_pkt, UINT query_len,
     if (dns_len < 12) return FALSE;
 
     CopyMemory(out_pkt, query_pkt, query_len);
+
+    /* Reverse IPv4 endpoints as well as UDP ports for the synthesized reply. */
+    {
+        UINT8 address[4];
+        CopyMemory(address, out_pkt + 12, sizeof(address));
+        CopyMemory(out_pkt + 12, out_pkt + 16, sizeof(address));
+        CopyMemory(out_pkt + 16, address, sizeof(address));
+    }
 
     /* ─── TTL ─── */
     if (ihl >= 9) {
