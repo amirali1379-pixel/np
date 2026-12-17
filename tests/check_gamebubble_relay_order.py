@@ -54,7 +54,7 @@ require("WdnpFlowIsGamePort(&g_np_core.Cfg, src_port)" in np_source and
 helper_matches = list(re.finditer(r"(?m)^static BOOL rly_is_gamebubble_candidate\(", source))
 require(len(helper_matches) >= 2, "GameBubble candidate helper definition missing")
 helper_start = helper_matches[-1].start()
-helper_end = source.index("/* QoS-deferred packets", helper_start)
+helper_end = source.index("/* Non-game packets deferred by QoS", helper_start)
 helper = source[helper_start:helper_end]
 require("WinDivertNpGameBubbleIsCandidate(&key" in helper,
         "Relay must use NP's canonical game-candidate check")
