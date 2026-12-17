@@ -127,6 +127,13 @@ require("e = cache_alloc_locked(domain);" in trylock_body,
 resolver_source = (ROOT / "DNSM-C/dns_mux/windivert_dns_mux_resolver.c").read_text(encoding="utf-8")
 require("domain, idx, srv->Name, lat, parsed.IPv4Count);" in resolver_source,
         "resolver success telemetry must report the parsed IPv4 answer count")
+recovery_fn = resolver_source[resolver_source.index("VOID DnsMuxResolverMarkSuccess"):
+                             resolver_source.index("BOOL DnsMuxResolverIsCoolingDown")]
+require("previous_state == 2" in recovery_fn and "CAP_HIT(CAP_RECOVERY_DETECTION)" in recovery_fn,
+        "DNS recovery detection must record a transition from BAD to GOOD")
+require("(UINT64)s->PingMs < latency_ms" not in recovery_fn,
+        "DNS recovery detection must not compare a latency value after overwriting it")
+
 require("domain, idx, srv->Name, lat, ic);" not in resolver_source,
         "resolver must not reference an undeclared answer-count identifier")
 
