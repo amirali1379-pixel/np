@@ -89,7 +89,7 @@ def main() -> int:
     normalized=normalized.replace("    BOOL capture_lock_held = FALSE;\n", "")
     capture_guard=re.compile(
         r"\n    /\* QoS/worker delivery may complete packets out of capture order\..*?"
-        r"    if \(capture_timestamp && now_us != 0\) \{.*?\n    \}\n",
+        r"    if \(capture_timestamp && now_us != 0 && key && dir <= 1u\) \{.*?\n    \}\n",
         re.S)
     normalized,count_guard=capture_guard.subn("",normalized,count=1)
     branch=re.compile(
