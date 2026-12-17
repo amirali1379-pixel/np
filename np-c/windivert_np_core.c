@@ -2533,13 +2533,23 @@ static WDNP_PACKET_ACTION wdnp_core_process_l3_internal(
 WDNP_PACKET_ACTION WdnpCoreProcessL3Dir(
     WDNP_CORE *c, UINT8 *raw, UINT len, UINT64 context_id, UINT8 direction)
 {
-    return WdnpCoreProcessL3DirMappedAt(c, raw, len, context_id, direction,
-                                        0, 0, 0);
+    return WdnpCoreProcessL3DirMapped(c, raw, len, context_id, direction, 0, 0);
 }
 
-/* Relay-aware GameBubble key normalization and capture-time propagation.
- * capture_time_us is in the same QPC-derived microsecond domain as WdnpNowUs;
- * zero preserves the legacy processing-time fallback for non-Relay callers. */
+/* Relay-aware GameBubble key normalization. The address mapping is applied
+ * only to the RX GameBubble key, never to the original packet/RTT/NP tuple. */
+WDNP_PACKET_ACTION WdnpCoreProcessL3DirMapped(
+    WDNP_CORE *c, UINT8 *raw, UINT len, UINT64 context_id, UINT8 direction,
+    UINT32 relay_fake_ip, UINT32 relay_real_ip)
+{
+    if (direction > 1u)
+        return WDNP_ACTION_FORWARD;
+    return wdnp_core_process_l3_internal(c, raw, len, context_id, direction,
+                                         relay_fake_ip, relay_real_ip, 0);
+}
+
+/* Capture-time-aware Relay variant. Zero retains the legacy processing-time
+ * fallback for non-Relay callers. */
 WDNP_PACKET_ACTION WdnpCoreProcessL3DirMappedAt(
     WDNP_CORE *c, UINT8 *raw, UINT len, UINT64 context_id, UINT8 direction,
     UINT32 relay_fake_ip, UINT32 relay_real_ip, UINT64 capture_time_us)
@@ -2549,15 +2559,6 @@ WDNP_PACKET_ACTION WdnpCoreProcessL3DirMappedAt(
     return wdnp_core_process_l3_internal(c, raw, len, context_id, direction,
                                          relay_fake_ip, relay_real_ip,
                                          capture_time_us);
-}
-
-/* Backward-compatible mapped entry: retain processing-time semantics. */
-WDNP_PACKET_ACTION WdnpCoreProcessL3DirMapped(
-    WDNP_CORE *c, UINT8 *raw, UINT len, UINT64 context_id, UINT8 direction,
-    UINT32 relay_fake_ip, UINT32 relay_real_ip)
-{
-    return WdnpCoreProcessL3DirMappedAt(c, raw, len, context_id, direction,
-                                        relay_fake_ip, relay_real_ip, 0);
 }
 
 /* Compatibility API: preserve the historical private/public IP heuristic. */
