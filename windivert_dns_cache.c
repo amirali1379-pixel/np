@@ -308,24 +308,31 @@ BOOL WinDivertDnsLookupAndBuildReply(
     if (!g_dns.inited || !g_dns.cfg.Enabled) return FALSE;
     if (!query_pkt || !out_pkt || !out_len) return FALSE;
     if (query_len < 20 + 8 + 12) return FALSE;
-
+    if ((query_pkt[0] >> 4) != 4 || query_pkt[9] != IPPROTO_UDP) return FALSE;
     UINT ihl = (query_pkt[0] & 0x0F) * 4;
-    if (ihl < 20) return FALSE;
-    if (query_len < ihl + 8 + 12) return FALSE;
-
+    if (ihl < 20 || query_len < ihl + 8 + 12) return FALSE;
+    UINT ip_total_len = ((UINT)query_pkt[2] << 8) | query_pkt[3];
+    UINT fragment = ((UINT)query_pkt[6] << 8) | query_pkt[7];
+    if (ip_total_len != query_len || (fragment & 0x3FFF) != 0) return FALSE;
+    UINT udp_off = ihl;
+    UINT udp_len = ((UINT)query_pkt[udp_off + 4] << 8) | query_pkt[udp_off + 5];
+    UINT dst_port = ((UINT)query_pkt[udp_off + 2] << 8) | query_pkt[udp_off + 3];
+    if (dst_port != 53 || udp_len < 8 + 12 || udp_len != ip_total_len - ihl) return FALSE;
     UINT dns_off = ihl + 8;
-    UINT dns_len = query_len - dns_off;
-
+    UINT dns_len = udp_len - 8;
+    if (dns_len < 12) return FALSE;
+    UINT16 dns_flags = ((UINT16)query_pkt[dns_off + 2] << 8) | query_pkt[dns_off + 3];
+    UINT16 qdcount = ((UINT16)query_pkt[dns_off + 4] << 8) | query_pkt[dns_off + 5];
+    if ((dns_flags & 0x8000) != 0 || (dns_flags & 0x7800) != 0 || qdcount != 1) return FALSE;
     /* ─── پارس سوال ─── */
     char domain[DNS_DOMAIN_MAX];
-    UINT16 qtype = 0;
+    UINT16 qtype = 0, qclass = 0;
     UINT q_end = DnsMuxParseQuestion(query_pkt + dns_off, dns_len,
-                                      domain, sizeof(domain),
-                                      &qtype, NULL);
+                                      domain, sizeof(domain), &qtype, &qclass);
     if (q_end == 0) return FALSE;
 
     /* ─── فقط A records رو جواب میدیم ─── */
-    if (qtype != 1) {
+    if (qtype != 1 || qclass != 1) {
         /* ★ برای CNAME/AAAA/etc اجازه میدیم عبور کنه (return FALSE یعنی "من جوابی نساختم") */
         WdxControlLogAt(CC_LOG_TRACE,
             "[DNS-BRIDGE] skip qtype=%u domain=%s\n", qtype, domain);
@@ -353,6 +360,9 @@ BOOL WinDivertDnsLookupAndBuildReply(
             "[DNS-BRIDGE] CACHE HIT domain=%s count=%u ttl=%u\n",
             domain, ip_count, ttl);
     }
+        /* Cache lookup does not expose NXDOMAIN versus NODATA. Never turn a
+         * negative hit into a misleading NOERROR response with zero answers. */
+        if (ip_count == 0) return FALSE;
     /* ═══ ۲. Cache Miss — Issue 7 ═══
      *
      * Previously this branch called DnsMuxResolveDomain synchronously
