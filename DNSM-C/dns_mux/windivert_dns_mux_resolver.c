@@ -26,7 +26,6 @@
 #include "windivert_dns_mux_core.h"
 #include "windivert_dns_mux_control.h"
 #include "windivert_dns_mux_policy.h"
-#include "windivert_dns_mux_cache.h"
 #include "windivert_dns_mux_parse.h"
 #include "windivert_dns_mux_resolver.h"
 
@@ -499,9 +498,9 @@ static BOOL res_dedup_check_and_add(const char *domain, UINT16 qid)
 /* ═══════════════════════════════════════════════════════════
  *  MAIN RESOLVE
  * ═══════════════════════════════════════════════════════════ */
-static BOOL DnsMuxResolverResolveInternal(const char *domain, UINT16 port,
-                                    UINT32 *ips_out, UINT32 *ip_count_out,
-                                    UINT32 *ttl_out)
+BOOL DnsMuxResolverResolve(const char *domain, UINT16 port,
+                            UINT32 *ips_out, UINT32 *ip_count_out,
+                            UINT32 *ttl_out)
 {
     if (!domain || !ips_out || !ip_count_out) return FALSE;
     if (!InterlockedCompareExchange(&g_res_inited, 0, 0)) return FALSE;
@@ -671,26 +670,6 @@ static BOOL DnsMuxResolverResolveInternal(const char *domain, UINT16 port,
 
     InterlockedIncrement64(&g_st_fail);
     return FALSE;
-}
-
-/* Serialize concurrent upstream resolutions for the same domain.
- * The losing query returns FALSE so Relay forwards its original DNS packet;
- * it never waits while holding the cache lock or fabricates a cache hit. */
-BOOL DnsMuxResolverResolve(const char *domain, UINT16 port,
-                            UINT32 *ips_out, UINT32 *ip_count_out,
-                            UINT32 *ttl_out)
-{
-    if (!domain || !ips_out || !ip_count_out) return FALSE;
-
-    if (!DnsMuxCacheTryLock(domain)) {
-        DnsMuxCacheNoteCoalesced();
-        return FALSE;
-    }
-
-    BOOL resolved = DnsMuxResolverResolveInternal(
-        domain, port, ips_out, ip_count_out, ttl_out);
-    DnsMuxCacheUnlock(domain);
-    return resolved;
 }
 
 /* ═══════════════════════════════════════════════════════════
