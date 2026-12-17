@@ -479,6 +479,103 @@ static void test_invalid_candidates_and_bounds(void)
     assert(next[0]==0.0);
 }
 
+
+static void test_l2_variable_expert_blend_is_uncapped_and_accepts_one_expert(void)
+{
+    double c[WDNP_GB_L2_EXPERT_COUNT]={0};
+    double e[WDNP_GB_L2_EXPERT_COUNT]={0};
+    double next[WDNP_GB_L2_EXPERT_COUNT]={0};
+    uint32_t n[WDNP_GB_L2_EXPERT_COUNT]={0};
+    double re[4u*WDNP_GB_L2_EXPERT_COUNT]={0};
+    uint32_t rn[4u*WDNP_GB_L2_EXPERT_COUNT]={0};
+    double p;
+    c[9]=1234.0; e[9]=25.0; n[9]=3u;
+    p=WdnpGameBubbleL3BlendWithCapN(c,e,n,re,rn,
+        WDNP_GB_L2_EXPERT_COUNT,0xFFFFFFFFu,0u,100u,2000u,
+        next,1800.0,1.0);
+    assert(p==1234.0); /* One usable expert must be published, not fallback. */
+    assert(next[9]==1234.0);
+    c[1]=1000.0; e[1]=1.0; n[1]=32u;
+    c[9]=1800.0; e[9]=1000.0; n[9]=32u;
+    p=WdnpGameBubbleL3BlendWithCapN(c,e,n,re,rn,
+        WDNP_GB_L2_EXPERT_COUNT,9u,0u,100u,2000u,
+        next,1500.0,1.0);
+    assert(p==1000.0); /* One independent expert wins; Post is fallback-only. */
+    c[1]=0.0; n[1]=0u; e[1]=0.0;
+    p=WdnpGameBubbleL3BlendWithCapN(c,e,n,re,rn,
+        WDNP_GB_L2_EXPERT_COUNT,9u,0u,100u,2000u,
+        next,1500.0,1.0);
+    assert(p==1800.0); /* With no independent voter, publish the Post forecast. */
+}
+
+
+static void test_l2_evidence_minimum_three_vs_one_ablation(void)
+{
+    double c[WDNP_GB_L2_EXPERT_COUNT]={0};
+    double e[WDNP_GB_L2_EXPERT_COUNT]={0};
+    double next_three[WDNP_GB_L2_EXPERT_COUNT]={0};
+    double next_one[WDNP_GB_L2_EXPERT_COUNT]={0};
+    uint32_t n[WDNP_GB_L2_EXPERT_COUNT]={0};
+    double fallback=1800.0, production, three, one;
+    c[0]=1000.0; c[1]=2000.0;
+    e[0]=10.0; e[1]=100.0;
+    n[0]=1u; n[1]=1u;
+
+    production=WdnpGameBubbleL3BlendWithCapN(c,e,n,NULL,NULL,
+        WDNP_GB_L2_EXPERT_COUNT,0xFFFFFFFFu,0u,100u,3000u,
+        next_three,fallback,1.0);
+    three=WdnpGameBubbleL3BlendWithEvidenceMinN(c,e,n,NULL,NULL,
+        WDNP_GB_L2_EXPERT_COUNT,3u,0xFFFFFFFFu,0u,100u,3000u,
+        next_three,fallback,1.0);
+    one=WdnpGameBubbleL3BlendWithEvidenceMinN(c,e,n,NULL,NULL,
+        WDNP_GB_L2_EXPERT_COUNT,1u,0xFFFFFFFFu,0u,100u,3000u,
+        next_one,fallback,1.0);
+
+    assert(production==fallback);
+    assert(three==fallback);
+    assert(one>1000.0 && one<2000.0);
+    assert(one!=three);
+    assert(next_one[0]==1000.0 && next_one[1]==2000.0);
+    /* Pending forecasts are recorded for every valid candidate so low-sample experts can accumulate evidence. */
+    assert(next_three[0]==1000.0 && next_three[1]==2000.0);
+    printf("L2-EVIDENCE-ABLATION samples=1,1 min3=%.6f min1=%.6f production=%.6f\\n",
+        three,one,production);
+
+    n[0]=2u; n[1]=2u;
+    one=WdnpGameBubbleL3BlendWithEvidenceMinN(c,e,n,NULL,NULL,
+        WDNP_GB_L2_EXPERT_COUNT,1u,0xFFFFFFFFu,0u,100u,3000u,
+        next_one,fallback,1.0);
+    three=WdnpGameBubbleL3BlendWithEvidenceMinN(c,e,n,NULL,NULL,
+        WDNP_GB_L2_EXPERT_COUNT,3u,0xFFFFFFFFu,0u,100u,3000u,
+        next_three,fallback,1.0);
+    assert(one>1000.0 && one<2000.0);
+    assert(three==fallback);
+    printf("L2-EVIDENCE-ABLATION samples=2,2 min3=%.6f min1=%.6f\\n",
+        three,one);
+}
+
+
+static void test_l2_best_expert_override_uses_clear_pair_gap_without_incumbent(void)
+{
+    double c[WDNP_GB_L2_EXPERT_COUNT]={0};
+    double e[WDNP_GB_L2_EXPERT_COUNT]={0};
+    uint32_t n[WDNP_GB_L2_EXPERT_COUNT]={0};
+    double re[4u*WDNP_GB_L2_EXPERT_COUNT]={0};
+    uint32_t rn[4u*WDNP_GB_L2_EXPERT_COUNT]={0};
+    double selected=0.0;
+    c[0]=1000.0; c[1]=2000.0;
+    e[0]=10.0; e[1]=100.0; n[0]=n[1]=32u;
+    assert(WdnpGameBubbleL3BestExpertOverrideN(c,e,n,re,rn,
+        WDNP_GB_L2_EXPERT_COUNT,0u,100u,3000u,&selected)==1);
+    assert(selected==1000.0);
+    e[1]=12.0; /* Less than the 25% separation: retain the contextual blend. */
+    assert(WdnpGameBubbleL3BestExpertOverrideN(c,e,n,re,rn,
+        WDNP_GB_L2_EXPERT_COUNT,0u,100u,3000u,&selected)==0);
+    n[1]=0u; /* One trained expert is handled by BlendWithCapN, not override. */
+    assert(WdnpGameBubbleL3BestExpertOverrideN(c,e,n,re,rn,
+        WDNP_GB_L2_EXPERT_COUNT,0u,100u,3000u,&selected)==0);
+}
+
 static void test_l3_recurrent_idle_gap_forecast(void)
 {
     WDNP_GB_L3_CYCLE_STATE s={0};
@@ -608,6 +705,9 @@ int main(void)
     test_regime_loss_ewma();
     test_prequential_early_late_miss_rates();
     test_invalid_candidates_and_bounds();
+    test_l2_variable_expert_blend_is_uncapped_and_accepts_one_expert();
+    test_l2_evidence_minimum_three_vs_one_ablation();
+    test_l2_best_expert_override_uses_clear_pair_gap_without_incumbent();
     test_l3_recurrent_idle_gap_forecast();
     test_l3_modular_cadence_predictor();
     test_regime_only_experts_can_learn_without_global_warmup();

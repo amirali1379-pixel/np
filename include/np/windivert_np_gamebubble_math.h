@@ -282,11 +282,138 @@ static __inline int WdnpGameBubbleShouldUseDisagreementGuard(
 /* Platform-independent production predictor primitives. These are shared by
  * windivert_np_gamebubble.c and the offline replay so the test does not carry
  * a second Holt/Fast implementation. */
+#define WDNP_GB_L2_EXPERT_COUNT 19u
+
 static __inline int WdnpGameBubbleMathValid(double x)
 {
     return x == x && x <= 1.7976931348623157e308 &&
            x >= -1.7976931348623157e308;
 }
+
+/* Variable-count unrestricted mixture used only by Logic 2.  The L3 helper
+ * above remains frozen at seven experts and retains its incumbent semantics.
+ * composite_index may be UINT32_MAX when every slot is an independent voter. */
+static __inline double WdnpGameBubbleL3BlendWithEvidenceMinN(
+    const double *candidate, const double *error, const uint32_t *samples,
+    const double *regime_error, const uint32_t *regime_samples,
+    uint32_t expert_count, uint32_t evidence_minimum, uint32_t composite_index,
+    uint8_t regime, uint32_t min_us, uint32_t max_us,
+    double *next, double fallback, double max_expert_share)
+{
+    double weights[WDNP_GB_L2_EXPERT_COUNT];
+    double losses[WDNP_GB_L2_EXPERT_COUNT];
+    double total=0.0, normalized_total=0.0, weighted=0.0;
+    double minimum_loss=1.7976931348623157e308;
+    double largest_weight=0.0, other_total=0.0, excess;
+    uint32_t i, valid=0u, independent_valid=0u, largest_index=expert_count;
+    if (!candidate || !error || !samples || !next ||
+        expert_count==0u || expert_count>WDNP_GB_L2_EXPERT_COUNT)
+        return fallback;
+    if (evidence_minimum==0u) evidence_minimum=1u;
+    if (min_us==0u) min_us=1u;
+    if (max_us<min_us) max_us=min_us;
+    if (composite_index>=expert_count) composite_index=0xFFFFFFFFu;
+    for(i=0u;i<expert_count;i++) {
+        double e=error[i];
+        uint32_t evidence=samples[i];
+        next[i]=0.0; weights[i]=0.0;
+        losses[i]=1.7976931348623157e308;
+        if (!WdnpGameBubbleMathValid(candidate[i]) ||
+            candidate[i]<(double)min_us || candidate[i]>(double)max_us)
+            continue;
+        next[i]=candidate[i];
+        if (regime<4u && regime_error && regime_samples &&
+            regime_samples[regime*expert_count+i]>=evidence_minimum) {
+            uint32_t local_n=regime_samples[regime*expert_count+i];
+            double local_e=regime_error[regime*expert_count+i];
+            if(samples[i]>=evidence_minimum && WdnpGameBubbleMathValid(e) && e>=0.0 &&
+               WdnpGameBubbleMathValid(local_e) && local_e>=0.0) {
+                double local_weight=(double)local_n/((double)local_n+8.0);
+                e=local_weight*local_e+(1.0-local_weight)*e;
+            } else e=local_e;
+            if(local_n>evidence)evidence=local_n;
+        }
+        if(evidence<evidence_minimum || !WdnpGameBubbleMathValid(e) || e<0.0 || e>1.0e300)
+            continue;
+        losses[i]=e;
+        if(e<minimum_loss)minimum_loss=e;
+        valid++;
+        if(i!=composite_index)independent_valid++;
+    }
+    if(composite_index<expert_count && independent_valid>=1u &&
+       losses[composite_index]<1.0e300) {
+        losses[composite_index]=1.7976931348623157e308;
+        valid--;
+    }
+    if(valid==0u || minimum_loss>=1.0e300) return fallback;
+    /* One trained expert is still a valid forecast; do not fall back to an
+     * incumbent merely because the union has not accumulated two voters. */
+    if(valid==1u) {
+        for(i=0u;i<expert_count;i++)
+            if(losses[i]<1.0e300) return candidate[i];
+        return fallback;
+    }
+    {
+        double scale=(double)min_us*0.05+1.0;
+        if(!WdnpGameBubbleMathValid(scale)||scale<=0.0)return fallback;
+        for(i=0u;i<expert_count;i++) {
+            if(losses[i]>=1.0e300)continue;
+            {
+                double reliability=1.0/(losses[i]+scale);
+                weights[i]=reliability*reliability;
+            }
+            total+=weights[i];
+        }
+    }
+    if(!WdnpGameBubbleMathValid(total)||total<=1.0e-300||total>1.0e300)
+        return fallback;
+    for(i=0u;i<expert_count;i++) {
+        if(weights[i]<=0.0)continue;
+        weights[i]/=total;
+        if(weights[i]>largest_weight){largest_weight=weights[i];largest_index=i;}
+    }
+    if(max_expert_share<0.0)max_expert_share=0.0;
+    if(max_expert_share>1.0)max_expert_share=1.0;
+    if(largest_index<expert_count && largest_weight>max_expert_share) {
+        excess=largest_weight-max_expert_share;
+        weights[largest_index]=max_expert_share;
+        for(i=0u;i<expert_count;i++)
+            if(i!=largest_index)other_total+=weights[i];
+        if(other_total>1.0e-300)
+            for(i=0u;i<expert_count;i++)
+                if(i!=largest_index && weights[i]>0.0)
+                    weights[i]+=excess*weights[i]/other_total;
+    }
+    for(i=0u;i<expert_count;i++)normalized_total+=weights[i];
+    if(normalized_total<=1.0e-300)return fallback;
+    for(i=0u;i<expert_count;i++)
+        if(weights[i]>0.0)weighted+=weights[i]*candidate[i];
+    if(!WdnpGameBubbleMathValid(weighted)||weighted<=0.0)return fallback;
+    weighted/=normalized_total;
+    if(weighted<(double)min_us)weighted=(double)min_us;
+    if(weighted>(double)max_us)weighted=(double)max_us;
+    return weighted;
+}
+
+/* Production Logic 2 retains the owner-approved three-observation evidence
+ * minimum. The parameterized form exists for controlled ablation tests only. */
+static __inline double WdnpGameBubbleL3BlendWithCapN(
+    const double *candidate, const double *error, const uint32_t *samples,
+    const double *regime_error, const uint32_t *regime_samples,
+    uint32_t expert_count, uint32_t composite_index,
+    uint8_t regime, uint32_t min_us, uint32_t max_us,
+    double *next, double fallback, double max_expert_share)
+{
+    return WdnpGameBubbleL3BlendWithEvidenceMinN(
+        candidate,error,samples,regime_error,regime_samples,
+        expert_count,3u,composite_index,regime,min_us,max_us,
+        next,fallback,max_expert_share);
+}
+
+
+
+
+
 
 static __inline void WdnpGameBubbleHoltStep(
     double *level, double *trend, double *variance, uint32_t *samples,
@@ -932,6 +1059,49 @@ static __inline double WdnpGameBubbleL3Blend(
 /* Exact production final-prediction selector, separated from Win32 flow state.
  * It keeps the unshifted blend as the shadow candidate while the incumbent is
  * published, and is the function used by both production and offline replay. */
+
+/* Variable-count best-expert selector for Logic 2; no incumbent latch. */
+static __inline int WdnpGameBubbleL3BestExpertOverrideN(
+    const double *candidate, const double *error, const uint32_t *samples,
+    const double *regime_error, const uint32_t *regime_samples,
+    uint32_t expert_count, uint8_t regime, uint32_t min_us, uint32_t max_us,
+    double *selected)
+{
+    double best_loss=1.7976931348623157e308;
+    double second_loss=1.7976931348623157e308;
+    uint32_t best=expert_count, trained=0u, i;
+    if(!candidate||!error||!samples||!selected||expert_count==0u||
+       expert_count>WDNP_GB_L2_EXPERT_COUNT||regime>=4u)return 0;
+    for(i=0u;i<expert_count;i++) {
+        double e=error[i]; uint32_t n=samples[i];
+        if(!WdnpGameBubbleMathValid(candidate[i])||
+           candidate[i]<(double)min_us||candidate[i]>(double)max_us)continue;
+        if(regime_error&&regime_samples&&regime_samples[regime*expert_count+i]>=3u) {
+            uint32_t local_n=regime_samples[regime*expert_count+i];
+            double local_e=regime_error[regime*expert_count+i];
+            if(n>=3u&&WdnpGameBubbleMathValid(e)&&e>=0.0&&
+               WdnpGameBubbleMathValid(local_e)&&local_e>=0.0) {
+                double w=(double)local_n/((double)local_n+8.0);
+                e=w*local_e+(1.0-w)*e;
+            } else e=local_e;
+            if(local_n>n)n=local_n;
+        }
+        if(n<16u||!WdnpGameBubbleMathValid(e)||e<0.0)continue;
+        trained++;
+        if(e<best_loss){second_loss=best_loss;best_loss=e;best=i;}
+        else if(e<second_loss)second_loss=e;
+    }
+    /* No incumbent fallback or promotion gate in Logic 2. A single usable
+     * expert is already published by the blend; override only on a clear
+     * pairwise loss separation, using the same margin as the L3 helper. */
+    if(best>=expert_count||trained<2u)return 0;
+    if(best_loss<=1.0) {
+        if(second_loss<best_loss+5.0)return 0;
+    } else if(second_loss<best_loss*1.25)return 0;
+    *selected=candidate[best];
+    return 1;
+}
+
 static __inline int WdnpGameBubbleL3BestExpertOverride(
     const double candidate[WDNP_GB_L3_EXPERT_COUNT],
     const double error[WDNP_GB_L3_EXPERT_COUNT],

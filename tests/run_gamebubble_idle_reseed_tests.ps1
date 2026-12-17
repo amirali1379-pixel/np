@@ -36,6 +36,40 @@ try {
         throw "GameBubble idle-reseed tests failed with exit code $LASTEXITCODE"
     }
 
+    # Link the real production GameBubble translation unit into a Windows
+    # executable. This is a feasibility gate for the selector-0 vs shadow
+    # differential harness; it deliberately does not claim forecast parity.
+    $productionShimRoot = Join-Path $buildDir "production-link-shim"
+    $productionShimConfig = Join-Path $productionShimRoot "config"
+    New-Item -ItemType Directory -Force -Path $productionShimConfig | Out-Null
+    @"
+#define CC_LOG_INFO 1
+#define CC_LOG_ERROR 2
+#define CC_LOG_TRACE 3
+#define WdxControlLogAt(...) ((void)0)
+"@ | Set-Content -Encoding ascii (Join-Path $productionShimConfig "windivert_control_center.h")
+    $productionObj = Join-Path $buildDir "windivert_np_gamebubble_link.obj"
+    $probeObj = Join-Path $buildDir "gamebubble_production_link_probe.obj"
+    $productionLinkExe = Join-Path $buildDir "gamebubble_production_link_probe.exe"
+    $productionLinkSource = Join-Path $PSScriptRoot "gamebubble_production_link_probe.c"
+    & cl.exe /nologo /W4 /TC /DWDNP_GB_TEST_HOOKS /c "/I$productionShimRoot" "/I$repoRoot\np-c" "/I$repoRoot\include" "$repoRoot\np-c\windivert_np_gamebubble.c" "/Fo$productionObj"
+    if ($LASTEXITCODE -ne 0) {
+        throw "Production GameBubble translation-unit compilation failed with exit code $LASTEXITCODE"
+    }
+    & cl.exe /nologo /W4 /WX /TC /c "/I$repoRoot\np-c" "/I$repoRoot\include" "$productionLinkSource" "/Fo$probeObj"
+    if ($LASTEXITCODE -ne 0) {
+        throw "Production GameBubble link-probe source compilation failed with exit code $LASTEXITCODE"
+    }
+    & link.exe "$probeObj" "$productionObj" /OUT:"$productionLinkExe" winmm.lib
+    if ($LASTEXITCODE -ne 0) {
+        throw "Production GameBubble translation-unit link probe failed with exit code $LASTEXITCODE"
+    }
+    & $productionLinkExe
+    if ($LASTEXITCODE -ne 0) {
+        throw "Production GameBubble translation-unit link probe failed at runtime with exit code $LASTEXITCODE"
+    }
+    Write-Host "PASS: production GameBubble translation unit links into a Windows test executable (link feasibility only)"
+
     $configValidationSource = Join-Path $PSScriptRoot "gamebubble_config_validation_test.c"
     $configValidationExe = Join-Path $buildDir "gamebubble_config_validation_test.exe"
     $configValidationObj = Join-Path $buildDir "gamebubble_config_validation_test.obj"
@@ -204,6 +238,11 @@ BOOL WinDivertPortInRanges(unsigned short port, const void *ranges, unsigned int
     & $replayExe --csv $traceLogFixture --config $cycleQualityConfig --synthetic-input
     if ($LASTEXITCODE -ne 0) {
         throw "GameBubble Logic 3 GB_TRACE replay tests failed with exit code $LASTEXITCODE"
+    }
+
+    & (Join-Path $PSScriptRoot "run_gamebubble_logic2_isolation_golden.ps1")
+    if ($LASTEXITCODE -ne 0) {
+        throw "Logic 2 production-path golden differential failed with exit code $LASTEXITCODE"
     }
 
     # User captures: --csv trace.csv --config <absolute-profile.ini>.

@@ -20,6 +20,157 @@ typedef enum {
 
 typedef struct WDNP_CORE WDNP_CORE;
 
+#define NPGB_L2_LEGACY_STATE_FIELDS(X) \
+    X(UINT64, TxLastArrivalUs) \
+    X(UINT64, TxNextArrivalUs) \
+    X(UINT64, RxLastArrivalUs) \
+    X(UINT64, RxNextArrivalUs) \
+    X(UINT64, TxLastIntervalUs) \
+    X(UINT64, TxIntervalObservedAtUs) \
+    X(UINT32, TxBurstCount) \
+    X(UINT32, RxBurstCount) \
+    X(UINT32, TxSamples) \
+    X(UINT32, RxSamples) \
+    X(UINT32, TxFastSamples) \
+    X(UINT32, RxFastSamples) \
+    X(UINT32, TxShiftUpCount) \
+    X(UINT32, TxShiftDownCount) \
+    X(UINT32, RxShiftUpCount) \
+    X(UINT32, RxShiftDownCount) \
+    X(UINT32, TxHoltErrSamples) \
+    X(UINT32, RxHoltErrSamples) \
+    X(UINT32, TxFastErrSamples) \
+    X(UINT32, RxFastErrSamples) \
+    X(UINT32, TxHoltCalSamples) \
+    X(UINT32, RxHoltCalSamples) \
+    X(UINT32, TxFastCalSamples) \
+    X(UINT32, RxFastCalSamples) \
+    X(UINT32, TxEnsembleCalSamples) \
+    X(UINT32, RxEnsembleCalSamples) \
+    X(UINT32, TxLongSamples) \
+    X(UINT32, RxLongSamples) \
+    X(UINT32, TxLongErrSamples) \
+    X(UINT32, RxLongErrSamples) \
+    X(UINT32, TxBayesHoltHits) \
+    X(UINT32, TxBayesHoltTrials) \
+    X(UINT32, TxBayesFastHits) \
+    X(UINT32, TxBayesFastTrials) \
+    X(UINT32, TxBayesLongHits) \
+    X(UINT32, TxBayesLongTrials) \
+    X(UINT32, TxBayesPllHits) \
+    X(UINT32, TxBayesPllTrials) \
+    X(UINT32, RxBayesHoltHits) \
+    X(UINT32, RxBayesHoltTrials) \
+    X(UINT32, RxBayesFastHits) \
+    X(UINT32, RxBayesFastTrials) \
+    X(UINT32, RxBayesLongHits) \
+    X(UINT32, RxBayesLongTrials) \
+    X(UINT32, RxBayesPllHits) \
+    X(UINT32, RxBayesPllTrials) \
+    X(UINT32, TxPllSamples) \
+    X(UINT32, RxPllSamples) \
+    X(UINT32, TxPllErrSamples) \
+    X(UINT32, RxPllErrSamples) \
+    X(UINT32, TxAr2Samples) \
+    X(UINT32, RxAr2Samples) \
+    X(UINT32, TxAr2ErrorSamples) \
+    X(UINT32, RxAr2ErrorSamples) \
+    X(UINT32, TxChallengerStreak) \
+    X(UINT32, RxChallengerStreak) \
+    X(UINT32, LagPatternPairCount) \
+    X(UINT32, LagPatternErrorSamples) \
+    X(double, TxLevelUs) \
+    X(double, TxTrendUs) \
+    X(double, TxVarUs) \
+    X(double, TxPredErrEwmaUs) \
+    X(double, RxLevelUs) \
+    X(double, RxTrendUs) \
+    X(double, RxVarUs) \
+    X(double, RxPredErrEwmaUs) \
+    X(double, TxFastLevelUs) \
+    X(double, RxFastLevelUs) \
+    X(double, TxHoltPredIntervalUs) \
+    X(double, RxHoltPredIntervalUs) \
+    X(double, TxFastPredIntervalUs) \
+    X(double, RxFastPredIntervalUs) \
+    X(double, TxEnsemblePredIntervalUs) \
+    X(double, RxEnsemblePredIntervalUs) \
+    X(double, TxHoltPredErrEwmaUs) \
+    X(double, RxHoltPredErrEwmaUs) \
+    X(double, TxFastPredErrEwmaUs) \
+    X(double, RxFastPredErrEwmaUs) \
+    X(double, TxHoltCalHitRatePct) \
+    X(double, RxHoltCalHitRatePct) \
+    X(double, TxFastCalHitRatePct) \
+    X(double, RxFastCalHitRatePct) \
+    X(double, TxEnsembleCalHitRatePct) \
+    X(double, RxEnsembleCalHitRatePct) \
+    X(double, TxLongLevelUs) \
+    X(double, RxLongLevelUs) \
+    X(double, TxLongPredIntervalUs) \
+    X(double, RxLongPredIntervalUs) \
+    X(double, TxLongPredErrEwmaUs) \
+    X(double, RxLongPredErrEwmaUs) \
+    X(double, TxPllPeriodUs) \
+    X(double, RxPllPeriodUs) \
+    X(double, TxPllPredIntervalUs) \
+    X(double, RxPllPredIntervalUs) \
+    X(double, TxPllPredErrEwmaUs) \
+    X(double, RxPllPredErrEwmaUs) \
+    X(double, TxAr2Prev1Us) \
+    X(double, TxAr2Prev2Us) \
+    X(double, RxAr2Prev1Us) \
+    X(double, RxAr2Prev2Us) \
+    X(double, TxAr2XX11) \
+    X(double, TxAr2XX22) \
+    X(double, TxAr2XX12) \
+    X(double, TxAr2XY1) \
+    X(double, TxAr2XY2) \
+    X(double, RxAr2XX11) \
+    X(double, RxAr2XX22) \
+    X(double, RxAr2XX12) \
+    X(double, RxAr2XY1) \
+    X(double, RxAr2XY2) \
+    X(double, TxAr2PredIntervalUs) \
+    X(double, RxAr2PredIntervalUs) \
+    X(double, TxAr2PredErrorEwmaUs) \
+    X(double, RxAr2PredErrorEwmaUs) \
+    X(double, LagPatternXMean) \
+    X(double, LagPatternYMean) \
+    X(double, LagPatternX2Mean) \
+    X(double, LagPatternY2Mean) \
+    X(double, LagPatternXYMean) \
+    X(double, LagPatternPredIntervalUs) \
+    X(double, LagPatternPredErrorEwmaUs) \
+    X(UINT64, TxPllNextArrivalUs) \
+    X(UINT64, RxPllNextArrivalUs) \
+    X(UINT8, TxRobustHistoryCount) \
+    X(UINT8, TxRobustHistoryNext) \
+    X(UINT8, RxRobustHistoryCount) \
+    X(UINT8, RxRobustHistoryNext) \
+    X(UINT8, TxSelectedModel) \
+    X(UINT8, RxSelectedModel) \
+    X(UINT8, TxChallengerModel) \
+    X(UINT8, RxChallengerModel) 
+
+typedef struct {
+#define NPGB_L2_DECLARE_FIELD(type, name) type name;
+    NPGB_L2_LEGACY_STATE_FIELDS(NPGB_L2_DECLARE_FIELD)
+#undef NPGB_L2_DECLARE_FIELD
+    UINT32 TxRobustHistoryUs[18];
+    UINT32 RxRobustHistoryUs[18];
+} WDNP_GB_L2_LEGACY_STATE;
+
+typedef struct {
+    double HoltLevelUs, HoltTrendUs, HoltVarianceUs;
+    double FastLevelUs;
+    double HoltPredictionUs, FastPredictionUs;
+    double HoltErrorEwmaUs, FastErrorEwmaUs;
+    UINT32 HoltSamples, FastSamples, HoltErrorSamples, FastErrorSamples;
+    UINT32 RobustHistoryUs[18];
+    UINT8 RobustHistoryCount, RobustHistoryNext;
+} WDNP_GB_L2_MAD_STATE;
+
 typedef struct {
     WDNP_FLOW_KEY Key;
     BOOL          InUse;
@@ -212,6 +363,92 @@ typedef struct {
     UINT32        RxBayesFastHits, RxBayesFastTrials;
     UINT32        RxBayesLongHits, RxBayesLongTrials;
     UINT32        RxBayesPllHits, RxBayesPllTrials;
+    /* Predictor-only Logic 0 shadow; excludes scheduling and aggregate telemetry. */
+    WDNP_GB_L2_LEGACY_STATE L2LegacyShadow;
+    WDNP_GB_L2_MAD_STATE TxL2Mad, RxL2Mad;
+    WDNP_GB_L3_CYCLE_STATE TxL2Cycle, RxL2Cycle;
+    double TxL2CyclePredIntervalUs, RxL2CyclePredIntervalUs;
+    double TxL2BayesPredIntervalUs, RxL2BayesPredIntervalUs;
+    double TxL2BestOfPredIntervalUs, RxL2BestOfPredIntervalUs;
+    double TxL2AdaptivePredIntervalUs, RxL2AdaptivePredIntervalUs;
+    double TxL2QuantileOffsetUs, RxL2QuantileOffsetUs;
+    double TxL2LastBaseForecastUs, RxL2LastBaseForecastUs;
+    double TxL2LastFinalForecastUs, RxL2LastFinalForecastUs;
+    double TxL2EarlyMissRateEwma, RxL2EarlyMissRateEwma;
+    double TxL2LateMissRateEwma, RxL2LateMissRateEwma;
+    UINT32 TxL2QuantileSamples, RxL2QuantileSamples;
+    UINT32 TxL2MissSamples, RxL2MissSamples;
+    double TxL2ResidualMeanUs, RxL2ResidualMeanUs;
+    double TxL2ResidualM2Us2, RxL2ResidualM2Us2;
+    double TxL2ResidualVarianceUs2, RxL2ResidualVarianceUs2;
+    double TxL2IntervalMeanUs, RxL2IntervalMeanUs;
+    double TxL2ResidualPendingForecastUs, RxL2ResidualPendingForecastUs;
+    UINT32 TxL2ResidualSamples, RxL2ResidualSamples;
+    UINT32 TxL2IntervalSamples, RxL2IntervalSamples;
+    /* Logic 2 unrestricted union: independent prequential loss by regime. */
+    double TxL2ExpertForecastUs[WDNP_GB_L2_EXPERT_COUNT], RxL2ExpertForecastUs[WDNP_GB_L2_EXPERT_COUNT];
+    double TxL2ExpertErrorEwmaUs[WDNP_GB_L2_EXPERT_COUNT], RxL2ExpertErrorEwmaUs[WDNP_GB_L2_EXPERT_COUNT];
+    UINT32 TxL2ExpertSamples[WDNP_GB_L2_EXPERT_COUNT], RxL2ExpertSamples[WDNP_GB_L2_EXPERT_COUNT];
+    double TxL2RegimeErrorEwmaUs[4][WDNP_GB_L2_EXPERT_COUNT], RxL2RegimeErrorEwmaUs[4][WDNP_GB_L2_EXPERT_COUNT];
+    UINT32 TxL2RegimeExpertSamples[4][WDNP_GB_L2_EXPERT_COUNT], RxL2RegimeExpertSamples[4][WDNP_GB_L2_EXPERT_COUNT];
+    UINT8 TxL2Regime, RxL2Regime, TxL2PendingRegime, RxL2PendingRegime;
+    UINT32 TxL2RegimeStreak, RxL2RegimeStreak;
+    double TxL2LegacyForecastUs, RxL2LegacyForecastUs;
+    /* Logic 2-only signed-bias calibration; forecast is scored prequentially. */
+    double TxL2BiasMeanUs[4], RxL2BiasMeanUs[4];
+    UINT32 TxL2BiasSamples[4], RxL2BiasSamples[4];
+    double TxL2BiasPendingForecastUs, RxL2BiasPendingForecastUs;
+    UINT8 TxL2BiasPendingRegime, RxL2BiasPendingRegime;
+    /* L2-only idle cadence and post-gap Holt state (TX/RX independent). */
+    double TxL2IdleCadenceMeanUs, RxL2IdleCadenceMeanUs;
+    UINT32 TxL2IdleCadenceSamples, RxL2IdleCadenceSamples;
+    UINT32 TxL2IdleFastAdaptRemaining, RxL2IdleFastAdaptRemaining;
+    UINT32 TxL2IdleWarmStartUsed, RxL2IdleWarmStartUsed;
+    UINT32 TxL2IdleFastAdaptUsed, RxL2IdleFastAdaptUsed;
+    double TxL2GapMeanUs, RxL2GapMeanUs;
+    UINT32 TxL2GapSamples, RxL2GapSamples;
+    double TxL2PostGapHoltLevelUs, RxL2PostGapHoltLevelUs;
+    double TxL2PostGapHoltTrendUs, RxL2PostGapHoltTrendUs;
+    double TxL2PostGapHoltVarianceUs2, RxL2PostGapHoltVarianceUs2;
+    double TxL2PostGapHoltPredictionUs, RxL2PostGapHoltPredictionUs;
+    UINT32 TxL2PostGapHoltSamples, RxL2PostGapHoltSamples;
+    UINT32 TxL2PostGapHoltAge, RxL2PostGapHoltAge;
+    UINT8 TxL2PostGapPending, RxL2PostGapPending;
+    UINT8 TxL2PostGapActive, RxL2PostGapActive;
+    /* N1: fixed-size absolute-arrival grid regression, per direction. */
+    UINT64 TxL2GridArrivalUs[16], RxL2GridArrivalUs[16];
+    UINT32 TxL2GridCount, RxL2GridCount;
+    double TxL2GridPredictionUs, RxL2GridPredictionUs;
+    /* N2: online packet-length clusters, per-bucket cadence, and transitions. */
+    double TxL2LengthCenter[4], RxL2LengthCenter[4];
+    double TxL2LengthIntervalMeanUs[4], RxL2LengthIntervalMeanUs[4];
+    UINT32 TxL2LengthCenterSamples[4], RxL2LengthCenterSamples[4];
+    UINT32 TxL2LengthIntervalSamples[4], RxL2LengthIntervalSamples[4];
+    UINT32 TxL2LengthTransition[4][4], RxL2LengthTransition[4][4];
+    UINT8 TxL2LengthLastBucket, RxL2LengthLastBucket;
+    UINT8 TxL2LengthLastBucketValid, RxL2LengthLastBucketValid;
+    double TxL2LengthPredictionUs, RxL2LengthPredictionUs;
+    /* N3: independent online interval modes and mode transitions. */
+    double TxL2ModeMeanUs[4], RxL2ModeMeanUs[4];
+    UINT32 TxL2ModeSamples[4], RxL2ModeSamples[4];
+    UINT32 TxL2ModeTransition[4][4], RxL2ModeTransition[4][4];
+    UINT8 TxL2ModeLast, RxL2ModeLast;
+    UINT8 TxL2ModeLastValid, RxL2ModeLastValid;
+    double TxL2ModePredictionUs, RxL2ModePredictionUs;
+    /* N4: TX prediction derived from RX's next-arrival grid plus learned lag. */
+    double TxL2ReverseLagMeanUs, TxL2ReverseLagPredictionUs;
+    UINT32 TxL2ReverseLagSamples;
+    /* N5: distribution-free lower-tail residual ring; deadline-only output. */
+    double TxL2EmpiricalResidualRing[4][32], RxL2EmpiricalResidualRing[4][32];
+    UINT32 TxL2EmpiricalResidualCount[4], RxL2EmpiricalResidualCount[4];
+    UINT32 TxL2EmpiricalResidualNext[4], RxL2EmpiricalResidualNext[4];
+    double TxL2EmpiricalOffsetUs[4], RxL2EmpiricalOffsetUs[4];
+    double TxL2EmpiricalPendingForecastUs, RxL2EmpiricalPendingForecastUs;
+    UINT8 TxL2EmpiricalPendingRegime, RxL2EmpiricalPendingRegime;
+    double TxL2RegimeResidualPreviousUs[4], RxL2RegimeResidualPreviousUs[4];
+    double TxL2RegimeResidualCovariance[4], RxL2RegimeResidualCovariance[4];
+    double TxL2RegimeResidualVariance[4], RxL2RegimeResidualVariance[4];
+    UINT32 TxL2RegimeResidualSamples[4], RxL2RegimeResidualSamples[4];
 } WDNP_GB_FLOW;
 
 typedef struct _WDNP_GB_AB_COUNTERS {
@@ -247,6 +484,8 @@ typedef struct WDNP_GAMEBUBBLE {
     volatile LONG64 TotalPktsRx;
     /* Read-only A/B telemetry indexed [selector 1, selector 3]. */
     WDNP_GB_AB_COUNTERS TxAB[2], RxAB[2];
+    /* Logic 2 owns independent counters and never consumes shared AB slots. */
+    WDNP_GB_AB_COUNTERS TxL2AB, RxL2AB;
     volatile LONG64 TimerBoosts;
     volatile LONG64 TimerRestores;
 

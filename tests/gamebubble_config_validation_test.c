@@ -105,6 +105,21 @@ static void test_numeric_ranges(void)
         "[GameBubble]\nL3EnableLongTimescaleExpert=0\n");
     expect_accepted("L3 long-timescale flag enabled",
         "[GameBubble]\nL3EnableLongTimescaleExpert=1\n");
+    expect_accepted("Logic 2 mask all techniques enabled",
+        "[GameBubble]\nL2TechniqueDisableMask=0\n");
+    expect_accepted("Logic 2 mask all documented bits",
+        "[GameBubble]\nL2TechniqueDisableMask=4194303\n");
+    expect_accepted("Logic 2 mask accepts bit 21 gate bypass disable",
+        "[GameBubble]\nL2TechniqueDisableMask=2097152\n");
+    expect_rejected("Logic 2 mask rejects bit 22",
+        "[GameBubble]\nL2TechniqueDisableMask=4194304\n",
+        "L2TechniqueDisableMask", "0..4194303");
+    expect_rejected("Logic 2 mask malformed",
+        "[GameBubble]\nL2TechniqueDisableMask=0x10\n",
+        "L2TechniqueDisableMask", "invalid unsigned integer");
+    expect_rejected("Logic 2 mask negative",
+        "[GameBubble]\nL2TechniqueDisableMask=-1\n",
+        "L2TechniqueDisableMask", "invalid unsigned integer");
     expect_rejected("alpha below minimum",
         "[GameBubble]\nOutboundPredictionAlphaPermille=0\n",
         "OutboundPredictionAlphaPermille", "1..1000");
@@ -178,6 +193,8 @@ static void test_interval_pairs(void)
 
 static void test_ini_parsing_and_compatibility(void)
 {
+    expect_accepted("selector 2 accepted for both directions",
+        "[GameBubble]\nInboundUseResetBasedModelLogic=2\nOutboundUseResetBasedModelLogic=2\n");
     expect_accepted("empty legacy profile", "");
     expect_accepted("missing GameBubble section",
         "[Other]\nOutboundPredictionAlphaPermille=9999\n");
