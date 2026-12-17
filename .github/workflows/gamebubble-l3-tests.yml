@@ -81,6 +81,8 @@ jobs:
         run: python3 tests/check_gamebubble_capture_timestamp.py
       - name: Verify DNS Mux response validation and parser offsets
         run: python3 tests/check_dns_mux_response_validation.py
+      - name: Compile and run DNS Mux domain matching tests
+        run: gcc -std=c11 -O2 -Wall -Wextra -Werror -pedantic tests/dns_mux_domain_match_test.c -o dns_mux_domain_match_test && ./dns_mux_domain_match_test
       - name: Compile and run passive TCP RTT state tests
         run: gcc -std=c11 -O2 -Wall -Wextra -Werror -pedantic tests/gamebubble_tcp_rtt_state_test.c -o gamebubble_tcp_rtt_state_test && ./gamebubble_tcp_rtt_state_test
       - name: Compile and run IPv6 flow-key byte-order tests
