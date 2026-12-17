@@ -229,3 +229,60 @@ require(any(item.attrib.get("Include", "").replace("\\\\", "/") ==
             for item in PROJECT.iter()
             if item.tag.rsplit("}", 1)[-1] == "ClInclude"),
         "Visual Studio project must include DNS bridge header from repository root")
+
+
+# DNS bridge cache-hit control flow and pending transaction correlation.
+bridge_lookup = BRIDGE[lookup_start:lookup_end]
+require("if (!DnsMuxCacheLookup(domain, ips, &ip_count, &ttl))" in bridge_lookup,
+        "a true DNS cache miss must be the only branch that returns immediately")
+require("if (ip_count == 0) {" in bridge_lookup and
+        "negative cache hit" in bridge_lookup,
+        "negative cache entries must fail open instead of becoming empty NOERROR replies")
+require(bridge_lookup.index("if (!DnsMuxCacheLookup") <
+        bridge_lookup.index("if (ip_count == 0)") <
+        bridge_lookup.index("dns_build_reply("),
+        "positive cache hits must reach reply construction after miss/negative checks")
+
+pending_start = BRIDGE.index("BOOL WinDivertDnsTrackQuery(")
+pending_end = BRIDGE.index("/* ═", pending_start)
+pending_body = BRIDGE[pending_start:pending_end]
+for token in (
+    "DNS_PENDING_CAPACITY", "DNS_PENDING_TIMEOUT_MS",
+    "pending.ServerIp = dns_be32(query_pkt + 16)",
+    "pending.ClientIp = translated_client_ip",
+    "pending.ClientPort = (UINT16)client_port",
+    "pending.QueryLength = (UINT16)question_end",
+    "qtype != 1 || qclass != 1",
+):
+    require(token in pending_body, f"pending query tracking must enforce/store {token}")
+
+match_start = BRIDGE.index("static BOOL dns_pending_match_response(")
+match_end = BRIDGE.index("/* ═", match_start)
+match_body = BRIDGE[match_start:match_end]
+for token in (
+    "entry->ServerIp != server_ip",
+    "entry->ClientIp != client_ip",
+    "entry->ClientPort != response_client_port",
+    "query_id != response_id",
+    "query_type != response_type",
+    "query_class != response_class",
+    "dns_domain_equal(query_domain, response_domain)",
+    "entry->Valid = FALSE",
+):
+    require(token in match_body, f"DNS response correlation must check {token}")
+require("ExpiresAtMs <= now" in match_body,
+        "expired pending DNS transactions must never authorize cache learning")
+
+require("dns_pending_match_response(resp_pkt, ihl, dns_off, dns_len)" in learn_body,
+        "DNS cache learning must require a matching pending transaction")
+require("WinDivertDnsTrackQuery(pkt, len, g_rly.Cfg.RealIP)" in RELAY,
+        "Relay must register the original DNS query with its post-NAT client address")
+track_call = RELAY.index("WinDivertDnsTrackQuery(pkt, len, g_rly.Cfg.RealIP)")
+nat_rewrite = RELAY.index("rly_rewrite_src(pkt, &p, g_rly.Cfg.RealIP)", track_call)
+require(track_call < nat_rewrite,
+        "pending DNS query must be registered on the upstream path before source NAT rewrite")
+require("InitializeCriticalSection(&g_dns_pending_lock)" in BRIDGE and
+        "DeleteCriticalSection(&g_dns_pending_lock)" in BRIDGE,
+        "pending-query synchronization must follow bridge init/shutdown lifecycle")
+require("BOOL WinDivertDnsTrackQuery(" in (ROOT / "windivert_dns_cache.h").read_text(encoding="utf-8"),
+        "pending-query tracking API must be declared for Relay")
