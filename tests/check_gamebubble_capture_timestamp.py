@@ -64,9 +64,9 @@ gb_start = gb.index("VOID WdnpGameBubbleOnCapturePacket(")
 gb_end = gb.index("\n}\n", gb_start) + 3
 gb_entry = gb[gb_start:gb_end]
 guard = gb_entry.find("if (capture_timestamp && now_us != 0)")
-dispatch = gb_entry.find("if (model_logic == 2u)")
+dispatch = gb_entry.find("WdnpGameBubbleOnPacket(gb, core, key, rtt_key, dir, pkt_len, now_us)")
 require(guard >= 0 and dispatch > guard,
-        "capture-order guard must run before Logic 0/1/2/3 dispatch")
+        "capture-order guard must run before the established GameBubble observer")
 require("if (last_arrival != 0 && now_us < last_arrival) {\n            LeaveCriticalSection(&gb->Lock);\n            return;" in gb_entry,
         "stale capture observations must be skipped before model rollback/reset")
 require("BOOL capture_timestamp" in gb_header,
