@@ -16,6 +16,7 @@
 
 #include "windivert_dns_mux_core.h"
 #include "windivert_dns_mux_control.h"
+#include "windivert_dns_mux_policy.h"
 #include "../windivert_control_center.h"
 
 #pragma comment(lib, "ws2_32.lib")
@@ -572,15 +573,9 @@ DNSMUX_CONFIG *DnsMuxCoreGetConfig(VOID)
 
 BOOL DnsMuxIsGameDomain(const char *domain)
 {
-    if (!domain || !g_cfg.GameDomainCount) return FALSE;
-
-    for (UINT32 i = 0; i < g_cfg.GameDomainCount; i++) {
-        const char *g = g_cfg.GameDomains[i];
-        if (!g[0]) continue;
-        /* substring match */
-        if (strstr(domain, g) != NULL) return TRUE;
-    }
-    return FALSE;
+    /* Keep the public/core query consistent with the policy capability and
+     * its label-boundary-aware domain matching. */
+    return DnsMuxPolicyIsGameDomain(domain);
 }
 
 BOOL DnsMuxIsGamePort(UINT16 port, const char **game_name_out)
