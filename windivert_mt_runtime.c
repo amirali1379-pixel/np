@@ -57,6 +57,7 @@
 #include "windivert_parser.h"
 #include "windivert_mt_lane.h"
 #include "windivert_relay_core.h"
+#include "np/windivert_np_gamebubble_lane.h"
 
 /* ★★ NEW — Spin-poll check from NP GameBubble.
  * پیاده‌سازی در windivert_np.c.
@@ -1068,10 +1069,12 @@ DWORD WINAPI wdmt_reader_thread(LPVOID param)
         /* Sole OUT capture-observation owner: sample once before WFQ/DRR lane
          * residence and fallback dispatch. Relay hook/Core skip this timestamp
          * after the observer records it; packet routing is unchanged. */
-        WinDivertRelayObserveGameBubbleCapturePreNat(packet, len, &addr);
+        BOOL gamebubble_observed =
+            WinDivertRelayObserveGameBubbleCapturePreNat(packet, len, &addr);
 
         {
-            UINT32 lane_id = WdmLaneClassify(&info, &g_rt.Cfg);
+            UINT32 lane_id = WdnpGameBubblePromoteMtLane(
+                WdmLaneClassify(&info, &g_rt.Cfg), gamebubble_observed);
             {
                 UINT64 enqueue_qpc = 0;
                 BOOL lane_enqueued = WdmLaneEnqueue(
