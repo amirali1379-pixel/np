@@ -56,6 +56,9 @@ require(core.count("capture_time_us ? capture_time_us : WdnpNowUs()") == 2,
         "both initial-game and fingerprint-upgrade samples must use capture time")
 require(core.count("capture_time_us != 0") == 2,
         "both GameBubble paths must identify capture-timestamp observations")
+require(core.count("WdnpGameBubbleOnCapturePacket(") == 2 and
+        "WdnpGameBubbleOnCapturePacket" in gb_header,
+        "Core must use the additive capture wrapper without changing legacy OnPacket")
 require("WdnpCoreProcessL3DirMappedAt(" in core_header,
         "Core timestamp-aware API must be declared")
 
