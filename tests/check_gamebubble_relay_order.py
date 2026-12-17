@@ -44,7 +44,7 @@ require("return WinDivertSend(wd, pkt, len, wlen, addr);" in callback,
         "QoS deferred send callback must retain the terminal send")
 
 # Candidate API must check configured game ports and learned fingerprint flows.
-helper_matches = list(re.finditer(r"(?m)^static BOOL rly_is_gamebubble_candidate\\(", source))
+helper_matches = list(re.finditer(r"(?m)^static BOOL rly_is_gamebubble_candidate\(", source))
 require(len(helper_matches) >= 2, "GameBubble candidate helper definition missing")
 helper_start = helper_matches[-1].start()
 helper_end = source.index("/* QoS-deferred packets", helper_start)
@@ -52,7 +52,7 @@ helper = source[helper_start:helper_end]
 require("WinDivertNpGameBubbleIsCandidate(&key" in helper,
         "Relay must use NP's canonical game-candidate check")
 
-print("PASS: NP precedes QoS in both Relay directions")
-print("PASS: recognized GameBubble flows bypass QoS")
-print("PASS: deferred QoS sends do not process NP twice")
-print("PASS: IN/OUT tuple normalization uses one canonical flow key")
+print("PASS: GameBubble candidates enter NP before QoS in both Relay directions")
+print("PASS: non-game traffic retains its existing QoS->NP ordering")
+print("PASS: deferred non-game QoS sends retain their NP processing")
+print("PASS: Relay candidate checks use NP configured ports and learned flows")
