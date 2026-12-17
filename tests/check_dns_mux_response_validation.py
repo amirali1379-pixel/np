@@ -180,3 +180,52 @@ for failure_text in [
             f"core init failure '{failure_text}' must release the initialized critical section before resetting state")
 
 print("PASS: DNS Mux multi-question offsets, upstream endpoint validation, response matching, and negative-answer handling")
+
+
+# Uploaded DNS cache bridge integration guards.
+BRIDGE = (ROOT / "windivert_dns_cache.c").read_text(encoding="utf-8")
+RELAY = (ROOT / "windivert_relay_core.c").read_text(encoding="utf-8")
+PROJECT = ET.parse(ROOT / "windivert.vcxproj").getroot()
+for include in (
+    '#include "DNSM-C/dns_mux/windivert_dns_mux_core.h"',
+    '#include "DNSM-C/dns_mux/windivert_dns_mux_cache.h"',
+    '#include "DNSM-C/dns_mux/windivert_dns_mux_parse.h"',
+    '#include "DNSM-C/windivert_control_center.h"',
+):
+    require(include in BRIDGE, f"DNS bridge must use checked-in include: {include}")
+
+reply_start = BRIDGE.index("static BOOL dns_build_reply(")
+reply_end = BRIDGE.index("static BOOL dns_build_nxdomain(", reply_start)
+reply_body = BRIDGE[reply_start:reply_end]
+require("CopyMemory(out_pkt + 12, out_pkt + 16" in reply_body and
+        "CopyMemory(out_pkt + 16, address" in reply_body,
+        "synthesized IPv4 reply must reverse source/destination addresses")
+
+lookup_start = BRIDGE.index("BOOL WinDivertDnsLookupAndBuildReply(")
+lookup_end = BRIDGE.index("void WinDivertDnsInsertResponse(", lookup_start)
+lookup_body = BRIDGE[lookup_start:lookup_end]
+require("query_pkt[9] != IPPROTO_UDP" in lookup_body and
+        "(fragment & 0x3FFF) != 0" in lookup_body and
+        "udp_len != ip_total_len - ihl" in lookup_body,
+        "DNS cache lookup must reject malformed, fragmented, or non-UDP packets")
+require("qclass != 1" in lookup_body and "ip_count == 0) return FALSE" in lookup_body,
+        "only positive IN/A cache entries may be synthesized")
+
+learn_start = BRIDGE.index("void WinDivertDnsInsertResponse(")
+learn_end = BRIDGE.index("BOOL WinDivertDnsGetStats(", learn_start)
+learn_body = BRIDGE[learn_start:learn_end]
+require("resp_pkt[9] != IPPROTO_UDP" in learn_body and
+        "src_port != 53" in learn_body and
+        "DnsMuxParseValidateCompression" in learn_body,
+        "cache learning must validate IPv4/UDP framing and DNS compression")
+
+flow_hit = RELAY.index("InterlockedIncrement64(&g_rly.InTableHitCount);")
+learn_call = RELAY.index("WinDivertDnsInsertResponse(pkt, rlen);")
+require(learn_call > flow_hit,
+        "DNS response learning must follow reverse-NAT flow-table validation")
+
+require(any(item.attrib.get("Include", "").replace("\\\\", "/") ==
+            "windivert_dns_cache.h"
+            for item in PROJECT.iter()
+            if item.tag.rsplit("}", 1)[-1] == "ClInclude"),
+        "Visual Studio project must include DNS bridge header from repository root")
