@@ -40,7 +40,7 @@ require("typedef struct _WDNP_GAMEFLOW_TUPLE {" in gameflow and
 require("typedef struct _WDNP_GAMEFLOW_TUPLE_V2 {" in gameflow and
         "uint32_t SrcIP[4]" in gameflow and
         "uint32_t DstIP[4]" in gameflow and
-        "tuple->Family == 6u" in gameflow,
+        "tuple->Family != 6u" in gameflow,
         "new GameFlow tuple API must represent full 128-bit IPv6 addresses")
 require("tuple->Family == 4u" in gameflow and
         "tuple->SrcIP[0] == fake_ipv4" in gameflow,
