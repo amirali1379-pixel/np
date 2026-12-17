@@ -194,18 +194,17 @@ gb_rtt_header = gb_header
 rtt_observer_start = gb.index("static VOID npgb_observe_tcp_rtt(")
 rtt_observer_end = gb.index("/* Capture-time Relay wrapper.", rtt_observer_start)
 rtt_observer = gb[rtt_observer_start:rtt_observer_end]
-require("TcpRttPendingSeqEnd[2]" in gb_rtt_header and
-        "TcpRttPendingSentUs[2]" in gb_rtt_header and
-        "TcpRttPendingAmbiguous[2]" in gb_rtt_header,
+require("WDNP_TCP_RTT_PENDING TcpRttPending[2]" in gb_rtt_header and
+        "WdnpTcpRttProcessAck(" in gb_rtt_header and
+        "WdnpTcpRttTrackSegment(" in gb_rtt_header,
         "GameBubble must retain bounded per-flow, per-direction TCP RTT correlation state")
 require("flags & 0x10u" in rtt_observer and
-        "ack_delta == 0" in rtt_observer and
-        "TcpRttPendingAmbiguous[ack_dir]" in rtt_observer and
+        "WdnpTcpRttProcessAck(" in rtt_observer and
         "sample_ms <= 10000.0" in rtt_observer,
         "RTT samples require an exact ACK of a non-ambiguous pending sequence boundary")
 require("payload_len != 0u" in rtt_observer and
-        "TcpRttPendingAmbiguous[dir] = TRUE" in rtt_observer and
-        "now_us - sent_us > 10000000ULL" in rtt_observer,
+        "WdnpTcpRttTrackSegment(" in rtt_observer and
+        "pending->ambiguous = 1" in gb_rtt_header,
         "pipelined data, retransmission and stale pending segments must fail closed")
 require("WdnpRttOnSample(&core->Rtt, &sample_key" in rtt_observer and
         "sample_key.SrcPort = rtt_key->DstPort" in rtt_observer and
