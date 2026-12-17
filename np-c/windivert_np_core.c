@@ -2561,6 +2561,90 @@ WDNP_PACKET_ACTION WdnpCoreProcessL3DirMappedAt(
                                          capture_time_us);
 }
 
+/* Observer-only pre-QoS sample. This path parses and classifies read-only;
+ * it never creates NP flow state, updates Fingerprint, or returns a packet action. */
+BOOL WdnpCoreObserveGameBubbleCaptureAt(
+    WDNP_CORE *c, const UINT8 *raw, UINT len, UINT8 direction,
+    UINT32 relay_fake_ip, UINT32 relay_real_ip, UINT64 capture_time_us)
+{
+    UINT ihl = 0, l4_off = 0;
+    UINT8 proto = 0, s6[16] = {0}, d6[16] = {0};
+    UINT32 s_ip = 0, d_ip = 0;
+    UINT16 sp = 0, dp = 0;
+    BOOL ipv4;
+    BOOL known_game = FALSE;
+    WDNP_FLOW_KEY key, game_key;
+    WDNP_FP_TYPE fp_type;
+
+    if (!c || !c->Inited || !raw || len < 20 || direction > 1u ||
+        !capture_time_us || !c->Cfg.GameBubble.Enabled)
+        return FALSE;
+
+    ipv4 = ((raw[0] >> 4) == 4);
+    if (ipv4) {
+        if (!WdnpCoreParseIpv4(raw, len, &ihl, &l4_off, &proto,
+                               &s_ip, &d_ip, &sp, &dp))
+            return FALSE;
+    } else if ((raw[0] >> 4) == 6) {
+        if (!WdnpCoreParseIpv6(raw, len, &l4_off, &proto,
+                               s6, d6, &sp, &dp))
+            return FALSE;
+    } else {
+        return FALSE;
+    }
+
+    if (proto != WDNP_IPPROTO_TCP && proto != WDNP_IPPROTO_UDP)
+        return FALSE;
+
+    WdnpZero(&key, sizeof(key));
+    if (ipv4) {
+        key.SrcIP[0] = s_ip;
+        key.DstIP[0] = d_ip;
+    } else {
+        UINT32 i;
+        for (i = 0; i < 4; i++) {
+            key.SrcIP[i] = WdnpBe32(s6 + i * 4u);
+            key.DstIP[i] = WdnpBe32(d6 + i * 4u);
+        }
+    }
+    key.SrcPort = sp;
+    key.DstPort = dp;
+    key.Protocol = proto;
+    key.Family = ipv4 ? 4u : 6u;
+
+    game_key = key;
+    if (direction == 1u) {
+        UINT32 ip_tmp[4];
+        UINT16 port_tmp;
+        WdnpCopy(ip_tmp, game_key.SrcIP, sizeof(ip_tmp));
+        WdnpCopy(game_key.SrcIP, game_key.DstIP, sizeof(game_key.SrcIP));
+        WdnpCopy(game_key.DstIP, ip_tmp, sizeof(game_key.DstIP));
+        port_tmp = game_key.SrcPort;
+        game_key.SrcPort = game_key.DstPort;
+        game_key.DstPort = port_tmp;
+        if (ipv4 && relay_fake_ip && relay_real_ip &&
+            game_key.SrcIP[0] == relay_fake_ip)
+            game_key.SrcIP[0] = relay_real_ip;
+    }
+
+    known_game = WdnpFlowIsGamePort(&c->Cfg, sp) ||
+                 WdnpFlowIsGamePort(&c->Cfg, dp);
+    if (!known_game && c->Cfg.FingerprintCfg.Enabled) {
+        fp_type = WdnpFingerprintGetType(&c->Fingerprint, &game_key);
+        if (fp_type == WDNP_FP_TYPE_GAMING ||
+            fp_type == WDNP_FP_TYPE_REALTIME) {
+            known_game = (WdnpFingerprintGetConfidence(
+                &c->Fingerprint, &game_key) >= WDNP_FP_CONF_MEDIUM);
+        }
+    }
+    if (!known_game)
+        return FALSE;
+
+    WdnpGameBubbleOnCapturePacket(&c->GameBubble, c, &game_key, &key,
+                                  direction, len, capture_time_us, TRUE);
+    return TRUE;
+}
+
 /* Compatibility API: preserve the historical private/public IP heuristic. */
 WDNP_PACKET_ACTION WdnpCoreProcessL3Ex(
     WDNP_CORE *c, UINT8 *raw, UINT len, UINT64 context_id)
