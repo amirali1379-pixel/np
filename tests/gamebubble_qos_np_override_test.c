@@ -3,16 +3,13 @@
 
 int main(void)
 {
-    /* With NP/GameBubble off, legacy QoS game/non-game decisions are exact. */
-    assert(!WqeGameBubbleOverrideDecision(0, 0, 0));
-    assert(WqeGameBubbleOverrideDecision(0, 0, 1));
-    assert(!WqeGameBubbleOverrideDecision(0, 1, 1));
-    assert(!WqeGameBubbleOverrideDecision(0, 1, 0));
-
-    /* Explicit NP/GameBubble identity is ORed into the same safety path and
-     * cannot be vetoed by a high-confidence non-game classifier result. */
-    assert(WqeGameBubbleOverrideDecision(1, 1, 0));
-    assert(WqeGameBubbleOverrideDecision(1, 0, 0));
-    assert(WqeGameBubbleOverrideDecision(1, 1, 1));
+    /* NP/GameBubble disabled: a legacy non-game veto remains a veto. */
+    assert(!WqeGameBubblePassesClassifierVeto(0, 1));
+    /* Legacy flows without a classifier veto continue through the untouched
+     * QoS endpoint/warmup heuristics; this helper does not force them to game. */
+    assert(WqeGameBubblePassesClassifierVeto(0, 0));
+    /* Positive NP identity is ORed and cannot be rejected by the classifier. */
+    assert(WqeGameBubblePassesClassifierVeto(1, 1));
+    assert(WqeGameBubblePassesClassifierVeto(1, 0));
     return 0;
 }

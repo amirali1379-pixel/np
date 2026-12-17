@@ -154,54 +154,62 @@ static __forceinline BOOL WqeIsGamingBehavior(WQE_FLOW *flow,
                                                 WQE_TIME_MS now_ms,
                                                 BOOL np_game_override)
 {
-    uint32_t total_pkts, total_bytes, pps, avg_size;
-    WQE_TIME_MS age_ms;
-    BOOL classifier_veto = FALSE;
-    BOOL legacy_game = FALSE;
+    uint32_t     total_pkts, total_bytes, pps, avg_size;
+    WQE_TIME_MS  age_ms;
 
     if (!parsed) return FALSE;
 
-    /* The original classifier veto remains authoritative for QoS heuristics,
-     * but a positive read-only NP/GameBubble identity wins the final OR. */
+
+    /* ── وتوی سخت: اگر کلاسیفایر با اطمینان گفته این بازی نیست، احترام بگذار ── */
     if (flow && (flow->flags & WQE_FLOW_F_CLASSIFIED) &&
         flow->cls != WQE_CLASS_GAME &&
         flow->cls != WQE_CLASS_UNKNOWN &&
         flow->cls_confidence_permille >= 600) {
-        classifier_veto = TRUE;
+        return WqeGameBubblePassesClassifierVeto(np_game_override, TRUE);
     }
 
-    /* Preserve the existing QoS destination-endpoint cache semantics. */
+    if (np_game_override) return TRUE;
+
+    /* ── مسیر سریع ۱: endpoint قبلاً به‌عنوان بازی تأیید شده ── */
     if (game_ep_lookup(parsed->view.dst_ip, parsed->view.dst_port,
                         parsed->view.proto)) {
-        legacy_game = TRUE;
-    } else if (flow && (flow->flags & WQE_FLOW_F_CLASSIFIED) &&
-               flow->cls == WQE_CLASS_GAME) {
-        game_ep_add(parsed->view.dst_ip, parsed->view.dst_port,
-                    parsed->view.proto);
-        legacy_game = TRUE;
-    } else if (flow) {
-        /* Existing warmup heuristic: age >=150ms, >=4 packets, pps/size gates. */
-        age_ms = now_ms - flow->first_seen_ms;
-        if (age_ms >= 150) {
-            total_pkts = (uint32_t)(flow->pkt_in + flow->pkt_out);
-            if (total_pkts >= 4) {
-                pps = flow->pps_in + flow->pps_out;
-                total_bytes = (uint32_t)(flow->bytes_in + flow->bytes_out);
-                avg_size = total_pkts ? total_bytes / total_pkts : 0;
-                if (pps >= 8 && pps <= 500 && avg_size >= 40 && avg_size <= 1500) {
-                    if (parsed->is_udp) {
-                        legacy_game = TRUE;
-                    } else if (parsed->is_tcp && pps >= 15 && pps <= 200 &&
-                               avg_size <= 400) {
-                        legacy_game = TRUE;
-                    }
-                }
-            }
-        }
+        return TRUE;
     }
 
-    return WqeGameBubbleOverrideDecision(np_game_override,
-                                         classifier_veto, legacy_game);
+    /* ── مسیر سریع ۲: کلاسیفایر خودش بازی تشخیص داده → کش کن برای flow بعدی ── */
+    if (flow && (flow->flags & WQE_FLOW_F_CLASSIFIED) &&
+        flow->cls == WQE_CLASS_GAME) {
+        game_ep_add(parsed->view.dst_ip, parsed->view.dst_port,
+                    parsed->view.proto);
+        return TRUE;
+    }
+
+    /* ── warmup heuristic: از پاکت چهارم به بعد قابل اعتماد است ── */
+    if (!flow) return FALSE;
+
+    age_ms = now_ms - flow->first_seen_ms;
+    if (age_ms < 150) return FALSE;
+
+    total_pkts = (uint32_t)(flow->pkt_in + flow->pkt_out);
+    if (total_pkts < 4) return FALSE;
+
+    pps         = flow->pps_in + flow->pps_out;
+    total_bytes = (uint32_t)(flow->bytes_in + flow->bytes_out);
+    avg_size    = total_pkts ? total_bytes / total_pkts : 0;
+
+    if (pps < 8 || pps > 500)            return FALSE;
+    /* PATCH: Rust snapshot تا 1500B می‌رسه (raid، base بزرگ). سقف
+     * 600B باعث می‌شد این flowها بازی تشخیص داده نشن. */
+    if (avg_size < 40 || avg_size > 1500) return FALSE;
+
+    /* TCP بازی نادر است (لابی/لاگین) — سخت‌گیرانه‌تر. */
+    if (!parsed->is_udp) {
+        if (!parsed->is_tcp)           return FALSE;
+        if (pps < 15 || pps > 200)     return FALSE;
+        if (avg_size > 400)            return FALSE;
+    }
+
+    return TRUE;
 }
 
 /* ═══════════════════════════════════════════════════════════════════════
