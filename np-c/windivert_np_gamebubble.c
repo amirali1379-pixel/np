@@ -20,6 +20,7 @@ extern UINT64 WdnpNowMs(VOID);
 extern UINT64 WdnpNowUs(VOID);
 extern UINT32 WdnpKeyHash(const WDNP_FLOW_KEY *a);
 extern BOOL   WdnpKeyEqual(const WDNP_FLOW_KEY *a, const WDNP_FLOW_KEY *b);
+extern UINT32 WdnpBe32(const UINT8 *p);
 
 /* Used by the early compensation-cache updater before its definition below. */
 static VOID npgb_tail_error_record_locked(WDNP_GAMEBUBBLE *gb,
@@ -5915,6 +5916,90 @@ VOID WdnpGameBubbleOnPacket(WDNP_GAMEBUBBLE *gb, WDNP_CORE *core,
     else
         WdnpGameBubbleOnPacketPre64641ad(gb, core, key, rtt_key, dir, pkt_len, now_us);
 }
+/* Passive TCP RTT observer for known GameBubble flows.
+ * Only an exact ACK of one unambiguous outstanding segment produces a sample.
+ * A second in-flight segment or retransmission invalidates that sample; no
+ * inter-arrival or UDP timing is ever presented as RTT. */
+static VOID npgb_observe_tcp_rtt(WDNP_GAMEBUBBLE *gb, WDNP_CORE *core,
+                                  const WDNP_FLOW_KEY *key, UINT8 dir,
+                                  const UINT8 *raw, UINT l4_off,
+                                  UINT pkt_len, UINT64 now_us)
+{
+    WDNP_GB_FLOW *f;
+    UINT tcp_hlen, payload_len;
+    UINT32 seq, ack, seq_end;
+    UINT8 flags;
+    UINT8 ack_dir;
+    BOOL have_sample = FALSE;
+    double sample_ms = 0.0;
+
+    if (!gb || !core || !key || !raw || dir > 1u ||
+        key->Protocol != WDNP_IPPROTO_TCP ||
+        !core->Cfg.RttTracker.Enabled ||
+        l4_off > pkt_len || pkt_len - l4_off < 20u || now_us == 0)
+        return;
+
+    tcp_hlen = (UINT)((raw[l4_off + 12u] >> 4) & 0x0Fu) * 4u;
+    if (tcp_hlen < 20u || tcp_hlen > pkt_len - l4_off) return;
+    flags = raw[l4_off + 13u];
+    seq = WdnpBe32(raw + l4_off + 4u);
+    ack = WdnpBe32(raw + l4_off + 8u);
+    payload_len = pkt_len - l4_off - tcp_hlen;
+    ack_dir = (UINT8)(1u - dir);
+
+    EnterCriticalSection(&gb->Lock);
+    f = npgb_find(gb, key, TRUE);
+    if (f) {
+        if (f->TcpRttPendingValid[ack_dir]) {
+            UINT64 sent_us = f->TcpRttPendingSentUs[ack_dir];
+            if (now_us > sent_us && now_us - sent_us > 10000000ULL) {
+                f->TcpRttPendingValid[ack_dir] = FALSE;
+                f->TcpRttPendingAmbiguous[ack_dir] = FALSE;
+            } else if ((flags & 0x10u) != 0u) {
+                INT32 ack_delta = (INT32)(ack -
+                    f->TcpRttPendingSeqEnd[ack_dir]);
+                if (ack_delta == 0 &&
+                    !f->TcpRttPendingAmbiguous[ack_dir] &&
+                    now_us > sent_us &&
+                    now_us - sent_us <= 10000000ULL) {
+                    sample_ms = (double)(now_us - sent_us) / 1000.0;
+                    have_sample = (sample_ms > 0.0 && sample_ms <= 10000.0);
+                }
+                /* ACK beyond the exact boundary is cumulative/ambiguous.
+                 * Retire it without inventing a per-segment RTT. */
+                if (ack_delta >= 0) {
+                    f->TcpRttPendingValid[ack_dir] = FALSE;
+                    f->TcpRttPendingAmbiguous[ack_dir] = FALSE;
+                }
+            }
+        }
+
+        /* Sequence space includes SYN and FIN. Pure ACKs do not create
+         * pending samples. A second outstanding segment invalidates the
+         * single-segment estimator until the cumulative ACK retires it. */
+        if (payload_len != 0u || (flags & 0x02u) != 0u ||
+            (flags & 0x01u) != 0u) {
+            seq_end = seq + payload_len +
+                      (((flags & 0x02u) != 0u) ? 1u : 0u) +
+                      (((flags & 0x01u) != 0u) ? 1u : 0u);
+            if (!f->TcpRttPendingValid[dir]) {
+                f->TcpRttPendingSeqEnd[dir] = seq_end;
+                f->TcpRttPendingSentUs[dir] = now_us;
+                f->TcpRttPendingValid[dir] = TRUE;
+                f->TcpRttPendingAmbiguous[dir] = FALSE;
+            } else {
+                /* Retransmission or pipelined data: do not sample this
+                 * outstanding window. Keep the original boundary only. */
+                f->TcpRttPendingAmbiguous[dir] = TRUE;
+            }
+        }
+    }
+    LeaveCriticalSection(&gb->Lock);
+
+    if (have_sample)
+        WdnpRttOnSample(&core->Rtt, key, sample_ms, now_us / 1000ULL);
+}
+
 /* Capture-time Relay wrapper. Hold the GameBubble lock across the stale-time
  * check and the normal observation so concurrent workers cannot race a newer
  * capture timestamp between validation and model update. Critical sections
@@ -5923,10 +6008,12 @@ VOID WdnpGameBubbleOnPacket(WDNP_GAMEBUBBLE *gb, WDNP_CORE *core,
 VOID WdnpGameBubbleOnCapturePacket(WDNP_GAMEBUBBLE *gb, WDNP_CORE *core,
                                    const WDNP_FLOW_KEY *key,
                                    const WDNP_FLOW_KEY *rtt_key, UINT8 dir,
+                                   const UINT8 *raw, UINT l4_off,
                                    UINT32 pkt_len, UINT64 now_us,
                                    BOOL capture_timestamp)
 {
     if (!gb || !gb->Cfg) return;
+    npgb_observe_tcp_rtt(gb, core, key, dir, raw, l4_off, pkt_len, now_us);
     if (capture_timestamp && now_us != 0 && key && dir <= 1u) {
         WDNP_GB_FLOW *existing;
         UINT64 last_arrival = 0;
