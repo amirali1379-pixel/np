@@ -4,8 +4,16 @@ on:
   pull_request:
     paths:
       - "include/np/windivert_np_gamebubble_math.h"
+      - "include/np/windivert_np_gamebubble_lane.h"
+      - "windivert_mt_runtime.c"
+      - "windivert_mt_lane.h"
+      - "windivert_relay_core.h"
       - "include/np/windivert_np_tcp_rtt.h"
       - "np-c/windivert_np_gamebubble.c"
+      - "include/np/windivert_np_gamebubble_lane.h"
+      - "windivert_mt_runtime.c"
+      - "windivert_mt_lane.h"
+      - "windivert_relay_core.h"
       - "np-c/windivert_np_gamebubble_logic2.inc"
       - "np-c/windivert_np_gamebubble.h"
       - "np-c/windivert_np_config.c"
@@ -63,6 +71,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Compile and run GameBubble-aware MT lane promotion tests
+        run: gcc -std=c11 -O2 -Wall -Wextra -Werror -pedantic tests/gamebubble_mt_lane_priority_test.c -o gamebubble_mt_lane_priority_test && ./gamebubble_mt_lane_priority_test
+      - name: Verify capture-time prediction controls eligible MT lanes
+        run: python3 tests/check_gamebubble_capture_timestamp.py
       - name: Compile and run passive TCP RTT state tests
         run: gcc -std=c11 -O2 -Wall -Wextra -Werror -pedantic tests/gamebubble_tcp_rtt_state_test.c -o gamebubble_tcp_rtt_state_test && ./gamebubble_tcp_rtt_state_test
       - name: Compile and run IPv6 flow-key byte-order tests
