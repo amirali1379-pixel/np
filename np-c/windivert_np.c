@@ -21,6 +21,7 @@
 #include <stdio.h>
 
 #include "windivert_np.h"
+#include "../include/np/windivert_np_flow_key.h"
 #include "windivert_np_config.h"
 #include "windivert_np_core.h"
 #include "config/windivert_control_center.h"
@@ -181,6 +182,28 @@ VOID WdnpKeyFromIpv4(WDNP_FLOW_KEY *k,
     k->DstPort  = dst_port;
     k->Protocol = proto;
     k->Family   = 4;
+}
+
+/* IPv6 addresses are supplied as the exact 16 bytes present on the wire.
+ * The helper converts them to the same four-word representation consumed by
+ * WdnpKeyHash/WdnpKeyEqual; ports and protocol retain their existing host
+ * representation. No IPv4-mapped folding or scope-id guessing is performed. */
+VOID WdnpKeyFromIpv6(WDNP_FLOW_KEY *k,
+                     const UINT8 src_ip[16], UINT16 src_port,
+                     const UINT8 dst_ip[16], UINT16 dst_port,
+                     UINT8 proto)
+{
+    if (!k) return;
+    WdnpZero(k, sizeof(*k));
+    if (!WdnpFlowKeyDecodeIpv6(k->SrcIP, src_ip) ||
+        !WdnpFlowKeyDecodeIpv6(k->DstIP, dst_ip)) {
+        WdnpZero(k, sizeof(*k));
+        return;
+    }
+    k->SrcPort = src_port;
+    k->DstPort = dst_port;
+    k->Protocol = proto;
+    k->Family = 6;
 }
 
 /* ============================================================ */
