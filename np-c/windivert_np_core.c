@@ -25,6 +25,7 @@ extern BOOL WinDivertRelayGetQueueParamStats(UINT32 *set_ok_mask,
 /* ★★ REMOVED: #include "windivert_cake.h" — CAKE is now in NP layer (windivert_np_cake.h) */
 #include "config/windivert_control_center.h"
 #include "windivert_np_fragment.h"
+#include "../include/np/windivert_np_ipv6_parse.h"
 
 /* Relay-owned dequeue consumer must be live before CAKE takes packet ownership. */
 extern BOOL WinDivertNpQueueConsumerEnabled(VOID);
@@ -168,27 +169,18 @@ BOOL WdnpCoreParseIpv6(const UINT8 *raw, UINT len,
                         UINT16  *out_src_port,
                         UINT16  *out_dst_port)
 {
-    UINT8 proto;
-    UINT16 sp = 0, dp = 0;
-    UINT l4_off = 40;
+    WDNP_IPV6_PARSE_RESULT parsed;
 
-    if (!raw || len < 40) return FALSE;
-    if ((raw[0] >> 4) != 6) return FALSE;
+    if (!WdnpIpv6ParseL3(raw, (UINT32)len,
+                         WDNP_IPV6_MAX_EXT_HEADERS, &parsed))
+        return FALSE;
 
-    proto = raw[6];
-    if (len < l4_off + 4u) {
-        sp = dp = 0;
-    } else if (proto == 6u || proto == 17u) {
-        sp = WdnpBe16(raw + l4_off);
-        dp = WdnpBe16(raw + l4_off + 2);
-    }
-
-    if (out_l4_off)   *out_l4_off = l4_off;
-    if (out_proto)    *out_proto = proto;
-    if (out_src_ip)   WdnpCopy(out_src_ip, raw + 8, 16);
-    if (out_dst_ip)   WdnpCopy(out_dst_ip, raw + 24, 16);
-    if (out_src_port) *out_src_port = sp;
-    if (out_dst_port) *out_dst_port = dp;
+    if (out_l4_off)   *out_l4_off = (UINT)parsed.L4Offset;
+    if (out_proto)    *out_proto = parsed.Protocol;
+    if (out_src_ip)   WdnpCopy(out_src_ip, parsed.SrcIP, 16u);
+    if (out_dst_ip)   WdnpCopy(out_dst_ip, parsed.DstIP, 16u);
+    if (out_src_port) *out_src_port = parsed.SrcPort;
+    if (out_dst_port) *out_dst_port = parsed.DstPort;
     return TRUE;
 }
 
