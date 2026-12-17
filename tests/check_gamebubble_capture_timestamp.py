@@ -213,7 +213,7 @@ require("WdnpRttOnSample(&core->Rtt, &sample_key" in rtt_observer and
         "RTT must be stored against the acknowledged data direction, not the ACK packet direction")
 require("key->Protocol != WDNP_IPPROTO_TCP" in rtt_observer and
         "WdnpRttOnSample" in rtt_observer and
-        "UDP" in rtt_observer,
+        "WDNP_IPPROTO_UDP" not in rtt_observer,
         "the passive estimator must be TCP-only; UDP inter-arrival must never become RTT")
 require("const UINT8 *raw, UINT l4_off" in gb_rtt_header and
         "raw, l4_off, len" in core and
