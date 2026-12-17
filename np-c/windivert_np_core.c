@@ -1836,7 +1836,10 @@ static WDNP_PACKET_ACTION wdnp_core_process_l3_internal(
          * The direction argument carries C2S/S2C identity; keeping the tuple
          * canonical prevents RX from creating a second, unrelated classifier flow. */
         /* Fingerprint — جهت واقعی */
-        if (!dpc_critical && flow->CpuClass != WDNP_CPU_CLASS_GAMING &&
+        /* Fingerprint is part of game-flow discovery, not optional telemetry.
+         * Keep sampling during DPC-critical periods so classification does not
+         * become blind precisely when worker scheduling is under pressure. */
+        if (flow->CpuClass != WDNP_CPU_CLASS_GAMING &&
             c->Cfg.FingerprintCfg.Enabled) {
             UINT8 fp_dir = (dir == WDNP_TCPI_DIR_C2S) ? 0 : 1;
             WdnpFingerprintOnPacket(&c->Fingerprint, &game_key, len,
