@@ -502,7 +502,7 @@ BOOL DnsMuxCacheTryLock(const char *domain)
         return FALSE;
     }
 
-    /* اگه entry نداریم، بساز و lock کن */
+    /* اگه entry نداریم، یک slot از ظرفیت تنظیم‌شده بساز و lock کن. */
     if (!e) {
         for (UINT32 i = 0; i < probe_count; i++) {
             DNSMUX_CACHE_ENTRY *c = &g_cache[(h + i) % g_cache_size];
@@ -514,6 +514,10 @@ BOOL DnsMuxCacheTryLock(const char *domain)
                 e = c;
                 break;
             }
+        }
+        if (!e) {
+            LeaveCriticalSection(&g_cache_lock);
+            return FALSE; /* fail closed: no lock was acquired */
         }
     } else {
         e->Flags |= DNSMUX_CEF_LOCKED;
