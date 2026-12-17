@@ -25,7 +25,7 @@
 #include "windivert_relay_control_hub.h"
 /* ★★ REMOVED: #include "windivert_cake.h" — CAKE moved to NP layer */
 #include "windivert_dns_cache.h"
-#include "config/windivert_dns_mux.h"
+#include "DNSM-C/windivert_dns_mux.h"
 /* ─────────────────────────────────────────────────────────────
  * Issue 0 — XDP/eBPF disabled on Windows.
  *
@@ -42,13 +42,13 @@
  * ──────────────────────────────────────────────────────────── */
 #include "windivert_mt.h"
 #include "mirror_buffer.h"
-#include "windivert_engine.h"
-#include "windivert_dispatch.h"
+#include "DNSM-C/windivert_engine.h"
+#include "DNSM-C/windivert_dispatch.h"
 #include "np/windivert_np.h"
-#include "config/windivert_control_center.h"
-#include "config/dns_mux/windivert_dns_mux_core.h"
-#include "config/dns_mux/windivert_dns_mux_parse.h"
-#include "config/dns_mux/windivert_dns_mux_cache.h"
+#include "DNSM-C/windivert_control_center.h"
+#include "DNSM-C/dns_mux/windivert_dns_mux_core.h"
+#include "DNSM-C/dns_mux/windivert_dns_mux_parse.h"
+#include "DNSM-C/dns_mux/windivert_dns_mux_cache.h"
 #include "relay/windivert_qos_engine.h"
 
 
