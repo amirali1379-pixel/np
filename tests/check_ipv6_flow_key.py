@@ -6,6 +6,7 @@ np_h = Path("np-c/windivert_np.h").read_text(encoding="utf-8")
 np_c = Path("np-c/windivert_np.c").read_text(encoding="utf-8")
 helper = Path("include/np/windivert_np_flow_key.h").read_text(encoding="utf-8")
 gameflow = Path("np-c/windivert_np_gameflow.h").read_text(encoding="utf-8")
+core = Path("np-c/windivert_np_core.c").read_text(encoding="utf-8")
 
 def require(condition, message):
     if not condition:
@@ -45,4 +46,10 @@ require("typedef struct _WDNP_GAMEFLOW_TUPLE_V2 {" in gameflow and
 require("tuple->Family == 4u" in gameflow and
         "tuple->SrcIP[0] == fake_ipv4" in gameflow,
         "NAT source rewrite must remain IPv4-only in the new API")
+parser_start = core.index("BOOL WdnpCoreParseIpv6(")
+parser_end = core.index("\\n}", parser_start) + 2
+parser_wrapper = core[parser_start:parser_end]
+require("WdnpIpv6ParseL3(raw" in parser_wrapper and
+        "WDNP_IPV6_MAX_EXT_HEADERS" in parser_wrapper,
+        "NP core must use the bounded extension-aware IPv6 parser helper")
 print("PASS: IPv6 constructor API, wire byte order and 128-bit flow identity.")
