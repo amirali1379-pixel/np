@@ -1619,7 +1619,8 @@ WDNP_PACKET_ACTION WdnpCoreProcessL2(WDNP_CORE *c, UINT8 *raw, UINT len)
 
 static WDNP_PACKET_ACTION wdnp_core_process_l3_internal(
     WDNP_CORE *c, UINT8 *raw, UINT len, UINT64 context_id, UINT8 direction,
-    UINT32 relay_fake_ip, UINT32 relay_real_ip, UINT64 capture_time_us)
+    UINT32 relay_fake_ip, UINT32 relay_real_ip, UINT64 capture_time_us,
+    BOOL pre_nat)
 {
     UINT ihl = 0, l4_off = 0;
     UINT8 proto = 0;
@@ -2614,6 +2615,11 @@ BOOL WdnpCoreObserveGameBubbleCaptureAt(
     key.DstPort = dp;
     key.Protocol = proto;
     key.Family = ipv4 ? 4u : 6u;
+
+    /* MT observes outbound packets before Relay NAT rewrites SrcIP to RealIP.
+     * Normalize only the GameBubble observer tuple to the same post-NAT key. */
+    if (pre_nat && direction == 0u && ipv4 && relay_real_ip != 0)
+        key.SrcIP[0] = relay_real_ip;
 
     game_key = key;
     if (direction == 1u) {
