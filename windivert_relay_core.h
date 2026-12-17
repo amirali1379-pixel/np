@@ -89,6 +89,9 @@ BOOL WinDivertRelayGetQueueParamStats(UINT32 *set_ok_mask,
                                        UINT64 *actual_values,
                                        UINT32 value_count);
 BOOL WinDivertRelayIsRunning(VOID);
+/* Observer-only capture hook used by MT before its lane queues. */
+VOID WinDivertRelayObserveGameBubbleCapturePreNat(
+    const UINT8 *pkt, UINT len, const WINDIVERT_ADDRESS *addr);
 
 #ifdef __cplusplus
 }
