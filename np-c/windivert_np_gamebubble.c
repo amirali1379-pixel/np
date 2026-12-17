@@ -5880,12 +5880,30 @@ static VOID WdnpGameBubbleOnPacketLogic2(WDNP_GAMEBUBBLE *gb, WDNP_CORE *core, c
 VOID WdnpGameBubbleOnPacket(WDNP_GAMEBUBBLE *gb, WDNP_CORE *core,
                              const WDNP_FLOW_KEY *key,
                              const WDNP_FLOW_KEY *rtt_key, UINT8 dir,
-                             UINT32 pkt_len, UINT64 now_us)
+                             UINT32 pkt_len, UINT64 now_us,
+                             BOOL capture_timestamp)
 {
     const WDNP_CFG_GAME_BUBBLE *gc;
     UINT32 model_logic;
     BOOL use_post_64641ad;
-    if (!gb || !gb->Cfg) return;
+    if (!gb || !gb->Cfg || !key || dir > 1u) return;
+
+    /* QoS/worker delivery may complete packets out of capture order. A late
+     * capture timestamp must not trigger the legacy timestamp-rollback reset
+     * in any predictor. Ignore only that stale observation; never alter the
+     * flow model or the packet's forwarding/ownership path. */
+    if (capture_timestamp && now_us != 0) {
+        WDNP_GB_FLOW *existing;
+        UINT64 last_arrival = 0;
+        EnterCriticalSection(&gb->Lock);
+        existing = npgb_find(gb, key, FALSE);
+        if (existing)
+            last_arrival = dir == 0 ? existing->TxLastArrivalUs :
+                                      existing->RxLastArrivalUs;
+        LeaveCriticalSection(&gb->Lock);
+        if (last_arrival != 0 && now_us < last_arrival)
+            return;
+    }
     gc = &gb->Cfg->GameBubble;
     model_logic = (dir == 0) ?
         gc->OutboundUseResetBasedModelLogic :
