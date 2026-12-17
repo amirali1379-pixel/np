@@ -99,4 +99,15 @@ require("return DnsMuxPolicyIsGameDomain(domain);" in core_source,
 require("strstr(domain" not in core_source,
         "core game-domain query must not use unsafe substring matching")
 
+cache_source = (ROOT / "DNSM-C/dns_mux/windivert_dns_mux_cache.c").read_text(encoding="utf-8")
+require("return (h ^ (h >> 16)) % g_cache_size;" in cache_source,
+        "DNS cache hash must use the configured capacity, not the compile-time maximum")
+require("i < DNSMUX_CACHE_MAX_ENTRIES" not in cache_source and
+        "j < DNSMUX_CACHE_MAX_ENTRIES" not in cache_source,
+        "DNS cache scans must stay within the configured capacity")
+require(cache_source.count("probe_count = g_cache_size < 16 ? g_cache_size : 16;") >= 3,
+        "DNS cache probing must be bounded by both configured capacity and probe limit")
+require("if (!e) {\n            LeaveCriticalSection(&g_cache_lock);\n            return FALSE; /* fail closed: no lock was acquired */" in cache_source,
+        "stampede protection must not claim success when no lock slot was acquired")
+
 print("PASS: DNS Mux multi-question offsets, upstream endpoint validation, response matching, and negative-answer handling")
