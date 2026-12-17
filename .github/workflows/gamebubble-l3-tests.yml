@@ -67,6 +67,8 @@ jobs:
         run: gcc -std=c11 -O2 -Wall -Wextra -Werror -pedantic tests/gamebubble_tcp_rtt_state_test.c -o gamebubble_tcp_rtt_state_test && ./gamebubble_tcp_rtt_state_test
       - name: Compile and run IPv6 flow-key byte-order tests
         run: gcc -std=c11 -O2 -Wall -Wextra -Werror -pedantic tests/gamebubble_ipv6_flow_key_test.c -o gamebubble_ipv6_flow_key_test && ./gamebubble_ipv6_flow_key_test
+      - name: Compile and run IPv6 extension parser packet tests
+        run: gcc -std=c11 -O2 -Wall -Wextra -Werror -pedantic tests/gamebubble_ipv6_parser_test.c -o gamebubble_ipv6_parser_test && ./gamebubble_ipv6_parser_test
       - name: Compile Logic 3 tests with strict warnings
         run: gcc -std=c11 -O2 -Wall -Wextra -Werror -pedantic tests/gamebubble_logic3_online_expert_test.c -o gamebubble_logic3_online_expert_test
       - name: Run Logic 3 tests
@@ -157,6 +159,13 @@ jobs:
           cl.exe /nologo /W4 /WX /TC tests\\gamebubble_ipv6_flow_key_test.c /Fe:$env:TEMP\\gamebubble_ipv6_flow_key_test.exe
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & "$env:TEMP\\gamebubble_ipv6_flow_key_test.exe"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Compile and run IPv6 extension parser packet tests (MSVC)
+        shell: pwsh
+        run: |
+          cl.exe /nologo /W4 /WX /TC tests\\gamebubble_ipv6_parser_test.c /Fe:$env:TEMP\\gamebubble_ipv6_parser_test.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & "$env:TEMP\\gamebubble_ipv6_parser_test.exe"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Run idle/reseed and Logic 3 tests
         shell: pwsh
