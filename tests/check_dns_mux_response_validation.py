@@ -208,7 +208,7 @@ require("query_pkt[9] != IPPROTO_UDP" in lookup_body and
         "(fragment & 0x3FFF) != 0" in lookup_body and
         "udp_len != ip_total_len - ihl" in lookup_body,
         "DNS cache lookup must reject malformed, fragmented, or non-UDP packets")
-require("qclass != 1" in lookup_body and "ip_count == 0) return FALSE" in lookup_body,
+require("qclass != 1" in lookup_body and "if (ip_count == 0) {" in lookup_body,
         "only positive IN/A cache entries may be synthesized")
 
 learn_start = BRIDGE.index("void WinDivertDnsInsertResponse(")
