@@ -123,4 +123,15 @@ require("DnsMuxCacheLoadFromDisk(path);" in cache_source,
 require("DnsMuxCacheValidatePersist(data, (UINT32)fsize)" in cache_source,
         "versioned DNS cache files must use the persistence validator when enabled")
 
+core_init = core_source[core_source.index("BOOL DnsMuxCoreInit("):core_source.index("VOID DnsMuxCoreShutdown(")]
+for failure_text in [
+    "cannot find dll dir",
+    "WSAStartup failed",
+]:
+    failure_at = core_init.index(failure_text)
+    cleanup_at = core_init.find("DeleteCriticalSection(&g_core_lock);", failure_at)
+    reset_at = core_init.find("InterlockedExchange(&g_core_init, 0);", failure_at)
+    require(cleanup_at >= 0 and reset_at > cleanup_at,
+            f"core init failure '{failure_text}' must release the initialized critical section before resetting state")
+
 print("PASS: DNS Mux multi-question offsets, upstream endpoint validation, response matching, and negative-answer handling")
