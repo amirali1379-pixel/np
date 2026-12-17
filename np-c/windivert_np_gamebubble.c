@@ -5921,8 +5921,8 @@ VOID WdnpGameBubbleOnPacket(WDNP_GAMEBUBBLE *gb, WDNP_CORE *core,
  * A second in-flight segment or retransmission invalidates that sample; no
  * inter-arrival or UDP timing is ever presented as RTT. */
 static VOID npgb_observe_tcp_rtt(WDNP_GAMEBUBBLE *gb, WDNP_CORE *core,
-                                  const WDNP_FLOW_KEY *key, UINT8 dir,
-                                  const UINT8 *raw, UINT l4_off,
+                                  const WDNP_FLOW_KEY *key, const WDNP_FLOW_KEY *rtt_key,
+                                  UINT8 dir, const UINT8 *raw, UINT l4_off,
                                   UINT pkt_len, UINT64 now_us)
 {
     WDNP_GB_FLOW *f;
@@ -5931,9 +5931,10 @@ static VOID npgb_observe_tcp_rtt(WDNP_GAMEBUBBLE *gb, WDNP_CORE *core,
     UINT8 flags;
     UINT8 ack_dir;
     BOOL have_sample = FALSE;
+    WDNP_FLOW_KEY sample_key;
     double sample_ms = 0.0;
 
-    if (!gb || !core || !key || !raw || dir > 1u ||
+    if (!gb || !core || !key || !rtt_key || !raw || dir > 1u ||
         key->Protocol != WDNP_IPPROTO_TCP ||
         !core->Cfg.RttTracker.Enabled ||
         l4_off > pkt_len || pkt_len - l4_off < 20u || now_us == 0)
@@ -5996,8 +5997,16 @@ static VOID npgb_observe_tcp_rtt(WDNP_GAMEBUBBLE *gb, WDNP_CORE *core,
     }
     LeaveCriticalSection(&gb->Lock);
 
-    if (have_sample)
-        WdnpRttOnSample(&core->Rtt, key, sample_ms, now_us / 1000ULL);
+    if (have_sample) {
+        /* The ACK belongs to the opposite data direction. Store the sample
+         * under that original directed tuple, matching GameBubble's RTT read. */
+        sample_key = *rtt_key;
+        WdnpCopy(sample_key.SrcIP, rtt_key->DstIP, sizeof(sample_key.SrcIP));
+        WdnpCopy(sample_key.DstIP, rtt_key->SrcIP, sizeof(sample_key.DstIP));
+        sample_key.SrcPort = rtt_key->DstPort;
+        sample_key.DstPort = rtt_key->SrcPort;
+        WdnpRttOnSample(&core->Rtt, &sample_key, sample_ms, now_us / 1000ULL);
+    }
 }
 
 /* Capture-time Relay wrapper. Hold the GameBubble lock across the stale-time
@@ -6013,7 +6022,7 @@ VOID WdnpGameBubbleOnCapturePacket(WDNP_GAMEBUBBLE *gb, WDNP_CORE *core,
                                    BOOL capture_timestamp)
 {
     if (!gb || !gb->Cfg) return;
-    npgb_observe_tcp_rtt(gb, core, key, dir, raw, l4_off, pkt_len, now_us);
+    npgb_observe_tcp_rtt(gb, core, key, rtt_key, dir, raw, l4_off, pkt_len, now_us);
     if (capture_timestamp && now_us != 0 && key && dir <= 1u) {
         WDNP_GB_FLOW *existing;
         UINT64 last_arrival = 0;
