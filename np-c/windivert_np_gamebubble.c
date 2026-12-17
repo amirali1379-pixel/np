@@ -6022,7 +6022,6 @@ VOID WdnpGameBubbleOnCapturePacket(WDNP_GAMEBUBBLE *gb, WDNP_CORE *core,
                                    BOOL capture_timestamp)
 {
     if (!gb || !gb->Cfg) return;
-    npgb_observe_tcp_rtt(gb, core, key, rtt_key, dir, raw, l4_off, pkt_len, now_us);
     if (capture_timestamp && now_us != 0 && key && dir <= 1u) {
         WDNP_GB_FLOW *existing;
         UINT64 last_arrival = 0;
@@ -6035,10 +6034,12 @@ VOID WdnpGameBubbleOnCapturePacket(WDNP_GAMEBUBBLE *gb, WDNP_CORE *core,
             LeaveCriticalSection(&gb->Lock);
             return;
         }
+        npgb_observe_tcp_rtt(gb, core, key, rtt_key, dir, raw, l4_off, pkt_len, now_us);
         WdnpGameBubbleOnPacket(gb, core, key, rtt_key, dir, pkt_len, now_us);
         LeaveCriticalSection(&gb->Lock);
         return;
     }
+    npgb_observe_tcp_rtt(gb, core, key, rtt_key, dir, raw, l4_off, pkt_len, now_us);
     WdnpGameBubbleOnPacket(gb, core, key, rtt_key, dir, pkt_len, now_us);
 }
 
