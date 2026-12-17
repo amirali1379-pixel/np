@@ -281,6 +281,11 @@ VOID   WdnpKeyFromIpv4(WDNP_FLOW_KEY *k,
                        UINT32 src_ip_be, UINT16 src_port,
                        UINT32 dst_ip_be, UINT16 dst_port,
                        UINT8  proto);
+/* IPv6 address arguments are 16-byte network-order wire representations. */
+VOID   WdnpKeyFromIpv6(WDNP_FLOW_KEY *k,
+                       const UINT8 src_ip[16], UINT16 src_port,
+                       const UINT8 dst_ip[16], UINT16 dst_port,
+                       UINT8 proto);
 
 #ifdef __cplusplus
 }
