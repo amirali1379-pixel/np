@@ -28,12 +28,12 @@
 #include <string.h>
 
 #include "windivert_dns_mux.h"
-#include "config/windivert_control_center.h"
-#include "config/dns_mux/windivert_dns_mux_core.h"
-#include "config/dns_mux/windivert_dns_mux_cache.h"
-#include "config/dns_mux/windivert_dns_mux_policy.h"
-#include "config/dns_mux/windivert_dns_mux_resolver.h"
-#include "config/dns_mux/windivert_dns_mux_calibration.h"
+#include "windivert_control_center.h"
+#include "dns_mux/windivert_dns_mux_core.h"
+#include "dns_mux/windivert_dns_mux_cache.h"
+#include "dns_mux/windivert_dns_mux_policy.h"
+#include "dns_mux/windivert_dns_mux_resolver.h"
+#include "dns_mux/windivert_dns_mux_calibration.h"
 
 #pragma comment(lib, "ws2_32.lib")
 
