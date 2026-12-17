@@ -9,7 +9,7 @@
  * Design:
  *   - 7 lanes, one per traffic class:
  *       1 = Control      (ICMP, DNS)
- *       2 = Gaming       (any port in [MTDynamic] Gaming*PortRanges)
+ *       2 = Gaming       (configured gaming ports OR GameBubble-confirmed flows promoted by the MT reader)
  *       3 = VoIP         (SIP, STUN)
  *       4 = Streaming    (RTSP, HLS, etc.)
  *       5 = Interactive  (HTTP/HTTPS browser)
