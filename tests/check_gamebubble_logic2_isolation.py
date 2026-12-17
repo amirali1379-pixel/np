@@ -83,8 +83,20 @@ def main() -> int:
         and x.split("\t")[2] in protected_paths
     ]
     qos_changes = run("git", "diff", "--name-only", base_tree, head_tree, "--", "QOS-c")
-    if qos_changes.strip():
-        raise AssertionError("QoS source changed; GameBubble coexistence must preserve QoS behavior")
+    changed_qos = {line for line in qos_changes.splitlines() if line}
+    allowed_qos = {"QOS-c/qos_engine/wqe_core.c", "QOS-c/qos_engine/wqe_gamebubble_override.h"}
+    if changed_qos - allowed_qos:
+        raise AssertionError(f"unexpected QoS changes: {sorted(changed_qos - allowed_qos)}")
+    if changed_qos:
+        qos_source = source_at("HEAD", "QOS-c/qos_engine/wqe_core.c")
+        helper_source = source_at("HEAD", "QOS-c/qos_engine/wqe_gamebubble_override.h")
+        if '#include "windivert_np.h"' not in qos_source or \\
+           "WinDivertNpIsGameFlow(" not in qos_source or \\
+           "WqeGameBubbleOverrideDecision(np_game_override" not in qos_source or \\
+           qos_source.count("WinDivertNpIsGameFlow(") != 1:
+            raise AssertionError("QoS changes must be limited to one read-only NP identity query and the existing game override")
+        if "return np_game_override || (!classifier_veto && legacy_game_result);" not in helper_source:
+            raise AssertionError("positive NP identity must win the existing classifier veto")
     if deletions:
         c_diff = run("git", "diff", "--unified=0", base_tree, head_tree, "--", "np-c/windivert_np_gamebubble.c")
         removed = [line for line in c_diff.splitlines() if line.startswith("-") and not line.startswith("---")]

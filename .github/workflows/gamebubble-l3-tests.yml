@@ -14,6 +14,9 @@ on:
       - "np-c/windivert_np.c"
       - "np-c/windivert_np_core.c"
       - "np-c/windivert_np_core.h"
+      - "np-c/windivert_np.h"
+      - "QOS-c/qos_engine/wqe_core.c"
+      - "QOS-c/qos_engine/wqe_gamebubble_override.h"
       - "windivert_relay_core.c"
       - "دستور کار.md"
       - "np_config.ini"
@@ -35,6 +38,9 @@ on:
       - "np-c/windivert_np.c"
       - "np-c/windivert_np_core.c"
       - "np-c/windivert_np_core.h"
+      - "np-c/windivert_np.h"
+      - "QOS-c/qos_engine/wqe_core.c"
+      - "QOS-c/qos_engine/wqe_gamebubble_override.h"
       - "windivert_relay_core.c"
       - "دستور کار.md"
       - "np_config.ini"
@@ -56,6 +62,10 @@ jobs:
         run: gcc -std=c11 -O2 -Wall -Wextra -Werror -pedantic tests/gamebubble_logic3_online_expert_test.c -o gamebubble_logic3_online_expert_test
       - name: Run Logic 3 tests
         run: ./gamebubble_logic3_online_expert_test
+      - name: Compile QoS NP/GameBubble override decision test
+        run: gcc -std=c11 -O2 -Wall -Wextra -Werror -pedantic tests/gamebubble_qos_np_override_test.c -o gamebubble_qos_np_override_test
+      - name: Verify NP/GameBubble override and non-game decision behavior
+        run: ./gamebubble_qos_np_override_test
       - name: Compile strict GameBubble config validation tests
         run: gcc -std=c11 -O2 -Wall -Wextra -Werror -pedantic tests/gamebubble_config_validation_test.c -o gamebubble_config_validation_test
       - name: Reject invalid GameBubble INI values
@@ -112,6 +122,13 @@ jobs:
         run: python .\\tests\\check_gamebubble_capture_timestamp.py
       - name: Configure MSVC environment
         uses: ilammy/msvc-dev-cmd@v1
+      - name: Verify QoS NP/GameBubble override decision behavior (MSVC)
+        shell: pwsh
+        run: |
+          cl.exe /nologo /W4 /WX /TC tests\\gamebubble_qos_np_override_test.c /Fe:$env:TEMP\\gamebubble_qos_np_override_test.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & "$env:TEMP\\gamebubble_qos_np_override_test.exe"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Run idle/reseed and Logic 3 tests
         shell: pwsh
         run: .\tests\run_gamebubble_idle_reseed_tests.ps1
