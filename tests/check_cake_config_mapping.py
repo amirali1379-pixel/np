@@ -30,7 +30,7 @@ require(block.index("WdnpZero(&cake_cfg, sizeof(cake_cfg));") <
         "CAKE runtime atomics must be zero before copying persisted fields")
 
 match = re.search(
-    r"typedef\s+struct\s*\{(?P<body>.*?)\}\s*WDNP_CFG_CAKE_NP\s*;",
+    r"typedef\s+struct\s*\{(?P<body>[^{}]*)\}\s*WDNP_CFG_CAKE_NP\s*;",
     NP_CONFIG, re.S
 )
 require(match is not None, "cannot parse WDNP_CFG_CAKE_NP")
@@ -48,7 +48,7 @@ for field in fields:
         ) is not None, f"CAKE config field {field} is not copied from WDNP_CFG_CAKE_NP")
 
 cake_match = re.search(
-    r"typedef\s+struct\s*\{(?P<body>.*?)\}\s*WDNP_CAKE_CONFIG\s*;",
+    r"typedef\s+struct\s*\{(?P<body>[^{}]*)\}\s*WDNP_CAKE_CONFIG\s*;",
     CAKE_HEADER, re.S
 )
 require(cake_match is not None, "cannot parse WDNP_CAKE_CONFIG")
