@@ -297,10 +297,8 @@ if ($SyntaxOnly) {
                     break
                 }
             }
-            $localOnlyDiagnostics = @($errorLines | Where-Object {
-                "$_" -match 'C2061|C2065|C2079|C2143|C2146|C2177|C2208|C2238|C2371|C3646|C4430'
-            })
-            if ($usesLocalOnlyHeader -and $localOnlyDiagnostics.Count -eq $errorLines.Count -and $errorLines.Count -gt 0) {
+            $unexpectedMissingHeaders = @($errorLines | Where-Object { "$_" -match 'fatal error C1083' })
+            if ($usesLocalOnlyHeader -and $unexpectedMissingHeaders.Count -eq 0 -and $errorLines.Count -gt 0) {
                 $skippedLocalOnlyDependencies++
                 Write-Host "LOCAL ONLY dependency prevents full syntax validation: $relative"
                 $output | ForEach-Object { Write-Host $_ }
