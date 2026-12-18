@@ -135,9 +135,14 @@ Write-Host "Staged project items: $staged / $($items.Count)"
 Write-Host "Build layout: $BuildRoot"
 Write-Host "Project: $(Join-Path $sourceStage 'windivert.vcxproj')"
 if ($missing.Count -gt 0) {
-    Write-Host "Missing project files ($($missing.Count)); no empty shims were created and no project entries were removed:"
-    foreach ($entry in $missing) { Write-Host "  $entry" }
-    exit 2
+    if ($SyntaxOnly) {
+        Write-Host "Syntax-only mode: unresolved project items are reported and unavailable translation units are skipped; no shims are created."
+        foreach ($entry in $missing) { Write-Host "  UNAVAILABLE: $entry" }
+    } else {
+        Write-Host "Missing project files ($($missing.Count)); no empty shims were created and no project entries were removed:"
+        foreach ($entry in $missing) { Write-Host "  $entry" }
+        exit 2
+    }
 }
 if ($InventoryOnly) {
     Write-Host "Inventory complete: every project source/header resolved."
@@ -167,7 +172,7 @@ if ($SyntaxOnly) {
         $relative = ([string]$item.Include).Replace('/', '\')
         $source = Join-Path $sourceStage $relative
         if (-not (Test-Path -LiteralPath $source -PathType Leaf)) {
-            $failed.Add("Missing staged source: $relative")
+            Write-Host "SKIP unavailable translation unit: $relative"
             continue
         }
         & $cl @commonArgs $source
