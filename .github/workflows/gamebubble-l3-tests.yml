@@ -28,6 +28,7 @@ on:
       - "QOS-c/qos_engine/wqe_core.c"
       - "QOS-c/qos_engine/wqe_gamebubble_override.h"
       - "tools/build/build_win_divert.ps1"
+      - "tests/check_local_include_layout.py"
       - "windivert_relay_core.c"
       - "windivert_relay_dns_async.h"
       - "windivert_dns_cache.c"
@@ -90,6 +91,8 @@ jobs:
         run: gcc -std=c11 -O2 -Wall -Wextra -Werror -pedantic tests/cake_shaper_arithmetic_test.c -o cake_shaper_arithmetic_test && ./cake_shaper_arithmetic_test
       - name: Verify capture-time prediction controls eligible MT lanes
         run: python3 tests/check_gamebubble_capture_timestamp.py
+      - name: Reject repository-layout-specific C/C++ include paths
+        run: python3 tests/check_local_include_layout.py
       - name: Verify DNS Mux response validation and parser offsets
         run: python3 tests/check_dns_mux_response_validation.py
       - name: Verify asynchronous DNS-Mux hook isolation
@@ -430,6 +433,13 @@ jobs:
           # GitHub's pwsh wrapper exits with a non-zero LASTEXITCODE even when
           # the expected inventory exit 2 has been handled as a report.
           $global:LASTEXITCODE = 0
+
+      - name: MSVC syntax-check every staged WinDivert project source
+        if: steps.inventory.outputs.complete == 'true' && success()
+        shell: pwsh
+        run: |
+          pwsh -NoProfile -File .\tools\build\build_win_divert.ps1 -SyntaxOnly
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Build complete WinDivert DLL (only with complete inventory)
         if: steps.inventory.outputs.complete == 'true' && success()
