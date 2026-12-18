@@ -15,7 +15,6 @@ on:
       - "np-c/windivert_np_config.c"
       - "np-c/windivert_np_config.h"
       - "include/np/windivert_np_config_validation.h"
-      - "np-c/windivert_np_config_validation.h"
       - "np-c/windivert_np.c"
       - "np-c/windivert_np_core.c"
       - "np-c/windivert_np_core.h"
@@ -55,7 +54,6 @@ on:
       - "np-c/windivert_np_gamebubble.c"
       - "np-c/windivert_np_gamebubble.h"
       - "np-c/windivert_np_config.c"
-      - "np-c/windivert_np_config_validation.h"
       - "np-c/windivert_np.c"
       - "np-c/windivert_np_core.c"
       - "np-c/windivert_np_core.h"
@@ -432,8 +430,8 @@ jobs:
             Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "### Full DLL build gate: OPEN"
           } elseif ($inventoryExit -eq 2) {
             "complete=false" | Add-Content -Path $env:GITHUB_OUTPUT
-            Write-Host "::warning::Project inventory is incomplete; independent MSVC probes/tests above remain valid, full DLL build is skipped."
-            Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "### Full DLL build gate: CLOSED (missing project files)"
+            Write-Host "::notice::The explicit local-only manifest is present; independent MSVC probes/tests remain valid, but a real full DLL build cannot be produced from this GitHub snapshot."
+            Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "### Full DLL build gate: CLOSED (36 user-local-only files; not a repository failure)"
           } else {
             "complete=false" | Add-Content -Path $env:GITHUB_OUTPUT
             Write-Error "Inventory script failed unexpectedly with exit code $inventoryExit"
