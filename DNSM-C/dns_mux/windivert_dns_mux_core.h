@@ -9,7 +9,7 @@
 
 #include <windows.h>
 #include <winsock2.h>
-#include "../windivert_control_center.h"
+#include "config/windivert_control_center.h"
 
 #ifdef __cplusplus
 extern "C" {
