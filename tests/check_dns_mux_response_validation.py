@@ -101,7 +101,7 @@ require("strstr(domain" not in core_source,
 
 relay_source = (ROOT / "windivert_relay_core.c").read_text(encoding="utf-8")
 relay_dns_start = relay_source.index("/* DNS-Mux cache miss: enqueue a bounded cache-warm task")
-relay_dns_end = relay_source.index("\ndns_mux_done:", relay_dns_start)
+relay_dns_end = relay_source.index("dns_mux_done:", relay_dns_start)
 relay_dns_block = relay_source[relay_dns_start:relay_dns_end]
 require("rly_dns_async_enqueue(qdomain)" in relay_dns_block,
         "DNS cache misses must enqueue work without resolving in the packet hook")
