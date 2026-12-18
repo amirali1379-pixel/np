@@ -13,7 +13,7 @@
  */
 
 #include "wqe_nm_common.h"
-#include "../../include/np/windivert_np_mtu_activator.h"
+#include "windivert_np_mtu_activator.h"
 #include "wqe_nm_config.h"
 
 #ifndef _WIN32
