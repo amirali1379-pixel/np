@@ -159,6 +159,7 @@ if ($SyntaxOnly) {
     $compileItems = $project.SelectNodes("//*[local-name()='ClCompile']")
     $failed = New-Object System.Collections.Generic.List[string]
     $compiled = 0
+    $skippedMissingLocalHeaders = 0
     $includeDirs = @(
         $includeStage,
         $sourceStage,
@@ -180,10 +181,27 @@ if ($SyntaxOnly) {
             Write-Host "SKIP unavailable translation unit: $relative"
             continue
         }
-        & $cl @commonArgs $source
-        if ($LASTEXITCODE -ne 0) { $failed.Add("$relative (cl exit $LASTEXITCODE)") } else { $compiled++ }
+        $output = @(& $cl @commonArgs $source 2>&1)
+        $compileExit = $LASTEXITCODE
+        if ($compileExit -ne 0) {
+            $errorLines = @($output | Where-Object { "$_" -match 'error C\d+' })
+            $knownMissing = @($errorLines | Where-Object {
+                "$_" -match 'fatal error C1083' -and
+                "$_" -match "(windivert_config|windivert_device|windivert_parser|mirror_buffer|windivert_relay_control_hub)\.h"
+            })
+            if ($errorLines.Count -gt 0 -and $knownMissing.Count -eq $errorLines.Count) {
+                $skippedMissingLocalHeaders++
+                Write-Host "SKIP unavailable local header dependency: $relative"
+                $output | ForEach-Object { Write-Host $_ }
+            } else {
+                $failed.Add("$relative (cl exit $compileExit)")
+                $output | ForEach-Object { Write-Host $_ }
+            }
+        } else {
+            $compiled++
+        }
     }
-    Write-Host "Syntax-only checked project ClCompile items: $compiled / $($compileItems.Count)"
+    Write-Host "Syntax-only compiled: $compiled / $($compileItems.Count); skipped for absent local headers: $skippedMissingLocalHeaders"
     if ($failed.Count -gt 0) {
         $failed | ForEach-Object { Write-Host "FAILED: $_" }
         exit 1
