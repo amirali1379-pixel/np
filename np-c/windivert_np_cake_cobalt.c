@@ -228,7 +228,7 @@ BOOL WdnpCobaltShouldDrop(WDNP_CAKE_COBALT *cb,
     /* ─── 3. BLUE: تشخیص occupancy-based drop ─── */
     if (cb->BlueProb > 0) {
         /* اگه صف پر هست و BlueProb > 0 → احتمال drop */
-        if (queue_len > 0) {
+        if (queue_full) {
             UINT32 r = cobalt_rand31(&rng_state) % WDNP_CAKE_BLUE_MAX_PROB;
             if (r < cb->BlueProb) {
                 blue_drop = TRUE;
