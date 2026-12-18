@@ -91,10 +91,10 @@ jobs:
         run: gcc -I. -Iinclude/np -Inp-c -IQOS-c/qos_engine -IDNSM-C/dns_mux -std=c11 -O2 -Wall -Wextra -Werror -pedantic tests/cake_shaper_arithmetic_test.c -o cake_shaper_arithmetic_test && ./cake_shaper_arithmetic_test
       - name: Reject repository-layout-specific C/C++ include paths
         run: python3 tests/check_local_include_layout.py
-      - name: Verify capture-time prediction controls eligible MT lanes
-        run: python3 tests/check_gamebubble_capture_timestamp.py
       - name: Verify DNS Mux response validation and parser offsets
         run: python3 tests/check_dns_mux_response_validation.py
+      - name: Verify capture-time prediction controls eligible MT lanes
+        run: python3 tests/check_gamebubble_capture_timestamp.py
       - name: Verify asynchronous DNS-Mux hook isolation
         run: python3 tests/check_dns_async_nonblocking.py
       - name: Compile and measure bounded asynchronous DNS hook queue
