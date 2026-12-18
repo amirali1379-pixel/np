@@ -10,7 +10,7 @@
 #ifndef WdxControlLogAt
 #define WdxControlLogAt(...) ((void)0)
 #endif
-#include "../windivert_dns_cache.c"
+#include "windivert_dns_cache.c"
 
 static int g_cache_mode;
 static UINT32 g_cache_ip = 0x01020304u;
