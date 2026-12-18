@@ -13,6 +13,9 @@ violations = []
 for path in ROOT.rglob("*"):
     if not path.is_file() or path.suffix.lower() not in SOURCE_SUFFIXES:
         continue
+    # Standalone test harnesses intentionally use parent-relative fixture includes.
+    if "tests" in path.relative_to(ROOT).parts:
+        continue
     if any(part in {".git", ".vs", "build", "out"} for part in path.parts):
         continue
     try:
