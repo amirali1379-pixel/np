@@ -192,18 +192,12 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.x"
-      - name: Verify Logic 2 production-path isolation
-        shell: pwsh
-        run: python .\tests\check_gamebubble_logic2_isolation.py
       - name: Verify IPv6 flow-key constructor and 128-bit identity
         shell: pwsh
         run: python .\\tests\\check_ipv6_flow_key.py
       - name: Verify bidirectional Fingerprint flow identity
         shell: pwsh
         run: python .\\tests\\check_gamebubble_fingerprint_bidirectional.py
-      - name: Verify capture timestamp propagation and reorder safety
-        shell: pwsh
-        run: python .\\tests\\check_gamebubble_capture_timestamp.py
       - name: Verify accounting-only CAKE game observation and opt-in DSCP
         shell: pwsh
         run: python .\\tests\\check_gamebubble_cake_accounting.py
@@ -419,6 +413,12 @@ jobs:
           $shimRoot = Join-Path $env:RUNNER_TEMP "gamebubble-logger-shim"
           cl.exe /nologo /W4 /TC /DWDNP_GB_TRACE_ARRIVALS /c "/I$shimRoot" "/I$env:GITHUB_WORKSPACE\np-c" "/I$env:GITHUB_WORKSPACE\include" "$env:GITHUB_WORKSPACE\np-c\windivert_np_gamebubble.c" "/Fo$env:TEMP\windivert_np_gamebubble_trace.obj"
 
+      - name: Verify Logic 2 production-path isolation
+        shell: pwsh
+        run: python .\\tests\\check_gamebubble_logic2_isolation.py
+      - name: Verify capture timestamp propagation and reorder safety
+        shell: pwsh
+        run: python .\\tests\\check_gamebubble_capture_timestamp.py
       - name: Report Windows project inventory (non-blocking for independent tests)
         id: inventory
         if: always()
