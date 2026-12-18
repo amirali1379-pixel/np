@@ -222,6 +222,8 @@ require("WaitForMultipleObjects" in PACKET_TEST and
         "DNS_RACE_THREADS 16" in PACKET_TEST and
         "InterlockedIncrement(&g_insert_calls)" in PACKET_TEST,
         "packet test must exercise concurrent pending coalescing and one-shot response consumption")
+require("malformed DNS answer does not consume pending transaction" in PACKET_TEST,
+        "packet test must preserve pending state when an answer RR is malformed")
 
 print("PASS: DNS Mux multi-question offsets, upstream endpoint validation, response matching, and negative-answer handling")
 
@@ -322,6 +324,10 @@ require("ExpiresAtMs <= now" in match_body,
 
 require("dns_pending_match_response(resp_pkt, ihl, dns_off, dns_len)" in learn_body,
         "DNS cache learning must require a matching pending transaction")
+require(learn_body.index("DnsMuxParseResponse") <
+        learn_body.index("dns_pending_match_response"),
+        "malformed DNS answers must be parsed before consuming one-shot pending state")
+
 require("WinDivertDnsTrackQuery(pkt, len, g_rly.Cfg.RealIP)" in RELAY,
         "Relay must register the original DNS query with its post-NAT client address")
 track_call = RELAY.index("WinDivertDnsTrackQuery(pkt, len, g_rly.Cfg.RealIP)")
