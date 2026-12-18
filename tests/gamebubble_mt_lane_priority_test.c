@@ -1,4 +1,4 @@
-#include "../include/np/windivert_np_gamebubble_lane.h"
+#include "windivert_np_gamebubble_lane.h"
 
 static int expect(unsigned int lane, int observed, unsigned int expected)
 {
