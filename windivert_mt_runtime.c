@@ -58,7 +58,7 @@
 #include "windivert_mt_lane.h"
 /* Local split checkout: this source is in dll/ and the Relay header
  * is in the sibling include/relay/ directory at the repository root. */
-#include "../include/relay/windivert_relay_core.h"
+#include "windivert_relay_core.h"
 #include "np/windivert_np_gamebubble_lane.h"
 
 /* ★★ NEW — Spin-poll check from NP GameBubble.
