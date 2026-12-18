@@ -21,10 +21,33 @@
 #include <string.h>
 
 #include "windivert_dns_cache.h"
-#include "DNSM-C/dns_mux/windivert_dns_mux_core.h"
-#include "DNSM-C/dns_mux/windivert_dns_mux_cache.h"
-#include "DNSM-C/dns_mux/windivert_dns_mux_parse.h"
-#include "DNSM-C/windivert_control_center.h"
+
+/* DNS-Mux headers are rooted at the repository root.  The runtime
+ * source is built both from the flat layout and from dll/ in split checkouts. */
+#if defined(__has_include)
+#  if __has_include("DNSM-C/dns_mux/windivert_dns_mux_core.h")
+#    include "DNSM-C/dns_mux/windivert_dns_mux_core.h"
+#    include "DNSM-C/dns_mux/windivert_dns_mux_cache.h"
+#    include "DNSM-C/dns_mux/windivert_dns_mux_parse.h"
+#    include "DNSM-C/windivert_control_center.h"
+#  elif __has_include("../DNSM-C/dns_mux/windivert_dns_mux_core.h")
+#    include "../DNSM-C/dns_mux/windivert_dns_mux_core.h"
+#    include "../DNSM-C/dns_mux/windivert_dns_mux_cache.h"
+#    include "../DNSM-C/dns_mux/windivert_dns_mux_parse.h"
+#    include "../DNSM-C/windivert_control_center.h"
+#  else
+#    error "DNS-Mux headers not found from the source or its parent directory"
+#  endif
+#else
+#  include "DNSM-C/dns_mux/windivert_dns_mux_core.h"
+#  include "DNSM-C/dns_mux/windivert_dns_mux_cache.h"
+#  include "DNSM-C/dns_mux/windivert_dns_mux_parse.h"
+#  include "DNSM-C/windivert_control_center.h"
+#endif
+
+
+
+
 
 
 /* ═══════════════════════════════════════════════════════════
