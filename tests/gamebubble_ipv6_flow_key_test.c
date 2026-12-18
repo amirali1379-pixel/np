@@ -1,7 +1,7 @@
 #include <stdio.h>
 #include <stdint.h>
-#include "../include/np/windivert_np_flow_key.h"
-#include "../np-c/windivert_np_gameflow.h"
+#include "windivert_np_flow_key.h"
+#include "windivert_np_gameflow.h"
 
 static int check(int condition, const char *name)
 {
