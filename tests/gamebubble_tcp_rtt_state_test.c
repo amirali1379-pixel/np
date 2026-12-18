@@ -1,7 +1,7 @@
 #include <stdio.h>
 #include <stdint.h>
 #include <string.h>
-#include "../include/np/windivert_np_tcp_rtt.h"
+#include "windivert_np_tcp_rtt.h"
 
 static int fail(const char *name)
 {
