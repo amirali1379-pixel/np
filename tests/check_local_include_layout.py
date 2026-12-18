@@ -65,6 +65,8 @@ def local_layout_path(repo_path: str) -> Path:
         return Path(p)
     if p == "windivert_relay_core.c":
         return Path("dll/relay/windivert_relay_core.c")
+    if p == "windivert_relay_core.h":
+        return Path("include/relay/windivert_relay_core.h")
     if suffix in {".c", ".cc", ".cpp", ".cxx"}:
         return Path("dll") / p
     if suffix in {".h", ".hpp", ".hh", ".inc"}:
@@ -102,22 +104,31 @@ for path in ROOT.rglob("*"):
 # Explicit exceptions are Linux-only stubs and are ignored only when guarded
 # by #ifndef _WIN32 / #if !defined(_WIN32).
 def active_quoted_includes(source: str):
-    stack = []
+    # Track Windows/non-Windows branches so only the two documented Linux
+    # compatibility headers are exempted from the Windows include audit.
+    nonwin_stack = []
     for number, line in enumerate(source.splitlines(), 1):
         stripped = line.strip()
+        if re.match(r"#\s*ifdef\s+_WIN32\b", stripped):
+            nonwin_stack.append(False)
+            continue
         if re.match(r"#\s*ifndef\s+_WIN32\b", stripped) or re.match(
             r"#\s*if\s*!defined\s*\(\s*_WIN32\s*\)", stripped
         ):
-            stack.append("nonwin")
+            nonwin_stack.append(True)
+            continue
+        if re.match(r"#\s*else\b", stripped):
+            if nonwin_stack:
+                nonwin_stack[-1] = not nonwin_stack[-1]
             continue
         if re.match(r"#\s*endif\b", stripped):
-            if stack:
-                stack.pop()
+            if nonwin_stack:
+                nonwin_stack.pop()
             continue
         match = re.match(r'#\s*include\s*"([^"]+)"', stripped)
         if match:
             target = match.group(1)
-            if target.lower() in {"nm_stubs.h", "nm_compat.h"} and "nonwin" in stack:
+            if target.lower() in {"nm_stubs.h", "nm_compat.h"} and any(nonwin_stack):
                 continue
             yield number, target
 
