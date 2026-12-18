@@ -1,6 +1,6 @@
 #include <assert.h>
 #include <stdio.h>
-#include "../DNSM-C/dns_mux/windivert_dns_mux_domain_match.h"
+#include "windivert_dns_mux_domain_match.h"
 
 int main(void)
 {
