@@ -7,7 +7,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE_SUFFIXES = {".c", ".h", ".cc", ".cpp", ".cxx", ".hpp", ".hh", ".inc"}
 INCLUDE = re.compile(r'^\s*#\s*include\s*[<"]([^">]+)[">]', re.MULTILINE)
-FORBIDDEN = ("DNSM-C/", "DNSM-C\\", "QOS-c/", "QOS-c\\", "np-c/", "np-c\\", "../", r"..\\")
+FORBIDDEN = ("DNSM-C/", "QOS-c/", "np-c/", "../")
 
 violations = []
 for path in ROOT.rglob("*"):
@@ -21,10 +21,10 @@ for path in ROOT.rglob("*"):
         print(f"cannot read {path}: {exc}", file=sys.stderr)
         sys.exit(2)
     for match in INCLUDE.finditer(source):
-        target = match.group(1)
+        target = match.group(1).replace("\\", "/")
         if any(token in target for token in FORBIDDEN):
             line = source.count("\n", 0, match.start()) + 1
-            violations.append(f"{path.relative_to(ROOT)}:{line}: #include {target}")
+            violations.append(f"{path.relative_to(ROOT)}:{line}: #include {match.group(1)}")
 
 if violations:
     print("Forbidden include paths found:")
