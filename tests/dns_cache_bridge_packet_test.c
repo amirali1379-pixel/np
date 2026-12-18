@@ -456,6 +456,25 @@ int main(void)
     WinDivertDnsInsertResponse(response, response_len);
     ok &= check(g_insert_calls == 1, "valid tuple remains eligible after mismatch");
 
+    /* A malformed answer must not consume a valid pending transaction. */
+    g_insert_calls = 0;
+    ok &= check(WinDivertDnsTrackQuery(query, query_len, translated_ip),
+                "track malformed-answer case");
+    response_len = build_response(query, query_len, response, 0, FALSE, FALSE);
+    {
+        char domain[DNS_DOMAIN_MAX];
+        UINT q_end = DnsMuxParseQuestion(response + 28, response_len - 28,
+                                         domain, sizeof(domain), NULL, NULL);
+        put16(response + 28 + q_end + 10, 0x7FFFu);
+    }
+    finish_ipv4_udp(response, response_len);
+    WinDivertDnsInsertResponse(response, response_len);
+    ok &= check(g_insert_calls == 0, "malformed DNS answer rejected");
+    response_len = build_response(query, query_len, response, 0, FALSE, FALSE);
+    WinDivertDnsInsertResponse(response, response_len);
+    ok &= check(g_insert_calls == 1,
+                "malformed answer does not consume pending transaction");
+
     /* A forged upstream address must not consume the pending transaction. */
     g_insert_calls = 0;
     ok &= check(WinDivertDnsTrackQuery(query, query_len, translated_ip),
