@@ -60,4 +60,28 @@ for runtime_field in ("BbrBtlBwBps", "BufferbloatSeverity"):
 
 require("WdnpCakeInit(&c->CakeNp, &cake_cfg)" in block,
         "converted config must reach the production CAKE initializer")
-print("PASS: every persisted CAKE field is mapped; runtime coordination state is zero-initialized.")
+
+reload_start = CORE.find("BOOL WdnpCoreReloadConfig(")
+reload_end = CORE.find("/* ============================================================ */", reload_start)
+require(reload_start >= 0 and reload_end > reload_start,
+        "cannot locate WdnpCoreReloadConfig")
+reload = CORE[reload_start:reload_end]
+compare_start = CORE.find("static BOOL npcore_cake_cfg_equal(")
+compare_end = CORE.find("BOOL WdnpCoreReloadConfig(", compare_start)
+require(compare_start >= 0 and compare_end > compare_start,
+        "missing field-by-field CAKE reload equality guard")
+compare = CORE[compare_start:compare_end]
+for field in fields:
+    require(re.search(rf"a->{re.escape(field)}\s*==\s*b->{re.escape(field)}", compare) is not None,
+            f"live-reload equality guard omits CAKE field {field}")
+guard = reload.find("npcore_cake_cfg_equal(&c->Cfg.CakeNpCfg, &nc.CakeNpCfg)")
+first_mutation = reload.find("c->Cfg.EnableFastPath")
+require(guard >= 0 and first_mutation > guard,
+        "CAKE reload mismatch must be rejected before any live config mutation")
+require("return FALSE;" in reload[guard:first_mutation],
+        "CAKE reload mismatch must fail closed")
+require("CAKE-NP config changed; live reload rejected" in reload,
+        "CAKE reload rejection must be diagnosable")
+
+print("PASS: every persisted CAKE field is mapped; runtime state is zero-initialized;")
+print("PASS: live reload rejects CAKE changes before mutating the active config.")
