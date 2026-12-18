@@ -56,21 +56,9 @@
 #include "windivert_config.h"
 #include "windivert_parser.h"
 #include "windivert_mt_lane.h"
-/* The source is built from two supported repository layouts:
- *  - flat checkout: source and relay header are both at repository root;
- *  - split checkout: source is under dll/ and relay header is under include/relay/.
- * Prefer the adjacent header, then fall back to the split layout. */
-#if defined(__has_include)
-#  if __has_include("windivert_relay_core.h")
-#    include "windivert_relay_core.h"
-#  elif __has_include("../include/relay/windivert_relay_core.h")
-#    include "../include/relay/windivert_relay_core.h"
-#  else
-#    error "windivert_relay_core.h not found in the flat or split repository layout"
-#  endif
-#else
-#  include "windivert_relay_core.h"
-#endif
+/* Local split checkout: this source is in dll/ and the Relay header
+ * is in the sibling include/relay/ directory at the repository root. */
+#include "../include/relay/windivert_relay_core.h"
 #include "np/windivert_np_gamebubble_lane.h"
 
 /* ★★ NEW — Spin-poll check from NP GameBubble.
