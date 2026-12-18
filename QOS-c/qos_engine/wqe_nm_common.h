@@ -173,7 +173,7 @@ void nm_stat_inc_anti_censor_pad(uint64_t n);
 #include "wqe_nat.h"
 #include "wqe_dpi_ext.h"
 #include "windivert_np_udp_engine.h"
-#include "../../np/windivert_np_mtu_activator.h"
+#include "windivert_np_mtu_activator.h"
 #include "wqe_sched_ext.h"
 #include "wqe_route.h"
 #include "wqe_anti_censor.h"
