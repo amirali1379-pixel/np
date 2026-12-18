@@ -270,7 +270,7 @@ learn_call = RELAY.index("WinDivertDnsInsertResponse(pkt, rlen);")
 require(learn_call > flow_hit,
         "DNS response learning must follow reverse-NAT flow-table validation")
 
-require(any(item.attrib.get("Include", "").replace("\\\\", "/") ==
+require(any(item.attrib.get("Include", "").replace("\\", "/") ==
             "../include/windivert_dns_cache.h"
             for item in PROJECT.iter()
             if item.tag.rsplit("}", 1)[-1] == "ClInclude"),
