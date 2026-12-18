@@ -30,4 +30,70 @@ if violations:
     print("Forbidden include paths found:")
     print("\n".join(violations))
     sys.exit(1)
+
+EXPECTED_INCLUDES = {
+    "windivert_relay_core.c": (
+        '"config/windivert_dns_mux.h"',
+        '"windivert_engine.h"',
+        '"windivert_dispatch.h"',
+        '"config/windivert_control_center.h"',
+    ),
+    "windivert_dns_cache.c": (
+        '"config/dns_mux/windivert_dns_mux_core.h"',
+        '"config/dns_mux/windivert_dns_mux_cache.h"',
+        '"config/dns_mux/windivert_dns_mux_parse.h"',
+        '"config/windivert_control_center.h"',
+    ),
+    "windivert_mt_runtime.c": ('"windivert_relay_core.h"',),
+    "DNSM-C/dns_mux/windivert_dns_mux_core.c": (
+        '"config/dns_mux/windivert_dns_mux_core.h"',
+        '"config/windivert_control_center.h"',
+    ),
+    "DNSM-C/dns_mux/windivert_dns_mux_control.c": (
+        '"config/windivert_control_center.h"',
+        '"config/dns_mux/windivert_dns_mux_control.h"',
+    ),
+    "DNSM-C/dns_mux/windivert_dns_mux_parse.c": (
+        '"config/windivert_control_center.h"',
+        '"config/dns_mux/windivert_dns_mux_core.h"',
+    ),
+    "DNSM-C/dns_mux/windivert_dns_mux_cache.c": (
+        '"config/windivert_control_center.h"',
+        '"config/dns_mux/windivert_dns_mux_core.h"',
+    ),
+    "DNSM-C/dns_mux/windivert_dns_mux_policy.c": (
+        '"config/windivert_control_center.h"',
+        '"config/dns_mux/windivert_dns_mux_core.h"',
+    ),
+    "DNSM-C/dns_mux/windivert_dns_mux_resolver.c": (
+        '"config/windivert_control_center.h"',
+        '"config/dns_mux/windivert_dns_mux_core.h"',
+    ),
+    "DNSM-C/dns_mux/windivert_dns_mux_calibration.c": (
+        '"config/windivert_control_center.h"',
+        '"config/dns_mux/windivert_dns_mux_core.h"',
+    ),
+}
+for relative, expected in EXPECTED_INCLUDES.items():
+    source_path = ROOT / relative
+    source = source_path.read_text(encoding="utf-8", errors="replace")
+    for include in expected:
+        if include not in source:
+            violations.append(f"{relative}: required local-layout include missing: {include}")
+
+project = (ROOT / "windivert.vcxproj").read_text(encoding="utf-8", errors="replace")
+for include_root in ("..\\include\\config", "..\\include\\relay", "..\\include\\np"):
+    if include_root not in project:
+        violations.append(f"windivert.vcxproj: missing include root {include_root}")
+
+staging = (ROOT / "tools/build/build_win_divert.ps1").read_text(encoding="utf-8", errors="replace")
+for mapping in ("DNSM-C/dns_mux/", "DNSM-C/", "QOS-c/qos_engine/", "np-c/"):
+    if mapping not in staging:
+        violations.append(f"build_win_divert.ps1: missing staging map {mapping}")
+
+if violations:
+    print("Local-layout contract failures:")
+    print("\n".join(violations))
+    sys.exit(1)
+
 print("Include-layout gate passed: no DNSM-C, QOS-c, np-c, or ../ include paths.")
