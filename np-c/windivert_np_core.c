@@ -1574,6 +1574,12 @@ BOOL WdnpCoreReloadConfig(WDNP_CORE *c)
      * limits and AQM mode cannot be replaced by a shallow config copy.
      * Until a drain/rebuild barrier exists, reject CAKE changes explicitly
      * instead of reporting a successful reload while keeping stale settings. */
+    if ((c->CakeNp != NULL) != (c->Cfg.CakeNpCfg.Enabled != FALSE)) {
+        LeaveCriticalSection(&c->Lock);
+        WdxControlLogAt(CC_LOG_ERROR,
+            "CAKE-NP instance/config mismatch; live reload rejected.\n");
+        return FALSE;
+    }
     if (!npcore_cake_cfg_equal(&c->Cfg.CakeNpCfg, &nc.CakeNpCfg)) {
         LeaveCriticalSection(&c->Lock);
         WdxControlLogAt(CC_LOG_ERROR,
