@@ -3,7 +3,7 @@
 #include <stdint.h>
 #include <stdio.h>
 
-#include "../include/np/windivert_np_gamebubble_math.h"
+#include "windivert_np_gamebubble_math.h"
 
 static void test_disagreement_guard_respects_configuration(void)
 {
