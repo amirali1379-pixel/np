@@ -1,7 +1,7 @@
 #include <stdio.h>
 #include <stdint.h>
 #include <string.h>
-#include "../include/np/windivert_np_ipv6_parse.h"
+#include "windivert_np_ipv6_parse.h"
 
 static int check(int condition, const char *name)
 {
