@@ -1,6 +1,6 @@
 #include <assert.h>
-#include "../QOS-c/qos_engine/wqe_gamebubble_override.h"
-#include "../np-c/windivert_np_gameflow.h"
+#include "wqe_gamebubble_override.h"
+#include "windivert_np_gameflow.h"
 
 int main(void)
 {
