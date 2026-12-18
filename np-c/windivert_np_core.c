@@ -25,7 +25,7 @@ extern BOOL WinDivertRelayGetQueueParamStats(UINT32 *set_ok_mask,
 /* ★★ REMOVED: #include "windivert_cake.h" — CAKE is now in NP layer (windivert_np_cake.h) */
 #include "config/windivert_control_center.h"
 #include "windivert_np_fragment.h"
-#include "../include/np/windivert_np_ipv6_parse.h"
+#include "windivert_np_ipv6_parse.h"
 
 /* Relay-owned dequeue consumer must be live before CAKE takes packet ownership. */
 extern BOOL WinDivertNpQueueConsumerEnabled(VOID);
