@@ -118,6 +118,10 @@ if (Test-Path -LiteralPath $qosHeaderRoot) {
         Copy-Item -LiteralPath $_.FullName -Destination $relayQosIncludeStage -Force
     }
 }
+$qosBridgeHeader = Join-Path $RepositoryRoot "QOS-c\windivert_qos_engine.h"
+if (Test-Path -LiteralPath $qosBridgeHeader) {
+    Copy-Item -LiteralPath $qosBridgeHeader -Destination $relayIncludeStage -Force
+}
 foreach ($npHeaderRoot in @((Join-Path $RepositoryRoot "np-c"), (Join-Path $RepositoryRoot "include\np"))) {
     if (Test-Path -LiteralPath $npHeaderRoot) {
         Get-ChildItem -LiteralPath $npHeaderRoot -Filter "*.h" -File | ForEach-Object {
@@ -169,6 +173,7 @@ if ($SyntaxOnly) {
     $commonArgs = @("/nologo", "/Zs", "/TC", "/DWIN32", "/D_WINDOWS", "/D_USRDLL", "/DDLL_EXPORTS")
     foreach ($dir in $includeDirs) { $commonArgs += "/I$dir" }
     foreach ($item in $compileItems) {
+        if ([string]::IsNullOrWhiteSpace([string]$item.Include)) { continue }
         $relative = ([string]$item.Include).Replace('/', '\')
         $source = Join-Path $sourceStage $relative
         if (-not (Test-Path -LiteralPath $source -PathType Leaf)) {
