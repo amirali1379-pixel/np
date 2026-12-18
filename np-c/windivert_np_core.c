@@ -1576,7 +1576,7 @@ BOOL WdnpCoreReloadConfig(WDNP_CORE *c)
      * instead of reporting a successful reload while keeping stale settings. */
     if (!npcore_cake_cfg_equal(&c->Cfg.CakeNpCfg, &nc.CakeNpCfg)) {
         LeaveCriticalSection(&c->Lock);
-        WdxControlLogAt(CC_LOG_WARN,
+        WdxControlLogAt(CC_LOG_ERROR,
             "CAKE-NP config changed; live reload rejected. Restart NP after "
             "the CAKE queue is drained to apply these settings.\n");
         return FALSE;
