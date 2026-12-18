@@ -79,7 +79,7 @@ function Get-RepoCandidates([string]$Kind, [string]$ProjectItem) {
 }
 
 [xml]$project = Get-Content -LiteralPath $projectPath -Raw
-$items = $project.SelectNodes("//*[local-name()='ClCompile' or local-name()='ClInclude']")
+$items = $project.SelectNodes("//*[local-name()='ClCompile' or local-name()='ClInclude'][@Include]")
 $missing = New-Object System.Collections.Generic.List[string]
 $staged = 0
 foreach ($item in $items) {
@@ -244,7 +244,7 @@ if ($InventoryOnly) {
 if ($SyntaxOnly) {
     $cl = (Get-Command cl.exe -ErrorAction SilentlyContinue).Source
     if (-not $cl) { throw "cl.exe was not found. Run from a Visual Studio Developer PowerShell." }
-    $compileItems = $project.SelectNodes("//*[local-name()='ClCompile']")
+    $compileItems = $project.SelectNodes("//*[local-name()='ClCompile' and @Include]")
     $failed = New-Object System.Collections.Generic.List[string]
     $compiled = 0
     $skippedLocalOnlyDependencies = 0
@@ -332,7 +332,7 @@ if ($SyntaxOnly) {
             $unexpectedMissingHeaders = @($errorLines | Where-Object { "$_" -match 'fatal error C1083' })
             if ($usesLocalOnlyHeader -and $unexpectedMissingHeaders.Count -eq 0 -and $errorLines.Count -gt 0) {
                 $skippedLocalOnlyDependencies++
-                Write-Host "LOCAL ONLY dependency prevents full syntax validation: $relative"
+                Write-Host "INCLUDE RESOLUTION PASS; LOCAL ONLY headers prevent full syntax validation: $relative"
                 $output | ForEach-Object { Write-Host $_ }
             } else {
                 $failed.Add("$relative (cl exit $compileExit)")
@@ -340,6 +340,7 @@ if ($SyntaxOnly) {
             }
         } else {
             $compiled++
+            Write-Host "PASS /Zs: $relative"
         }
     }
     Write-Host "Syntax-only compiled: $compiled / $($compileItems.Count); local-only dependent units not fully verifiable: $skippedLocalOnlyDependencies"
