@@ -271,7 +271,7 @@ require(learn_call > flow_hit,
         "DNS response learning must follow reverse-NAT flow-table validation")
 
 require(any(item.attrib.get("Include", "").replace("\\\\", "/") ==
-            "windivert_dns_cache.h"
+            "../include/windivert_dns_cache.h"
             for item in PROJECT.iter()
             if item.tag.rsplit("}", 1)[-1] == "ClInclude"),
         "Visual Studio project must include DNS bridge header from repository root")
