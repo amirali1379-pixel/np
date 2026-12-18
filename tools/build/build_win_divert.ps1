@@ -227,7 +227,7 @@ Write-Host "Project: $(Join-Path $sourceStage 'windivert.vcxproj')"
 if ($missing.Count -gt 0) {
     Write-Host "UNMAPPED project items ($($missing.Count)); not present in the approved local-only manifest:"
     foreach ($entry in $missing) { Write-Host "  $entry" }
-    if (-not $SyntaxOnly) { exit 3 }
+    exit 3
 }
 if ($InventoryOnly) {
     if ($localOnlyCompile.Count + $localOnlyHeaders.Count -gt 0) {
@@ -319,6 +319,11 @@ if ($SyntaxOnly) {
     }
     Write-Host "Syntax-only include/syntax validation passed."
     exit 0
+}
+
+if ($localOnlyCompile.Count + $localOnlyHeaders.Count -gt 0) {
+    Write-Host "BUILD IMPOSSIBLE: refusing to link a DLL with empty placeholders for user-local-only files."
+    exit 2
 }
 
 $msbuild = (Get-Command msbuild.exe -ErrorAction SilentlyContinue).Source
