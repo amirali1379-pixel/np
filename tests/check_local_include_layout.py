@@ -67,7 +67,7 @@ def local_layout_path(repo_path: str) -> Path:
         return Path("dll/relay/windivert_relay_core.c")
     if p == "windivert_relay_core.h":
         return Path("include/relay/windivert_relay_core.h")
-    if suffix in {".c", ".cc", ".cpp", ".cxx"}:
+    if suffix in {".c", ".cc", ".cpp", ".cxx", ".inc"}:
         return Path("dll") / p
     if suffix in {".h", ".hpp", ".hh", ".inc"}:
         return Path("include") / p
