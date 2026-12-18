@@ -104,31 +104,36 @@ for path in ROOT.rglob("*"):
 # Explicit exceptions are Linux-only stubs and are ignored only when guarded
 # by #ifndef _WIN32 / #if !defined(_WIN32).
 def active_quoted_includes(source: str):
-    # Track Windows/non-Windows branches so only the two documented Linux
-    # compatibility headers are exempted from the Windows include audit.
-    nonwin_stack = []
+    # Preserve nested preprocessor depth (e.g. #ifndef WIN32_LEAN_AND_MEAN
+    # inside #ifdef _WIN32) while identifying only non-Windows shim branches.
+    branch_stack = []
     for number, line in enumerate(source.splitlines(), 1):
         stripped = line.strip()
-        if re.match(r"#\s*ifdef\s+_WIN32\b", stripped):
-            nonwin_stack.append(False)
+        if re.match(r"#\s*ifdef\s+_WIN32\b", stripped) or re.match(
+            r"#\s*if\s+defined\s*\(\s*_WIN32\s*\)", stripped
+        ):
+            branch_stack.append(False)
             continue
         if re.match(r"#\s*ifndef\s+_WIN32\b", stripped) or re.match(
             r"#\s*if\s*!defined\s*\(\s*_WIN32\s*\)", stripped
         ):
-            nonwin_stack.append(True)
+            branch_stack.append(True)
+            continue
+        if re.match(r"#\s*(if|ifdef|ifndef)\b", stripped):
+            branch_stack.append(None)
             continue
         if re.match(r"#\s*else\b", stripped):
-            if nonwin_stack:
-                nonwin_stack[-1] = not nonwin_stack[-1]
+            if branch_stack and branch_stack[-1] is not None:
+                branch_stack[-1] = not branch_stack[-1]
             continue
         if re.match(r"#\s*endif\b", stripped):
-            if nonwin_stack:
-                nonwin_stack.pop()
+            if branch_stack:
+                branch_stack.pop()
             continue
         match = re.match(r'#\s*include\s*"([^"]+)"', stripped)
         if match:
             target = match.group(1)
-            if target.lower() in {"nm_stubs.h", "nm_compat.h"} and any(nonwin_stack):
+            if target.lower() in {"nm_stubs.h", "nm_compat.h"} and True in branch_stack:
                 continue
             yield number, target
 
