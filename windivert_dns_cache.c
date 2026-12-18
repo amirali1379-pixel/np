@@ -608,11 +608,13 @@ void WinDivertDnsInsertResponse(const UINT8 *resp_pkt, UINT resp_len)
     UINT dns_len = udp_len - 8;
     if (!DnsMuxParseValidate(resp_pkt + dns_off, dns_len) ||
         !DnsMuxParseValidateCompression(resp_pkt + dns_off, dns_len)) return;
-    if (!dns_pending_match_response(resp_pkt, ihl, dns_off, dns_len))
-        return;
 
+    /* Parse the complete DNS message before consuming its one-shot pending
+     * transaction. A malformed answer must not burn a valid query slot. */
     DNSMUX_PARSED parsed;
     if (!DnsMuxParseResponse(resp_pkt + dns_off, dns_len, &parsed)) return;
+    if (!dns_pending_match_response(resp_pkt, ihl, dns_off, dns_len))
+        return;
     if (parsed.IPv4Count == 0) return;
     if (parsed.Domain[0] == '\0') return;
 
