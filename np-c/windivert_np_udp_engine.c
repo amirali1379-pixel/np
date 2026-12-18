@@ -13,7 +13,7 @@
  */
 
 #include "wqe_nm_common.h"
-#include "../../include/np/windivert_np_udp_engine.h"
+#include "windivert_np_udp_engine.h"
 #include "wqe_nm_config.h"
 #include <stdlib.h>
 
