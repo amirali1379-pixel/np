@@ -94,17 +94,17 @@ project_items = {
     if item.tag.rsplit("}", 1)[-1] in {"ClCompile", "ClInclude"}
 }
 required_project_items = [
-    "DNSM-C/windivert_engine.c",
-    "DNSM-C/windivert_dispatch.c",
-    "DNSM-C/windivert_dns_mux.c",
-    "DNSM-C/dns_mux/windivert_dns_mux_core.c",
-    "DNSM-C/dns_mux/windivert_dns_mux_control.c",
-    "DNSM-C/dns_mux/windivert_dns_mux_parse.c",
-    "DNSM-C/dns_mux/windivert_dns_mux_cache.c",
-    "DNSM-C/dns_mux/windivert_dns_mux_policy.c",
-    "DNSM-C/dns_mux/windivert_dns_mux_resolver.c",
-    "DNSM-C/dns_mux/windivert_dns_mux_calibration.c",
-    "DNSM-C/windivert_control_center.c",
+    "config/windivert_engine.c",
+    "config/windivert_dispatch.c",
+    "config/windivert_dns_mux.c",
+    "config/dns_mux/windivert_dns_mux_core.c",
+    "config/dns_mux/windivert_dns_mux_control.c",
+    "config/dns_mux/windivert_dns_mux_parse.c",
+    "config/dns_mux/windivert_dns_mux_cache.c",
+    "config/dns_mux/windivert_dns_mux_policy.c",
+    "config/dns_mux/windivert_dns_mux_resolver.c",
+    "config/dns_mux/windivert_dns_mux_calibration.c",
+    "config/windivert_control_center.c",
 ]
 for item in required_project_items:
     require(item in project_items, f"Visual Studio project is missing {item}")
