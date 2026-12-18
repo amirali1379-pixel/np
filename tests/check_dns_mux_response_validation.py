@@ -56,15 +56,36 @@ require("if (DnsMuxParseDetectPoisoning(&parsed))" in resolve_body,
 import re
 import xml.etree.ElementTree as ET
 
+def staged_include_candidates(source: Path, include: str):
+    name = Path(include).name
+    candidates = [source.parent / include, ROOT / include]
+    if include.startswith("config/dns_mux/"):
+        candidates.append(ROOT / "DNSM-C" / "dns_mux" / name)
+    elif include.startswith("config/"):
+        candidates.append(ROOT / "DNSM-C" / name)
+    elif include.startswith("relay/qos_engine/"):
+        candidates.append(ROOT / "QOS-c" / "qos_engine" / name)
+    elif include.startswith("relay/"):
+        candidates.append(ROOT / "QOS-c" / name)
+    elif include.startswith("np/"):
+        candidates.extend((ROOT / "np-c" / name, ROOT / "include" / "np" / name))
+    else:
+        candidates.extend((
+            ROOT / "include" / name,
+            ROOT / "include" / "np" / name,
+            ROOT / "include" / "relay" / name,
+            ROOT / "include" / "relay" / "qos_engine" / name,
+        ))
+    return candidates
+
+
 for source in (ROOT / "DNSM-C").rglob("*"):
     if source.suffix.lower() not in {".c", ".h"}:
         continue
-    text = source.read_text(encoding="utf-8")
-    for include in re.findall(r'^\s*#include\s+"([^"]+)"', text, re.MULTILINE):
-        local = source.parent / include
-        rooted = ROOT / include
-        require(local.exists() or rooted.exists(),
-                f"{source.relative_to(ROOT)} includes missing path {include}")
+    source_text = source.read_text(encoding="utf-8")
+    for include in re.findall(r'^\s*#include\s+"([^"]+)"', source_text, re.MULTILINE):
+        require(any(candidate.exists() for candidate in staged_include_candidates(source, include)),
+                f"{source.relative_to(ROOT)} has no local-layout staging target for {include}")
 
 project = ET.parse(ROOT / "windivert.vcxproj").getroot()
 project_items = {
@@ -191,6 +212,17 @@ for failure_text in [
     require(cleanup_at >= 0 and reset_at > cleanup_at,
             f"core init failure '{failure_text}' must release the initialized critical section before resetting state")
 
+
+PACKET_TEST = (ROOT / "tests/dns_cache_bridge_packet_test.c").read_text(encoding="utf-8")
+require("put32(response + 12, 0x09090909u);" in PACKET_TEST,
+        "packet test must reject a forged upstream DNS server address")
+require("put16(response + 20, 5353);" in PACKET_TEST,
+        "packet test must reject an upstream source port other than 53")
+require("WaitForMultipleObjects" in PACKET_TEST and
+        "DNS_RACE_THREADS 16" in PACKET_TEST and
+        "InterlockedIncrement(&g_insert_calls)" in PACKET_TEST,
+        "packet test must exercise concurrent pending coalescing and one-shot response consumption")
+
 print("PASS: DNS Mux multi-question offsets, upstream endpoint validation, response matching, and negative-answer handling")
 
 
@@ -199,10 +231,10 @@ BRIDGE = (ROOT / "windivert_dns_cache.c").read_text(encoding="utf-8")
 RELAY = (ROOT / "windivert_relay_core.c").read_text(encoding="utf-8")
 PROJECT = ET.parse(ROOT / "windivert.vcxproj").getroot()
 for include in (
-    '#include "DNSM-C/dns_mux/windivert_dns_mux_core.h"',
-    '#include "DNSM-C/dns_mux/windivert_dns_mux_cache.h"',
-    '#include "DNSM-C/dns_mux/windivert_dns_mux_parse.h"',
-    '#include "DNSM-C/windivert_control_center.h"',
+    '#include "config/dns_mux/windivert_dns_mux_core.h"',
+    '#include "config/dns_mux/windivert_dns_mux_cache.h"',
+    '#include "config/dns_mux/windivert_dns_mux_parse.h"',
+    '#include "config/windivert_control_center.h"',
 ):
     require(include in BRIDGE, f"DNS bridge must use checked-in include: {include}")
 
