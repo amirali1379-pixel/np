@@ -25,10 +25,10 @@
 /* Local split checkout: this source is in dll/; DNS-Mux headers are
  * under include/config/dns_mux/ and the control-center header is under
  * include/config/. */
-#include "../include/config/dns_mux/windivert_dns_mux_core.h"
-#include "../include/config/dns_mux/windivert_dns_mux_cache.h"
-#include "../include/config/dns_mux/windivert_dns_mux_parse.h"
-#include "../include/config/windivert_control_center.h"
+#include "config/dns_mux/windivert_dns_mux_core.h"
+#include "config/dns_mux/windivert_dns_mux_cache.h"
+#include "config/dns_mux/windivert_dns_mux_parse.h"
+#include "config/windivert_control_center.h"
 
 
 
