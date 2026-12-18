@@ -111,7 +111,7 @@ for item in required_project_items:
 
 policy_source = (ROOT / "DNSM-C/dns_mux/windivert_dns_mux_policy.c").read_text(encoding="utf-8")
 core_source = (ROOT / "DNSM-C/dns_mux/windivert_dns_mux_core.c").read_text(encoding="utf-8")
-require('#include "windivert_dns_mux_domain_match.h"' in policy_source,
+require('#include "config/dns_mux/windivert_dns_mux_domain_match.h"' in policy_source,
         "policy must use the shared domain-boundary matcher")
 require("DnsMuxDomainMatches(domain," in policy_source,
         "whitelist, blacklist, game-domain and domain-DNS rules must use DNS suffix semantics")
