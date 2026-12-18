@@ -429,25 +429,29 @@ static DWORD WINAPI rly_thread_dns_resolver(LPVOID context)
                 UINT32 cached_count = 0, cached_ttl = 0;
                 UINT32 ips[DNSMUX_MAX_IPS];
                 UINT32 ip_count = 0, ttl = 300;
-                if (g_rly.Cfg.DnsCacheEnabled &&
-                    DnsMuxCacheLookup(query.Domain, cached_ips,
-                                      &cached_count, &cached_ttl)) {
-                    InterlockedIncrement64(&g_rly.DnsResolveCacheSkipped);
-                } else if (!DnsMuxCacheTryLock(query.Domain)) {
+                if (!DnsMuxCacheTryLock(query.Domain)) {
                     DnsMuxCacheNoteCoalesced();
                     InterlockedIncrement64(&g_rly.DnsResolveLockCoalesced);
                 } else {
-                    BOOL resolved = DnsMuxResolveDomain(
-                        query.Domain, 0, ips, &ip_count, &ttl);
-                    if (resolved && ip_count > 0) {
-                        if (g_rly.Cfg.DnsCacheEnabled)
-                            DnsMuxCacheInsert(query.Domain, ips, ip_count,
-                                              ttl, DnsMuxIsGameDomain(query.Domain));
-                        InterlockedIncrement64(&g_rly.DnsResolveSucceeded);
+                    /* Recheck under the per-domain lock: an upstream DNS
+                     * response may have populated this cache after enqueue. */
+                    if (g_rly.Cfg.DnsCacheEnabled &&
+                        DnsMuxCacheLookup(query.Domain, cached_ips,
+                                          &cached_count, &cached_ttl)) {
+                        InterlockedIncrement64(&g_rly.DnsResolveCacheSkipped);
                     } else {
-                        InterlockedIncrement64(&g_rly.DnsResolveFailed);
+                        BOOL resolved = DnsMuxResolveDomain(
+                            query.Domain, 0, ips, &ip_count, &ttl);
+                        if (resolved && ip_count > 0) {
+                            if (g_rly.Cfg.DnsCacheEnabled)
+                                DnsMuxCacheInsert(query.Domain, ips, ip_count,
+                                                  ttl, DnsMuxIsGameDomain(query.Domain));
+                            InterlockedIncrement64(&g_rly.DnsResolveSucceeded);
+                        } else {
+                            InterlockedIncrement64(&g_rly.DnsResolveFailed);
+                        }
                     }
-                    /* Keep the domain lock through Resolve and Cache Insert. */
+                    /* Keep the domain lock through cache recheck/Resolve/Insert. */
                     DnsMuxCacheUnlock(query.Domain);
                 }
             }

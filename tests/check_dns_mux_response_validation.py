@@ -115,6 +115,7 @@ worker_start = relay_source.index("static DWORD WINAPI rly_thread_dns_resolver(L
 worker_end = relay_source.index("static BOOL rly_dns_async_start(VOID)", worker_start)
 dns_worker = relay_source[worker_start:worker_end]
 require(dns_worker.index("DnsMuxCacheTryLock(query.Domain)") <
+        dns_worker.index("DnsMuxCacheLookup(query.Domain") <
         dns_worker.index("DnsMuxResolveDomain(") <
         dns_worker.index("DnsMuxCacheInsert(") <
         dns_worker.index("DnsMuxCacheUnlock(query.Domain)"),

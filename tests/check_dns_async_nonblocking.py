@@ -17,7 +17,8 @@ worker_start = relay.index("static DWORD WINAPI rly_thread_dns_resolver(LPVOID c
 worker_end = relay.index("static BOOL rly_dns_async_start(VOID)", worker_start)
 worker = relay[worker_start:worker_end]
 assert "DnsMuxCacheTryLock(query.Domain)" in worker
-assert "DnsMuxResolveDomain(" in worker
+assert "DnsMuxCacheLookup(query.Domain" in worker
+assert worker.index("DnsMuxCacheTryLock(query.Domain)") < worker.index("DnsMuxCacheLookup(query.Domain") < worker.index("DnsMuxResolveDomain(")
 assert "DnsMuxCacheInsert(" in worker
 assert "DnsMuxCacheUnlock(query.Domain)" in worker
 assert "RlyDnsAsyncQueueComplete" in worker
