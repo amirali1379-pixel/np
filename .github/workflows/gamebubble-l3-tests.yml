@@ -190,6 +190,9 @@ jobs:
       - name: Validate local include layout and quoted include resolution
         shell: pwsh
         run: python .\tests\check_local_include_layout.py
+      - name: Validate NP Core to CAKE config mapping
+        shell: pwsh
+        run: python .\tests\check_cake_config_mapping.py
       - name: Report local-only project inventory
         shell: pwsh
         run: |
