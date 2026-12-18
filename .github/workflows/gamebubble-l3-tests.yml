@@ -189,6 +189,9 @@ jobs:
       - name: Verify accounting-only CAKE game observation and opt-in DSCP
         shell: pwsh
         run: python .\\tests\\check_gamebubble_cake_accounting.py
+      - name: Verify event-driven NP dequeue wakeup and shutdown drain
+        shell: pwsh
+        run: python .\\tests\\check_np_dequeue_event.py
       - name: Verify DNS Mux response validation and parser offsets
         shell: pwsh
         run: python .\\tests\\check_dns_mux_response_validation.py

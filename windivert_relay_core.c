@@ -277,6 +277,7 @@ typedef struct {
     HANDLE                 ThreadWatchdog;
     HANDLE                 ThreadNpDequeue;
     DWORD                  ThreadNpDequeueId;
+    HANDLE                 NpDequeueEvent; /* auto-reset wake for enqueue + shutdown */
     volatile LONG          NpDequeueStop;
     CRITICAL_SECTION       NpQueueLock;
     BOOL                   NpQueueLockReady;
@@ -788,15 +789,27 @@ static DWORD WINAPI rly_thread_np_dequeue(LPVOID param)
     if (qpc_freq.QuadPart <= 0) qpc_freq.QuadPart = 1;
     pace_timer = CreateWaitableTimerW(NULL, TRUE, NULL);
     RLY_LOG(RLY_LOG_INFO, "[NP-QUEUE] dequeue/reinject worker started");
-    while (!g_rly.NpDequeueStop || idle_after_stop < 50) {
+    for (;;) {
         UINT32 n;
         UINT32 i;
         /* CAKE returns absolute monotonic deadlines; dequeue batches must
          * never convert them into cumulative per-packet sleeps. */
         n = WinDivertNpDequeue(packets, 64);
         if (n == 0) {
-            if (g_rly.NpDequeueStop) idle_after_stop++;
-            Sleep(1);
+            if (g_rly.NpDequeueStop) {
+                /* Relay has stopped admitting new CAKE ownership. Keep the
+                 * historical 50ms grace for in-flight packet calls, but do
+                 * not poll/sleep on the normal idle path. */
+                if (++idle_after_stop >= 50) break;
+                if (g_rly.NpDequeueEvent)
+                    (void)WaitForSingleObject(g_rly.NpDequeueEvent, 1);
+                else
+                    Sleep(1); /* only the event-creation failure fallback */
+            } else if (g_rly.NpDequeueEvent) {
+                (void)WaitForSingleObject(g_rly.NpDequeueEvent, INFINITE);
+            } else {
+                Sleep(1); /* only the event-creation failure fallback */
+            }
             continue;
         }
         idle_after_stop = 0;
@@ -2784,6 +2797,7 @@ BOOL WinDivertRelayStart(const WINDIVERT_RELAY_CONFIG *cfg)
     InitializeCriticalSection(&g_rly.NpQueueLock);
     g_rly.NpQueueLockReady = TRUE;
     g_rly.ThreadNpDequeue = NULL;
+    g_rly.NpDequeueEvent = NULL;
     g_rly.NpDequeueStop = 0;
     g_rly.Running = 1;
     g_rly.Cfg     = *cfg;
@@ -3009,6 +3023,10 @@ BOOL WinDivertRelayStart(const WINDIVERT_RELAY_CONFIG *cfg)
         goto fail;
     }
 
+    g_rly.NpDequeueEvent = CreateEventW(NULL, FALSE, FALSE, NULL);
+    if (!g_rly.NpDequeueEvent) {
+        dbg_log("    NP dequeue wake event creation FAILED err=%lu; worker will use fallback polling", GetLastError());
+    }
     g_rly.ThreadNpDequeue = CreateThread(NULL, 0, rly_thread_np_dequeue,
                                          NULL, 0, &g_rly.ThreadNpDequeueId);
     if (!g_rly.ThreadNpDequeue) {
@@ -3210,6 +3228,9 @@ static WDNP_PACKET_ACTION rly_np_process_packet(
             /* Register ownership before returning DROP to MT. The dequeue
              * worker uses this opaque cookie to restore handle + address. */
             rly_np_track_finish(token, pkt, len, TRUE);
+            if (g_rly.NpDequeueEvent && !SetEvent(g_rly.NpDequeueEvent)) {
+                RLY_LOG(RLY_LOG_ERROR, "[NP-QUEUE] failed to signal dequeue worker err=%lu", GetLastError());
+            }
             return WDNP_ACTION_QUEUED;
         }
 
@@ -3705,11 +3726,16 @@ VOID WinDivertRelayStop(VOID)
      * only then is it stopped before MT tears down the send handles. ── */
     WinDivertNpSetQueueConsumerEnabled(FALSE);
     g_rly.NpDequeueStop = 1;
+    if (g_rly.NpDequeueEvent) SetEvent(g_rly.NpDequeueEvent);
     if (g_rly.ThreadNpDequeue) {
         /* Let the queue consumer finish its current packet and exit normally. */
         WaitForSingleObject(g_rly.ThreadNpDequeue, INFINITE);
         CloseHandle(g_rly.ThreadNpDequeue);
         g_rly.ThreadNpDequeue = NULL;
+    }
+    if (g_rly.NpDequeueEvent) {
+        CloseHandle(g_rly.NpDequeueEvent);
+        g_rly.NpDequeueEvent = NULL;
     }
 
     /* ── ۳) MT shutdown — WinDivertMtShutdownInternal joins its own
