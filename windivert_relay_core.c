@@ -764,6 +764,10 @@ static VOID rly_np_track_release(UINT64 context_id)
     for (i = 0; i < RLY_NP_TRACK_CAP; i++) {
         RLY_NP_TRACK *t = &g_rly.NpTracks[i];
         if (t->State == 2 && t->Token == context_id) {
+            if (t->Addr.Outbound)
+                InterlockedIncrement64(&g_rly.OutDropped);
+            else
+                InterlockedIncrement64(&g_rly.InDropped);
             ZeroMemory(t, sizeof(*t));
             break;
         }

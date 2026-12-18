@@ -18,4 +18,6 @@ assert "static VOID rly_np_track_release" in relay
 worker = relay.split("static DWORD WINAPI rly_thread_np_dequeue", 1)[1].split("static const char *rly_diag_source", 1)[0]
 assert "if (q->Dropped)" in worker and "rly_np_track_release(q->ContextId)" in worker
 assert "t->State == 2 && t->Token == context_id" in relay
+assert "InterlockedIncrement64(&g_rly.OutDropped)" in relay
+assert "InterlockedIncrement64(&g_rly.InDropped)" in relay
 print("PASS: COBALT drops return the context cookie and Relay releases the owned metadata slot.")
