@@ -27,3 +27,9 @@ assert "WdnpTcpRttProcessAck" in observer and "WdnpTcpRttTrackSegment" in observ
 assert "WdnpRttOnSample" in observer
 assert "RxLastArrivalUs" not in observer and "TxLastArrivalUs" not in observer
 print("PASS: game packets remain unqueued; CAKE gets accounting-only bytes; DSCP is opt-in; TCP RTT uses seq/ACK.")
+
+
+cake_stats = Path("np-c/windivert_np_cake.c").read_text(encoding="utf-8")
+stats = cake_stats.split("VOID WdnpCakeGetStats", 1)[1].split("VOID WdnpCakeResetStats", 1)[0]
+assert "EnterCriticalSection((LPCRITICAL_SECTION)&c->Lock)" in stats
+assert "LeaveCriticalSection((LPCRITICAL_SECTION)&c->Lock)" in stats

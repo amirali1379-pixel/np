@@ -1736,6 +1736,7 @@ VOID WdnpCakeGetStats(const WDNP_CAKE *c, WDNP_CAKE_STATS *out)
     UINT32 t;
 
     if (!c || !out) return;
+    EnterCriticalSection((LPCRITICAL_SECTION)&c->Lock);
     ZeroMemory(out, sizeof(*out));
 
     out->Enqueued = c->TotalEnqueued;
@@ -1800,6 +1801,7 @@ VOID WdnpCakeGetStats(const WDNP_CAKE *c, WDNP_CAKE_STATS *out)
 
     out->AutorateEstimateBps = c->Autorate.LastEstimateBps;
     out->AutorateEnabled = c->Autorate.Enabled ? TRUE : FALSE;
+    LeaveCriticalSection((LPCRITICAL_SECTION)&c->Lock);
 }
 
 VOID WdnpCakeResetStats(WDNP_CAKE *c)
