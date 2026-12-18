@@ -21,7 +21,7 @@
 #include <stdio.h>
 
 #include "windivert_np.h"
-#include "../include/np/windivert_np_flow_key.h"
+#include "windivert_np_flow_key.h"
 #include "windivert_np_config.h"
 #include "windivert_np_core.h"
 #include "config/windivert_control_center.h"
