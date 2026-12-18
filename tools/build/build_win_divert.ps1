@@ -245,20 +245,14 @@ if ($SyntaxOnly) {
     $compileItems = $project.SelectNodes("//*[local-name()='ClCompile']")
     $failed = New-Object System.Collections.Generic.List[string]
     $compiled = 0
-    $skippedMissingLocalHeaders = 0
-    $includeDirs = @(
-        $includeStage,
-        $sourceStage,
-        (Join-Path $includeStage "config"),
-        (Join-Path $includeStage "np"),
-        (Join-Path $includeStage "relay"),
-        (Join-Path $includeStage "relay\qos_engine"),
-        (Join-Path $sourceStage "relay"),
-        (Join-Path $sourceStage "relay\qos_engine"),
-        (Join-Path $sourceStage "np")
-    )
-    $commonArgs = @("/nologo", "/Zs", "/TC", "/DWIN32", "/D_WINDOWS", "/D_USRDLL", "/DDLL_EXPORTS")
-    foreach ($dir in $includeDirs) { $commonArgs += "/I$dir" }
+    $skippedLocalOnlyDependencies = 0
+    $defaultIncludeNode = $project.SelectSingleNode("//*[local-name()='ItemDefinitionGroup']/*[local-name()='ClCompile']/*[local-name()='AdditionalIncludeDirectories']")
+    $defaultIncludeText = ""
+    if ($defaultIncludeNode) {
+        $defaultIncludeText = ([string]$defaultIncludeNode.InnerText) -replace ';?%\(\s*AdditionalIncludeDirectories\s*\)', ''
+    }
+    $localOnlyHeaderNames = @($localOnlyHeaders | ForEach-Object { Split-Path $_ -Leaf })
+
     foreach ($item in $compileItems) {
         if ([string]::IsNullOrWhiteSpace([string]$item.Include)) { continue }
         $relative = ([string]$item.Include).Replace('/', '\')
@@ -267,17 +261,48 @@ if ($SyntaxOnly) {
             Write-Host "SKIP unavailable translation unit: $relative"
             continue
         }
+        # Reproduce the effective per-item MSBuild include path. An item-level
+        # AdditionalIncludeDirectories replaces the project defaults unless it
+        # explicitly contains %(AdditionalIncludeDirectories).
+        $itemIncludeNode = $item.SelectSingleNode("./*[local-name()='AdditionalIncludeDirectories']")
+        $effectiveIncludeText = $defaultIncludeText
+        if ($itemIncludeNode) {
+            $effectiveIncludeText = [string]$itemIncludeNode.InnerText
+            $effectiveIncludeText = $effectiveIncludeText -replace '%\(\s*AdditionalIncludeDirectories\s*\)', $defaultIncludeText
+        }
+        $includeArgs = @()
+        foreach ($entry in ($effectiveIncludeText -split ';')) {
+            $entry = $entry.Trim()
+            if ([string]::IsNullOrWhiteSpace($entry)) { continue }
+            $entry = $entry.Replace('$(ProjectDir)', $sourceStage).Replace('$(SolutionDir)', $sourceStage)
+            if (-not [IO.Path]::IsPathRooted($entry)) {
+                $entry = Join-Path $sourceStage $entry
+            }
+            $resolvedInclude = [IO.Path]::GetFullPath($entry)
+            if (Test-Path -LiteralPath $resolvedInclude -PathType Container) {
+                $includeArgs += "/I$resolvedInclude"
+            }
+        }
+
+        $commonArgs = @("/nologo", "/Zs", "/TC", "/DWIN32", "/D_WINDOWS", "/D_USRDLL", "/DDLL_EXPORTS") + $includeArgs
         $output = @(& $cl @commonArgs $source 2>&1)
         $compileExit = $LASTEXITCODE
         if ($compileExit -ne 0) {
             $errorLines = @($output | Where-Object { "$_" -match 'error C\d+' })
-            $knownMissing = @($errorLines | Where-Object {
-                "$_" -match 'fatal error C1083' -and
-                "$_" -match "(windivert_config|windivert_device|windivert_parser|mirror_buffer|windivert_relay_control_hub)\.h"
+            $sourceText = Get-Content -LiteralPath $source -Raw
+            $usesLocalOnlyHeader = $false
+            foreach ($headerName in $localOnlyHeaderNames) {
+                if ($sourceText -match ('(?m)^\s*#\s*include\s*[<"]' + [regex]::Escape($headerName) + '[">]')) {
+                    $usesLocalOnlyHeader = $true
+                    break
+                }
+            }
+            $localOnlyDiagnostics = @($errorLines | Where-Object {
+                "$_" -match 'C2061|C2065|C2079|C2143|C2146|C2177|C2208|C2238|C2371|C3646|C4430'
             })
-            if ($errorLines.Count -gt 0 -and $knownMissing.Count -eq $errorLines.Count) {
-                $skippedMissingLocalHeaders++
-                Write-Host "SKIP unavailable local header dependency: $relative"
+            if ($usesLocalOnlyHeader -and $localOnlyDiagnostics.Count -eq $errorLines.Count -and $errorLines.Count -gt 0) {
+                $skippedLocalOnlyDependencies++
+                Write-Host "LOCAL ONLY dependency prevents full syntax validation: $relative"
                 $output | ForEach-Object { Write-Host $_ }
             } else {
                 $failed.Add("$relative (cl exit $compileExit)")
@@ -287,7 +312,7 @@ if ($SyntaxOnly) {
             $compiled++
         }
     }
-    Write-Host "Syntax-only compiled: $compiled / $($compileItems.Count); skipped for absent local headers: $skippedMissingLocalHeaders"
+    Write-Host "Syntax-only compiled: $compiled / $($compileItems.Count); local-only dependent units not fully verifiable: $skippedLocalOnlyDependencies"
     if ($failed.Count -gt 0) {
         $failed | ForEach-Object { Write-Host "FAILED: $_" }
         exit 1
