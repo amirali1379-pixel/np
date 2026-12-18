@@ -79,7 +79,7 @@ static WDMT_HOOK_RESULT RelayProcessHook(
     void              *user_data);
 static WDNP_PACKET_ACTION rly_np_process_packet(
     UINT8 *pkt, UINT len, WINDIVERT_ADDRESS *addr, HANDLE wd_handle);
-static VOID rly_np_observe_gamebubble_capture(
+static BOOL rly_np_observe_gamebubble_capture(
     const UINT8 *pkt, UINT len, const WINDIVERT_ADDRESS *addr, BOOL pre_nat);
 static BOOL rly_dns_async_start(VOID);
 static BOOL rly_dns_async_enqueue(const char *domain);
@@ -2327,22 +2327,6 @@ BOOL WinDivertDetachFastPath(HANDLE handle)
     return TRUE;
 }
 
-/* GameBubble has its own cadence thread. It deliberately performs no
- * NP housekeeping or ACK injection; the lifecycle guard inside the API
- * makes this safe against concurrent NP shutdown/reload. */
-static VOID rly_atomic_max64(volatile LONG64 *target, UINT64 value)
-{
-    LONG64 observed;
-    if (!target) return;
-    observed = InterlockedCompareExchange64(target, 0, 0);
-    while ((UINT64)observed < value) {
-        LONG64 prior = InterlockedCompareExchange64(
-            target, (LONG64)value, observed);
-        if (prior == observed) break;
-        observed = prior;
-    }
-}
-
 static UINT64 rly_qpc_delta_us(LONGLONG delta, LONGLONG frequency)
 {
     if (delta <= 0 || frequency <= 0) return 0;
@@ -2350,6 +2334,9 @@ static UINT64 rly_qpc_delta_us(LONGLONG delta, LONGLONG frequency)
            (UINT64)(((delta % frequency) * 1000000LL) / frequency);
 }
 
+/* GameBubble has its own cadence thread. It deliberately performs no
+ * NP housekeeping or ACK injection; the lifecycle guard inside the API
+ * makes this safe against concurrent NP shutdown/reload. */
 static DWORD WINAPI rly_thread_gamebubble_tick(LPVOID param)
 {
     HANDLE timer_event;
