@@ -15,10 +15,10 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "../windivert_control_center.h"
-#include "windivert_dns_mux_core.h"
-#include "windivert_dns_mux_control.h"
-#include "windivert_dns_mux_parse.h"
+#include "config/windivert_control_center.h"
+#include "config/dns_mux/windivert_dns_mux_core.h"
+#include "config/dns_mux/windivert_dns_mux_control.h"
+#include "config/dns_mux/windivert_dns_mux_parse.h"
 
 /* ═══════════════════════════════════════════════════════════
  *  GLOBALS
