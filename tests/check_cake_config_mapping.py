@@ -82,6 +82,8 @@ require("return FALSE;" in reload[guard:first_mutation],
         "CAKE reload mismatch must fail closed")
 require("CAKE-NP config changed; live reload rejected" in reload,
         "CAKE reload rejection must be diagnosable")
+require("(c->CakeNp != NULL) != (c->Cfg.CakeNpCfg.Enabled != FALSE)" in reload,
+        "reload must reject a missing/mismatched live CAKE instance before applying config")
 
 print("PASS: every persisted CAKE field is mapped; runtime state is zero-initialized;")
 print("PASS: live reload rejects CAKE changes before mutating the active config.")
