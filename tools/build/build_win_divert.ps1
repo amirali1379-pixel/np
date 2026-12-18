@@ -101,6 +101,7 @@ foreach ($item in $items) {
             New-Item -ItemType Directory -Force -Path (Split-Path -Parent $destination) | Out-Null
             Set-Content -LiteralPath $destination -Value "" -NoNewline
             Write-Host "LOCAL ONLY: temporary empty source placeholder for $projectItem"
+            $staged++
             continue
         }
         if ($kind -eq "ClInclude" -and $normalized.StartsWith("../include/")) {
@@ -110,6 +111,7 @@ foreach ($item in $items) {
                 New-Item -ItemType Directory -Force -Path (Split-Path -Parent $destination) | Out-Null
                 Set-Content -LiteralPath $destination -Value "" -NoNewline
                 Write-Host "LOCAL ONLY: temporary empty header placeholder for $projectItem"
+                $staged++
                 continue
             }
         }
@@ -252,6 +254,40 @@ if ($SyntaxOnly) {
         $defaultIncludeText = ([string]$defaultIncludeNode.InnerText) -replace ';?%\(\s*AdditionalIncludeDirectories\s*\)', ''
     }
     $localOnlyHeaderNames = @($localOnlyHeaders | ForEach-Object { Split-Path $_ -Leaf })
+    $localOnlyHeaderPaths = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    foreach ($entry in $localOnlyHeaders) {
+        [void]$localOnlyHeaderPaths.Add([IO.Path]::GetFullPath((Join-Path $includeStage ($entry.Replace('/', '\')))))
+    }
+
+    function Test-LocalOnlyDependency(
+        [string]$FilePath,
+        [string[]]$SearchDirectories,
+        [System.Collections.Generic.HashSet[string]]$Visited
+    ) {
+        $fullPath = [IO.Path]::GetFullPath($FilePath)
+        if (-not $Visited.Add($fullPath)) { return $false }
+        $text = Get-Content -LiteralPath $fullPath -Raw
+        $matches = [regex]::Matches($text, '(?m)^\s*#\s*include\s*"([^"]+)"')
+        foreach ($match in $matches) {
+            $includeName = $match.Groups[1].Value
+            $candidates = @((Join-Path (Split-Path -Parent $fullPath) $includeName))
+            foreach ($directory in $SearchDirectories) {
+                $candidates += Join-Path $directory $includeName
+            }
+            foreach ($candidate in $candidates) {
+                $candidateFull = [IO.Path]::GetFullPath($candidate)
+                if ($localOnlyHeaderPaths.Contains($candidateFull)) { return $true }
+                if (Test-Path -LiteralPath $candidateFull -PathType Leaf) {
+                    $extension = [IO.Path]::GetExtension($candidateFull).ToLowerInvariant()
+                    if ($extension -in @(".h", ".hpp", ".inc") -and
+                        (Test-LocalOnlyDependency $candidateFull $SearchDirectories $Visited)) {
+                        return $true
+                    }
+                }
+            }
+        }
+        return $false
+    }
 
     foreach ($item in $compileItems) {
         if ([string]::IsNullOrWhiteSpace([string]$item.Include)) { continue }
@@ -271,6 +307,7 @@ if ($SyntaxOnly) {
             $effectiveIncludeText = $effectiveIncludeText -replace '%\(\s*AdditionalIncludeDirectories\s*\)', $defaultIncludeText
         }
         $includeArgs = @()
+        $resolvedIncludeDirs = @()
         foreach ($entry in ($effectiveIncludeText -split ';')) {
             $entry = $entry.Trim()
             if ([string]::IsNullOrWhiteSpace($entry)) { continue }
@@ -281,6 +318,7 @@ if ($SyntaxOnly) {
             $resolvedInclude = [IO.Path]::GetFullPath($entry)
             if (Test-Path -LiteralPath $resolvedInclude -PathType Container) {
                 $includeArgs += "/I$resolvedInclude"
+                $resolvedIncludeDirs += $resolvedInclude
             }
         }
 
@@ -289,14 +327,8 @@ if ($SyntaxOnly) {
         $compileExit = $LASTEXITCODE
         if ($compileExit -ne 0) {
             $errorLines = @($output | Where-Object { "$_" -match 'error C\d+' })
-            $sourceText = Get-Content -LiteralPath $source -Raw
-            $usesLocalOnlyHeader = $false
-            foreach ($headerName in $localOnlyHeaderNames) {
-                if ($sourceText -match ('(?m)^\s*#\s*include\s*[<"]' + [regex]::Escape($headerName) + '[">]')) {
-                    $usesLocalOnlyHeader = $true
-                    break
-                }
-            }
+            $visitedHeaders = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+            $usesLocalOnlyHeader = Test-LocalOnlyDependency $source $resolvedIncludeDirs $visitedHeaders
             $unexpectedMissingHeaders = @($errorLines | Where-Object { "$_" -match 'fatal error C1083' })
             if ($usesLocalOnlyHeader -and $unexpectedMissingHeaders.Count -eq 0 -and $errorLines.Count -gt 0) {
                 $skippedLocalOnlyDependencies++
