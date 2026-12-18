@@ -2,7 +2,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
-#include "../DNSM-C/dns_mux/windivert_dns_mux_persist_crc.h"
+#include "windivert_dns_mux_persist_crc.h"
 
 int main(void)
 {
