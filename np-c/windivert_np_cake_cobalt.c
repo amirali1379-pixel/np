@@ -42,6 +42,7 @@
 
 #include <winsock2.h>
 #include <windows.h>
+#include <stdio.h>
 #include "../include/np/windivert_np_cake_arithmetic.h"
 
 #include "windivert_np_cake.h"
