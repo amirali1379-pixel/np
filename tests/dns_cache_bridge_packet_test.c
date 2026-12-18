@@ -476,11 +476,11 @@ int main(void)
     ok &= check(WinDivertDnsTrackQuery(query, query_len, translated_ip),
                 "track upstream source-port case");
     response_len = build_response(query, query_len, response, 0, FALSE, FALSE);
-    put16(response + 28, 5353);
+    put16(response + 20, 5353);
     finish_ipv4_udp(response, response_len);
     WinDivertDnsInsertResponse(response, response_len);
     ok &= check(g_insert_calls == 0, "non-53 upstream source port rejected");
-    put16(response + 28, 53);
+    put16(response + 20, 53);
     finish_ipv4_udp(response, response_len);
     WinDivertDnsInsertResponse(response, response_len);
     ok &= check(g_insert_calls == 1,
