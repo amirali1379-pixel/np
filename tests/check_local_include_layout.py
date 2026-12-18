@@ -225,6 +225,19 @@ for rel, expected in required_source_includes.items():
 # staging script. These are placeholders only; never add them to the repo.
 if STAGING.is_file():
     staging = STAGING.read_text(encoding="utf-8", errors="replace")
+    compile_match = re.search(r"\$localOnlyCompile\s*=\s*@\((.*?)\)", staging, re.S)
+    header_match = re.search(r"\$localOnlyHeaders\s*=\s*@\((.*?)\)", staging, re.S)
+    if not compile_match or not header_match:
+        fail("staging script must declare explicit local-only source and header arrays")
+    else:
+        actual_compile = set(re.findall(r'"([^"]+)"', compile_match.group(1)))
+        actual_headers = set(re.findall(r'"([^"]+)"', header_match.group(1)))
+        if actual_compile != LOCAL_ONLY_COMPILE:
+            fail(f"local-only source manifest differs: expected {len(LOCAL_ONLY_COMPILE)}, got {len(actual_compile)}")
+        if actual_headers != LOCAL_ONLY_HEADERS:
+            fail(f"local-only header manifest differs: expected {len(LOCAL_ONLY_HEADERS)}, got {len(actual_headers)}")
+        if len(actual_compile) + len(actual_headers) != 36:
+            fail("local-only manifest must contain exactly 36 unique files")
     for token in ("DNSM-C/dns_mux/", "DNSM-C/", "QOS-c/qos_engine/", "np-c/"):
         if token not in staging:
             fail(f"staging script missing repository-to-local mapping {token}")
