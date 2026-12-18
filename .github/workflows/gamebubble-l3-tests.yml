@@ -19,6 +19,7 @@ on:
       - "np-c/windivert_np.c"
       - "np-c/windivert_np_core.c"
       - "np-c/windivert_np_core.h"
+      - "np-c/windivert_np_cake_drr.c"
       - "np-c/windivert_np.h"
       - "np-c/windivert_np_gameflow.h"
       - "QOS-c/qos_engine/wqe_core.c"
@@ -192,6 +193,9 @@ jobs:
       - name: Verify event-driven NP dequeue wakeup and shutdown drain
         shell: pwsh
         run: python .\\tests\\check_np_dequeue_event.py
+      - name: Verify CAKE shaper overflow-safe deadline arithmetic
+        shell: pwsh
+        run: python .\\tests\\check_cake_shaper_overflow.py
       - name: Verify DNS Mux response validation and parser offsets
         shell: pwsh
         run: python .\\tests\\check_dns_mux_response_validation.py
