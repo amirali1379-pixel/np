@@ -1,7 +1,7 @@
 #include <stdio.h>
 #include <stdint.h>
 #include <inttypes.h>
-#include "../include/np/windivert_np_cake_arithmetic.h"
+#include "windivert_np_cake_arithmetic.h"
 
 #define CHECK(expr) do { if (!(expr)) { \
     fprintf(stderr, "FAIL line %d: %s\\n", __LINE__, #expr); return 1; \
