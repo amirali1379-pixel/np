@@ -15,4 +15,8 @@ drr = Path("np-c/windivert_np_cake_drr.c").read_text(encoding="utf-8")
 admission = drr.split("VOID WdnpDrrTinCheckAdmission", 1)[1].split("/* ============================================================ */", 1)[0]
 assert "WdnpCakeMulDivSatU64" in admission
 assert "WdnpCakeSaturatingAddU64" in drr
-print("PASS: production shaper and DRR admission use overflow-safe, runtime-tested arithmetic helpers.")
+cobalt = Path("np-c/windivert_np_cake_cobalt.c").read_text(encoding="utf-8")
+assert '#include "../include/np/windivert_np_cake_arithmetic.h"' in cobalt
+assert cobalt.count("WdnpCakeSaturatingAddU64(now_ms") == 2
+assert "rng_state_dummy" not in cobalt
+print("PASS: production shaper, DRR admission and COBALT deadlines use overflow-safe arithmetic helpers.")

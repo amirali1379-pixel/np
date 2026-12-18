@@ -42,6 +42,7 @@
 
 #include <winsock2.h>
 #include <windows.h>
+#include "../include/np/windivert_np_cake_arithmetic.h"
 
 #include "windivert_np_cake.h"
 #include "config/windivert_control_center.h"
@@ -169,7 +170,6 @@ BOOL WdnpCobaltShouldDrop(WDNP_CAKE_COBALT *cb,
     BOOL codel_drop = FALSE;
     BOOL blue_drop = FALSE;
     BOOL above_target;
-    UINT64 rng_state_dummy = 0x12345678U;   /* ساده;در نسخه واقعی seed کن */
     UINT32 rng_state = (UINT32)(now_ms ^ (UINT64)cb);
 
     /* ─────────────────────────────────────────────────────────────
@@ -210,10 +210,10 @@ BOOL WdnpCobaltShouldDrop(WDNP_CAKE_COBALT *cb,
             } else if (now_ms >= cb->NextDropMs) {
                 /* در حالت dropping — پکت بعدی رو drop کن */
                 cb->DropCount++;
-                cb->NextDropMs = now_ms +
+                cb->NextDropMs = WdnpCakeSaturatingAddU64(now_ms,
                     cobalt_next_drop_offset(cb->DropCount,
                                               cb->IntervalMs,
-                                              &rng_state);
+                                              &rng_state));
                 codel_drop = TRUE;
             }
         }
@@ -342,10 +342,10 @@ VOID WdnpCobaltOnDequeue(WDNP_CAKE_COBALT *cb,
     /* اگه پکت drop شد، NextDropMs رو برای پکت بعدی تنظیم کن */
     if (was_dropped && cb->Dropping) {
         UINT32 rng_state = (UINT32)(now_ms ^ (UINT64)cb);
-        cb->NextDropMs = now_ms +
+        cb->NextDropMs = WdnpCakeSaturatingAddU64(now_ms,
             cobalt_next_drop_offset(cb->DropCount,
                                       cb->IntervalMs,
-                                      &rng_state);
+                                      &rng_state));
     }
 
     /* اگه sojourn زیر هدف هست و در حالت dropping بودیم، خارج شو */
