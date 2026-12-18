@@ -22,12 +22,13 @@
 
 #include "windivert_dns_cache.h"
 
-/* Local split checkout: this source is in dll/ while DNS-Mux headers
- * are in the sibling DNSM-C/ directory at the repository root. */
-#include "../DNSM-C/dns_mux/windivert_dns_mux_core.h"
-#include "../DNSM-C/dns_mux/windivert_dns_mux_cache.h"
-#include "../DNSM-C/dns_mux/windivert_dns_mux_parse.h"
-#include "../DNSM-C/windivert_control_center.h"
+/* Local split checkout: this source is in dll/; DNS-Mux headers are
+ * under include/config/dns_mux/ and the control-center header is under
+ * include/config/. */
+#include "../include/config/dns_mux/windivert_dns_mux_core.h"
+#include "../include/config/dns_mux/windivert_dns_mux_cache.h"
+#include "../include/config/dns_mux/windivert_dns_mux_parse.h"
+#include "../include/config/windivert_control_center.h"
 
 
 
