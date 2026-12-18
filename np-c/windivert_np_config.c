@@ -26,7 +26,7 @@
 #include "windivert_np_config.h"
 #include "windivert_np_config_validation.h"
 #include "windivert_np_cake.h"       /* ★ برای WDNP_CAKE_DEFAULT_* constants */
-#include "../windivert_config.h"
+#include "windivert_config.h"
 
 /* ============================================================ */
 /* Helpers                                                       */
