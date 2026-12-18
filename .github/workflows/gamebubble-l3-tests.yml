@@ -327,3 +327,31 @@ jobs:
         run: |
           $shimRoot = Join-Path $env:RUNNER_TEMP "gamebubble-logger-shim"
           cl.exe /nologo /W4 /TC /DWDNP_GB_TRACE_ARRIVALS /c "/I$shimRoot" "/I$env:GITHUB_WORKSPACE\np-c" "/I$env:GITHUB_WORKSPACE\include" "$env:GITHUB_WORKSPACE\np-c\windivert_np_gamebubble.c" "/Fo$env:TEMP\windivert_np_gamebubble_trace.obj"
+
+      - name: Report Windows project inventory (non-blocking for independent tests)
+        id: inventory
+        if: always()
+        shell: pwsh
+        run: |
+          $inventoryOutput = & pwsh -NoProfile -File .\tools\build\build_win_divert.ps1 -InventoryOnly 2>&1
+          $inventoryExit = $LASTEXITCODE
+          $inventoryOutput | ForEach-Object { Write-Host $_; Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "$_" }
+          if ($inventoryExit -eq 0) {
+            "complete=true" | Add-Content -Path $env:GITHUB_OUTPUT
+            Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "### Full DLL build gate: OPEN"
+          } elseif ($inventoryExit -eq 2) {
+            "complete=false" | Add-Content -Path $env:GITHUB_OUTPUT
+            Write-Host "::warning::Project inventory is incomplete; independent MSVC probes/tests above remain valid, full DLL build is skipped."
+            Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "### Full DLL build gate: CLOSED (missing project files)"
+          } else {
+            "complete=false" | Add-Content -Path $env:GITHUB_OUTPUT
+            Write-Error "Inventory script failed unexpectedly with exit code $inventoryExit"
+            exit $inventoryExit
+          }
+
+      - name: Build complete WinDivert DLL (only with complete inventory)
+        if: steps.inventory.outputs.complete == 'true'
+        shell: pwsh
+        run: |
+          pwsh -NoProfile -File .\tools\build\build_win_divert.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
