@@ -25,4 +25,24 @@ static inline uint64_t WdnpCakeSaturatingAddU64(uint64_t a, uint64_t b)
     return UINT64_MAX - a < b ? UINT64_MAX : a + b;
 }
 
+/* Exact floor(a*b/divisor) without overflowing the intermediate product.
+ * The remainder product is safe for the small CAKE divisors (8000 and 100).
+ */
+static inline uint64_t WdnpCakeMulDivSatU64(
+    uint64_t a, uint64_t b, uint64_t divisor)
+{
+    uint64_t quotient;
+    uint64_t remainder;
+    uint64_t whole;
+    uint64_t fraction;
+    if (divisor == 0) return UINT64_MAX;
+    quotient = a / divisor;
+    remainder = a % divisor;
+    if (quotient != 0 && b > UINT64_MAX / quotient) return UINT64_MAX;
+    whole = quotient * b;
+    if (remainder != 0 && b > UINT64_MAX / remainder) return UINT64_MAX;
+    fraction = (remainder * b) / divisor;
+    return WdnpCakeSaturatingAddU64(whole, fraction);
+}
+
 #endif

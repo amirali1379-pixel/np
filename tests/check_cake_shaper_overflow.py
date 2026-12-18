@@ -8,6 +8,11 @@ assert "WdnpCakeComputeTransmitTimeNs" in fn
 assert "WdnpCakeSaturatingAddU64" in fn
 assert "UINT64_MAX / (uint64_t)packet_bytes" in header
 assert "UINT64_MAX - a < b" in header
+assert "WdnpCakeMulDivSatU64" in header
 assert "now_ns + transmit_time_ns" not in fn
 assert "next_tx + transmit_time_ns" not in fn
-print("PASS: production shaper uses overflow-safe, runtime-tested arithmetic helpers.")
+drr = Path("np-c/windivert_np_cake_drr.c").read_text(encoding="utf-8")
+admission = drr.split("VOID WdnpDrrTinCheckAdmission", 1)[1].split("/* ============================================================ */", 1)[0]
+assert "WdnpCakeMulDivSatU64" in admission
+assert "WdnpCakeSaturatingAddU64" in drr
+print("PASS: production shaper and DRR admission use overflow-safe, runtime-tested arithmetic helpers.")

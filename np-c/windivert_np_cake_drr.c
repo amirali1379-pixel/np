@@ -363,7 +363,8 @@ VOID WdnpDrrTinServed(WDNP_CAKE_DRR_TIN *d, UINT32 pkt_len)
 {
     if (!d) return;
     d->Deficit -= (INT64)pkt_len;
-    d->BytesThisInterval += pkt_len;
+    d->BytesThisInterval = WdnpCakeSaturatingAddU64(
+        d->BytesThisInterval, (uint64_t)pkt_len);
 }
 
 /*
@@ -389,8 +390,10 @@ VOID WdnpDrrTinCheckAdmission(WDNP_CAKE_DRR_TIN *d,
     if (now_ms - d->LastIntervalMs < interval_ms) return;
 
     /* threshold_bytes = bandwidth × interval × threshold% / (8 × 1000 × 100) */
-    interval_bytes = (bandwidth_bps * interval_ms) / (8ULL * 1000ULL);
-    threshold_bytes = (interval_bytes * d->BandwidthThresholdPct) / 100ULL;
+    interval_bytes = WdnpCakeMulDivSatU64(
+        bandwidth_bps, (uint64_t)interval_ms, 8000ULL);
+    threshold_bytes = WdnpCakeMulDivSatU64(
+        interval_bytes, (uint64_t)d->BandwidthThresholdPct, 100ULL);
 
     if (d->BytesThisInterval > threshold_bytes && threshold_bytes > 0) {
         /* exceeded threshold → demote */

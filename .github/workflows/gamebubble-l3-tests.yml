@@ -197,6 +197,8 @@ jobs:
       - name: Verify CAKE shaper overflow-safe deadline arithmetic
         shell: pwsh
         run: python .\\tests\\check_cake_shaper_overflow.py
+      - name: Compile and run production CAKE arithmetic tests (GCC)
+        run: gcc -std=c11 -O2 -Wall -Wextra -Werror -pedantic tests/cake_shaper_arithmetic_test.c -o cake_shaper_arithmetic_test && ./cake_shaper_arithmetic_test
       - name: Compile and run production CAKE arithmetic tests (MSVC)
         shell: pwsh
         run: |

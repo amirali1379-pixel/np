@@ -20,6 +20,11 @@ int main(void)
     CHECK(WdnpCakeSaturatingAddU64(UINT64_MAX - 5u, 10u) == UINT64_MAX);
     CHECK(WdnpCakeSaturatingAddU64(100u, 200u) == 300u);
     CHECK(WdnpCakeSaturatingAddU64(UINT64_MAX, 0u) == UINT64_MAX);
+    CHECK(WdnpCakeMulDivSatU64(1000000u, 8000u, 8000u) == 1000000u);
+    CHECK(WdnpCakeMulDivSatU64(UINT64_MAX, 100u, 100u) == UINT64_MAX);
+    CHECK(WdnpCakeMulDivSatU64(UINT64_MAX, UINT32_MAX, 8000u) == UINT64_MAX);
+    CHECK(WdnpCakeMulDivSatU64(999u, 50u, 100u) == 499u);
+    CHECK(WdnpCakeMulDivSatU64(1u, 10u, 0u) == UINT64_MAX);
     puts("PASS: production CAKE shaper arithmetic boundary tests");
     return 0;
 }
