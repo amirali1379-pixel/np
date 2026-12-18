@@ -337,7 +337,16 @@ jobs:
       - name: Compile and run production COBALT state tests (MSVC)
         shell: pwsh
         run: |
-          $cakeShimRoot = Join-Path $env:RUNNER_TEMP "np-cake-logger-shim"
+          $cakeShimRoot = Join-Path $env:RUNNER_TEMP "np-cobalt-logger-shim"
+          $cakeShimConfig = Join-Path $cakeShimRoot "config"
+          New-Item -ItemType Directory -Force -Path $cakeShimConfig | Out-Null
+          @"
+          #define CC_LOG_INFO 1
+          #define CC_LOG_ERROR 2
+          #define CC_LOG_TRACE 3
+          #define WdxControlLogAt(...) ((void)0)
+          #define WdxControlLog(...) ((void)0)
+          "@ | Set-Content -Encoding ascii (Join-Path $cakeShimConfig "windivert_control_center.h")
           cl.exe /nologo /W4 /TC tests\\cake_cobalt_state_test.c np-c\\windivert_np_cake_cobalt.c "/I$cakeShimRoot" /Inp-c /Iinclude /Iinclude\\np /Fe:$env:TEMP\\cake_cobalt_state_test.exe
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & "$env:TEMP\\cake_cobalt_state_test.exe"
