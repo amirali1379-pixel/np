@@ -178,6 +178,34 @@ jobs:
           & "$env:TEMP\\dns_cache_bridge_packet_test.exe"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+  local-layout-msvc:
+    name: Local-layout include and staging validation (MSVC)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+      - name: Validate local include layout and quoted include resolution
+        shell: pwsh
+        run: python .\tests\check_local_include_layout.py
+      - name: Report local-only project inventory
+        shell: pwsh
+        run: |
+          $inventoryOutput = & pwsh -NoProfile -File .\tools\build\build_win_divert.ps1 -InventoryOnly 2>&1
+          $inventoryExit = $LASTEXITCODE
+          $inventoryOutput | ForEach-Object { Write-Host $_; Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "$_" }
+          if ($inventoryExit -eq 2) {
+            Write-Host "::notice::The 36 explicit local-only files prevent a real full DLL link from this GitHub snapshot; this is an expected limitation."
+            Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "### Full DLL link: impossible here by design (36 user-local-only files)"
+          } elseif ($inventoryExit -ne 0) {
+            exit $inventoryExit
+          }
+          $global:LASTEXITCODE = 0
+      - name: Run /Zs on every staged ClCompile using its effective item include paths
+        shell: pwsh
+        run: |
+          pwsh -NoProfile -File .\tools\build\build_win_divert.ps1 -SyntaxOnly
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
   msvc-regressions:
     name: GameBubble regressions (MSVC)
     runs-on: windows-latest
