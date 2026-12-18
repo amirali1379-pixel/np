@@ -2,7 +2,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
-#include "../include/np/windivert_np_config_validation.h"
+#include "windivert_np_config_validation.h"
 
 static const char *test_ini = "gamebubble_config_validation_temp.ini";
 static int failures = 0;
