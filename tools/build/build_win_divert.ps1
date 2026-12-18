@@ -26,7 +26,18 @@ if (Test-Path -LiteralPath $filters) {
 function Get-RepoCandidates([string]$Kind, [string]$ProjectItem) {
     $p = $ProjectItem.Replace('\', '/')
     if ($Kind -eq "ClCompile") {
-        if ($p -match '^config/dns_mux/(.+)
+        if ($p -match '^config/dns_mux/(.+)$') { return @("DNSM-C/dns_mux/$($Matches[1])") }
+        if ($p -match '^config/(.+)$') { return @("DNSM-C/$($Matches[1])") }
+        if ($p -match '^relay/qos_engine/(.+)$') { return @("QOS-c/qos_engine/$($Matches[1])") }
+        if ($p -eq "relay/windivert_qos_engine.c") { return @("QOS-c/windivert_qos_engine.c") }
+        if ($p -eq "relay/windivert_relay_core.c") { return @("windivert_relay_core.c") }
+        if ($p -match '^np/(.+)$') { return @("np-c/$($Matches[1])") }
+        return @($p)
+    }
+
+    if ($p -match '^\.\./include/config/dns_mux/(.+)$') { return @("DNSM-C/dns_mux/$($Matches[1])") }
+    if ($p -match '^\.\./include/config/(.+)$') { return @("DNSM-C/$($Matches[1])") }
+    if ($p -match '^\.\./include/relay/qos_engine/(.+)$') { return @("QOS-c/qos_engine/$($Matches[1])") }
     if ($p -match '^\.\./include/relay/(.+)$') {
         $tail = $Matches[1]
         return @($tail, "QOS-c/$tail")
@@ -35,7 +46,6 @@ function Get-RepoCandidates([string]$Kind, [string]$ProjectItem) {
         $tail = $Matches[1]
         return @("np-c/$tail", "include/np/$tail")
     }
-    if ($p -match '^\.\./include/config/(.+)$') { return @("config/$($Matches[1])") }
     if ($p -match '^\.\./include/(.+)$') {
         $tail = $Matches[1]
         return @("include/$tail", $tail)
