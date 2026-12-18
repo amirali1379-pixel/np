@@ -169,9 +169,6 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.x"
-      - name: Verify non-destructive Windows build layout inventory
-        shell: pwsh
-        run: .\\tools\\build\\build_win_divert.ps1 -InventoryOnly
       - name: Verify Logic 2 production-path isolation
         shell: pwsh
         run: python .\tests\check_gamebubble_logic2_isolation.py
@@ -348,9 +345,12 @@ jobs:
             Write-Error "Inventory script failed unexpectedly with exit code $inventoryExit"
             exit $inventoryExit
           }
+          # GitHub's pwsh wrapper exits with a non-zero LASTEXITCODE even when
+          # the expected inventory exit 2 has been handled as a report.
+          $global:LASTEXITCODE = 0
 
       - name: Build complete WinDivert DLL (only with complete inventory)
-        if: steps.inventory.outputs.complete == 'true'
+        if: steps.inventory.outputs.complete == 'true' && success()
         shell: pwsh
         run: |
           pwsh -NoProfile -File .\tools\build\build_win_divert.ps1
