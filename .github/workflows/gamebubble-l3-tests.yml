@@ -175,7 +175,7 @@ jobs:
       - name: Compile and run DNS cache bridge packet tests
         shell: pwsh
         run: |
-          cl.exe /nologo /W4 /TC tests\\dns_cache_bridge_packet_test.c /Fe:$env:TEMP\\dns_cache_bridge_packet_test.exe
+          cl.exe /nologo /W4 /TC "/I$env:RUNNER_TEMP\np-local-include" "/I$env:GITHUB_WORKSPACE" tests\\dns_cache_bridge_packet_test.c /Fe:$env:TEMP\\dns_cache_bridge_packet_test.exe
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & "$env:TEMP\\dns_cache_bridge_packet_test.exe"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
