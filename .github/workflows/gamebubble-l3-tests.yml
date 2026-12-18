@@ -20,6 +20,8 @@ on:
       - "np-c/windivert_np_core.c"
       - "np-c/windivert_np_core.h"
       - "np-c/windivert_np_cake_drr.c"
+      - "np-c/windivert_np_cake.c"
+      - "np-c/windivert_np_cake_cobalt.c"
       - "include/np/windivert_np_cake_arithmetic.h"
       - "np-c/windivert_np.h"
       - "np-c/windivert_np_gameflow.h"
@@ -325,6 +327,28 @@ jobs:
           #define WdxControlLog(...) ((void)0)
           "@ | Set-Content -Encoding ascii (Join-Path $npShimConfig "windivert_control_center.h")
           cl.exe /nologo /W4 /TC /c "/I$npShimRoot" "/I$env:GITHUB_WORKSPACE\\np-c" "/I$env:GITHUB_WORKSPACE\\include" "/I$env:GITHUB_WORKSPACE\\include\\np" "$env:GITHUB_WORKSPACE\\np-c\\windivert_np.c" "/Fo:$env:TEMP\\windivert_np.obj"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Compile production CAKE, DRR shaper and COBALT translation units (MSVC)
+        shell: pwsh
+        run: |
+          $cakeShimRoot = Join-Path $env:RUNNER_TEMP "np-cake-logger-shim"
+          $cakeShimConfig = Join-Path $cakeShimRoot "config"
+          New-Item -ItemType Directory -Force -Path $cakeShimConfig | Out-Null
+          @"
+          #define CC_LOG_INFO 1
+          #define CC_LOG_ERROR 2
+          #define CC_LOG_TRACE 3
+          #define WdxControlLogAt(...) ((void)0)
+          #define WdxControlLog(...) ((void)0)
+          #define WdxControlCakeDrop(...) ((void)0)
+          #define WdxControlCakeStats(...) ((void)0)
+          "@ | Set-Content -Encoding ascii (Join-Path $cakeShimConfig "windivert_control_center.h")
+          $inc = @('/nologo', '/W4', '/TC', '/c', "/I$cakeShimRoot", '/Inp-c', '/Iinclude', '/Iinclude\np')
+          cl.exe @inc np-c\windivert_np_cake.c "/Fo:$env:TEMP\windivert_np_cake.obj"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cl.exe @inc np-c\windivert_np_cake_drr.c "/Fo:$env:TEMP\windivert_np_cake_drr.obj"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cl.exe @inc np-c\windivert_np_cake_cobalt.c "/Fo:$env:TEMP\windivert_np_cake_cobalt.obj"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Compile NP Core IPv6 parser integration (MSVC)
         shell: pwsh
