@@ -222,7 +222,7 @@ require("WaitForMultipleObjects" in PACKET_TEST and
         "DNS_RACE_THREADS 16" in PACKET_TEST and
         "InterlockedIncrement(&g_insert_calls)" in PACKET_TEST,
         "packet test must exercise concurrent pending coalescing and one-shot response consumption")
-require("malformed DNS answer does not consume pending transaction" in PACKET_TEST,
+require("malformed answer does not consume pending transaction" in PACKET_TEST,
         "packet test must preserve pending state when an answer RR is malformed")
 
 print("PASS: DNS Mux multi-question offsets, upstream endpoint validation, response matching, and negative-answer handling")
