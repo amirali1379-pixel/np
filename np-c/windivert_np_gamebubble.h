@@ -3,7 +3,7 @@
 
 #include "windivert_np.h"
 #include "windivert_np_config.h"
-#include "../include/np/windivert_np_gamebubble_math.h"
+#include "windivert_np_gamebubble_math.h"
 #include "../include/np/windivert_np_tcp_rtt.h"
 
 #ifdef __cplusplus
