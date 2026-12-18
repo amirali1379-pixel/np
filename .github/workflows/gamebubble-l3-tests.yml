@@ -84,6 +84,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: Compile and run GameBubble-aware MT lane promotion tests
         run: gcc -std=c11 -O2 -Wall -Wextra -Werror -pedantic tests/gamebubble_mt_lane_priority_test.c -o gamebubble_mt_lane_priority_test && ./gamebubble_mt_lane_priority_test
+      - name: Compile and run production CAKE arithmetic tests (GCC)
+        run: gcc -std=c11 -O2 -Wall -Wextra -Werror -pedantic tests/cake_shaper_arithmetic_test.c -o cake_shaper_arithmetic_test && ./cake_shaper_arithmetic_test
       - name: Verify capture-time prediction controls eligible MT lanes
         run: python3 tests/check_gamebubble_capture_timestamp.py
       - name: Verify DNS Mux response validation and parser offsets
@@ -197,10 +199,6 @@ jobs:
       - name: Verify CAKE shaper overflow-safe deadline arithmetic
         shell: pwsh
         run: python .\\tests\\check_cake_shaper_overflow.py
-      - name: Compile and run production CAKE arithmetic tests (GCC)
-        run: gcc -std=c11 -O2 -Wall -Wextra -Werror -pedantic tests/cake_shaper_arithmetic_test.c -o cake_shaper_arithmetic_test && ./cake_shaper_arithmetic_test
-      - name: Compile and run production CAKE arithmetic tests (GCC)
-        run: gcc -std=c11 -O2 -Wall -Wextra -Werror -pedantic tests/cake_shaper_arithmetic_test.c -o cake_shaper_arithmetic_test && ./cake_shaper_arithmetic_test
       - name: Verify DNS Mux response validation and parser offsets
         shell: pwsh
         run: python .\\tests\\check_dns_mux_response_validation.py
