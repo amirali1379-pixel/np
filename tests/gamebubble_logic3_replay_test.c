@@ -15,8 +15,8 @@ static double replay_tune_promotion_limit=0.90;
 static double replay_tune_paired_z=1.0;
 static double replay_tune_residual_cap=0.005; /* effective caller cap; helper's 10% is looser */
 static uint32_t replay_tune_post_gap_age=8u;
-#include "../include/np/windivert_np_gamebubble_math.h"
-#include "../include/np/windivert_np_config_validation.h"
+#include "windivert_np_gamebubble_math.h"
+#include "windivert_np_config_validation.h"
 
 #define MAX_TRACE 100000u
 #define EXPERTS WDNP_GB_L3_EXPERT_COUNT
