@@ -44,9 +44,9 @@ $localOnlyHeaders = @(
     "relay/windivert_relay_control_hub.h"
 )
 $localOnlyCompileSet = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
-foreach ($entry in $localOnlyCompile) { [void]$localOnlyCompileSet.Add($entry.Replace('/', '\')) }
+foreach ($entry in $localOnlyCompile) { [void]$localOnlyCompileSet.Add($entry.Replace('\', '/')) }
 $localOnlyHeaderSet = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
-foreach ($entry in $localOnlyHeaders) { [void]$localOnlyHeaderSet.Add($entry.Replace('/', '\')) }
+foreach ($entry in $localOnlyHeaders) { [void]$localOnlyHeaderSet.Add($entry.Replace('\', '/')) }
 
 function Get-RepoCandidates([string]$Kind, [string]$ProjectItem) {
     $p = $ProjectItem.Replace('\', '/')
@@ -105,7 +105,7 @@ foreach ($item in $items) {
         }
         if ($kind -eq "ClInclude" -and $normalized.StartsWith("../include/")) {
             $headerRelative = $normalized.Substring("../include/".Length)
-            if ($localOnlyHeaderSet.Contains($headerRelative.Replace('/', '\'))) {
+            if ($localOnlyHeaderSet.Contains($headerRelative.Replace('\', '/'))) {
                 $destination = Join-Path $includeStage $headerRelative
                 New-Item -ItemType Directory -Force -Path (Split-Path -Parent $destination) | Out-Null
                 Set-Content -LiteralPath $destination -Value "" -NoNewline
