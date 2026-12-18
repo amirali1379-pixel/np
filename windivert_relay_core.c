@@ -54,6 +54,7 @@
 
 
 extern BOOL WinDivertNpSetQueueConsumerEnabled(BOOL enabled);
+extern BOOL WinDivertNpSetDequeueEnabled(BOOL enabled);
 
 /* GameBubble relay integration is implemented in rly_thread_in below. */
 extern UINT32 WinDivertNpGameBubbleGetSpinEpisodeMaxUs(BOOL outbound);
@@ -3052,6 +3053,7 @@ BOOL WinDivertRelayStart(const WINDIVERT_RELAY_CONFIG *cfg)
         dbg_log("    NP dequeue worker creation FAILED err=%lu", GetLastError());
         goto fail;
     }
+    WinDivertNpSetDequeueEnabled(TRUE);
     WinDivertNpSetQueueConsumerEnabled(TRUE);
     dbg_log("    NP dequeue/reinject consumer enabled");
 
@@ -3740,9 +3742,9 @@ VOID WinDivertRelayStop(VOID)
         g_rly.ThreadNpTickAck = NULL;
     }
 
-    /* ── ۲b) Stop new CAKE ownership and wait for in-flight NP calls first.
-     * The dequeue worker stays alive to drain every packet already queued;
-     * only then is it stopped before MT tears down the send handles. ── */
+    /* ── ۲b) Stop new CAKE ownership, but keep dequeue enabled while the
+     * worker drains all packets already owned by CAKE. Only after the worker
+     * exits do we close the dequeue gate. ── */
     WinDivertNpSetQueueConsumerEnabled(FALSE);
     g_rly.NpDequeueStop = 1;
     if (g_rly.NpDequeueEvent) SetEvent(g_rly.NpDequeueEvent);
@@ -3752,6 +3754,7 @@ VOID WinDivertRelayStop(VOID)
         CloseHandle(g_rly.ThreadNpDequeue);
         g_rly.ThreadNpDequeue = NULL;
     }
+    WinDivertNpSetDequeueEnabled(FALSE);
     if (g_rly.NpDequeueEvent) {
         CloseHandle(g_rly.NpDequeueEvent);
         g_rly.NpDequeueEvent = NULL;

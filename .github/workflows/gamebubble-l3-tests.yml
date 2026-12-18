@@ -201,6 +201,9 @@ jobs:
       - name: Verify CAKE drop releases Relay ownership metadata
         shell: pwsh
         run: python .\\tests\\check_cake_drop_ownership.py
+      - name: Verify two-phase CAKE shutdown drain ordering
+        shell: pwsh
+        run: python .\\tests\\check_cake_shutdown_drain.py
       - name: Verify CAKE shaper overflow-safe deadline arithmetic
         shell: pwsh
         run: python .\\tests\\check_cake_shaper_overflow.py

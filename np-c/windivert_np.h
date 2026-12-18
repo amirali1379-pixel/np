@@ -245,6 +245,9 @@ typedef struct {
 } WDNP_DEQUEUED_PKT;
 
 UINT32 WinDivertNpDequeue(WDNP_DEQUEUED_PKT *out, UINT32 max_out);
+BOOL WinDivertNpSetQueueConsumerEnabled(BOOL enabled);
+BOOL WinDivertNpSetDequeueEnabled(BOOL enabled);
+BOOL WinDivertNpQueueConsumerEnabled(VOID);
 
 /* GameBubble-driven receive scheduling for Relay's inbound S2C path. */
 BOOL   WinDivertNpGameBubbleShouldSpinPoll(UINT64 now_us);

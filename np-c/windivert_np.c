@@ -53,6 +53,8 @@ static CRITICAL_SECTION g_np_init_lock;
 static BOOL             g_np_lock_ready = FALSE;
 /* CAKE queue ownership is enabled only while Relay's dequeue consumer is alive. */
 static volatile LONG    g_np_queue_consumer_enabled = 0;
+/* Dequeue remains enabled while Relay drains packets after enqueue is disabled. */
+static volatile LONG    g_np_dequeue_enabled = 0;
 /* In-flight context-aware packet calls; shutdown waits before stopping CAKE drain. */
 static volatile LONG    g_np_active_context_calls = 0;
 static HANDLE           g_np_active_zero_event = NULL;
@@ -271,7 +273,7 @@ static BOOL NpEnterDequeueCall(VOID)
         g_np_dequeue_zero_event)
         ResetEvent(g_np_dequeue_zero_event);
 
-    if (!WinDivertNpQueueConsumerEnabled()) {
+    if (InterlockedCompareExchange(&g_np_dequeue_enabled, 0, 0) == 0) {
         NpLeaveDequeueCall();
         return FALSE;
     }
@@ -398,10 +400,18 @@ BOOL WinDivertNpSetQueueConsumerEnabled(BOOL enabled)
 {
     InterlockedExchange(&g_np_queue_consumer_enabled, enabled ? 1 : 0);
     if (!enabled) {
-        /* Prevent new dequeues, then drain only consumers already inside
-         * the dequeue API. Packet processing can continue normally. */
-        NpWaitDequeueCalls();
+        /* Stop new packet ownership, then wait for packet calls that may
+         * already have passed the CAKE gate. Dequeue intentionally remains
+         * enabled so Relay can drain packets already owned by CAKE. */
+        NpWaitCoreCalls();
     }
+    return TRUE;
+}
+
+BOOL WinDivertNpSetDequeueEnabled(BOOL enabled)
+{
+    InterlockedExchange(&g_np_dequeue_enabled, enabled ? 1 : 0);
+    if (!enabled) NpWaitDequeueCalls();
     return TRUE;
 }
 
