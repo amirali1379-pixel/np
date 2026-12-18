@@ -304,6 +304,7 @@ typedef struct {
     UINT32  FlowHash;
     UINT64  ContextId;
     UINT64  PaceAtNs;
+    UINT8   Dropped; /* no PktData; release ContextId's Relay metadata */
 } WDNP_DEQUEUED_PACKET;
 
 UINT32 WdnpCoreDequeue(WDNP_CORE *c,

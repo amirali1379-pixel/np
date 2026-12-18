@@ -241,6 +241,7 @@ typedef struct {
     UINT32  FlowHash;
     UINT64  ContextId; /* opaque per-packet Relay cookie; never inferred from a flow hash */
     UINT64  PaceAtNs;  /* absolute QPC-derived deadline shared with CAKE clock */
+    UINT8   Dropped;   /* CAKE-owned packet was dropped; release metadata only */
 } WDNP_DEQUEUED_PKT;
 
 UINT32 WinDivertNpDequeue(WDNP_DEQUEUED_PKT *out, UINT32 max_out);

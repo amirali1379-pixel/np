@@ -198,6 +198,9 @@ jobs:
       - name: Verify event-driven NP dequeue wakeup and shutdown drain
         shell: pwsh
         run: python .\\tests\\check_np_dequeue_event.py
+      - name: Verify CAKE drop releases Relay ownership metadata
+        shell: pwsh
+        run: python .\\tests\\check_cake_drop_ownership.py
       - name: Verify CAKE shaper overflow-safe deadline arithmetic
         shell: pwsh
         run: python .\\tests\\check_cake_shaper_overflow.py

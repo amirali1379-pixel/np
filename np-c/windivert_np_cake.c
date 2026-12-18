@@ -1462,6 +1462,9 @@ INT WdnpCakeDequeueEx(WDNP_CAKE *c,
         c->MemUsageBytes -= sizeof(WDNP_CAKE_PKT_NODE);
 
         WdnpCobaltOnDequeue(&flow->Cobalt, now_ms, sojourn_ms, TRUE);
+        /* Return the Relay cookie for this post-enqueue drop so its metadata
+         * slot is released instead of leaking until the tracking table fills. */
+        if (out_context_id) *out_context_id = node->ContextId;
 
         if (node->PktData) HeapFree(GetProcessHeap(), 0, node->PktData);
         HeapFree(GetProcessHeap(), 0, node);
@@ -1472,7 +1475,7 @@ INT WdnpCakeDequeueEx(WDNP_CAKE *c,
         }
 
         LeaveCriticalSection(&c->Lock);
-        return 1;   /* dropped — caller should retry */
+        return 2;   /* dropped — caller must release ContextId */
     }
 
     /* Compute pacing delay */

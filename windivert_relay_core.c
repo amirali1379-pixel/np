@@ -755,6 +755,21 @@ static VOID rly_np_track_finish(UINT64 token, const UINT8 *pkt, UINT len,
 }
 
 /* Match queued packets by their exact opaque context cookie. */
+static VOID rly_np_track_release(UINT64 context_id)
+{
+    UINT i;
+    if (!g_rly.NpQueueLockReady || context_id == 0) return;
+    EnterCriticalSection(&g_rly.NpQueueLock);
+    for (i = 0; i < RLY_NP_TRACK_CAP; i++) {
+        RLY_NP_TRACK *t = &g_rly.NpTracks[i];
+        if (t->State == 2 && t->Token == context_id) {
+            ZeroMemory(t, sizeof(*t));
+            break;
+        }
+    }
+    LeaveCriticalSection(&g_rly.NpQueueLock);
+}
+
 static BOOL rly_np_track_take(UINT64 context_id, HANDLE *handle,
                               WINDIVERT_ADDRESS *addr)
 {
@@ -821,6 +836,10 @@ static DWORD WINAPI rly_thread_np_dequeue(LPVOID param)
             BOOL matched = FALSE;
             UINT wlen = 0;
 
+            if (q->Dropped) {
+                rly_np_track_release(q->ContextId);
+                continue;
+            }
             if (!q->PktData || q->PktLen == 0) {
                 if (q->PktData) HeapFree(GetProcessHeap(), 0, q->PktData);
                 continue;

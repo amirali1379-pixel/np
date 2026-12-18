@@ -1390,6 +1390,7 @@ UINT32 WdnpCoreDequeue(WDNP_CORE *c,
         out[n].FlowHash = 0;
         out[n].ContextId = 0; // Context 0 = Fragment
         out[n].PaceAtNs = 0;
+        out[n].Dropped = FALSE;
         n++;
     }
 
@@ -1417,6 +1418,19 @@ UINT32 WdnpCoreDequeue(WDNP_CORE *c,
             out[n].FlowHash = fh;
             out[n].ContextId = context_id;
             out[n].PaceAtNs = pace_at_ns;
+            out[n].Dropped = FALSE;
+            n++;
+        } else if (rc == 2 && context_id != 0) {
+            /* CAKE dropped an already-owned packet in COBALT. Emit a
+             * metadata-only completion so Relay can release its track slot. */
+            out[n].PktData = NULL;
+            out[n].PktLen = 0;
+            out[n].PaceUs = 0;
+            out[n].FlowHash = 0;
+            out[n].ContextId = context_id;
+            out[n].PaceAtNs = 0;
+            out[n].Dropped = TRUE;
+            InterlockedIncrement64(&c->PacketsDropped);
             n++;
         } else if (rc == 1) {
             continue;

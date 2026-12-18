@@ -1220,6 +1220,7 @@ UINT32 WinDivertNpDequeue(WDNP_DEQUEUED_PKT *out, UINT32 max_out)
             out[total].FlowHash = tmp[i].FlowHash;
             out[total].ContextId = tmp[i].ContextId;
             out[total].PaceAtNs = tmp[i].PaceAtNs;
+            out[total].Dropped = tmp[i].Dropped;
             total++;
         }
     }
