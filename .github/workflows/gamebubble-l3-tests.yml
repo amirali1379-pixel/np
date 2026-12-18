@@ -25,6 +25,7 @@ on:
       - "QOS-c/qos_engine/wqe_gamebubble_override.h"
       - "tools/build/build_win_divert.ps1"
       - "windivert_relay_core.c"
+      - "windivert_relay_dns_async.h"
       - "windivert_dns_cache.c"
       - "windivert_dns_cache.h"
       - "windivert.vcxproj"
@@ -85,6 +86,10 @@ jobs:
         run: python3 tests/check_gamebubble_capture_timestamp.py
       - name: Verify DNS Mux response validation and parser offsets
         run: python3 tests/check_dns_mux_response_validation.py
+      - name: Verify asynchronous DNS-Mux hook isolation
+        run: python3 tests/check_dns_async_nonblocking.py
+      - name: Compile and measure bounded asynchronous DNS hook queue
+        run: gcc -std=c11 -O2 -Wall -Wextra -Werror -pedantic -pthread tests/dns_async_hook_latency_test.c -o dns_async_hook_latency_test && ./dns_async_hook_latency_test
       - name: Compile and run DNS Mux domain matching tests
         run: gcc -std=c11 -O2 -Wall -Wextra -Werror -pedantic tests/dns_mux_domain_match_test.c -o dns_mux_domain_match_test && ./dns_mux_domain_match_test
       - name: Compile and run DNS Mux persistence time tests
@@ -184,6 +189,16 @@ jobs:
       - name: Verify DNS Mux response validation and parser offsets
         shell: pwsh
         run: python .\\tests\\check_dns_mux_response_validation.py
+      - name: Verify asynchronous DNS-Mux hook isolation
+        shell: pwsh
+        run: python .\\tests\\check_dns_async_nonblocking.py
+      - name: Compile and measure bounded asynchronous DNS hook queue (MSVC)
+        shell: pwsh
+        run: |
+          cl.exe /nologo /W4 /WX /TC tests\\dns_async_hook_latency_test.c /Fe:$env:TEMP\\dns_async_hook_latency_test.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & "$env:TEMP\\dns_async_hook_latency_test.exe"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Configure MSVC environment
         uses: ilammy/msvc-dev-cmd@v1
       - name: Compile and run DNS Mux domain matching tests (MSVC)

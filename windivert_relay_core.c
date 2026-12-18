@@ -49,6 +49,7 @@
 #include "DNSM-C/dns_mux/windivert_dns_mux_core.h"
 #include "DNSM-C/dns_mux/windivert_dns_mux_parse.h"
 #include "DNSM-C/dns_mux/windivert_dns_mux_cache.h"
+#include "windivert_relay_dns_async.h"
 #include "relay/windivert_qos_engine.h"
 
 
@@ -79,6 +80,10 @@ static WDNP_PACKET_ACTION rly_np_process_packet(
     UINT8 *pkt, UINT len, WINDIVERT_ADDRESS *addr, HANDLE wd_handle);
 static VOID rly_np_observe_gamebubble_capture(
     const UINT8 *pkt, UINT len, const WINDIVERT_ADDRESS *addr, BOOL pre_nat);
+static BOOL rly_dns_async_start(VOID);
+static BOOL rly_dns_async_enqueue(const char *domain);
+static VOID rly_dns_async_stop(VOID);
+static DWORD WINAPI rly_thread_dns_resolver(LPVOID context);
 
         
 
@@ -299,6 +304,18 @@ typedef struct {
     HANDLE                 ThreadNpTickAck;
     DWORD                  ThreadNpTickAckId;
     volatile LONG          NpTickAckStop;
+    HANDLE                 ThreadDnsResolve;
+    HANDLE                 DnsResolveEvent;
+    CRITICAL_SECTION       DnsResolveLock;
+    BOOL                   DnsResolveLockReady;
+    volatile LONG          DnsResolveStop;
+    RLY_DNS_ASYNC_QUEUE    DnsResolveQueue;
+    volatile LONG64        DnsResolveSucceeded;
+    volatile LONG64        DnsResolveFailed;
+    volatile LONG64        DnsResolveCacheSkipped;
+    volatile LONG64        DnsResolveLockCoalesced;
+    volatile LONG64        DnsResolveUnavailable;
+    volatile LONG64        DnsResolveWakeFailures;
     HANDLE                 ThreadGameBubbleTick;
     DWORD                  ThreadGameBubbleTickId;
     volatile LONG          GameBubbleTickStop;
@@ -373,6 +390,181 @@ typedef struct {
 } RLY_STATE;
 
 static RLY_STATE g_rly;
+
+/* DNS-Mux resolution runs off the packet hook. Only a bounded domain string
+ * crosses the queue; the original query continues via normal upstream/NAT. */
+static DWORD WINAPI rly_thread_dns_resolver(LPVOID context)
+{
+    (void)context;
+    for (;;) {
+        DWORD wait_result = WaitForSingleObject(g_rly.DnsResolveEvent, INFINITE);
+        if (wait_result != WAIT_OBJECT_0) {
+            InterlockedIncrement64(&g_rly.DnsResolveFailed);
+            return 0;
+        }
+        for (;;) {
+            RLY_DNS_ASYNC_QUERY query;
+            BOOL have_query, stop_requested;
+            EnterCriticalSection(&g_rly.DnsResolveLock);
+            have_query = RlyDnsAsyncQueuePop(&g_rly.DnsResolveQueue, &query);
+            stop_requested = (g_rly.DnsResolveStop != 0);
+            LeaveCriticalSection(&g_rly.DnsResolveLock);
+            if (!have_query) {
+                if (stop_requested) return 0;
+                break;
+            }
+
+            if (RlyDnsAsyncQueryExpired(&query, GetTickCount64())) {
+                EnterCriticalSection(&g_rly.DnsResolveLock);
+                RlyDnsAsyncQueueNoteExpired(&g_rly.DnsResolveQueue);
+                RlyDnsAsyncQueueComplete(&g_rly.DnsResolveQueue, query.Domain);
+                LeaveCriticalSection(&g_rly.DnsResolveLock);
+                continue;
+            }
+
+            if (!DnsMuxCoreIsReady()) {
+                InterlockedIncrement64(&g_rly.DnsResolveFailed);
+            } else {
+                UINT32 cached_ips[DNSMUX_MAX_IPS];
+                UINT32 cached_count = 0, cached_ttl = 0;
+                UINT32 ips[DNSMUX_MAX_IPS];
+                UINT32 ip_count = 0, ttl = 300;
+                if (g_rly.Cfg.DnsCacheEnabled &&
+                    DnsMuxCacheLookup(query.Domain, cached_ips,
+                                      &cached_count, &cached_ttl)) {
+                    InterlockedIncrement64(&g_rly.DnsResolveCacheSkipped);
+                } else if (!DnsMuxCacheTryLock(query.Domain)) {
+                    DnsMuxCacheNoteCoalesced();
+                    InterlockedIncrement64(&g_rly.DnsResolveLockCoalesced);
+                } else {
+                    BOOL resolved = DnsMuxResolveDomain(
+                        query.Domain, 0, ips, &ip_count, &ttl);
+                    if (resolved && ip_count > 0) {
+                        if (g_rly.Cfg.DnsCacheEnabled)
+                            DnsMuxCacheInsert(query.Domain, ips, ip_count,
+                                              ttl, DnsMuxIsGameDomain(query.Domain));
+                        InterlockedIncrement64(&g_rly.DnsResolveSucceeded);
+                    } else {
+                        InterlockedIncrement64(&g_rly.DnsResolveFailed);
+                    }
+                    /* Keep the domain lock through Resolve and Cache Insert. */
+                    DnsMuxCacheUnlock(query.Domain);
+                }
+            }
+
+            EnterCriticalSection(&g_rly.DnsResolveLock);
+            RlyDnsAsyncQueueComplete(&g_rly.DnsResolveQueue, query.Domain);
+            LeaveCriticalSection(&g_rly.DnsResolveLock);
+        }
+    }
+}
+
+static BOOL rly_dns_async_start(VOID)
+{
+    DNSMUX_CONFIG *mux_cfg;
+    if (!DnsMuxCoreIsReady()) return TRUE;
+    mux_cfg = DnsMuxCoreGetConfig();
+    if (!mux_cfg || !mux_cfg->Enabled || mux_cfg->Mode == 0) return TRUE;
+
+    ZeroMemory(&g_rly.DnsResolveQueue, sizeof(g_rly.DnsResolveQueue));
+    InitializeCriticalSection(&g_rly.DnsResolveLock);
+    g_rly.DnsResolveLockReady = TRUE;
+    InterlockedExchange(&g_rly.DnsResolveStop, 0);
+    g_rly.DnsResolveEvent = CreateEvent(NULL, FALSE, FALSE, NULL);
+    if (!g_rly.DnsResolveEvent) goto fail;
+    g_rly.ThreadDnsResolve = CreateThread(
+        NULL, 0, rly_thread_dns_resolver, NULL, 0, NULL);
+    if (!g_rly.ThreadDnsResolve) goto fail;
+
+    RLY_LOG(RLY_LOG_INFO, "[DNS-ASYNC] worker started queue=%u max_age=%ums",
+            RLY_DNS_ASYNC_QUEUE_CAPACITY, RLY_DNS_ASYNC_QUEUE_MAX_AGE_MS);
+    return TRUE;
+
+fail:
+    if (g_rly.DnsResolveEvent) {
+        CloseHandle(g_rly.DnsResolveEvent);
+        g_rly.DnsResolveEvent = NULL;
+    }
+    if (g_rly.DnsResolveLockReady) {
+        DeleteCriticalSection(&g_rly.DnsResolveLock);
+        g_rly.DnsResolveLockReady = FALSE;
+    }
+    RLY_LOG(RLY_LOG_ERROR,
+            "[DNS-ASYNC] worker start failed; original DNS queries remain upstream err=%lu",
+            (unsigned long)GetLastError());
+    return FALSE;
+}
+
+static BOOL rly_dns_async_enqueue(const char *domain)
+{
+    int result;
+    if (!g_rly.DnsResolveLockReady || !g_rly.DnsResolveEvent ||
+        !g_rly.ThreadDnsResolve) {
+        InterlockedIncrement64(&g_rly.DnsResolveUnavailable);
+        return FALSE;
+    }
+
+    EnterCriticalSection(&g_rly.DnsResolveLock);
+    if (g_rly.DnsResolveStop) {
+        ++g_rly.DnsResolveQueue.Rejected;
+        result = RLY_DNS_ASYNC_REJECTED;
+    } else {
+        result = RlyDnsAsyncQueueSubmit(
+            &g_rly.DnsResolveQueue, domain, GetTickCount64());
+        if (result == RLY_DNS_ASYNC_ENQUEUED &&
+            !SetEvent(g_rly.DnsResolveEvent)) {
+            RlyDnsAsyncQueueRejectLast(&g_rly.DnsResolveQueue);
+            InterlockedIncrement64(&g_rly.DnsResolveWakeFailures);
+            result = RLY_DNS_ASYNC_REJECTED;
+        }
+    }
+    LeaveCriticalSection(&g_rly.DnsResolveLock);
+
+    if (result == RLY_DNS_ASYNC_COALESCED) {
+        DnsMuxCacheNoteCoalesced();
+        return TRUE;
+    }
+    return result == RLY_DNS_ASYNC_ENQUEUED;
+}
+
+static VOID rly_dns_async_stop(VOID)
+{
+    if (!g_rly.DnsResolveLockReady) return;
+    EnterCriticalSection(&g_rly.DnsResolveLock);
+    InterlockedExchange(&g_rly.DnsResolveStop, 1);
+    RlyDnsAsyncQueueDiscardPending(&g_rly.DnsResolveQueue);
+    if (g_rly.DnsResolveEvent) SetEvent(g_rly.DnsResolveEvent);
+    LeaveCriticalSection(&g_rly.DnsResolveLock);
+
+    /* Join the active, timeout-bounded resolver before destroying its cache. */
+    if (g_rly.ThreadDnsResolve) {
+        WaitForSingleObject(g_rly.ThreadDnsResolve, INFINITE);
+        CloseHandle(g_rly.ThreadDnsResolve);
+        g_rly.ThreadDnsResolve = NULL;
+    }
+
+    RLY_LOG(RLY_LOG_INFO,
+        "[DNS-ASYNC] accepted=%llu coalesced=%llu rejected=%llu expired=%llu shutdown_dropped=%llu resolved=%llu failed=%llu cache_skip=%llu lock_coalesced=%llu unavailable=%llu wake_fail=%llu",
+        (unsigned long long)g_rly.DnsResolveQueue.Accepted,
+        (unsigned long long)g_rly.DnsResolveQueue.Coalesced,
+        (unsigned long long)g_rly.DnsResolveQueue.Rejected,
+        (unsigned long long)g_rly.DnsResolveQueue.Expired,
+        (unsigned long long)g_rly.DnsResolveQueue.ShutdownDropped,
+        (unsigned long long)g_rly.DnsResolveSucceeded,
+        (unsigned long long)g_rly.DnsResolveFailed,
+        (unsigned long long)g_rly.DnsResolveCacheSkipped,
+        (unsigned long long)g_rly.DnsResolveLockCoalesced,
+        (unsigned long long)g_rly.DnsResolveUnavailable,
+        (unsigned long long)g_rly.DnsResolveWakeFailures);
+
+    if (g_rly.DnsResolveEvent) {
+        CloseHandle(g_rly.DnsResolveEvent);
+        g_rly.DnsResolveEvent = NULL;
+    }
+    DeleteCriticalSection(&g_rly.DnsResolveLock);
+    g_rly.DnsResolveLockReady = FALSE;
+}
+
 
 /* WinDivert queue parameter diagnostics. Bit order: OUT length/time/size,
  * then IN length/time/size. A failed non-critical parameter does not abort
@@ -2766,6 +2958,9 @@ BOOL WinDivertRelayStart(const WINDIVERT_RELAY_CONFIG *cfg)
             dbg_log("    DnsMuxCoreInit FAILED");
         }
     }
+    /* Optional DNS cache warm-up is asynchronous; worker failure is fail-open. */
+    if (!rly_dns_async_start())
+        dbg_log("[DNS-ASYNC] worker unavailable; DNS queries will pass upstream");
 
     /* ★★ REMOVED: CAKE init — CAKE in NP layer now */
 
@@ -3181,89 +3376,27 @@ static WDMT_HOOK_RESULT RelayProcessHook(
         }
 
 
-        /* DNS-Mux fallback. The shared cache was checked first above.
-         * On cache miss, resolve once; on success, cache the result (when
-         * enabled), send one complete reply, and drop the original query
-         * only after the reply send succeeds. If resolution or send fails,
-         * let the original query continue upstream. */
+        /* DNS-Mux cache miss: enqueue a bounded cache-warm task. The original
+         * query continues through normal upstream/NAT forwarding immediately.
+         * The packet hook never calls the resolver or injects a second reply. */
         if (p.Proto == 17 && p.DstPort == 53 &&
             DnsMuxCoreIsReady()) {
-
             char qdomain[DNSMUX_DOMAIN_MAX];
             UINT16 qtype = 0;
-
             if (DnsMuxParseQuery(pkt + p.Ihl + 8,
                                   len - p.Ihl - 8,
                                   qdomain, sizeof(qdomain),
                                   &qtype) &&
                 qtype == 1 /* A */) {
-
-                UINT32 ips[DNSMUX_MAX_IPS];
-                UINT32 ip_count = 0;
-                UINT32 ttl = 300;
-
-                /* Hold the per-domain in-flight lock through cache
-                 * insertion and reply injection. Releasing inside the
-                 * resolver would leave a race where another packet starts
-                 * a duplicate upstream query before this result is cached. */
-                BOOL dns_mux_locked = DnsMuxCacheTryLock(qdomain);
-                if (!dns_mux_locked) {
-                    DnsMuxCacheNoteCoalesced();
-                } else if (DnsMuxResolveDomain(qdomain, 0,
-                                               ips, &ip_count, &ttl) &&
-                           ip_count > 0) {
-
-                    /* Cache the successful mux result so the next query
-                     * takes the single DNS-cache reply path instead of
-                     * resolving the same domain again. */
-                    if (g_rly.Cfg.DnsCacheEnabled)
-                        DnsMuxCacheInsert(qdomain, ips, ip_count, ttl,
-                                          DnsMuxIsGameDomain(qdomain));
-
-                    UINT8  reply[2048];
-                    UINT   reply_len = 0;
-
-                    if (rly_build_dns_reply_packet(pkt, len,
-                                                     ips, ip_count, ttl,
-                                                     reply, sizeof(reply),
-                                                     &reply_len)) {
-                        /* ★ پاسخ رو به کلاینت بفرست (IN direction) */
-                        WINDIVERT_ADDRESS raddr = *addr;
-                        raddr.Outbound         = 0;
-                        raddr.Inbound          = 1;
-                        raddr.Network.IfIdx    = g_rly.Cfg.InIfIndex;
-                        raddr.Network.SubIfIdx = 0;
-
-                        UINT wlen = 0;
-                        if (WinDivertSend(wd_handle, reply, reply_len,
-                                            &wlen, &raddr)) {
-                            RLY_LOG(RLY_LOG_VERBOSE,
-                                    "[DNSMUX] resolved %s (%u IPs) via DnsMux, "
-                                    "sent %u bytes",
-                                    qdomain, ip_count, reply_len);
-                            /* ★ فقط بعد از Send موفق، بسته‌ی اصلی رو دور بریز */
-                            DnsMuxCacheUnlock(qdomain);
-                            return WDMT_HOOK_DROP;
-                        } else {
-                            InterlockedIncrement64(&g_rly.OutSendFailCount);
-                            RLY_LOG(RLY_LOG_ERROR,
-                                    "[DNSMUX] WinDivertSend reply failed "
-                                    "len=%u err=%lu — falling through to upstream",
-                                    reply_len, GetLastError());
-                            /* Fall through: let the original query go upstream */
-                        }
-                    } else {
-                        RLY_LOG(RLY_LOG_ERROR,
-                                "[DNSMUX] rly_build_dns_reply_packet failed "
-                                "for %s — falling through", qdomain);
-                    }
+                if (!rly_dns_async_enqueue(qdomain)) {
+                    RLY_LOG(RLY_LOG_TRACE,
+                            "[DNS-ASYNC] queue unavailable/full for %s; forwarding original query",
+                            qdomain);
                 }
-                if (dns_mux_locked)
-                    DnsMuxCacheUnlock(qdomain);
             }
         }
 
-dns_mux_done:
+        dns_mux_done:
         /* Register only queries that reached the upstream-forwarding path.
          * The packet still carries the original client source/port and is
          * about to be NAT-rewritten to RealIP. */
@@ -3597,6 +3730,10 @@ VOID WinDivertRelayStop(VOID)
         CloseHandle(g_rly.ThreadOut);
         g_rly.ThreadOut = NULL;
     }
+
+    /* Packet producers have all joined above. Stop this cache-only worker
+     * before DnsMuxCoreShutdown frees resolver/cache state. */
+    rly_dns_async_stop();
 
     /* ─────────────────────────────────────────────────────────────
      * Issue 12 — tear down QoS BEFORE closing WinDivert handles.
