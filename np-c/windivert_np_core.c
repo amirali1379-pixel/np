@@ -740,6 +740,10 @@ BOOL WdnpCoreInit(WDNP_CORE *c, const char *config_path)
     c->CakeNp = NULL;
     if (c->Cfg.CakeNpCfg.Enabled) {
         WDNP_CAKE_CONFIG cake_cfg;
+        /* WDNP_CAKE_CONFIG also carries runtime coordination atomics that
+         * are not persisted in WDNP_CFG_CAKE_NP. Never pass stack garbage
+         * into WdnpCakeInit. */
+        WdnpZero(&cake_cfg, sizeof(cake_cfg));
         cake_cfg.MaxFlows         = c->Cfg.CakeNpCfg.MaxFlows;
         cake_cfg.MaxHosts         = c->Cfg.CakeNpCfg.MaxHosts;
         cake_cfg.FlowLimit        = c->Cfg.CakeNpCfg.FlowLimit;
@@ -765,6 +769,7 @@ BOOL WdnpCoreInit(WDNP_CORE *c, const char *config_path)
         cake_cfg.AckBudgetPerSec  = c->Cfg.CakeNpCfg.AckBudgetPerSec;
         cake_cfg.WashDscp         = c->Cfg.CakeNpCfg.WashDscp;
         cake_cfg.FwmarkMask       = c->Cfg.CakeNpCfg.FwmarkMask;
+        cake_cfg.AutoCalibrate    = c->Cfg.CakeNpCfg.AutoCalibrate;
         cake_cfg.Enabled          = TRUE;
 
         if (WdnpCakeInit(&c->CakeNp, &cake_cfg)) {
