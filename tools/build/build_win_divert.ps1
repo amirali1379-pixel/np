@@ -23,6 +23,31 @@ if (Test-Path -LiteralPath $filters) {
     Copy-Item -LiteralPath $filters -Destination (Join-Path $sourceStage "windivert.vcxproj.filters") -Force
 }
 
+# Local-only files exist in the user's checkout but are intentionally absent
+# from GitHub. Empty placeholders are created only inside BuildRoot.
+$localOnlyCompile = @(
+    "mirror_buffer.c", "mirror_pipe.c", "windivert_config.c",
+    "windivert_ebpf.c", "windivert_ebpf_engine.c", "windivert_ebpf_runtime.c",
+    "windivert_hash.c", "windivert_helper.c", "windivert_l2.c",
+    "windivert_l2_capture.c", "windivert_l2_engine.c", "windivert_l2_runtime.c",
+    "windivert_parser.c", "windivert_parser_l2.c", "windivert_parser_l3.c",
+    "windivert_parser_l4.c", "windivert_plus.c", "windivert_probe.c",
+    "windivert_shared.c", "windivert_xdp.c", "windivert_xdp_glue.c",
+    "relay/windivert_relay_bridge.c", "relay/windivert_relay_control_hub.c"
+)
+$localOnlyHeaders = @(
+    "mirror_buffer.h", "windivert_config.h", "windivert_device.h",
+    "windivert_ebpf.h", "windivert_ebpf_internal.h", "windivert_l2.h",
+    "windivert_l2_internal.h", "windivert_parser.h",
+    "windivert_parser_internal.h", "windivert_xdp.h",
+    "windivert_xdp_glue.h", "windivert_xdp_inline.h",
+    "relay/windivert_relay_control_hub.h"
+)
+$localOnlyCompileSet = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+foreach ($entry in $localOnlyCompile) { [void]$localOnlyCompileSet.Add($entry.Replace('/', '\')) }
+$localOnlyHeaderSet = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+foreach ($entry in $localOnlyHeaders) { [void]$localOnlyHeaderSet.Add($entry.Replace('/', '\')) }
+
 function Get-RepoCandidates([string]$Kind, [string]$ProjectItem) {
     $p = $ProjectItem.Replace('\', '/')
     if ($Kind -eq "ClCompile") {
@@ -44,7 +69,7 @@ function Get-RepoCandidates([string]$Kind, [string]$ProjectItem) {
     }
     if ($p -match '^\.\./include/np/(.+)$') {
         $tail = $Matches[1]
-        return @("np-c/$tail", "include/np/$tail")
+        return @("include/np/$tail", "np-c/$tail")
     }
     if ($p -match '^\.\./include/(.+)$') {
         $tail = $Matches[1]
@@ -71,6 +96,23 @@ foreach ($item in $items) {
         }
     }
     if (-not $source) {
+        if ($kind -eq "ClCompile" -and $localOnlyCompileSet.Contains($normalized)) {
+            $destination = Join-Path $sourceStage $normalized
+            New-Item -ItemType Directory -Force -Path (Split-Path -Parent $destination) | Out-Null
+            Set-Content -LiteralPath $destination -Value "" -NoNewline
+            Write-Host "LOCAL ONLY: temporary empty source placeholder for $projectItem"
+            continue
+        }
+        if ($kind -eq "ClInclude" -and $normalized.StartsWith("../include/")) {
+            $headerRelative = $normalized.Substring("../include/".Length)
+            if ($localOnlyHeaderSet.Contains($headerRelative.Replace('/', '\'))) {
+                $destination = Join-Path $includeStage $headerRelative
+                New-Item -ItemType Directory -Force -Path (Split-Path -Parent $destination) | Out-Null
+                Set-Content -LiteralPath $destination -Value "" -NoNewline
+                Write-Host "LOCAL ONLY: temporary empty header placeholder for $projectItem"
+                continue
+            }
+        }
         $missing.Add("$kind" + [char]9 + "$projectItem")
         continue
     }
@@ -86,6 +128,34 @@ foreach ($item in $items) {
     New-Item -ItemType Directory -Force -Path (Split-Path -Parent $destination) | Out-Null
     Copy-Item -LiteralPath $source -Destination $destination -Force
     $staged++
+}
+
+# Stage all repository source trees into the user's dll/ layout.
+foreach ($mapping in @(
+    @{ Source = "DNSM-C"; Destination = (Join-Path $sourceStage "config") },
+    @{ Source = "QOS-c"; Destination = (Join-Path $sourceStage "relay") },
+    @{ Source = "np-c"; Destination = (Join-Path $sourceStage "np") }
+)) {
+    $sourceDir = Join-Path $RepositoryRoot $mapping.Source
+    if (Test-Path -LiteralPath $sourceDir) {
+        Get-ChildItem -LiteralPath $sourceDir -Filter "*.c" -File -Recurse | ForEach-Object {
+            $relative = $_.FullName.Substring($sourceDir.Length).TrimStart('\', '/')
+            $destination = Join-Path $mapping.Destination $relative
+            New-Item -ItemType Directory -Force -Path (Split-Path -Parent $destination) | Out-Null
+            Copy-Item -LiteralPath $_.FullName -Destination $destination -Force
+        }
+    }
+}
+
+# Mirror the checked-in include tree verbatim into include/.
+$repoIncludeRoot = Join-Path $RepositoryRoot "include"
+if (Test-Path -LiteralPath $repoIncludeRoot) {
+    Get-ChildItem -LiteralPath $repoIncludeRoot -File -Recurse | ForEach-Object {
+        $relative = $_.FullName.Substring($repoIncludeRoot.Length).TrimStart('\', '/')
+        $destination = Join-Path $includeStage $relative
+        New-Item -ItemType Directory -Force -Path (Split-Path -Parent $destination) | Out-Null
+        Copy-Item -LiteralPath $_.FullName -Destination $destination -Force
+    }
 }
 
 # Mirror the repository's split DNSM-C tree into the user's include/config layout.
@@ -122,11 +192,27 @@ $qosBridgeHeader = Join-Path $RepositoryRoot "QOS-c\windivert_qos_engine.h"
 if (Test-Path -LiteralPath $qosBridgeHeader) {
     Copy-Item -LiteralPath $qosBridgeHeader -Destination $relayIncludeStage -Force
 }
-foreach ($npHeaderRoot in @((Join-Path $RepositoryRoot "np-c"), (Join-Path $RepositoryRoot "include\np"))) {
+foreach ($npHeaderRoot in @((Join-Path $RepositoryRoot "include\np"), (Join-Path $RepositoryRoot "np-c"))) {
     if (Test-Path -LiteralPath $npHeaderRoot) {
         Get-ChildItem -LiteralPath $npHeaderRoot -Filter "*.h" -File | ForEach-Object {
             Copy-Item -LiteralPath $_.FullName -Destination $npIncludeStage -Force
         }
+    }
+}
+
+# Add all local-only placeholders after copying real repository headers.
+foreach ($entry in $localOnlyCompile) {
+    $destination = Join-Path $sourceStage ($entry.Replace('/', '\'))
+    if (-not (Test-Path -LiteralPath $destination)) {
+        New-Item -ItemType Directory -Force -Path (Split-Path -Parent $destination) | Out-Null
+        Set-Content -LiteralPath $destination -Value "" -NoNewline
+    }
+}
+foreach ($entry in $localOnlyHeaders) {
+    $destination = Join-Path $includeStage ($entry.Replace('/', '\'))
+    if (-not (Test-Path -LiteralPath $destination)) {
+        New-Item -ItemType Directory -Force -Path (Split-Path -Parent $destination) | Out-Null
+        Set-Content -LiteralPath $destination -Value "" -NoNewline
     }
 }
 
@@ -139,16 +225,16 @@ Write-Host "Staged project items: $staged / $($items.Count)"
 Write-Host "Build layout: $BuildRoot"
 Write-Host "Project: $(Join-Path $sourceStage 'windivert.vcxproj')"
 if ($missing.Count -gt 0) {
-    if ($SyntaxOnly) {
-        Write-Host "Syntax-only mode: unresolved project items are reported and unavailable translation units are skipped; no shims are created."
-        foreach ($entry in $missing) { Write-Host "  UNAVAILABLE: $entry" }
-    } else {
-        Write-Host "Missing project files ($($missing.Count)); no empty shims were created and no project entries were removed:"
-        foreach ($entry in $missing) { Write-Host "  $entry" }
-        exit 2
-    }
+    Write-Host "UNMAPPED project items ($($missing.Count)); not present in the approved local-only manifest:"
+    foreach ($entry in $missing) { Write-Host "  $entry" }
+    if (-not $SyntaxOnly) { exit 3 }
 }
 if ($InventoryOnly) {
+    if ($localOnlyCompile.Count + $localOnlyHeaders.Count -gt 0) {
+        Write-Host "LOCAL ONLY manifest: $($localOnlyCompile.Count + $localOnlyHeaders.Count) files."
+        Write-Host "BUILD IMPOSSIBLE from this GitHub snapshot: local-only source/header bodies are intentionally not present."
+        exit 2
+    }
     Write-Host "Inventory complete: every project source/header resolved."
     exit 0
 }
