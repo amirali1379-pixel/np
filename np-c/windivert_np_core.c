@@ -1527,6 +1527,39 @@ VOID WdnpCoreDestroy(WDNP_CORE *c)
     c->Inited = FALSE;
 }
 
+static BOOL npcore_cake_cfg_equal(
+    const WDNP_CFG_CAKE_NP *a, const WDNP_CFG_CAKE_NP *b)
+{
+    if (!a || !b) return FALSE;
+    return a->Enabled == b->Enabled &&
+           a->MaxFlows == b->MaxFlows &&
+           a->MaxHosts == b->MaxHosts &&
+           a->FlowLimit == b->FlowLimit &&
+           a->HostLimit == b->HostLimit &&
+           a->FlowQuantum == b->FlowQuantum &&
+           a->HostQuantum == b->HostQuantum &&
+           a->MemLimitKb == b->MemLimitKb &&
+           a->DiffservMode == b->DiffservMode &&
+           a->IsolationMode == b->IsolationMode &&
+           a->NatMode == b->NatMode &&
+           a->AckFilterMode == b->AckFilterMode &&
+           a->CobaltTargetMs == b->CobaltTargetMs &&
+           a->CobaltIntervalMs == b->CobaltIntervalMs &&
+           a->EcnEnabled == b->EcnEnabled &&
+           a->BandwidthBps == b->BandwidthBps &&
+           a->RttMs == b->RttMs &&
+           a->AutorateIngress == b->AutorateIngress &&
+           a->OverheadBytes == b->OverheadBytes &&
+           a->PtmMode == b->PtmMode &&
+           a->EnableMpu == b->EnableMpu &&
+           a->MpuBytes == b->MpuBytes &&
+           a->SplitGso == b->SplitGso &&
+           a->AckBudgetPerSec == b->AckBudgetPerSec &&
+           a->WashDscp == b->WashDscp &&
+           a->FwmarkMask == b->FwmarkMask &&
+           a->AutoCalibrate == b->AutoCalibrate;
+}
+
 BOOL WdnpCoreReloadConfig(WDNP_CORE *c)
 {
     WDNP_CONFIG nc;
@@ -1536,6 +1569,18 @@ BOOL WdnpCoreReloadConfig(WDNP_CORE *c)
     npcore_sanitize_unsupported_features(&nc);
 
     EnterCriticalSection(&c->Lock);
+
+    /* CAKE owns queued packet buffers and Relay cookies. Its live topology,
+     * limits and AQM mode cannot be replaced by a shallow config copy.
+     * Until a drain/rebuild barrier exists, reject CAKE changes explicitly
+     * instead of reporting a successful reload while keeping stale settings. */
+    if (!npcore_cake_cfg_equal(&c->Cfg.CakeNpCfg, &nc.CakeNpCfg)) {
+        LeaveCriticalSection(&c->Lock);
+        WdxControlLogAt(CC_LOG_WARN,
+            "CAKE-NP config changed; live reload rejected. Restart NP after "
+            "the CAKE queue is drained to apply these settings.\n");
+        return FALSE;
+    }
 
     c->Cfg.EnableFastPath          = nc.EnableFastPath;
     c->Cfg.EnableQosMarking        = nc.EnableQosMarking;
