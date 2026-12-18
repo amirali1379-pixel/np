@@ -4,8 +4,8 @@
 #endif
 #include <winsock2.h>
 #include <windows.h>
-#include "../np-c/windivert_np_config.h"
-#include "../windivert_config.h"
+#include "windivert_np_config.h"
+#include "windivert_config.h"
 #include <stdio.h>
 #include <string.h>
 
