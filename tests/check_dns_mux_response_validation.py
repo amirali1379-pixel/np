@@ -181,7 +181,7 @@ require(cache_source.count("probe_count = g_cache_size < 16 ? g_cache_size : 16;
 require("if (!e) {\n        e = cache_alloc_locked(domain);\n        if (!e) {\n            LeaveCriticalSection(&g_cache_lock);\n            return FALSE;" in cache_source,
         "stampede protection must not claim success when cache allocation fails")
 
-require('"windivert_dns_mux_persist_time.h"' in cache_source,
+require('"config/dns_mux/windivert_dns_mux_persist_time.h"' in cache_source,
         "DNS cache must use portable reboot-safe persistence time helpers")
 require("DNSMUX_CACHE_PERSIST_VERSION 0x00030000u" in cache_source and
         "DNSMUX_CACHE_PERSIST_VERSION_V2 0x00020000u" in cache_source and
