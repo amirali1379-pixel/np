@@ -161,10 +161,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ilammy/msvc-dev-cmd@v1
-      - name: Compile DNS cache bridge translation unit
+      - name: Stage local config headers and compile DNS cache bridge translation unit
         shell: pwsh
         run: |
-          cl.exe /nologo /W4 /TC /c "/I$env:GITHUB_WORKSPACE" "/I$env:GITHUB_WORKSPACE\\DNSM-C" "/I$env:GITHUB_WORKSPACE\\DNSM-C\\dns_mux" "$env:GITHUB_WORKSPACE\\windivert_dns_cache.c" "/Fo:$env:TEMP\\windivert_dns_cache.obj"
+          $configStage = Join-Path $env:RUNNER_TEMP "np-local-include"
+          $configRoot = Join-Path $configStage "config"
+          $dnsMuxRoot = Join-Path $configRoot "dns_mux"
+          New-Item -ItemType Directory -Force -Path $configRoot, $dnsMuxRoot | Out-Null
+          Copy-Item DNSM-C\*.h $configRoot -Force
+          Copy-Item DNSM-C\dns_mux\*.h $dnsMuxRoot -Force
+          cl.exe /nologo /W4 /TC /c "/I$configStage" "/I$env:GITHUB_WORKSPACE" "$env:GITHUB_WORKSPACE\windivert_dns_cache.c" "/Fo:$env:TEMP\windivert_dns_cache.obj"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Compile and run DNS cache bridge packet tests
         shell: pwsh
