@@ -456,6 +456,57 @@ int main(void)
     WinDivertDnsInsertResponse(response, response_len);
     ok &= check(g_insert_calls == 1, "valid tuple remains eligible after mismatch");
 
+    /* A forged upstream address must not consume the pending transaction. */
+    g_insert_calls = 0;
+    ok &= check(WinDivertDnsTrackQuery(query, query_len, translated_ip),
+                "track forged upstream address case");
+    response_len = build_response(query, query_len, response, 0, FALSE, FALSE);
+    put32(response + 12, 0x09090909u);
+    finish_ipv4_udp(response, response_len);
+    WinDivertDnsInsertResponse(response, response_len);
+    ok &= check(g_insert_calls == 0, "forged upstream source IP rejected");
+    put32(response + 12, 0x08080808u);
+    finish_ipv4_udp(response, response_len);
+    WinDivertDnsInsertResponse(response, response_len);
+    ok &= check(g_insert_calls == 1,
+                "valid upstream source IP remains eligible after forged response");
+
+    /* Upstream source port must be 53; the reverse client port is checked separately. */
+    g_insert_calls = 0;
+    ok &= check(WinDivertDnsTrackQuery(query, query_len, translated_ip),
+                "track upstream source-port case");
+    response_len = build_response(query, query_len, response, 0, FALSE, FALSE);
+    put16(response + 28, 5353);
+    finish_ipv4_udp(response, response_len);
+    WinDivertDnsInsertResponse(response, response_len);
+    ok &= check(g_insert_calls == 0, "non-53 upstream source port rejected");
+    put16(response + 28, 53);
+    finish_ipv4_udp(response, response_len);
+    WinDivertDnsInsertResponse(response, response_len);
+    ok &= check(g_insert_calls == 1,
+                "valid source port remains eligible after forged response");
+
+    /* Concurrent identical queries coalesce, and concurrent duplicate replies learn once. */
+    {
+        DNS_TRACK_RACE_ARGS args;
+        args.Query = query;
+        args.QueryLength = query_len;
+        args.ClientIp = translated_ip;
+        g_insert_calls = 0;
+        ok &= check(run_thread_race(dns_track_race_thread, &args),
+                    "concurrent pending-query registration threads complete");
+        ok &= check(count_pending() == 1,
+                    "concurrent identical queries share exactly one pending slot");
+
+        response_len = build_response(query, query_len, response, 0, FALSE, FALSE);
+        g_race_response = response;
+        g_race_response_len = response_len;
+        ok &= check(run_thread_race(dns_response_race_thread, NULL),
+                    "concurrent duplicate-response threads complete");
+        ok &= check(g_insert_calls == 1,
+                    "concurrent duplicate responses populate cache exactly once");
+    }
+
     /* Unsolicited and expired responses cannot populate the cache. */
     g_insert_calls = 0;
     WinDivertDnsInsertResponse(response, response_len);
