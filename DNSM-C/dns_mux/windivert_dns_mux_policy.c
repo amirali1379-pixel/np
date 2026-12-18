@@ -20,11 +20,11 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "../windivert_control_center.h"
-#include "windivert_dns_mux_core.h"
-#include "windivert_dns_mux_control.h"
-#include "windivert_dns_mux_policy.h"
-#include "windivert_dns_mux_domain_match.h"
+#include "config/windivert_control_center.h"
+#include "config/dns_mux/windivert_dns_mux_core.h"
+#include "config/dns_mux/windivert_dns_mux_control.h"
+#include "config/dns_mux/windivert_dns_mux_policy.h"
+#include "config/dns_mux/windivert_dns_mux_domain_match.h"
 
 /* ★ از calibration ماژول (هنوز ساخته نشده) */
 extern UINT32 DnsMuxCalibBestDns(VOID);
