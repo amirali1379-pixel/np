@@ -1408,8 +1408,10 @@ INT WdnpCakeDequeueEx(WDNP_CAKE *c,
      * ───────────────────────────────────────────────────────────── */
     {
         BOOL ecn_mark = FALSE;
+        BOOL queue_full = (c->Cfg.FlowLimit > 0 &&
+                           flow->LenPkts >= c->Cfg.FlowLimit);
         should_drop = WdnpCobaltShouldDrop(&flow->Cobalt, now_ms, sojourn_ms,
-                                             flow->LenPkts,
+                                             queue_full,
                                              node->IsEcn ? TRUE : FALSE,
                                              &ecn_mark);
 

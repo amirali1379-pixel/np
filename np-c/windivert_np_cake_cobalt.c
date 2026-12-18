@@ -147,7 +147,7 @@ VOID WdnpCobaltInit(WDNP_CAKE_COBALT *cb,
  *   cb          : state
  *   now_ms      : زمان فعلی
  *   sojourn_ms  : مدت اقامت پکت در صف (now - enqueue_time)
- *   queue_len   : تعداد پکت‌های فعلی در صف (برای BLUE)
+ *   queue_full  : آیا صف flow به FlowLimit پیکربندی‌شده رسیده؟
  *   ecn_capable : آیا پکت ECN-capable هست؟
  *
  * خروجی:
@@ -164,7 +164,7 @@ VOID WdnpCobaltInit(WDNP_CAKE_COBALT *cb,
 BOOL WdnpCobaltShouldDrop(WDNP_CAKE_COBALT *cb,
                             UINT64 now_ms,
                             UINT32 sojourn_ms,
-                            UINT32 queue_len,
+                            BOOL queue_full,
                             BOOL ecn_capable,
                             BOOL *out_ecn_mark)
 {
@@ -188,7 +188,7 @@ BOOL WdnpCobaltShouldDrop(WDNP_CAKE_COBALT *cb,
     if (!cb) return FALSE;
 
     /* ─── 1. آپدیت BLUE ابتدا ─── */
-    WdnpCobaltBlueUpdate(cb, now_ms, queue_len > 0);
+    WdnpCobaltBlueUpdate(cb, now_ms, queue_full);
 
     /* ─── 2. CoDel: تشخیص فوق-هدف بودن sojourn ─── */
     above_target = (sojourn_ms > cb->TargetMs);

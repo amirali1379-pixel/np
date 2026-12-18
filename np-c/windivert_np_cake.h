@@ -736,7 +736,7 @@ VOID   WdnpCobaltInit(WDNP_CAKE_COBALT *cb, UINT32 target_ms, UINT32 interval_ms
  * in ECN marking (in which case marking is silently skipped, which
  * is the old behaviour). */
 BOOL   WdnpCobaltShouldDrop(WDNP_CAKE_COBALT *cb, UINT64 now_ms,
-                              UINT32 sojourn_ms, UINT32 queue_len,
+                              UINT32 sojourn_ms, BOOL queue_full,
                               BOOL ecn_capable, BOOL *out_ecn_mark);
 VOID   WdnpCobaltOnDequeue(WDNP_CAKE_COBALT *cb, UINT64 now_ms,
                              UINT32 sojourn_ms, BOOL was_dropped);
