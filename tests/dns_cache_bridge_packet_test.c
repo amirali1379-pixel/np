@@ -15,7 +15,7 @@
 static int g_cache_mode;
 static UINT32 g_cache_ip = 0x01020304u;
 static UINT32 g_cache_ttl = 60;
-static UINT g_insert_calls;
+static volatile LONG g_insert_calls;
 static UINT32 g_inserted_ip;
 
 static void put16(UINT8 *p, UINT16 v)
@@ -215,7 +215,7 @@ VOID DnsMuxCacheInsert(const char *domain, const UINT32 *ips,
     (void)domain;
     (void)ttl;
     (void)is_game_domain;
-    ++g_insert_calls;
+    InterlockedIncrement(&g_insert_calls);
     if (ip_count) g_inserted_ip = ips[0];
 }
 
@@ -307,6 +307,62 @@ static int check(int condition, const char *message)
         return 0;
     }
     return 1;
+}
+
+#define DNS_RACE_THREADS 16
+
+typedef struct _DNS_TRACK_RACE_ARGS {
+    const UINT8 *Query;
+    UINT QueryLength;
+    UINT32 ClientIp;
+} DNS_TRACK_RACE_ARGS;
+
+static const UINT8 *g_race_response;
+static UINT g_race_response_len;
+
+static DWORD WINAPI dns_track_race_thread(LPVOID context)
+{
+    DNS_TRACK_RACE_ARGS *args = (DNS_TRACK_RACE_ARGS *)context;
+    return WinDivertDnsTrackQuery(args->Query, args->QueryLength,
+                                  args->ClientIp) ? 0u : 1u;
+}
+
+static DWORD WINAPI dns_response_race_thread(LPVOID context)
+{
+    (void)context;
+    WinDivertDnsInsertResponse(g_race_response, g_race_response_len);
+    return 0u;
+}
+
+static BOOL run_thread_race(LPTHREAD_START_ROUTINE routine, LPVOID context)
+{
+    HANDLE threads[DNS_RACE_THREADS];
+    DWORD wait_result;
+    BOOL ok = TRUE;
+    UINT created = 0;
+
+    for (; created < DNS_RACE_THREADS; ++created) {
+        threads[created] = CreateThread(NULL, 0, routine, context, 0, NULL);
+        if (!threads[created]) {
+            ok = FALSE;
+            break;
+        }
+    }
+    if (created == DNS_RACE_THREADS) {
+        wait_result = WaitForMultipleObjects(DNS_RACE_THREADS, threads, TRUE, 5000);
+        if (wait_result != WAIT_OBJECT_0) ok = FALSE;
+        for (UINT i = 0; i < DNS_RACE_THREADS; ++i) {
+            DWORD exit_code = 1;
+            if (!GetExitCodeThread(threads[i], &exit_code) || exit_code != 0u)
+                ok = FALSE;
+        }
+    } else {
+        for (UINT i = 0; i < created; ++i)
+            WaitForSingleObject(threads[i], 5000);
+    }
+    for (UINT i = 0; i < created; ++i)
+        CloseHandle(threads[i]);
+    return ok;
 }
 
 int main(void)
