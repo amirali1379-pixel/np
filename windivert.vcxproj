@@ -1255,7 +1255,7 @@
         <ClInclude Include="..\include\config\windivert_control_center.h" />
     <!-- REMOVED: windivert_cake.h -->
     <ClInclude Include="..\include\mirror_buffer.h" />
-    <ClInclude Include="..\\include\\windivert_dns_cache.h" />
+    <ClInclude Include="..\include\windivert_dns_cache.h" />
     <ClInclude Include="..\include\windivert_mt_lane.h" />
     <ClInclude Include="..\include\np\windivert_np.h" />
     <ClInclude Include="..\include\np\windivert_np_config.h" />
