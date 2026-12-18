@@ -231,6 +231,7 @@ VOID WinDivertNpConfigDefaults(WDNP_CONFIG *out)
     out->Enabled                 = FALSE;
     out->EnableFastPath          = TRUE;
     out->EnableQosMarking        = TRUE;
+    out->EnableQosMarkingGaming  = FALSE;
     out->EnablePacing            = FALSE;
     out->EnableFec               = FALSE;
     out->EnableReliability       = FALSE;
@@ -1123,6 +1124,7 @@ static BOOL npcfg_load_file(const char *path, WDNP_CONFIG *out)
     CFG_BOOL(out->Enabled,                 "NP", "Enabled",                 0);
     CFG_BOOL(out->EnableFastPath,          "NP", "EnableFastPath",          1);
     CFG_BOOL(out->EnableQosMarking,        "NP", "EnableQosMarking",        1);
+    CFG_BOOL(out->EnableQosMarkingGaming,  "NP", "EnableQosMarkingGaming",  0);
     CFG_BOOL(out->EnablePacing,            "NP", "EnablePacing",            0);
     CFG_BOOL(out->EnableFec,               "NP", "EnableFec",               0);
     CFG_BOOL(out->EnableReliability,       "NP", "EnableReliability",       0);

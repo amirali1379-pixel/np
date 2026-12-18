@@ -1520,6 +1520,7 @@ BOOL WdnpCoreReloadConfig(WDNP_CORE *c)
 
     c->Cfg.EnableFastPath          = nc.EnableFastPath;
     c->Cfg.EnableQosMarking        = nc.EnableQosMarking;
+    c->Cfg.EnableQosMarkingGaming  = nc.EnableQosMarkingGaming;
     c->Cfg.EnablePacing            = nc.EnablePacing;
     c->Cfg.EnableFec               = nc.EnableFec;
     c->Cfg.EnableReliability       = nc.EnableReliability;
@@ -1795,6 +1796,19 @@ static WDNP_PACKET_ACTION wdnp_core_process_l3_internal(
      * packet straight through. No DSCP/TTL edits, queue ownership transfer,
      * pacing, fragmentation, reliability, deadline, dedup or policy drops. */
     if (flow->CpuClass == WDNP_CPU_CLASS_GAMING) {
+        if (c->CakeNp && c->Cfg.CakeNpCfg.Enabled) {
+            WdnpCakeAccountBytes(c->CakeNp,
+                (dir == WDNP_TCPI_DIR_C2S) ? 0u : 1u, len, now_ms);
+        }
+        if (c->Cfg.EnableQosMarking && c->Cfg.EnableQosMarkingGaming &&
+            ipv4 && len >= 20u) {
+            /* Explicit opt-in only: set game traffic to CS5 while preserving ECN. */
+            UINT8 game_tos = (UINT8)((40u << 2) | (raw[1] & 0x03u));
+            if (raw[1] != game_tos) {
+                raw[1] = game_tos;
+                npcore_recalc_ipv4_checksum(raw, ihl);
+            }
+        }
         if (c->Cfg.GameBubble.Enabled &&
             !(capture_time_us && WdnpGameBubbleWasCaptureObserved(
                 &c->GameBubble, &game_key,

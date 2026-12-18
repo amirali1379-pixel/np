@@ -85,6 +85,8 @@ struct WDNP_CAKE_S {
     UINT64            TotalPaced;
     UINT64            TotalAcksSeen;
     UINT64            TotalAcksFiltered;
+    UINT64            GameBytesTx;
+    UINT64            GameBytesRx;
     UINT32            TotalDscpWash;
     UINT32            ActiveFlowCount;
     UINT32            ActiveHostCount;
@@ -1210,6 +1212,27 @@ INT WdnpCakeProcessEx(WDNP_CAKE *c,
 
     LeaveCriticalSection(&c->Lock);
     return WDNP_CAKE_RC_OK;
+}
+
+/* Observe game traffic for link-rate accounting only. This function deliberately
+ * does not parse, enqueue, classify, mark, pace, or retain the packet. */
+VOID WdnpCakeAccountBytes(WDNP_CAKE *c, UINT8 direction,
+                           UINT32 pkt_len, UINT64 now_ms)
+{
+    UINT32 adjusted_len;
+    if (!c || !c->Cfg.Enabled || pkt_len == 0 || direction > 1u) return;
+    adjusted_len = cake_adjusted_len(pkt_len, &c->Cfg);
+    EnterCriticalSection(&c->Lock);
+    if (direction == 0u) {
+        c->GameBytesTx += pkt_len;
+        if (c->Cfg.AutoCalibrate) c->AutoCal.WindowBytesOut += pkt_len;
+    } else {
+        c->GameBytesRx += pkt_len;
+        if (c->Cfg.AutoCalibrate) c->AutoCal.WindowBytesIn += pkt_len;
+        if (c->Autorate.Enabled) c->Autorate.BytesInWindow += adjusted_len;
+    }
+    (VOID)now_ms;
+    LeaveCriticalSection(&c->Lock);
 }
 
 /* Compatibility wrapper: callers without a per-packet cookie keep old behavior. */

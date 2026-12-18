@@ -685,6 +685,10 @@ INT    WdnpCakeProcessEx(WDNP_CAKE *c,
                          UINT8 *pkt, UINT32 pkt_len,
                          UINT64 context_id, UINT64 now_ms);
 
+/* Account-only observation for packets that must never enter CAKE queues. direction: 0=TX/OUT, 1=RX/IN. */
+VOID   WdnpCakeAccountBytes(WDNP_CAKE *c, UINT8 direction,
+                             UINT32 pkt_len, UINT64 now_ms);
+
 /* ─── Dequeue ─── */
 INT    WdnpCakeDequeue(WDNP_CAKE *c,
                          UINT8 **out_pkt, UINT32 *out_len,

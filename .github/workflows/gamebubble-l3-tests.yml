@@ -186,6 +186,9 @@ jobs:
       - name: Verify capture timestamp propagation and reorder safety
         shell: pwsh
         run: python .\\tests\\check_gamebubble_capture_timestamp.py
+      - name: Verify accounting-only CAKE game observation and opt-in DSCP
+        shell: pwsh
+        run: python .\\tests\\check_gamebubble_cake_accounting.py
       - name: Verify DNS Mux response validation and parser offsets
         shell: pwsh
         run: python .\\tests\\check_dns_mux_response_validation.py

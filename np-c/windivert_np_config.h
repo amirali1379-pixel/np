@@ -1154,6 +1154,7 @@ typedef struct {
     BOOL   Enabled;
     BOOL   EnableFastPath;
     BOOL   EnableQosMarking;
+    BOOL   EnableQosMarkingGaming; /* explicit opt-in; default preserves game pass-through */
     BOOL   EnablePacing;
     BOOL   EnableFec;
     BOOL   EnableReliability;
