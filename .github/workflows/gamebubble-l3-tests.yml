@@ -199,13 +199,6 @@ jobs:
         run: python .\\tests\\check_cake_shaper_overflow.py
       - name: Compile and run production CAKE arithmetic tests (GCC)
         run: gcc -std=c11 -O2 -Wall -Wextra -Werror -pedantic tests/cake_shaper_arithmetic_test.c -o cake_shaper_arithmetic_test && ./cake_shaper_arithmetic_test
-      - name: Compile and run production CAKE arithmetic tests (MSVC)
-        shell: pwsh
-        run: |
-          cl.exe /nologo /W4 /WX /TC tests\\cake_shaper_arithmetic_test.c /Fe:$env:TEMP\\cake_shaper_arithmetic_test.exe
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & "$env:TEMP\\cake_shaper_arithmetic_test.exe"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Compile and run production CAKE arithmetic tests (GCC)
         run: gcc -std=c11 -O2 -Wall -Wextra -Werror -pedantic tests/cake_shaper_arithmetic_test.c -o cake_shaper_arithmetic_test && ./cake_shaper_arithmetic_test
       - name: Verify DNS Mux response validation and parser offsets
@@ -216,6 +209,13 @@ jobs:
         run: python .\\tests\\check_dns_async_nonblocking.py
       - name: Configure MSVC environment
         uses: ilammy/msvc-dev-cmd@v1
+      - name: Compile and run production CAKE arithmetic tests (MSVC)
+        shell: pwsh
+        run: |
+          cl.exe /nologo /W4 /WX /TC tests\\cake_shaper_arithmetic_test.c /Fe:$env:TEMP\\cake_shaper_arithmetic_test.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & "$env:TEMP\\cake_shaper_arithmetic_test.exe"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Compile and measure bounded asynchronous DNS hook queue (MSVC)
         shell: pwsh
         run: |
