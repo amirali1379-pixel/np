@@ -8,7 +8,7 @@
 #define __WINDIVERT_DNS_MUX_PARSE_H
 
 #include <windows.h>
-#include "windivert_dns_mux_core.h"
+#include "config/dns_mux/windivert_dns_mux_core.h"
 
 #ifdef __cplusplus
 extern "C" {
