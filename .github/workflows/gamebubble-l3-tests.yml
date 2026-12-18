@@ -192,6 +192,8 @@ jobs:
       - name: Verify asynchronous DNS-Mux hook isolation
         shell: pwsh
         run: python .\\tests\\check_dns_async_nonblocking.py
+      - name: Configure MSVC environment
+        uses: ilammy/msvc-dev-cmd@v1
       - name: Compile and measure bounded asynchronous DNS hook queue (MSVC)
         shell: pwsh
         run: |
@@ -199,8 +201,6 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & "$env:TEMP\\dns_async_hook_latency_test.exe"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - name: Configure MSVC environment
-        uses: ilammy/msvc-dev-cmd@v1
       - name: Compile and run DNS Mux domain matching tests (MSVC)
         shell: pwsh
         run: |

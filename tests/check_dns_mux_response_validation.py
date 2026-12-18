@@ -100,24 +100,35 @@ require("strstr(domain" not in core_source,
         "core game-domain query must not use unsafe substring matching")
 
 relay_source = (ROOT / "windivert_relay_core.c").read_text(encoding="utf-8")
-relay_dns_start = relay_source.index("/* DNS-Mux fallback.")
+relay_dns_start = relay_source.index("/* DNS-Mux cache miss: enqueue a bounded cache-warm task")
 relay_dns_end = relay_source.index("\ndns_mux_done:", relay_dns_start)
 relay_dns_block = relay_source[relay_dns_start:relay_dns_end]
-require("DnsMuxCacheTryLock(qdomain)" in relay_dns_block,
-        "Relay must acquire the per-domain DNS Mux lock before upstream resolution")
-require(relay_dns_block.index("DnsMuxCacheTryLock(qdomain)") <
-        relay_dns_block.index("DnsMuxResolveDomain(qdomain"),
-        "DNS Mux lock must precede resolver execution")
-require(relay_dns_block.index("DnsMuxResolveDomain(qdomain") <
-        relay_dns_block.index("DnsMuxCacheInsert(qdomain") <
-        relay_dns_block.index("WinDivertSend(wd_handle, reply"),
-        "the in-flight lock must cover resolve, optional cache insertion and reply injection")
-require("DnsMuxCacheUnlock(qdomain);\n                            return WDMT_HOOK_DROP;" in relay_dns_block,
-        "successful local DNS reply must release the in-flight lock before dropping the query")
-require("if (dns_mux_locked)\n                    DnsMuxCacheUnlock(qdomain);" in relay_dns_block,
-        "all failed/unsent resolver paths must release an acquired in-flight lock")
-require("DnsMuxCacheNoteCoalesced();" in relay_dns_block,
-        "concurrent same-domain queries must be counted as coalesced")
+require("rly_dns_async_enqueue(qdomain)" in relay_dns_block,
+        "DNS cache misses must enqueue work without resolving in the packet hook")
+require("DnsMuxResolveDomain" not in relay_dns_block and
+        "DnsMuxCacheTryLock" not in relay_dns_block and
+        "WinDivertSend" not in relay_dns_block and
+        "WDMT_HOOK_DROP" not in relay_dns_block,
+        "packet hook must not wait for DNS resolution or inject a competing local reply")
+
+worker_start = relay_source.index("static DWORD WINAPI rly_thread_dns_resolver(LPVOID context)")
+worker_end = relay_source.index("static BOOL rly_dns_async_start(VOID)", worker_start)
+dns_worker = relay_source[worker_start:worker_end]
+require(dns_worker.index("DnsMuxCacheTryLock(query.Domain)") <
+        dns_worker.index("DnsMuxResolveDomain(") <
+        dns_worker.index("DnsMuxCacheInsert(") <
+        dns_worker.index("DnsMuxCacheUnlock(query.Domain)"),
+        "worker must hold the per-domain lock through resolve and cache insertion")
+require("DnsMuxCacheNoteCoalesced();" in dns_worker,
+        "worker lock contention must remain counted as coalesced")
+
+async_queue = (ROOT / "windivert_relay_dns_async.h").read_text(encoding="utf-8")
+require("RLY_DNS_ASYNC_QUEUE_CAPACITY       128u" in async_queue and
+        "RLY_DNS_ASYNC_QUEUE_MAX_AGE_MS     5000u" in async_queue,
+        "async DNS queue must be bounded and expire stale queued work")
+require("RLY_DNS_ASYNC_REJECTED" in async_queue and
+        "ShutdownDropped" in async_queue,
+        "queue-full and shutdown discards must be explicitly counted")
 
 cache_lock_source = (ROOT / "DNSM-C/dns_mux/windivert_dns_mux_cache.c").read_text(encoding="utf-8")
 trylock_body = cache_lock_source[cache_lock_source.index("BOOL DnsMuxCacheTryLock"):
