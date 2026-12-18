@@ -71,6 +71,7 @@
 
 #include <winsock2.h>
 #include <windows.h>
+#include "../include/np/windivert_np_cake_arithmetic.h"
 
 #include "windivert_np_cake.h"
 #include "config/windivert_control_center.h"
@@ -502,11 +503,6 @@ VOID WdnpShaperModeSetBandwidth(WDNP_CAKE_SHAPER *s, UINT64 bandwidth_bps)
  *   نکته: time_per_byte در 16.16 fixed-point هست، پس transmit_time
  *   هم fixed-point محاسبه می‌شه و بعد shift می‌خوره.
  */
-static UINT64 cake_sat_add_u64(UINT64 a, UINT64 b)
-{
-    return (UINT64_MAX - a < b) ? UINT64_MAX : a + b;
-}
-
 UINT32 WdnpShaperModeComputePaceEx(WDNP_CAKE_SHAPER *s,
                                      UINT32 pkt_len,
                                      UINT64 now_ns,
@@ -523,20 +519,14 @@ UINT32 WdnpShaperModeComputePaceEx(WDNP_CAKE_SHAPER *s,
     /* Configured rates are user-controlled. Saturate before multiplying:
      * a very small non-zero bandwidth can otherwise wrap the 64-bit product
      * and turn a huge pacing interval into an immediate send. */
-    if (pkt_len != 0 &&
-        s->TimePerByteNs > UINT64_MAX / (UINT64)pkt_len) {
-        transmit_time_ns = UINT64_MAX >> WDNP_CAKE_TIME_PER_BYTE_SHIFT;
-    } else {
-        transmit_time_ns = ((UINT64)pkt_len * s->TimePerByteNs)
-                            >> WDNP_CAKE_TIME_PER_BYTE_SHIFT;
-    }
-
-    if (transmit_time_ns == 0) transmit_time_ns = 1;
+    transmit_time_ns = WdnpCakeComputeTransmitTimeNs(
+        (uint32_t)pkt_len, (uint64_t)s->TimePerByteNs,
+        WDNP_CAKE_TIME_PER_BYTE_SHIFT);
 
     /* اگه first time یا quiescent */
     if (s->NextTxTimeNs == 0 || now_ns >= s->NextTxTimeNs) {
         /* پکت می‌تونه فوراً بره */
-        s->NextTxTimeNs = cake_sat_add_u64(now_ns, transmit_time_ns);
+        s->NextTxTimeNs = WdnpCakeSaturatingAddU64((uint64_t)now_ns, (uint64_t)transmit_time_ns);
         s->InDeficit = TRUE;
         s->LastTxTimeNs = now_ns;
         return 0;
@@ -561,7 +551,7 @@ UINT32 WdnpShaperModeComputePaceEx(WDNP_CAKE_SHAPER *s,
         wait_us = (UINT32)(wait_ns / 1000ULL);
 
         /* آپدیت next_tx_time برای پکت بعدی */
-        s->NextTxTimeNs = cake_sat_add_u64(next_tx, transmit_time_ns);
+        s->NextTxTimeNs = WdnpCakeSaturatingAddU64((uint64_t)next_tx, (uint64_t)transmit_time_ns);
         s->InDeficit = TRUE;
         s->TotalPaceEvents++;
         s->TotalBytesShaped += pkt_len;

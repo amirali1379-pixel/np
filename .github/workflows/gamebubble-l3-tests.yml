@@ -20,6 +20,7 @@ on:
       - "np-c/windivert_np_core.c"
       - "np-c/windivert_np_core.h"
       - "np-c/windivert_np_cake_drr.c"
+      - "include/np/windivert_np_cake_arithmetic.h"
       - "np-c/windivert_np.h"
       - "np-c/windivert_np_gameflow.h"
       - "QOS-c/qos_engine/wqe_core.c"
@@ -196,6 +197,15 @@ jobs:
       - name: Verify CAKE shaper overflow-safe deadline arithmetic
         shell: pwsh
         run: python .\\tests\\check_cake_shaper_overflow.py
+      - name: Compile and run production CAKE arithmetic tests (MSVC)
+        shell: pwsh
+        run: |
+          cl.exe /nologo /W4 /WX /TC tests\\cake_shaper_arithmetic_test.c /Fe:$env:TEMP\\cake_shaper_arithmetic_test.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & "$env:TEMP\\cake_shaper_arithmetic_test.exe"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Compile and run production CAKE arithmetic tests (GCC)
+        run: gcc -std=c11 -O2 -Wall -Wextra -Werror -pedantic tests/cake_shaper_arithmetic_test.c -o cake_shaper_arithmetic_test && ./cake_shaper_arithmetic_test
       - name: Verify DNS Mux response validation and parser offsets
         shell: pwsh
         run: python .\\tests\\check_dns_mux_response_validation.py
