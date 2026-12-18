@@ -187,6 +187,7 @@ jobs:
       CL: /I. /Iinclude /Iinclude\np /Inp-c /IQOS-c\qos_engine /IDNSM-C\dns_mux
     steps:
       - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
       - name: Set up Python for Logic 2 isolation guard
         uses: actions/setup-python@v5
         with:
