@@ -1,6 +1,6 @@
 #include <stdio.h>
 #include <stdint.h>
-#include "../np-c/windivert_np_cake.h"
+#include "windivert_np_cake.h"
 
 #define CHECK(expr) do { if (!(expr)) { \
     fprintf(stderr, "FAIL line %d: %s\\n", __LINE__, #expr); return 1; \
