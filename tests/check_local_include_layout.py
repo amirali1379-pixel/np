@@ -43,7 +43,7 @@ def local_layout_path(repo_path: str) -> Path:
     suffix = Path(p).suffix.lower()
     if p.startswith("DNSM-C/dns_mux/"):
         tail = p[len("DNSM-C/dns_mux/"):]
-        return (Path("dll/config/dns_mux") if suffix in {".c", ".cc", ".cpp"}
+        return (Path("dll/config/dns_mux") if suffix in {".c", ".cc", ".cpp", ".cxx", ".inc"}
                 else Path("include/config/dns_mux")) / tail
     if p.startswith("DNSM-C/"):
         tail = p[len("DNSM-C/"):]
