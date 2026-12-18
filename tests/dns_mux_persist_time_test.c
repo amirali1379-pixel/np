@@ -1,7 +1,7 @@
 #include <assert.h>
 #include <stdint.h>
 #include <stdio.h>
-#include "../DNSM-C/dns_mux/windivert_dns_mux_persist_time.h"
+#include "windivert_dns_mux_persist_time.h"
 
 int main(void)
 {
