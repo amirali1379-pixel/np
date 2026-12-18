@@ -334,6 +334,14 @@ jobs:
           "@ | Set-Content -Encoding ascii (Join-Path $npShimConfig "windivert_control_center.h")
           cl.exe /nologo /W4 /TC /c "/I$npShimRoot" "/I$env:GITHUB_WORKSPACE\\np-c" "/I$env:GITHUB_WORKSPACE\\include" "/I$env:GITHUB_WORKSPACE\\include\\np" "$env:GITHUB_WORKSPACE\\np-c\\windivert_np.c" "/Fo:$env:TEMP\\windivert_np.obj"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Compile and run production COBALT state tests (MSVC)
+        shell: pwsh
+        run: |
+          $cakeShimRoot = Join-Path $env:RUNNER_TEMP "np-cake-logger-shim"
+          cl.exe /nologo /W4 /TC tests\\cake_cobalt_state_test.c np-c\\windivert_np_cake_cobalt.c "/I$cakeShimRoot" /Inp-c /Iinclude /Iinclude\\np /Fe:$env:TEMP\\cake_cobalt_state_test.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & "$env:TEMP\\cake_cobalt_state_test.exe"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Compile production CAKE, DRR shaper and COBALT translation units (MSVC)
         shell: pwsh
         run: |
