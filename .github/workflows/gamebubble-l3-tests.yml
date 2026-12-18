@@ -93,8 +93,6 @@ jobs:
         run: python3 tests/check_local_include_layout.py
       - name: Verify DNS Mux response validation and parser offsets
         run: python3 tests/check_dns_mux_response_validation.py
-      - name: Verify capture-time prediction controls eligible MT lanes
-        run: python3 tests/check_gamebubble_capture_timestamp.py
       - name: Verify asynchronous DNS-Mux hook isolation
         run: python3 tests/check_dns_async_nonblocking.py
       - name: Compile and measure bounded asynchronous DNS hook queue
@@ -154,6 +152,8 @@ jobs:
         run: |
           echo "::warning::gamebubble_trace_sample.log is a bundled synthetic GB_TRACE fixture, not a real IN/OUT recording."
           ./gamebubble_logic3_replay_test --csv tests/gamebubble_trace_sample.log --config "$GITHUB_WORKSPACE/np_config_cs2_low_latency.ini" --synthetic-input
+      - name: Verify capture-time prediction controls eligible MT lanes
+        run: python3 tests/check_gamebubble_capture_timestamp.py
 
   dns-bridge-msvc:
     name: DNS cache bridge compile (MSVC)
