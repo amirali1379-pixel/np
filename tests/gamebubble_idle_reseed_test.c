@@ -2,7 +2,7 @@
 #include <stdint.h>
 #include <stdio.h>
 
-#include "../include/np/windivert_np_gamebubble_math.h"
+#include "windivert_np_gamebubble_math.h"
 
 static void test_preserves_observed_idle_gap(void)
 {
