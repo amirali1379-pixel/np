@@ -12,7 +12,10 @@ account = cake_c.split("VOID WdnpCakeAccountBytes", 1)[1].split("/* Compatibilit
 assert "EnterCriticalSection(&c->Lock)" in account
 assert "AutoCal.WindowBytesOut" in account and "AutoCal.WindowBytesIn" in account
 assert "Autorate.BytesInWindow" in account
+assert "WdnpShaperModeComputePaceEx" in account
+assert "cake_now_ns()" in account
 assert "WdnpCakeProcessEx" not in account and "HeapAlloc" not in account
+assert "WdnpCakeDequeueEx" not in account and "out_context_id" not in account
 game = core.split("if (flow->CpuClass == WDNP_CPU_CLASS_GAMING)", 1)[1].split("/* ---- ★★ Fingerprint", 1)[0]
 assert "WdnpCakeAccountBytes" in game and "WdnpCakeProcessEx" not in game
 assert "WDNP_ACTION_FORWARD" in game and "EnableQosMarkingGaming" in game

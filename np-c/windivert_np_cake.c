@@ -1220,6 +1220,7 @@ VOID WdnpCakeAccountBytes(WDNP_CAKE *c, UINT8 direction,
                            UINT32 pkt_len, UINT64 now_ms)
 {
     UINT32 adjusted_len;
+    UINT64 ignored_deadline_ns = 0;
     if (!c || !c->Cfg.Enabled || pkt_len == 0 || direction > 1u) return;
     adjusted_len = cake_adjusted_len(pkt_len, &c->Cfg);
     EnterCriticalSection(&c->Lock);
@@ -1231,6 +1232,12 @@ VOID WdnpCakeAccountBytes(WDNP_CAKE *c, UINT8 direction,
         if (c->Cfg.AutoCalibrate) c->AutoCal.WindowBytesIn += pkt_len;
         if (c->Autorate.Enabled) c->Autorate.BytesInWindow += adjusted_len;
     }
+    /* Reserve this bypassed packet's wire time in the link budget without
+     * assigning it a deadline or taking ownership. The game packet itself is
+     * still forwarded immediately; subsequent CAKE packets account for its
+     * bytes when computing their absolute pacing deadlines. */
+    WdnpShaperModeComputePaceEx(&c->Shaper, adjusted_len,
+                                cake_now_ns(), &ignored_deadline_ns);
     (VOID)now_ms;
     LeaveCriticalSection(&c->Lock);
 }
