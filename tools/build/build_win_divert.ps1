@@ -140,7 +140,7 @@ foreach ($mapping in @(
 )) {
     $sourceDir = Join-Path $RepositoryRoot $mapping.Source
     if (Test-Path -LiteralPath $sourceDir) {
-        Get-ChildItem -LiteralPath $sourceDir -Filter "*.c" -File -Recurse | ForEach-Object {
+        Get-ChildItem -LiteralPath $sourceDir -File -Recurse | Where-Object { $_.Extension -in @(".c", ".inc") } | ForEach-Object {
             $relative = $_.FullName.Substring($sourceDir.Length).TrimStart('\', '/')
             $destination = Join-Path $mapping.Destination $relative
             New-Item -ItemType Directory -Force -Path (Split-Path -Parent $destination) | Out-Null
