@@ -730,10 +730,10 @@ VOID WdnpGbTraceTestForceRingFull(WDNP_GB_TRACE *t, BOOL baseline)
 BOOL WdnpGbTraceTestResetAndResume(WDNP_GB_TRACE *t)
 {
     if (!t || !t->Thread || !t->BaselineThread) return FALSE;
-    InterlockedExchange64(&t->Tail, 0);
-    InterlockedExchange64(&t->Head, 0);
-    InterlockedExchange64(&t->BaselineTail, 0);
-    InterlockedExchange64(&t->BaselineHead, 0);
+    InterlockedExchange64(&t->Tail, (LONG64)t->RingCapacity);
+    InterlockedExchange64(&t->Head, (LONG64)t->RingCapacity);
+    InterlockedExchange64(&t->BaselineTail, (LONG64)GBTR_RING_CAP);
+    InterlockedExchange64(&t->BaselineHead, (LONG64)GBTR_RING_CAP);
     ResetEvent(t->WakeEvent);
     ResetEvent(t->BaselineWakeEvent);
     if (ResumeThread(t->BaselineThread) == (DWORD)-1) return FALSE;
