@@ -173,7 +173,7 @@ static BOOL gbm_load_database(WDNP_GB_MEMORY *m)
         h.NodeCount == 0u ||
         h.NodeCount > 2u * WDNP_GBM_MAX_NODES_PER_DIRECTION ||
         h.RootCount != GBM_ROOT_COUNT ||
-        h.TrainingSessionCount < h.MinSessions || h.TrainingSessionCount == 0u ||
+        h.TrainingSessionCount == 0u ||
         h.TrainingSessionCount > 100000u ||
         h.RawRecordCount > ((8u * 1024u * 1024u) / sizeof(GBM_RAW_RECORD)) ||
         h.RawRecordBytes != h.RawRecordCount * sizeof(GBM_RAW_RECORD) ||
