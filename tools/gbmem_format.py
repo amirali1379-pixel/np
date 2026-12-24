@@ -90,9 +90,10 @@ def iter_trace(path: Path) -> Iterator[dict]:
         raise ValueError(f"{path}: truncated GBTR header")
     with path.open("rb") as stream:
         raw = stream.read(GBTR_HEADER.size)
-        magic, version, hsize, rsize, _flags, _salt, _reserved = GBTR_HEADER.unpack(raw)
-        if magic != GBTR_MAGIC or version != 1 or hsize != GBTR_HEADER.size or rsize != GBTR_RECORD.size:
-            raise ValueError(f"{path}: unsupported or invalid GBTR header")
+        magic, version, hsize, rsize, flags, salt, reserved = GBTR_HEADER.unpack(raw)
+        if (magic != GBTR_MAGIC or version != 1 or hsize != GBTR_HEADER.size or
+                rsize != GBTR_RECORD.size or flags != 0 or salt != 0 or reserved != 0):
+            raise ValueError(f"{path}: unsupported, invalid or privacy-unsafe GBTR header")
         body_end = size
         footer = None
         if size >= GBTR_HEADER.size + GBTR_FOOTER.size:
@@ -120,13 +121,14 @@ def iter_trace(path: Path) -> Iterator[dict]:
             remaining -= len(block)
             usable = len(block) - len(block) % GBTR_RECORD.size
             for offset in range(0, usable, GBTR_RECORD.size):
-                ts, flow, pkt_size, direction, proto, _ = GBTR_RECORD.unpack_from(block, offset)
-                if direction in (0, 1) and ts:
-                    yield {
-                        "timestamp_us": ts, "flow_id": flow,
-                        "packet_size": pkt_size, "direction": direction,
-                        "protocol": proto, "session_id": path.name,
-                    }
+                ts, flow, pkt_size, direction, proto, reserved = GBTR_RECORD.unpack_from(block, offset)
+                if not ts or not pkt_size or direction not in (0, 1) or reserved != 0:
+                    raise ValueError(f"{path}: invalid or reserved GBTR record field")
+                yield {
+                    "timestamp_us": ts, "flow_id": flow,
+                    "packet_size": pkt_size, "direction": direction,
+                    "protocol": proto, "session_id": path.name,
+                }
 
 
 def _collect_bursts(paths: Iterable[Path], gap_split_us: int):
