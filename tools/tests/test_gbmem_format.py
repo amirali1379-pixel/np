@@ -116,6 +116,29 @@ class PatternMemoryFormatTests(unittest.TestCase):
             db = build_database([trace], min_bursts=1, min_sessions=2)
             self.assertFalse(any(n.flags & FLAG_ELIGIBLE for n in db.nodes[1:]))
 
+    def test_trace_rejects_nonzero_salt_and_reserved_record_fields(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            header_path = root / "salted.bin"
+            write_trace(header_path, 0)
+            raw = bytearray(header_path.read_bytes())
+            raw[:GBTR_HEADER.size] = GBTR_HEADER.pack(
+                GBTR_MAGIC, 1, GBTR_HEADER.size, GBTR_RECORD.size, 0, 123, 0)
+            header_path.write_bytes(raw)
+            with self.assertRaisesRegex(ValueError, "privacy-unsafe"):
+                list(iter_trace(header_path))
+
+            record_path = root / "reserved.bin"
+            records = [(1000, 1, 100, 0, 17, 1)]
+            with record_path.open("wb") as stream:
+                stream.write(GBTR_HEADER.pack(GBTR_MAGIC, 1, GBTR_HEADER.size,
+                                              GBTR_RECORD.size, 0, 0, 0))
+                stream.write(GBTR_RECORD.pack(*records[0]))
+                stream.write(GBTR_FOOTER.pack(GBTR_FOOTER_MAGIC,
+                                              GBTR_FOOTER.size, 1, 0))
+            with self.assertRaisesRegex(ValueError, "reserved GBTR record"):
+                list(iter_trace(record_path))
+
     def test_dropped_or_incomplete_trace_is_not_trainable(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
