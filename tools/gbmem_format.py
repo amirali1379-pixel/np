@@ -301,17 +301,17 @@ def load_database(path: Path) -> Database:
 
 
 def set_active_masks(db: Database, report: dict) -> None:
-    """Promote only direction/logic pairs that pass independent replay gates."""
-    eligible = report.get("promotion_eligible", {})
-    for node in db.nodes[1:]:
+    """Promote only individual Prefix Trie nodes proven by held-out replay."""
+    eligible = report.get("node_promotion_eligible", {})
+    for node_index, node in enumerate(db.nodes[1:], start=1):
         if not (node.flags & FLAG_ELIGIBLE):
             continue
         node_direction = 1 if (node.flags & FLAG_DIRECTION_IN) else 0
+        direction_name = "in" if node_direction else "out"
         for logic in range(4):
-            key = "in" if node_direction else "out"
-            if eligible.get(f"{key}_logic{logic}") is True:
+            key = f"{direction_name}_logic{logic}_node{node_index}"
+            if eligible.get(key) is True:
                 node.flags |= 1 << (ACTIVE_SHIFT + logic)
-
 
 def predict_rows(db: Database, rows: Iterable[dict]):
     """Yield per-flow prefix-trie priors; each input sequence must be sorted."""
@@ -347,7 +347,7 @@ def predict_rows(db: Database, rows: Iterable[dict]):
                 pred = ts + p50
         state[flow] = {"last_ts": ts, "node": node_index,
                        "packet_index": min(packet_index, MAX_DEPTH)}
-        yield {**row, "packet_index": packet_index,
+        yield {**row, "packet_index": packet_index, "node_index": node_index,
                "memory_deadline_us": pred, "p10_us": p10,
                "p50_us": p50, "p90_us": p90,
                "active_logic_mask": ((db.nodes[node_index].flags >> ACTIVE_SHIFT) & 0xF)
