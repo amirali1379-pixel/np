@@ -1,0 +1,319 @@
+#!/usr/bin/env python3
+"""Shared GBPM Prefix-Trie format, training and replay primitives.
+
+Trace files contain metadata only. A trace file is treated as one independent
+capture session; raw IP addresses and packet payloads are never decoded.
+"""
+from __future__ import annotations
+
+import json
+import math
+import struct
+import zlib
+from collections import defaultdict
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Iterable, Iterator
+
+GBTR_HEADER = struct.Struct("<IHHIIQQ")
+GBTR_RECORD = struct.Struct("<QII BBH")
+GBTR_FOOTER = struct.Struct("<IIQQ")
+GBTR_MAGIC = 0x52544247
+GBTR_FOOTER_MAGIC = 0x46544247
+
+GBPM_HEADER = struct.Struct("<4sHHIIIIIII")
+GBPM_NODE = struct.Struct("<31I")
+GBPM_MAGIC = b"GBPM"
+GBPM_VERSION = 1
+GAP_BUCKETS = 24
+SIZE_BUCKETS = 16
+MAX_DEPTH = 8
+MAX_NODES_PER_DIRECTION = 4096
+ROOT_COUNT = 2 * 256 * SIZE_BUCKETS
+FLAG_ELIGIBLE = 1
+ACTIVE_SHIFT = 8
+GAP_EDGES_US = (
+    50, 75, 100, 150, 200, 300, 400, 600, 800, 1200, 1600, 2400,
+    3200, 4800, 6400, 9600, 12800, 19200, 25600, 38400, 51200,
+    76800, 102400, 153600,
+)
+
+
+@dataclass
+class Node:
+    children: list[int] = field(default_factory=lambda: [0] * GAP_BUCKETS)
+    gaps: list[int] = field(default_factory=list)
+    bursts: set[int] = field(default_factory=set)
+    sessions: set[int] = field(default_factory=set)
+    p10: int = 0
+    p50: int = 0
+    p90: int = 0
+    flags: int = 0
+
+
+@dataclass
+class Database:
+    gap_split_us: int
+    min_bursts: int
+    min_sessions: int
+    roots: list[int]
+    nodes: list[Node]  # index 0 is reserved
+
+
+def size_bucket(size: int) -> int:
+    return min(15, max(0, int(size).bit_length() - 1))
+
+
+def gap_bucket(gap: int) -> int:
+    for i, edge in enumerate(GAP_EDGES_US):
+        if gap <= edge:
+            return i
+    return GAP_BUCKETS - 1
+
+
+def _quantile(values: list[int], fraction: float) -> int:
+    ordered = sorted(values)
+    return ordered[max(0, math.ceil(fraction * len(ordered)) - 1)]
+
+
+def iter_trace(path: Path) -> Iterator[dict]:
+    path = Path(path)
+    size = path.stat().st_size
+    if size < GBTR_HEADER.size:
+        raise ValueError(f"{path}: truncated GBTR header")
+    with path.open("rb") as stream:
+        raw = stream.read(GBTR_HEADER.size)
+        magic, version, hsize, rsize, _flags, _salt, _reserved = GBTR_HEADER.unpack(raw)
+        if magic != GBTR_MAGIC or version != 1 or hsize != GBTR_HEADER.size or rsize != GBTR_RECORD.size:
+            raise ValueError(f"{path}: unsupported or invalid GBTR header")
+        body_end = size
+        footer = None
+        if size >= GBTR_HEADER.size + GBTR_FOOTER.size:
+            stream.seek(size - GBTR_FOOTER.size)
+            candidate = GBTR_FOOTER.unpack(stream.read(GBTR_FOOTER.size))
+            if candidate[0] == GBTR_FOOTER_MAGIC and candidate[1] == GBTR_FOOTER.size:
+                footer = candidate
+                body_end -= GBTR_FOOTER.size
+        payload = body_end - GBTR_HEADER.size
+        complete = payload - payload % GBTR_RECORD.size
+        stream.seek(GBTR_HEADER.size)
+        remaining = complete
+        while remaining:
+            block = stream.read(min(4096 * GBTR_RECORD.size, remaining))
+            if not block:
+                break
+            remaining -= len(block)
+            usable = len(block) - len(block) % GBTR_RECORD.size
+            for offset in range(0, usable, GBTR_RECORD.size):
+                ts, flow, pkt_size, direction, proto, _ = GBTR_RECORD.unpack_from(block, offset)
+                if direction in (0, 1) and ts:
+                    yield {
+                        "timestamp_us": ts, "flow_id": flow,
+                        "packet_size": pkt_size, "direction": direction,
+                        "protocol": proto, "session_id": path.name,
+                    }
+
+
+def _collect_bursts(paths: Iterable[Path], gap_split_us: int):
+    burst_id = 0
+    for session_index, path in enumerate(paths, 1):
+        groups: dict[tuple[int, int, int], list[dict]] = defaultdict(list)
+        for row in iter_trace(Path(path)):
+            groups[(row["flow_id"], row["direction"], row["protocol"])].append(row)
+        for (flow_id, direction, protocol), rows in groups.items():
+            rows.sort(key=lambda x: x["timestamp_us"])
+            current: list[dict] = []
+            previous = 0
+            for row in rows:
+                ts = row["timestamp_us"]
+                if previous and (ts <= previous or ts - previous > gap_split_us):
+                    if len(current) >= 2:
+                        burst_id += 1
+                        yield burst_id, session_index, direction, protocol, current
+                    current = []
+                if not current or ts > previous:
+                    current.append(row)
+                previous = ts
+            if len(current) >= 2:
+                burst_id += 1
+                yield burst_id, session_index, direction, protocol, current
+
+
+def build_database(paths: Iterable[Path], gap_split_us: int = 200_000,
+                   min_bursts: int = 5, min_sessions: int = 2,
+                   max_cv_permille: int = 500) -> Database:
+    paths = [Path(p) for p in paths]
+    if not paths:
+        raise ValueError("at least one training trace is required")
+    if not 1_000 <= gap_split_us <= 20_000_000:
+        raise ValueError("gap_split_us must be in 1000..20000000")
+    roots = [0] * ROOT_COUNT
+    nodes = [Node()]
+    per_direction = [0, 0]
+
+    def allocate(direction: int) -> int:
+        if per_direction[direction] >= MAX_NODES_PER_DIRECTION:
+            return 0
+        per_direction[direction] += 1
+        nodes.append(Node())
+        return len(nodes) - 1
+
+    for burst_id, session_id, direction, protocol, rows in _collect_bursts(paths, gap_split_us):
+        first_size_bucket = size_bucket(rows[0]["packet_size"])
+        root_slot = ((direction * 256 + protocol) * SIZE_BUCKETS) + first_size_bucket
+        node_index = roots[root_slot]
+        if node_index == 0:
+            node_index = allocate(direction)
+            if node_index == 0:
+                continue
+            roots[root_slot] = node_index
+        depth = 1
+        for i in range(len(rows) - 1):
+            gap = rows[i + 1]["timestamp_us"] - rows[i]["timestamp_us"]
+            if gap <= 0 or gap > gap_split_us:
+                break
+            node = nodes[node_index]
+            node.gaps.append(gap)
+            node.bursts.add(burst_id)
+            node.sessions.add(session_id)
+            if depth >= MAX_DEPTH:
+                break
+            edge = gap_bucket(gap)
+            child = node.children[edge]
+            if child == 0:
+                child = allocate(direction)
+                if child == 0:
+                    break
+                node.children[edge] = child
+            node_index = child
+            depth += 1
+
+    for node in nodes[1:]:
+        if not node.gaps:
+            continue
+        node.p10 = _quantile(node.gaps, .10)
+        node.p50 = _quantile(node.gaps, .50)
+        node.p90 = _quantile(node.gaps, .90)
+        stable = node.p50 > 0 and (node.p90 - node.p10) * 1000 <= max_cv_permille * node.p50
+        if (len(node.bursts) >= min_bursts and len(node.sessions) >= min_sessions and stable):
+            node.flags |= FLAG_ELIGIBLE
+    return Database(gap_split_us, min_bursts, min_sessions, roots, nodes)
+
+
+def _node_to_bytes(node: Node) -> bytes:
+    return GBPM_NODE.pack(
+        *node.children, node.p10, node.p50, node.p90,
+        len(node.bursts), len(node.sessions), len(node.gaps), node.flags,
+    )
+
+
+def save_database(db: Database, path: Path) -> None:
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    roots_bytes = struct.pack(f"<{len(db.roots)}I", *db.roots)
+    node_bytes = b"".join(_node_to_bytes(n) for n in db.nodes[1:])
+    payload = roots_bytes + node_bytes
+    crc = zlib.crc32(payload) & 0xFFFFFFFF
+    header = GBPM_HEADER.pack(
+        GBPM_MAGIC, GBPM_VERSION, GBPM_HEADER.size, GBPM_NODE.size,
+        len(db.nodes) - 1, db.gap_split_us, db.min_bursts,
+        db.min_sessions, len(db.roots), crc,
+    )
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    with tmp.open("wb") as stream:
+        stream.write(header)
+        stream.write(payload)
+        stream.flush()
+    tmp.replace(path)
+
+
+def load_database(path: Path) -> Database:
+    raw = Path(path).read_bytes()
+    if len(raw) < GBPM_HEADER.size:
+        raise ValueError("truncated GBPM header")
+    fields = GBPM_HEADER.unpack_from(raw)
+    magic, version, hsize, node_size, node_count, gap_split, min_bursts, min_sessions, root_count, crc = fields
+    if magic != GBPM_MAGIC or version != GBPM_VERSION or hsize != GBPM_HEADER.size:
+        raise ValueError("invalid GBPM magic/version/header")
+    if node_size != GBPM_NODE.size or root_count != ROOT_COUNT:
+        raise ValueError("GBPM layout mismatch")
+    if not 1 <= node_count <= 2 * MAX_NODES_PER_DIRECTION:
+        raise ValueError("invalid GBPM node count")
+    payload = raw[hsize:]
+    expected = root_count * 4 + node_count * node_size
+    if len(payload) != expected or (zlib.crc32(payload) & 0xFFFFFFFF) != crc:
+        raise ValueError("GBPM length or CRC mismatch")
+    roots = list(struct.unpack_from(f"<{root_count}I", payload))
+    nodes = [Node()]
+    offset = root_count * 4
+    for _ in range(node_count):
+        values = GBPM_NODE.unpack_from(payload, offset)
+        offset += node_size
+        nodes.append(Node(
+            children=list(values[:GAP_BUCKETS]),
+            p10=values[24], p50=values[25], p90=values[26],
+            bursts=set(range(values[27])), sessions=set(range(values[28])),
+            gaps=[0] * values[29], flags=values[30],
+        ))
+    for index in roots:
+        if index > node_count:
+            raise ValueError("GBPM root index out of range")
+    for node in nodes[1:]:
+        if node.p10 > node.p50 or node.p50 > node.p90 or node.p90 > gap_split:
+            raise ValueError("GBPM invalid quantile range")
+        if any(child > node_count for child in node.children):
+            raise ValueError("GBPM child index out of range")
+    return Database(gap_split, min_bursts, min_sessions, roots, nodes)
+
+
+def set_active_masks(db: Database, report: dict) -> None:
+    """Promote only direction/logic pairs that pass independent replay gates."""
+    eligible = report.get("promotion_eligible", {})
+    for node in db.nodes[1:]:
+        if not (node.flags & FLAG_ELIGIBLE):
+            continue
+        for logic in range(4):
+            for direction, key in ((0, "out"), (1, "in")):
+                if eligible.get(f"{key}_logic{logic}") is True:
+                    node.flags |= 1 << (ACTIVE_SHIFT + logic)
+
+
+def predict_rows(db: Database, rows: Iterable[dict]):
+    """Yield per-flow prefix-trie priors; each input sequence must be sorted."""
+    state = {}
+    for row in rows:
+        direction = int(row["direction"])
+        protocol = int(row["protocol"])
+        flow = (row["session_id"], row["flow_id"], direction, protocol)
+        ts = int(row["timestamp_us"])
+        prior = state.get(flow)
+        gap = None if prior is None else ts - prior["last_ts"]
+        if prior is None or gap is None or gap <= 0 or gap > db.gap_split_us:
+            size_bin = size_bucket(int(row["packet_size"]))
+            root_slot = ((direction * 256 + protocol) * SIZE_BUCKETS) + size_bin
+            node_index = db.roots[root_slot]
+            packet_index = 1
+        else:
+            node_index = prior["node"]
+            packet_index = prior["packet_index"] + 1
+            if node_index:
+                edge = gap_bucket(gap)
+                node_index = db.nodes[node_index].children[edge]
+                if not node_index and edge > 0:
+                    node_index = db.nodes[prior["node"]].children[edge - 1]
+                if not node_index and edge + 1 < GAP_BUCKETS:
+                    node_index = db.nodes[prior["node"]].children[edge + 1]
+        pred = None
+        p10 = p50 = p90 = 0
+        if node_index and node_index < len(db.nodes):
+            node = db.nodes[node_index]
+            if node.flags & FLAG_ELIGIBLE:
+                p10, p50, p90 = node.p10, node.p50, node.p90
+                pred = ts + p50
+        state[flow] = {"last_ts": ts, "node": node_index,
+                       "packet_index": min(packet_index, MAX_DEPTH)}
+        yield {**row, "packet_index": packet_index,
+               "memory_deadline_us": pred, "p10_us": p10,
+               "p50_us": p50, "p90_us": p90,
+               "active_logic_mask": ((db.nodes[node_index].flags >> ACTIVE_SHIFT) & 0xF)
+                   if node_index else 0}
