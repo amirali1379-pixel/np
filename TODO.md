@@ -618,6 +618,6 @@ Persistent Database باید:
 
 ### 16.6 کامیت‌ها
 
-- آخرین وضعیت تأییدشده‌ی تست‌های Python: Commit `18e6c7db6645066687e410c6e3775c64f80bdda1`؛ 20/20 PASS؛ Run `51619176581`.
-- این Run شامل تست‌های privacy-safe Trace header/record، Rebuild از Raw Sample، Replay miss accounting و fingerprintهای Session است. همچنان فقط Python را پوشش می‌دهد و C/MSVC را کامپایل نمی‌کند.
+- آخرین وضعیت تأییدشده‌ی تست‌های Python: Commit `a90a608818d861f15f7b86f288504cf759ef12b2`؛ 21/21 PASS؛ Run `51619617741`.
+- این Run شامل تست ردکردن Trie چرخه‌ای با CRC معتبر، privacy-safe Trace header/record، Rebuild از Raw Sample، Replay miss accounting و fingerprintهای Session است. همچنان فقط Python را پوشش می‌دهد و C/MSVC را کامپایل نمی‌کند.
 - هر تغییر بعدی در همین شاخه ثبت و در همین گزارش به‌روزرسانی می‌شود.
