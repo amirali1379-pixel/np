@@ -225,7 +225,7 @@ typedef struct {
     UINT64        LastSeenMs;
 
     /* Shared Pattern Memory state; isolated from all predictor model state. */
-    WDNP_GB_MEMORY_FLOW PatternMemory;
+    WDNP_GB_MEMORY_FLOW PatternMemory[2]; /* [0]=OUT, [1]=IN */
 
     /* Additive adaptive ensemble: independent Holt and fast-EWMA forecasts. */
     double        TxFastLevelUs, RxFastLevelUs;
