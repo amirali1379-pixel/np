@@ -1148,6 +1148,17 @@ typedef struct {
     /* Opt-in, metadata-only packet trace capture; disabled by default. */
     BOOL   TrafficTraceEnabled;
     CHAR   TrafficTraceDirectory[260];
+
+    /* Shared Pattern Memory; both directions default Off. */
+    UINT32 PatternMemoryInboundMode;  /* 0=Off, 1=Shadow, 2=Active */
+    UINT32 PatternMemoryOutboundMode; /* 0=Off, 1=Shadow, 2=Active */
+    BOOL   PatternMemoryColdArm;
+    UINT32 PatternMemoryColdPackets;
+    UINT32 PatternMemoryGapSplitUs;
+    UINT32 PatternMemoryMinBursts;
+    UINT32 PatternMemoryMinSessions;
+    UINT32 PatternMemoryMaxCvPermille;
+    CHAR   PatternMemoryDatabasePath[260];
 } WDNP_CFG_GAME_BUBBLE;
 
 /* ============================================================ */
