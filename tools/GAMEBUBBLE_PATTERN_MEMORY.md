@@ -1,0 +1,88 @@
+# GameBubble Adaptive Traffic Pattern Memory
+
+این زیرسیستم یک Prefix Trie مستقل از منطق‌های پیش‌بینی GameBubble است. هر چهار Logic 0/1/2/3 از همان دیتابیس استفاده می‌کنند، اما state زنده برای هر Flow و هر جهت جداست. این ماژول به‌صورت پیش‌فرض خاموش است و مدل‌های اصلی را بازنویسی نمی‌کند.
+
+## اجزای پیاده‌سازی
+
+- np-c/windivert_np_gamebubble_memory.c/.h: بارگذاری امن GBPM، lookup محدود به ۸ بسته، P10/P50/P90، ارزیابی hit/miss و اعمال Deadline فقط در حالت Active.
+- tools/gbmem_format.py: فرمت نسخه‌دار GBPM، آموزش Trie، ذخیره اتمیک، CRC و اعتبارسنجی ساختار.
+- tools/gbmem_rebuild.py: ساخت دیتابیس از Sessionهای مستقل.
+- tools/gbmem_replay.py: Replay با جداسازی Train/Test و مقایسه با Deadline واقعی Logicها.
+- tools/tests/test_gbmem_format.py و test_gbmem_replay.py: تست‌های فرمت، Session isolation، جهت‌ها، CRC، eligibility و Replay.
+- Trace Capture یک sidecar CSV جداگانه برای Deadline واقعی Logic می‌نویسد؛ نوشتن فایل فقط در Writer thread کم‌اولویت انجام می‌شود.
+
+## داده و حریم خصوصی
+
+فایل Trace اصلی فقط این موارد را دارد: monotonic timestamp، اندازه‌ی بسته، جهت، پروتکل و Flow ID هش‌شده با Salt مخصوص همان Session. IP خام و Payload ذخیره نمی‌شود. Salt داخل Header صفر است و در حافظه می‌ماند.
+
+برای هر فایل Trace، یک فایل هم‌نام با پسوند -baseline.csv ساخته می‌شود. این فایل فقط Session ID، Flow ID هش‌شده، جهت، Logic، Timestamp و Deadline پیش‌بینی‌شده‌ی Logic را نگه می‌دارد. هر دو فایل نام یکتا دارند و روی فایل قبلی نوشته نمی‌شوند.
+
+- Ring هر Writer: 65536 رکورد.
+- سقف هر فایل: 64 MiB.
+- سقف پوشه: 256 MiB؛ فایل‌های قدیمی‌تر حذف می‌شوند.
+- شمارنده‌ی dropped برای Trace و Baseline جداست و در Stats گزارش می‌شود.
+- Session ناقص، دارای Footer ناقص یا دارای dropped record برای آموزش/Replay پذیرفته نمی‌شود.
+
+## تنظیمات
+
+در بخش [GameBubble]:
+
+    TrafficTraceEnabled=1
+    TrafficTraceDirectory=
+
+    PatternMemoryInboundMode=0
+    PatternMemoryOutboundMode=0
+    PatternMemoryColdArm=0
+    PatternMemoryColdPackets=8
+    PatternMemoryGapSplitUs=200000
+    PatternMemoryMinBursts=5
+    PatternMemoryMinSessions=2
+    PatternMemoryMaxCvPermille=500
+    PatternMemoryDatabasePath=
+
+Modeها:
+- 0: Off؛ هیچ lookup یا دخالت حافظه در آن جهت انجام نمی‌شود.
+- 1: Shadow؛ lookup و امتیازدهی انجام می‌شود، Deadline Logic تغییر نمی‌کند.
+- 2: Active؛ فقط Nodeهایی می‌توانند Deadline را override کنند که Replay برای همان جهت و Logic تأیید کرده و Active mask در دیتابیس دارند.
+
+مسیر خالی دیتابیس یعنی:
+%LOCALAPPDATA%\NP\GameBubble\traffic-memory.gbpm
+
+اگر Thresholdهای داخل Header دیتابیس با تنظیمات Runtime برابر نباشند، دیتابیس fail-closed رد می‌شود. هنگام ساخت دیتابیس، پارامترهای CLI را با تنظیمات بالا هماهنگ نگه دارید.
+
+## ساخت دیتابیس
+
+ابتدا چند Session کامل و مستقل با Trace فعال ضبط کنید. برای eligibility پیش‌فرض حداقل ۵ Burst و حداقل ۲ Session مستقل لازم است.
+
+    python tools/gbmem_dump.py --help
+    python tools/gbmem_rebuild.py .\traces\session-01.bin .\traces\session-02.bin .\traces\session-03.bin --gap-split-us 200000 --min-bursts 5 --min-sessions 2 --max-cv-permille 500 --output "$env:LOCALAPPDATA\NP\GameBubble\traffic-memory.gbpm"
+
+Builder الگوی هر Burst را بر اساس جهت، پروتکل، bucket اندازه‌ی بسته و bucket فاصله‌ی زمانی می‌سازد. برای هر Prefix، P10/P50/P90 فاصله‌ی بعدی و تعداد Burst/Session مستقل ذخیره می‌شود. حداکثر 4096 Node برای هر جهت و حداکثر عمق ۸ بسته وجود دارد.
+
+## Shadow و تولید Baseline
+
+بعد از ساخت یک دیتابیس اولیه، Mode را روی Shadow بگذارید و با Trace فعال بازی کنید. هر Trace sidecar شامل Deadline واقعی Logic انتخاب‌شده در همان جهت است. برای ارزیابی هر چهار Logic، باید Sessionهای تستی داشته باشید که در آن‌ها Logic مربوط به همان جهت واقعاً فعال بوده باشد.
+
+## Replay و مجوز Active
+
+Train و Test باید Sessionهای کاملاً جدا باشند. برای هر Trace تست، sidecar متناظر را به Replay بدهید:
+
+    python tools/gbmem_replay.py --train .\traces\train-01.bin .\traces\train-02.bin --test .\traces\test-logic0.bin .\traces\test-logic1.bin --baseline-csv .\traces\test-logic0-baseline.csv .\traces\test-logic1-baseline.csv --report .\replay-report.json
+
+Replay فقط زمانی یک جهت/Logic را eligible می‌کند که:
+1. حداقل تعداد paired sample موجود باشد.
+2. P50 و P95 خطای مطلق حافظه هر دو از Baseline واقعی بهتر باشند.
+3. تعداد missها بیشتر نشود.
+4. تعداد false-armها بیشتر نشود.
+
+سپس دیتابیس را با همان Training Sessionها و گزارش Replay بسازید تا Active maskهای تأییدشده در فایل قرار گیرند:
+
+    python tools/gbmem_rebuild.py .\traces\train-01.bin .\traces\train-02.bin --promotion-report .\replay-report.json --output "$env:LOCALAPPDATA\NP\GameBubble\traffic-memory.gbpm"
+
+فقط بعد از این مرحله Mode مربوطه را به 2 تغییر دهید. Active بدون mask تأییدشده هیچ override انجام نمی‌دهد. ColdArm به‌طور پیش‌فرض خاموش است؛ اگر صریحاً روشن شود، فقط Logic 0/1/2 و فقط در موقعیت‌های اولیه‌ی Burst مجازند. Logic 3 هرگز ColdArm نمی‌شود.
+
+## محدودیت مهم
+
+Builder و Replay عمداً Offline هستند تا مرتب‌سازی، محاسبه‌ی quantile و آموزش Trie وارد مسیر Packet نشود. Runtime فقط دیتابیس immutable و اعتبارسنجی‌شده را بارگذاری می‌کند. هیچ مرحله‌ای در این ابزارها QoS، NP، مسیر Forward یا محاسبات اصلی Logic 0/1/2/3 را حذف یا تغییر نمی‌دهد.
+
+این مستند، نحوه‌ی استفاده از ابزارها و Gateها را توضیح می‌دهد؛ PASS بودن Build ویندوز یا تست عملی CS2/Valorant را ادعا نمی‌کند.
