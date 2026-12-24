@@ -603,7 +603,7 @@ Persistent Database باید:
 
 ### 16.5 ترتیب ادامه
 
-1. تکمیل Session Memory و Trie Builder کم‌اولویت در Runtime و قالب دو‌بخشی Raw Sample + Trie؛
+1. تکمیل Session Memory و Trie Builder کم‌اولویت در Runtime؛
 2. تکمیل تست‌های C و Golden Bit-Identical؛
 3. Build واقعی MSVC در چیدمان Windows کاربر؛
 4. Trace واقعی CS2/Valorant و بررسی Drop/Overhead؛
