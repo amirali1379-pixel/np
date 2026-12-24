@@ -485,11 +485,17 @@ WDNP_GB_TRACE *WdnpGbTraceStart(const WDNP_CFG_GAME_BUBBLE *cfg)
     t = (WDNP_GB_TRACE *)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*t));
     if (!t) return NULL;
     t->File = INVALID_HANDLE_VALUE;
+    t->BaselineFile = INVALID_HANDLE_VALUE;
     t->RingCapacity = GBTR_RING_CAP;
     t->Ring = (GBTR_RECORD *)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY,
         (SIZE_T)t->RingCapacity * sizeof(GBTR_RECORD));
     t->WakeEvent = CreateEventW(NULL, TRUE, FALSE, NULL);
     t->ReadyEvent = CreateEventW(NULL, TRUE, FALSE, NULL);
+    /* Baseline sidecar is optional; its own ring/thread never blocks packet capture. */
+    t->BaselineRing = (GBTR_BASELINE_RECORD *)HeapAlloc(GetProcessHeap(),
+        HEAP_ZERO_MEMORY, (SIZE_T)GBTR_RING_CAP * sizeof(GBTR_BASELINE_RECORD));
+    t->BaselineWakeEvent = CreateEventW(NULL, TRUE, FALSE, NULL);
+    t->BaselineReadyEvent = CreateEventW(NULL, TRUE, FALSE, NULL);
     t->Salt = gbtr_now_salt();
     if (!t->Ring || !t->WakeEvent || !t->ReadyEvent ||
         !gbtr_resolve_directory(cfg, t->Directory)) goto fail;
@@ -502,19 +508,54 @@ WDNP_GB_TRACE *WdnpGbTraceStart(const WDNP_CFG_GAME_BUBBLE *cfg)
     if (WaitForSingleObject(t->ReadyEvent, 5000) != WAIT_OBJECT_0 ||
         InterlockedCompareExchange(&t->StartStatus, 0, 0) != 1)
         goto fail;
+    if (t->BaselineRing && t->BaselineWakeEvent && t->BaselineReadyEvent &&
+        gbtr_create_baseline_file(t)) {
+        t->BaselineThread = CreateThread(NULL, 0,
+            gbtr_baseline_writer_thread, t, 0, NULL);
+        if (t->BaselineThread) {
+            SetThreadPriority(t->BaselineThread, THREAD_PRIORITY_BELOW_NORMAL);
+            if (WaitForSingleObject(t->BaselineReadyEvent, 5000) != WAIT_OBJECT_0 ||
+                InterlockedCompareExchange(&t->BaselineStartStatus, 0, 0) != 1) {
+                InterlockedExchange(&t->Stop, 1);
+                SetEvent(t->BaselineWakeEvent);
+                WaitForSingleObject(t->BaselineThread, INFINITE);
+                CloseHandle(t->BaselineThread);
+                t->BaselineThread = NULL;
+                t->Stop = 0;
+                CloseHandle(t->BaselineFile);
+                t->BaselineFile = INVALID_HANDLE_VALUE;
+                DeleteFileW(t->BaselinePath);
+            }
+        } else {
+            CloseHandle(t->BaselineFile);
+            t->BaselineFile = INVALID_HANDLE_VALUE;
+            DeleteFileW(t->BaselinePath);
+        }
+    }
     WdxControlLogAt(CC_LOG_INFO,
         "GameBubble trace enabled: output=%ls ring_records=%u file_cap_mb=64 folder_cap_mb=256\n",
         t->FilePath, (unsigned)t->RingCapacity);
     return t;
 fail:
-    if (t->Thread) { InterlockedExchange(&t->Stop,1); SetEvent(t->WakeEvent); WaitForSingleObject(t->Thread,INFINITE); CloseHandle(t->Thread); }
+    InterlockedExchange(&t->Stop, 1);
+    if (t->WakeEvent) SetEvent(t->WakeEvent);
+    if (t->BaselineWakeEvent) SetEvent(t->BaselineWakeEvent);
+    if (t->Thread) { WaitForSingleObject(t->Thread,INFINITE); CloseHandle(t->Thread); }
+    if (t->BaselineThread) { WaitForSingleObject(t->BaselineThread,INFINITE); CloseHandle(t->BaselineThread); }
     if (t->File != INVALID_HANDLE_VALUE) {
         CloseHandle(t->File);
         if (t->FilePath[0]) DeleteFileW(t->FilePath);
     }
+    if (t->BaselineFile != INVALID_HANDLE_VALUE) {
+        CloseHandle(t->BaselineFile);
+        if (t->BaselinePath[0]) DeleteFileW(t->BaselinePath);
+    }
     if (t->WakeEvent) CloseHandle(t->WakeEvent);
     if (t->ReadyEvent) CloseHandle(t->ReadyEvent);
+    if (t->BaselineWakeEvent) CloseHandle(t->BaselineWakeEvent);
+    if (t->BaselineReadyEvent) CloseHandle(t->BaselineReadyEvent);
     if (t->Ring) HeapFree(GetProcessHeap(),0,t->Ring);
+    if (t->BaselineRing) HeapFree(GetProcessHeap(),0,t->BaselineRing);
     HeapFree(GetProcessHeap(),0,t);
     return NULL;
 }
@@ -568,18 +609,63 @@ VOID WdnpGbTraceRecord(WDNP_GB_TRACE *t, const WDNP_FLOW_KEY *key,
     InterlockedDecrement(&t->Producers);
 }
 
+VOID WdnpGbTraceRecordBaseline(WDNP_GB_TRACE *t,
+                               const WDNP_FLOW_KEY *key,
+                               UINT8 direction, UINT32 logic,
+                               UINT64 timestamp_us,
+                               UINT64 baseline_deadline_us)
+{
+    LONG64 head, tail;
+    GBTR_BASELINE_RECORD *record;
+    if (!t || !t->BaselineThread || !key || direction > 1u ||
+        logic > 3u || timestamp_us == 0u)
+        return;
+    InterlockedIncrement(&t->BaselineProducers);
+    if (InterlockedCompareExchange(&t->BaselineFull, 0, 0) != 0 ||
+        InterlockedCompareExchange(&t->Stop, 0, 0) != 0) {
+        InterlockedIncrement64(&t->BaselineDropped);
+        InterlockedDecrement(&t->BaselineProducers);
+        return;
+    }
+    head = InterlockedCompareExchange64(&t->BaselineHead, 0, 0);
+    tail = InterlockedCompareExchange64(&t->BaselineTail, 0, 0);
+    if ((UINT64)(head - tail) >= GBTR_RING_CAP) {
+        InterlockedIncrement64(&t->BaselineDropped);
+        InterlockedDecrement(&t->BaselineProducers);
+        return;
+    }
+    record = &t->BaselineRing[(UINT64)head % GBTR_RING_CAP];
+    record->TimestampUs = timestamp_us;
+    record->FlowId = gbtr_flow_id(t, key);
+    record->DeadlineUs = baseline_deadline_us;
+    record->Direction = direction;
+    record->Logic = (UINT8)logic;
+    record->Reserved = 0;
+    MemoryBarrier();
+    InterlockedExchange64(&t->BaselineHead, head + 1);
+    if (head == tail) SetEvent(t->BaselineWakeEvent);
+    InterlockedDecrement(&t->BaselineProducers);
+}
+
 VOID WdnpGbTraceStop(WDNP_GB_TRACE *t)
 {
     if (!t) return;
     InterlockedExchange(&t->Stop,1);
-    while (InterlockedCompareExchange(&t->Producers,0,0) != 0)
+    while (InterlockedCompareExchange(&t->Producers,0,0) != 0 ||
+           InterlockedCompareExchange(&t->BaselineProducers,0,0) != 0)
         Sleep(0);
     SetEvent(t->WakeEvent);
+    if (t->BaselineWakeEvent) SetEvent(t->BaselineWakeEvent);
     if (t->Thread) { WaitForSingleObject(t->Thread,INFINITE); CloseHandle(t->Thread); }
+    if (t->BaselineThread) { WaitForSingleObject(t->BaselineThread,INFINITE); CloseHandle(t->BaselineThread); }
     if (t->File != INVALID_HANDLE_VALUE) CloseHandle(t->File);
+    if (t->BaselineFile != INVALID_HANDLE_VALUE) CloseHandle(t->BaselineFile);
     if (t->WakeEvent) CloseHandle(t->WakeEvent);
     if (t->ReadyEvent) CloseHandle(t->ReadyEvent);
+    if (t->BaselineWakeEvent) CloseHandle(t->BaselineWakeEvent);
+    if (t->BaselineReadyEvent) CloseHandle(t->BaselineReadyEvent);
     if (t->Ring) HeapFree(GetProcessHeap(),0,t->Ring);
+    if (t->BaselineRing) HeapFree(GetProcessHeap(),0,t->BaselineRing);
     HeapFree(GetProcessHeap(),0,t);
 }
 
@@ -590,4 +676,16 @@ VOID WdnpGbTraceGetStats(const WDNP_GB_TRACE *t, BOOL *enabled,
     if (written) *written = t ? (UINT64)InterlockedCompareExchange64((volatile LONG64 *)&t->Written,0,0) : 0;
     if (dropped) *dropped = t ? (UINT64)InterlockedCompareExchange64((volatile LONG64 *)&t->Dropped,0,0) : 0;
     if (bytes) *bytes = t ? (UINT64)InterlockedCompareExchange64((volatile LONG64 *)&t->FileBytes,0,0) : 0;
+}
+
+VOID WdnpGbTraceGetBaselineStats(const WDNP_GB_TRACE *t,
+                                 UINT64 *written, UINT64 *dropped,
+                                 UINT64 *bytes)
+{
+    if (written) *written = t ? (UINT64)InterlockedCompareExchange64(
+        (volatile LONG64 *)&t->BaselineWritten, 0, 0) : 0;
+    if (dropped) *dropped = t ? (UINT64)InterlockedCompareExchange64(
+        (volatile LONG64 *)&t->BaselineDropped, 0, 0) : 0;
+    if (bytes) *bytes = t ? (UINT64)InterlockedCompareExchange64(
+        (volatile LONG64 *)&t->BaselineFileBytes, 0, 0) : 0;
 }
