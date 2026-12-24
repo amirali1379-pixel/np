@@ -55,6 +55,56 @@ class PatternMemoryReplayTests(unittest.TestCase):
             self.assertEqual(set(report["test_session_sha256"]), {"test-c.bin"})
             self.assertFalse(report["promotion_eligible"]["out_logic0"])
 
+    def test_unpaired_memory_misses_are_counted_and_block_promotion(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            train_a, train_b = root / "train-a.bin", root / "train-b.bin"
+            test_trace = root / "test-slow.bin"
+            write_trace(train_a, 0)
+            write_trace(train_b, 1)
+            records = []
+            for flow in range(1, 4):
+                base = 2_000_000 + flow * 100_000
+                records.extend([
+                    (base, flow, 100, 0, 17, 0),
+                    (base + 5_000, flow, 100, 0, 17, 0),
+                    (base + 15_000, flow, 100, 0, 17, 0),
+                ])
+            with test_trace.open("wb") as stream:
+                from tools.tests.test_gbmem_format import (
+                    GBTR_HEADER, GBTR_RECORD, GBTR_FOOTER,
+                    GBTR_MAGIC, GBTR_FOOTER_MAGIC,
+                )
+                records.sort()
+                stream.write(GBTR_HEADER.pack(GBTR_MAGIC, 1, GBTR_HEADER.size,
+                                              GBTR_RECORD.size, 0, 0, 0))
+                for record in records:
+                    stream.write(GBTR_RECORD.pack(*record))
+                stream.write(GBTR_FOOTER.pack(GBTR_FOOTER_MAGIC,
+                                              GBTR_FOOTER.size, len(records), 0))
+            sidecar = root / "test-slow-baseline.csv"
+            with sidecar.open("w", newline="", encoding="utf-8") as stream:
+                writer = csv.writer(stream)
+                writer.writerow(["session_id", "flow_id", "direction", "logic",
+                                 "timestamp_us", "baseline_deadline_us"])
+                for timestamp, flow, *_ in records:
+                    writer.writerow(["test-slow.bin", f"{flow:08x}", "OUT",
+                                     "0", str(timestamp), ""])
+                writer.writerow(["#GBPM_BASELINE_FOOTER", len(records), 0])
+            report_path = root / "replay.json"
+            argv = [
+                "gbmem_replay.py", "--train", str(train_a), str(train_b),
+                "--test", str(test_trace), "--baseline-csv", str(sidecar),
+                "--report", str(report_path), "--min-samples", "1",
+                "--tolerance-us", "1000",
+            ]
+            with patch("sys.argv", argv):
+                self.assertEqual(main(), 0)
+            report = json.loads(report_path.read_text(encoding="utf-8"))
+            result = report["results"]["out_logic0"]
+            self.assertGreater(result["memory_misses"], result["baseline_misses"])
+            self.assertFalse(result["promotion_eligible"])
+
     def test_replay_rejects_missing_sidecar_footer(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
