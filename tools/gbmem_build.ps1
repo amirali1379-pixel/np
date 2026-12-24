@@ -28,11 +28,23 @@ $gap = Read-ConfigInt 'GameBubble' 'PatternMemoryGapSplitUs' 200000
 $bursts = Read-ConfigInt 'GameBubble' 'PatternMemoryMinBursts' 5
 $sessions = Read-ConfigInt 'GameBubble' 'PatternMemoryMinSessions' 2
 $cv = Read-ConfigInt 'GameBubble' 'PatternMemoryMaxCvPermille' 500
-$traces = @(Get-ChildItem -LiteralPath $TraceDirectory -Filter 'traffic-trace-*.bin' -File | Sort-Object Name)
-if ($traces.Count -eq 0) { throw "No traffic-trace-*.bin files found in $TraceDirectory" }
+$candidates = @(Get-ChildItem -LiteralPath $TraceDirectory -Filter 'traffic-trace-*.bin' -File | Sort-Object Name)
+if ($candidates.Count -eq 0) { throw "No traffic-trace-*.bin files found in $TraceDirectory" }
+$validator = "import sys; from pathlib import Path; from gbmem_format import iter_trace; [None for _ in iter_trace(Path(sys.argv[1]))]"
+$traces = @()
+foreach ($candidate in $candidates) {
+    $validationOutput = & $python.Source -c $validator $candidate.FullName 2>&1
+    $validationExit = $LASTEXITCODE
+    if ($validationExit -eq 0) {
+        $traces += $candidate
+    } else {
+        Write-Warning "Skipping invalid trace $($candidate.FullName): $($validationOutput -join ' ')"
+    }
+}
+if ($traces.Count -eq 0) { throw "No valid traffic traces were found in $TraceDirectory" }
 $out = [IO.Path]::GetFullPath($OutputPath)
 $arguments = @($builder, '-o', $out, '--gap-split-us', "$gap", '--min-bursts', "$bursts", '--min-sessions', "$sessions", '--max-cv-permille', "$cv") + @($traces | ForEach-Object { $_.FullName })
-Write-Host "Training sessions: $($traces.Count)"
+Write-Host "Valid training sessions: $($traces.Count) / $($candidates.Count)"
 Write-Host "Thresholds: GapSplitUs=$gap MinBursts=$bursts MinSessions=$sessions MaxCvPermille=$cv"
 $summaryLines = & $python.Source @arguments
 $exitCode = $LASTEXITCODE
