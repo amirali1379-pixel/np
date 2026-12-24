@@ -2191,7 +2191,7 @@ BOOL WdnpGameBubbleInit(WDNP_GAMEBUBBLE *gb, WDNP_CONFIG *cfg)
         gb->TrafficTrace = WdnpGbTraceStart(&cfg->GameBubble);
         if (!gb->TrafficTrace)
             WdxControlLogAt(CC_LOG_ERROR,
-                "GameBubble trace requested but could not be started; prediction remains unchanged.\\n");
+                "GameBubble trace requested but could not be started; prediction remains unchanged.\n");
     }
 
     WdxControlLogAt(CC_LOG_INFO,
