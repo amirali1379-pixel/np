@@ -49,11 +49,16 @@ try {
 
         $flagsExpr = '((gb != NULL) ? 1u : 0u) | ((gb && gb->Cfg) ? 2u : 0u) | ((gb && gb->Cfg && gb->Cfg->GameBubble.Enabled) ? 4u : 0u) | ((key != NULL) ? 8u : 0u) | ((rtt_key != NULL) ? 16u : 0u)'
         $selectorPattern = '(?s)(model_logic\s*=\s*\(dir\s*==\s*0\)\s*\?\s*gc->OutboundUseResetBasedModelLogic\s*:\s*gc->InboundUseResetBasedModelLogic;\s*)'
-        if ([regex]::Matches($instrumentedText, $selectorPattern).Count -ne 1) {
-            throw "$Tag production selector diagnostic anchor count mismatch"
+        $outerStart = $instrumentedText.IndexOf("VOID WdnpGameBubbleOnPacket(")
+        if ($outerStart -lt 0) { throw "$Tag public GameBubble packet entry not found" }
+        $outerPrefix = $instrumentedText.Substring(0, $outerStart)
+        $outerBody = $instrumentedText.Substring($outerStart)
+        if ([regex]::Matches($outerBody, $selectorPattern).Count -lt 1) {
+            throw "$Tag public packet selector diagnostic anchor missing"
         }
-        $instrumentedText = [regex]::Replace($instrumentedText, $selectorPattern,
+        $outerBody = [regex]::Replace($outerBody, $selectorPattern,
             ('$1' + "    WdnpGbGoldenDiag(1u, model_logic, dir, (key ? key->Protocol : 0u), $flagsExpr, now_us);" + $nl), 1)
+        $instrumentedText = $outerPrefix + $outerBody
 
         $preStart = $instrumentedText.IndexOf("static VOID WdnpGameBubbleOnPacketPre64641ad")
         if ($preStart -lt 0) { throw "$Tag production Pre64641ad function not found" }
