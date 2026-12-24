@@ -62,6 +62,15 @@ struct _WDNP_GB_MEMORY {
     UINT32 RawRecordCount;
     WCHAR Path[MAX_PATH];
     UINT64 DatabaseBytes;
+    SRWLOCK DatabaseLock;
+    HANDLE ReloadThread;
+    volatile LONG ReloadStop;
+    FILETIME LastWriteTime;
+    UINT32 Generation;
+    UINT32 ConfigGapSplitUs;
+    UINT32 ConfigMinBursts;
+    UINT32 ConfigMinSessions;
+    UINT32 ConfigMaxCvPermille;
     volatile LONG64 Lookups[4][2];
     volatile LONG64 Matches[4][2];
     volatile LONG64 Overrides[4][2];
@@ -255,6 +264,74 @@ fail:
     if (roots) HeapFree(GetProcessHeap(), 0, roots);
     if (nodes) HeapFree(GetProcessHeap(), 0, nodes);
     return FALSE;
+}
+
+static VOID gbm_free_database_parts(UINT32 *roots, GBM_NODE *nodes,
+                                      GBM_RAW_RECORD *raw_records)
+{
+    if (raw_records) HeapFree(GetProcessHeap(), 0, raw_records);
+    if (roots) HeapFree(GetProcessHeap(), 0, roots);
+    if (nodes) HeapFree(GetProcessHeap(), 0, nodes);
+}
+
+static BOOL gbm_get_write_time(const WCHAR *path, FILETIME *write_time)
+{
+    WIN32_FILE_ATTRIBUTE_DATA attributes;
+    if (!path || !write_time ||
+        !GetFileAttributesExW(path, GetFileExInfoStandard, &attributes))
+        return FALSE;
+    *write_time = attributes.ftLastWriteTime;
+    return TRUE;
+}
+
+static DWORD WINAPI gbm_reload_thread(LPVOID context)
+{
+    WDNP_GB_MEMORY *m = (WDNP_GB_MEMORY *)context;
+    while (InterlockedCompareExchange(&m->ReloadStop, 0, 0) == 0) {
+        FILETIME observed;
+        if (gbm_get_write_time(m->Path, &observed) &&
+            CompareFileTime(&observed, &m->LastWriteTime) != 0) {
+            WDNP_GB_MEMORY candidate;
+            ZeroMemory(&candidate, sizeof(candidate));
+            wcscpy_s(candidate.Path, MAX_PATH, m->Path);
+            if (gbm_load_database(&candidate) &&
+                candidate.Header.GapSplitUs == m->ConfigGapSplitUs &&
+                candidate.Header.MinBursts == m->ConfigMinBursts &&
+                candidate.Header.MinSessions == m->ConfigMinSessions &&
+                candidate.Header.MaxCvPermille == m->ConfigMaxCvPermille) {
+                UINT32 *old_roots;
+                GBM_NODE *old_nodes;
+                GBM_RAW_RECORD *old_raw;
+                AcquireSRWLockExclusive(&m->DatabaseLock);
+                old_roots = m->Roots;
+                old_nodes = m->Nodes;
+                old_raw = m->RawRecords;
+                m->Roots = candidate.Roots;
+                m->Nodes = candidate.Nodes;
+                m->RawRecords = candidate.RawRecords;
+                m->RawRecordCount = candidate.RawRecordCount;
+                m->Header = candidate.Header;
+                m->DatabaseBytes = candidate.DatabaseBytes;
+                candidate.Roots = NULL;
+                candidate.Nodes = NULL;
+                candidate.RawRecords = NULL;
+                if (++m->Generation == 0u) m->Generation = 1u;
+                m->LastWriteTime = observed;
+                ReleaseSRWLockExclusive(&m->DatabaseLock);
+                gbm_free_database_parts(old_roots, old_nodes, old_raw);
+                OutputDebugStringW(L"[GameBubble Memory] hot-reloaded validated database: ");
+                OutputDebugStringW(m->Path);
+                OutputDebugStringW(L"\n");
+            } else {
+                gbm_free_database_parts(candidate.Roots, candidate.Nodes,
+                                        candidate.RawRecords);
+                m->LastWriteTime = observed;
+                OutputDebugStringW(L"[GameBubble Memory] rejected changed database; keeping prior snapshot.\n");
+            }
+        }
+        Sleep(1000);
+    }
+    return 0;
 }
 
 WDNP_GB_MEMORY *WdnpGbMemoryStart(const char *database_path,
