@@ -38,6 +38,9 @@ WDNP_GB_MEMORY *WdnpGbMemoryStart(const char *database_path,
     uint32_t inbound_mode, uint32_t outbound_mode, uint32_t gap_split_us,
     uint32_t min_bursts, uint32_t min_sessions, uint32_t max_cv_permille);
 void WdnpGbMemoryStop(WDNP_GB_MEMORY *memory);
+void WdnpGbMemoryGetDiagnostic(char *path_utf8, uint32_t path_chars,
+    char *result, uint32_t result_chars, char *stage, uint32_t stage_chars,
+    uint32_t *error, uint32_t *node_count, uint32_t *eligible_nodes);
 void WdnpGbMemoryObserve(WDNP_GB_MEMORY *memory,
                          WDNP_GB_MEMORY_FLOW *flow,
                          uint8_t direction, uint8_t protocol,

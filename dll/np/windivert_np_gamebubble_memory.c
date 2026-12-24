@@ -81,6 +81,56 @@ struct _WDNP_GB_MEMORY {
     volatile LONG64 DisabledBursts[4][2];
 };
 
+/* Keep the last startup snapshot after WdnpGbMemoryStop for shutdown status. */
+static SRWLOCK g_gbm_diagnostic_lock = SRWLOCK_INIT;
+static WCHAR g_gbm_diagnostic_path[MAX_PATH];
+static char g_gbm_diagnostic_result[32] = "not-attempted";
+static char g_gbm_diagnostic_stage[96] = "not-attempted";
+static DWORD g_gbm_diagnostic_error = ERROR_SUCCESS;
+static UINT32 g_gbm_diagnostic_nodes, g_gbm_diagnostic_eligible_nodes;
+
+static VOID gbm_set_diagnostic(const WDNP_GB_MEMORY *m, const char *result,
+                               const char *stage, DWORD error)
+{
+    UINT32 i, nodes = m ? m->Header.NodeCount : 0u, eligible = 0u;
+    if (m && m->Nodes) {
+        for (i = 1u; i <= nodes; ++i)
+            if ((m->Nodes[i].Flags & GBM_FLAG_ELIGIBLE) != 0u) ++eligible;
+    }
+    AcquireSRWLockExclusive(&g_gbm_diagnostic_lock);
+    if (m && m->Path[0]) wcscpy_s(g_gbm_diagnostic_path, MAX_PATH, m->Path);
+    else g_gbm_diagnostic_path[0] = L'\\0';
+    strncpy_s(g_gbm_diagnostic_result, sizeof(g_gbm_diagnostic_result),
+              result ? result : "not-attempted", _TRUNCATE);
+    strncpy_s(g_gbm_diagnostic_stage, sizeof(g_gbm_diagnostic_stage),
+              stage ? stage : "not-attempted", _TRUNCATE);
+    g_gbm_diagnostic_error = error;
+    g_gbm_diagnostic_nodes = nodes;
+    g_gbm_diagnostic_eligible_nodes = eligible;
+    ReleaseSRWLockExclusive(&g_gbm_diagnostic_lock);
+}
+
+VOID WdnpGbMemoryGetDiagnostic(char *path_utf8, UINT32 path_chars,
+    char *result, UINT32 result_chars, char *stage, UINT32 stage_chars,
+    UINT32 *error, UINT32 *node_count, UINT32 *eligible_nodes)
+{
+    AcquireSRWLockShared(&g_gbm_diagnostic_lock);
+    if (path_utf8 && path_chars) {
+        path_utf8[0] = '\\0';
+        if (g_gbm_diagnostic_path[0])
+            (void)WideCharToMultiByte(CP_UTF8, 0, g_gbm_diagnostic_path, -1,
+                path_utf8, (int)path_chars, NULL, NULL);
+    }
+    if (result && result_chars)
+        strncpy_s(result, result_chars, g_gbm_diagnostic_result, _TRUNCATE);
+    if (stage && stage_chars)
+        strncpy_s(stage, stage_chars, g_gbm_diagnostic_stage, _TRUNCATE);
+    if (error) *error = g_gbm_diagnostic_error;
+    if (node_count) *node_count = g_gbm_diagnostic_nodes;
+    if (eligible_nodes) *eligible_nodes = g_gbm_diagnostic_eligible_nodes;
+    ReleaseSRWLockShared(&g_gbm_diagnostic_lock);
+}
+
 static const UINT32 g_gbm_gap_edges[WDNP_GBM_GAP_BUCKETS] = {
     50u, 75u, 100u, 150u, 200u, 300u, 400u, 600u,
     800u, 1200u, 1600u, 2400u, 3200u, 4800u, 6400u, 9600u,
@@ -378,13 +428,19 @@ static BOOL gbm_create_empty_database(WDNP_GB_MEMORY *m)
     BOOL ok = FALSE;
     UINT32 root_bytes = GBM_ROOT_COUNT * (UINT32)sizeof(UINT32);
     UINT32 node_bytes = (UINT32)sizeof(GBM_NODE);
-    if (!m || !m->Path[0] || !gbm_ensure_parent_directory(m->Path))
+    if (!m || !m->Path[0]) { SetLastError(ERROR_INVALID_PARAMETER); return FALSE; }
+    if (!gbm_ensure_parent_directory(m->Path)) {
+        if (GetLastError() == ERROR_SUCCESS) SetLastError(ERROR_PATH_NOT_FOUND);
         return FALSE;
+    }
     m->Roots = (UINT32 *)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY,
         (SIZE_T)root_bytes);
     m->Nodes = (GBM_NODE *)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY,
         2u * sizeof(GBM_NODE));
-    if (!m->Roots || !m->Nodes) return FALSE;
+    if (!m->Roots || !m->Nodes) {
+        SetLastError(ERROR_NOT_ENOUGH_MEMORY);
+        return FALSE;
+    }
 
     m->Header.Magic = GBM_MAGIC;
     m->Header.Version = GBM_VERSION;
@@ -404,8 +460,10 @@ static BOOL gbm_create_empty_database(WDNP_GB_MEMORY *m)
         (const BYTE *)&m->Nodes[1], node_bytes, NULL, 0u);
 
     if (_snwprintf_s(temporary, MAX_PATH, _TRUNCATE,
-            L"%s.init-%lu.tmp", m->Path, GetCurrentProcessId()) < 0)
+            L"%s.init-%lu.tmp", m->Path, GetCurrentProcessId()) < 0) {
+        SetLastError(ERROR_BUFFER_OVERFLOW);
         return FALSE;
+    }
     file = CreateFileW(temporary, GENERIC_WRITE, 0, NULL, CREATE_NEW,
                        FILE_ATTRIBUTE_NORMAL, NULL);
     if (file == INVALID_HANDLE_VALUE) return FALSE;
@@ -423,8 +481,11 @@ static BOOL gbm_create_empty_database(WDNP_GB_MEMORY *m)
     }
     if (!ok) {
         DeleteFileW(temporary);
-        if (error == ERROR_ALREADY_EXISTS || error == ERROR_FILE_EXISTS)
+        if (error == ERROR_ALREADY_EXISTS || error == ERROR_FILE_EXISTS) {
+            SetLastError(error);
             return FALSE; /* another initializer won; caller can retry load */
+        }
+        SetLastError(error ? error : ERROR_WRITE_FAULT);
         return FALSE;
     }
     m->DatabaseBytes = sizeof(m->Header) + root_bytes + node_bytes;
@@ -440,6 +501,7 @@ WDNP_GB_MEMORY *WdnpGbMemoryStart(const char *database_path,
     WIN32_FILE_ATTRIBUTE_DATA attributes;
     BOOL loaded = FALSE;
     const char *failure_stage = "allocate";
+    gbm_set_diagnostic(NULL, "starting", failure_stage, ERROR_SUCCESS);
     /* Database lifecycle is independent of prediction enablement.
      * Even with both directions disabled, initialize the inert GBPM so the
      * DLL owns first-run database creation. Packet prediction remains gated
@@ -472,6 +534,7 @@ WDNP_GB_MEMORY *WdnpGbMemoryStart(const char *database_path,
         failure_stage = "create-empty-database";
         if (!gbm_create_empty_database(m))
             goto fail;
+        gbm_set_diagnostic(m, "created-empty", failure_stage, ERROR_SUCCESS);
         OutputDebugStringW(L"[GameBubble Memory] created empty fail-closed GBPM; waiting for trained database: ");
         OutputDebugStringW(m->Path);
         OutputDebugStringW(L"\n");
@@ -483,9 +546,12 @@ WDNP_GB_MEMORY *WdnpGbMemoryStart(const char *database_path,
         if (m->Header.GapSplitUs != gap_split_us ||
             m->Header.MinBursts != min_bursts ||
             m->Header.MinSessions != min_sessions ||
-            m->Header.MaxCvPermille != max_cv_permille)
+            m->Header.MaxCvPermille != max_cv_permille) {
+            SetLastError(ERROR_INVALID_DATA);
             goto fail;
+        }
         (void)gbm_get_write_time(m->Path, &m->LastWriteTime);
+        gbm_set_diagnostic(m, "loaded", "validate-existing-database", ERROR_SUCCESS);
         OutputDebugStringW(L"[GameBubble Memory] validated Prefix Trie database loaded: ");
         OutputDebugStringW(m->Path);
         OutputDebugStringW(L"\n");
@@ -506,6 +572,8 @@ fail:
     {
         DWORD error = GetLastError();
         char message[512];
+        if (error == ERROR_SUCCESS) error = ERROR_GEN_FAILURE;
+        gbm_set_diagnostic(m, "failed", failure_stage, error);
         _snprintf_s(message, sizeof(message), _TRUNCATE,
             "[GameBubble Memory] startup failed stage=%s error=%lu path=%ls\n",
             failure_stage, (unsigned long)error, m->Path);

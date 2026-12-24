@@ -25,6 +25,7 @@
 #include "windivert_np_config.h"
 #include "windivert_np_core.h"
 #include "windivert_np_gamebubble_trace.h"
+#include "windivert_np_gamebubble_memory.h"
 #include "config/windivert_control_center.h"
 
 /* ============================================================ */
@@ -84,6 +85,12 @@ static VOID NpWriteGbMemStatus(const char *config_path, const char *validation,
         WdnpGbTraceGetLastWriteError(trace) : ERROR_SUCCESS;
     char trace_path_utf8[MAX_PATH * 3] = "<not started>";
     char key[160] = "none";
+    char database_path_utf8[MAX_PATH * 3] = "";
+    char database_result[32] = "not-attempted";
+    char database_stage[96] = "not-attempted";
+    DWORD database_error = ERROR_SUCCESS;
+    UINT32 database_nodes = 0, database_eligible_nodes = 0;
+    BOOL shutdown_event = (validation && strcmp(validation, "shutdown") == 0);
     FILE *fp = NULL;
     const char *key_at;
     if (validation && (key_at = strstr(validation, "key '")) != NULL) {
@@ -95,6 +102,12 @@ static VOID NpWriteGbMemStatus(const char *config_path, const char *validation,
             key[key_end - key_at] = '\0';
         }
     }
+    WdnpGbMemoryGetDiagnostic(database_path_utf8, (UINT32)sizeof(database_path_utf8),
+        database_result, (UINT32)sizeof(database_result), database_stage,
+        (UINT32)sizeof(database_stage), &database_error, &database_nodes,
+        &database_eligible_nodes);
+    if (!database_path_utf8[0])
+        strcpy_s(database_path_utf8, sizeof(database_path_utf8), "<unresolved>");
     if (trace_enabled) {
         WdnpGbTraceGetStartDiagnostic(trace_stage, sizeof(trace_stage),
                                        trace_directory, MAX_PATH);
@@ -134,8 +147,10 @@ static VOID NpWriteGbMemStatus(const char *config_path, const char *validation,
         }
     }
     if (fopen_s(&fp, status_path, "a") != 0 || !fp) { SetLastError(saved_error); return; }
+    fprintf(fp, "event=%s\n", shutdown_event ? "shutdown" : "startup");
     fprintf(fp, "config_path=%s\n", config_path ? config_path : "<default>");
-    fprintf(fp, "validation=%s\n", validation && validation[0] ? validation : "OK");
+    fprintf(fp, "validation=%s\n", shutdown_event ? "OK" :
+        (validation && validation[0] ? validation : "OK"));
     fprintf(fp, "validation_key=%s\n", key);
     fprintf(fp, "np_init=%s\n", np_init ? "success" : "failed");
     fprintf(fp, "gamebubble_init=%s\n", gb_init ? "success" : "failed");
@@ -149,6 +164,12 @@ static VOID NpWriteGbMemStatus(const char *config_path, const char *validation,
     fprintf(fp, "records_dropped=%llu\n", (unsigned long long)dropped);
     fprintf(fp, "trace_bytes=%llu\n", (unsigned long long)bytes);
     fprintf(fp, "writer_WriteFile_error=%lu\n", (unsigned long)writer_error);
+    fprintf(fp, "database_path=%s\n", database_path_utf8);
+    fprintf(fp, "database_result=%s\n", database_result);
+    fprintf(fp, "database_stage=%s\n", database_stage);
+    fprintf(fp, "database_error=%lu\n", (unsigned long)database_error);
+    fprintf(fp, "database_nodes=%u\n", (unsigned)database_nodes);
+    fprintf(fp, "database_eligible_nodes=%u\n", (unsigned)database_eligible_nodes);
     fprintf(fp, "GetLastError=%lu\n---\n", (unsigned long)error);
     fflush(fp);
     fclose(fp);

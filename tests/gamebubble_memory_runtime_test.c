@@ -113,6 +113,8 @@ int main(int argc, char **argv)
     UINT64 result;
     char missing_path[MAX_PATH];
     char *stats = NULL;
+    char diagnostic_path[MAX_PATH], diagnostic_result[32], diagnostic_stage[96];
+    UINT32 diagnostic_error, diagnostic_nodes, diagnostic_eligible;
     HANDLE threads[GBM_TEST_WORKERS];
     GBM_WORKER_CONTEXT contexts[GBM_TEST_WORKERS];
     UINT32 i;
@@ -130,6 +132,13 @@ int main(int argc, char **argv)
         "disabled prediction modes must still initialize the DLL-owned database");
     CHECK(GetFileAttributesA(missing_path) != INVALID_FILE_ATTRIBUTES,
         "DLL must create the GBPM file even when both prediction modes are zero");
+    WdnpGbMemoryGetDiagnostic(diagnostic_path, MAX_PATH, diagnostic_result,
+        sizeof(diagnostic_result), diagnostic_stage, sizeof(diagnostic_stage),
+        &diagnostic_error, &diagnostic_nodes, &diagnostic_eligible);
+    CHECK(strcmp(diagnostic_result, "created-empty") == 0 &&
+          diagnostic_error == ERROR_SUCCESS && diagnostic_nodes == 1u &&
+          diagnostic_eligible == 0u && strstr(diagnostic_path, ".disabled") != NULL,
+        "empty database diagnostics must report created-empty, one sentinel node and zero eligible nodes");
     WdnpGbMemoryStop(empty_memory);
     empty_memory = NULL;
     DeleteFileA(missing_path);
@@ -163,6 +172,13 @@ int main(int argc, char **argv)
         GBM_TEST_MIN_BURSTS, GBM_TEST_MIN_SESSIONS,
         GBM_TEST_MAX_CV_PERMILLE);
     CHECK(memory != NULL, "valid database failed to load");
+    WdnpGbMemoryGetDiagnostic(diagnostic_path, MAX_PATH, diagnostic_result,
+        sizeof(diagnostic_result), diagnostic_stage, sizeof(diagnostic_stage),
+        &diagnostic_error, &diagnostic_nodes, &diagnostic_eligible);
+    CHECK(strcmp(diagnostic_result, "loaded") == 0 &&
+          diagnostic_error == ERROR_SUCCESS && diagnostic_nodes > 1u &&
+          diagnostic_eligible > 0u,
+        "loaded database diagnostics must expose node and eligible-node counts");
     generation1 = WdnpGbMemoryGeneration(memory);
     CHECK(generation1 != 0u, "initial database generation must be nonzero");
 

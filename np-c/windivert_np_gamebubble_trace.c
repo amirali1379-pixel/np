@@ -625,6 +625,10 @@ WDNP_GB_TRACE *WdnpGbTraceStart(const WDNP_CFG_GAME_BUBBLE *cfg)
             DeleteFileW(t->BaselinePath);
         }
     }
+    strcpy_s(g_gbtr_start_stage, sizeof(g_gbtr_start_stage), "started");
+    wcscpy_s(g_gbtr_start_directory, MAX_PATH, t->Directory);
+    wcscpy_s(g_gbtr_last_path, MAX_PATH, t->FilePath);
+    InterlockedExchange(&g_gbtr_start_error, ERROR_SUCCESS);
     WdxControlLogAt(CC_LOG_INFO,
         "GameBubble trace enabled: output=%ls ring_records=%u file_cap_mb=64 folder_cap_mb=256\n",
         t->FilePath, (unsigned)t->RingCapacity);
