@@ -16,7 +16,7 @@ class GameBubbleTraceDumpTests(unittest.TestCase):
     def make_trace(self, records, footer=True):
         header = gbmem_dump.HEADER.pack(
             gbmem_dump.MAGIC, gbmem_dump.VERSION,
-            gbmem_dump.HEADER.size, gbmem_dump.RECORD.size, 0, 12345, 0
+            gbmem_dump.HEADER.size, gbmem_dump.RECORD.size, 0, 0, 0
         )
         body = b"".join(gbmem_dump.RECORD.pack(*record) for record in records)
         tail = (gbmem_dump.FOOTER.pack(gbmem_dump.FOOTER_MAGIC,
@@ -55,6 +55,17 @@ class GameBubbleTraceDumpTests(unittest.TestCase):
         data[0] = 0
         path.write_bytes(data)
         with self.assertRaises(ValueError):
+            gbmem_dump.decode(path)
+
+    def test_rejects_persisted_hash_salt(self):
+        path = self.make_trace([(1_000, 1, 64, 1, 17, 0)])
+        data = bytearray(path.read_bytes())
+        data[:gbmem_dump.HEADER.size] = gbmem_dump.HEADER.pack(
+            gbmem_dump.MAGIC, gbmem_dump.VERSION,
+            gbmem_dump.HEADER.size, gbmem_dump.RECORD.size, 0, 12345, 0
+        )
+        path.write_bytes(data)
+        with self.assertRaisesRegex(ValueError, "privacy-unsafe"):
             gbmem_dump.decode(path)
 
     def test_streaming_csv_skips_out_of_order_gap(self):
