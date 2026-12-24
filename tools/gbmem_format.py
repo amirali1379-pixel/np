@@ -21,7 +21,7 @@ GBTR_FOOTER = struct.Struct("<IIQQ")
 GBTR_MAGIC = 0x52544247
 GBTR_FOOTER_MAGIC = 0x46544247
 
-GBPM_HEADER = struct.Struct("<4sHHIIIIIII")
+GBPM_HEADER = struct.Struct("<4sHHIIIIIIII")
 GBPM_NODE = struct.Struct("<31I")
 GBPM_MAGIC = b"GBPM"
 GBPM_VERSION = 1
@@ -201,7 +201,7 @@ def build_database(paths: Iterable[Path], gap_split_us: int = 200_000,
         stable = node.p50 > 0 and (node.p90 - node.p10) * 1000 <= max_cv_permille * node.p50
         if (len(node.bursts) >= min_bursts and len(node.sessions) >= min_sessions and stable):
             node.flags |= FLAG_ELIGIBLE
-    return Database(gap_split_us, min_bursts, min_sessions, roots, nodes)
+    return Database(gap_split_us, min_bursts, min_sessions, max_cv_permille, roots, nodes)
 
 
 def _node_to_bytes(node: Node) -> bytes:
@@ -221,7 +221,7 @@ def save_database(db: Database, path: Path) -> None:
     header = GBPM_HEADER.pack(
         GBPM_MAGIC, GBPM_VERSION, GBPM_HEADER.size, GBPM_NODE.size,
         len(db.nodes) - 1, db.gap_split_us, db.min_bursts,
-        db.min_sessions, len(db.roots), crc,
+        db.min_sessions, db.max_cv_permille, len(db.roots), crc,
     )
     tmp = path.with_suffix(path.suffix + ".tmp")
     with tmp.open("wb") as stream:
@@ -236,7 +236,7 @@ def load_database(path: Path) -> Database:
     if len(raw) < GBPM_HEADER.size:
         raise ValueError("truncated GBPM header")
     fields = GBPM_HEADER.unpack_from(raw)
-    magic, version, hsize, node_size, node_count, gap_split, min_bursts, min_sessions, root_count, crc = fields
+    magic, version, hsize, node_size, node_count, gap_split, min_bursts, min_sessions, max_cv, root_count, crc = fields
     if magic != GBPM_MAGIC or version != GBPM_VERSION or hsize != GBPM_HEADER.size:
         raise ValueError("invalid GBPM magic/version/header")
     if node_size != GBPM_NODE.size or root_count != ROOT_COUNT:
@@ -267,7 +267,7 @@ def load_database(path: Path) -> Database:
             raise ValueError("GBPM invalid quantile range")
         if any(child > node_count for child in node.children):
             raise ValueError("GBPM child index out of range")
-    return Database(gap_split, min_bursts, min_sessions, roots, nodes)
+    if not 1 <= max_cv <= 1000:\n        raise ValueError("GBPM invalid maximum CV threshold")\n    return Database(gap_split, min_bursts, min_sessions, max_cv, roots, nodes)
 
 
 def set_active_masks(db: Database, report: dict) -> None:
