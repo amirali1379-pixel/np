@@ -42,7 +42,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--train", nargs="+", type=Path, required=True)
     parser.add_argument("--test", nargs="+", type=Path, required=True)
-    parser.add_argument("--baseline-csv", type=Path, required=True,
+    parser.add_argument("--baseline-csv", type=Path, nargs="+", required=True,
                         help="real per-packet production forecast CSV")
     parser.add_argument("--report", type=Path, required=True)
     parser.add_argument("--gap-split-us", type=int, default=200_000)
@@ -59,20 +59,47 @@ def main() -> int:
     db = build_database(train, gap_split_us=args.gap_split_us)
 
     baseline = {}
-    with args.baseline_csv.open(newline="", encoding="utf-8") as stream:
-        reader = csv.DictReader(stream)
-        required = {"session_id", "flow_id", "direction", "logic",
-                    "timestamp_us", "baseline_deadline_us"}
-        if not required.issubset(reader.fieldnames or set()):
-            parser.error(f"baseline CSV requires columns: {', '.join(sorted(required))}")
-        for row in reader:
-            logic = int(row["logic"])
-            if logic not in range(4):
-                continue
-            key = (row["session_id"], _flow_id(row["flow_id"]),
-                   _direction(row["direction"]), logic, int(row["timestamp_us"]))
-            raw = row["baseline_deadline_us"].strip()
-            baseline[key] = int(raw) if raw else None
+    baseline_sessions = set()
+    for baseline_path in args.baseline_csv:
+        suffix = "-baseline.csv"
+        if not baseline_path.name.endswith(suffix):
+            parser.error(f"{baseline_path}: expected a *-baseline.csv sidecar")
+        sidecar_session = baseline_path.name[:-len(suffix)] + ".bin"
+        if sidecar_session not in test_ids:
+            parser.error(f"{baseline_path}: sidecar session is not in --test")
+        rows_in_file = 0
+        footer_seen = False
+        with baseline_path.open(newline="", encoding="utf-8") as stream:
+            reader = csv.DictReader(stream)
+            required = {"session_id", "flow_id", "direction", "logic",
+                        "timestamp_us", "baseline_deadline_us"}
+            if not required.issubset(reader.fieldnames or set()):
+                parser.error(f"{baseline_path}: baseline CSV header is invalid")
+            for row in reader:
+                session = (row.get("session_id") or "").strip()
+                if session.startswith("#GBPM_BASELINE_FOOTER"):
+                    written = int(row.get("flow_id") or 0)
+                    dropped = int(row.get("direction") or 0)
+                    if written != rows_in_file or dropped != 0:
+                        parser.error(f"{baseline_path}: incomplete baseline sidecar (written={written}, rows={rows_in_file}, dropped={dropped})")
+                    footer_seen = True
+                    continue
+                if session != sidecar_session:
+                    parser.error(f"{baseline_path}: row session_id does not match sidecar filename")
+                logic = int(row["logic"])
+                if logic not in range(4):
+                    continue
+                key = (session, _flow_id(row["flow_id"]),
+                       _direction(row["direction"]), logic, int(row["timestamp_us"]))
+                raw_deadline = (row.get("baseline_deadline_us") or "").strip()
+                baseline[key] = int(raw_deadline) if raw_deadline else None
+                rows_in_file += 1
+        if not footer_seen:
+            parser.error(f"{baseline_path}: baseline sidecar has no completion footer")
+        baseline_sessions.add(sidecar_session)
+    if baseline_sessions != test_ids:
+        missing = sorted(test_ids - baseline_sessions)
+        parser.error("missing baseline sidecars for test sessions: " + ", ".join(missing))
 
     accum = {
         (logic, direction): {
