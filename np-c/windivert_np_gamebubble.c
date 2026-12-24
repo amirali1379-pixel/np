@@ -2201,7 +2201,14 @@ BOOL WdnpGameBubbleInit(WDNP_GAMEBUBBLE *gb, WDNP_CONFIG *cfg)
 
     if (cfg->GameBubble.PatternMemoryInboundMode != 0u ||
         cfg->GameBubble.PatternMemoryOutboundMode != 0u) {
-        gb->PatternMemory = WdnpGbMemoryStart(&cfg->GameBubble);
+        gb->PatternMemory = WdnpGbMemoryStart(
+            cfg->GameBubble.PatternMemoryDatabasePath,
+            cfg->GameBubble.PatternMemoryInboundMode,
+            cfg->GameBubble.PatternMemoryOutboundMode,
+            cfg->GameBubble.PatternMemoryGapSplitUs,
+            cfg->GameBubble.PatternMemoryMinBursts,
+            cfg->GameBubble.PatternMemoryMinSessions,
+            cfg->GameBubble.PatternMemoryMaxCvPermille);
         if (!gb->PatternMemory)
             WdxControlLogAt(CC_LOG_INFO,
                 "GameBubble Pattern Memory requested but no validated database is available; fail-closed.\n");
