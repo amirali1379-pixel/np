@@ -6035,7 +6035,8 @@ VOID WdnpGameBubbleOnCapturePacket(WDNP_GAMEBUBBLE *gb, WDNP_CORE *core,
         LeaveCriticalSection(&gb->Lock);
         return;
     }
-    WdnpGbTraceRecord(gb->TrafficTrace, key, dir, pkt_len, now_us);
+    /* Untimestamped Core fallback is not a trace source: the Relay capture
+     * observer owns the single serialized record for each packet. */
     npgb_observe_tcp_rtt(gb, core, key, rtt_key, dir, raw, l4_off, pkt_len, now_us);
     WdnpGameBubbleOnPacket(gb, core, key, rtt_key, dir, pkt_len, now_us);
 }
