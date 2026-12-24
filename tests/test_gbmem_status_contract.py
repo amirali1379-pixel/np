@@ -23,7 +23,7 @@ class GameBubbleStatusContractTests(unittest.TestCase):
         config = (ROOT / "np_config I Using  This Confige.ini").read_text(encoding="utf-8")
         for key in ("AdaptiveTargetHitRatePct", "InboundAdaptiveTargetHitRatePct",
                     "OutboundAdaptiveTargetHitRatePct"):
-            self.assertEqual(re.findall(rf"^{key}\\s*=\\s*(\\d+)\\s*$", config, re.M), ["100"])
+            self.assertEqual(re.findall(rf"^{key}\s*=\s*(\d+)\s*$", config, re.M), ["100"])
 
 
 if __name__ == "__main__":
