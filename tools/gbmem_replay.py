@@ -163,13 +163,14 @@ def main() -> int:
                         node_stats["memory_false_arms"] += 1
                         if base_deadline is not None:
                             node_stats["baseline_false_arms"] += 1
-                    elif base_deadline is not None:
+                    else:
                         mem_error = abs(mem_deadline - next_ts)
-                        base_error = abs(base_deadline - next_ts)
-                        node_stats["paired_memory_errors"].append(mem_error)
-                        node_stats["paired_baseline_errors"].append(base_error)
                         node_stats["memory_misses"] += int(mem_error > args.tolerance_us)
-                        node_stats["baseline_misses"] += int(base_error > args.tolerance_us)
+                        if base_deadline is not None:
+                            base_error = abs(base_deadline - next_ts)
+                            node_stats["baseline_misses"] += int(base_error > args.tolerance_us)
+                            node_stats["paired_memory_errors"].append(mem_error)
+                            node_stats["paired_baseline_errors"].append(base_error)
 
                 if next_ts is None:
                     if mem_deadline is not None:
@@ -177,17 +178,19 @@ def main() -> int:
                     if base_deadline is not None:
                         aggregate["baseline_false_arms"] += 1
                     continue
+                mem_error = None
+                base_error = None
                 if mem_deadline is not None:
-                    aggregate["memory_errors"].append(abs(mem_deadline - next_ts))
-                if base_deadline is not None:
-                    aggregate["baseline_errors"].append(abs(base_deadline - next_ts))
-                if mem_deadline is not None and base_deadline is not None:
                     mem_error = abs(mem_deadline - next_ts)
+                    aggregate["memory_errors"].append(mem_error)
+                    aggregate["memory_misses"] += int(mem_error > args.tolerance_us)
+                if base_deadline is not None:
                     base_error = abs(base_deadline - next_ts)
+                    aggregate["baseline_errors"].append(base_error)
+                    aggregate["baseline_misses"] += int(base_error > args.tolerance_us)
+                if mem_error is not None and base_error is not None:
                     aggregate["paired_memory_errors"].append(mem_error)
                     aggregate["paired_baseline_errors"].append(base_error)
-                    aggregate["memory_misses"] += int(mem_error > args.tolerance_us)
-                    aggregate["baseline_misses"] += int(base_error > args.tolerance_us)
 
     report = {
         "format": "gbmem-replay-v1",
