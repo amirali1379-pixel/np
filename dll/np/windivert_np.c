@@ -68,7 +68,7 @@ static BOOL             g_np_trace_enabled;
 
 /* Best-effort startup status beside the loaded DLL. Diagnostic I/O must
  * never alter NP initialization or packet-processing behavior. */
-static VOID NpWriteGbMemStatus(const char *config_path, const char *validation,
+static VOID NpWriteGbMemStatus(const char *event, const char *config_path, const char *validation,
                               BOOL np_init, BOOL gb_init, BOOL trace_enabled,
                               WDNP_GB_TRACE *trace, DWORD error)
 {
@@ -91,7 +91,7 @@ static VOID NpWriteGbMemStatus(const char *config_path, const char *validation,
     char database_stage[96] = "not-attempted";
     DWORD database_error = ERROR_SUCCESS;
     UINT32 database_nodes = 0, database_eligible_nodes = 0;
-    BOOL shutdown_event = (validation && strcmp(validation, "shutdown") == 0);
+    BOOL shutdown_event = (event && strcmp(event, "shutdown") == 0);
     FILE *fp = NULL;
     const char *key_at;
     if (validation && (key_at = strstr(validation, "key '")) != NULL) {
@@ -434,8 +434,8 @@ static VOID NpStopCore(VOID)
     WdnpCoreDestroy(&g_np_core);
     /* CoreDestroy has now joined the trace writer and captured its final
      * counters; NULL selects that immutable post-stop snapshot. */
-    NpWriteGbMemStatus(g_np_config_path[0] ? g_np_config_path : "<default>",
-        "shutdown", TRUE, TRUE, trace_enabled, NULL, ERROR_SUCCESS);
+    NpWriteGbMemStatus("shutdown", g_np_config_path[0] ? g_np_config_path : "<default>",
+        "OK", TRUE, TRUE, trace_enabled, NULL, ERROR_SUCCESS);
 }
 
 /* ============================================================ */
@@ -480,7 +480,7 @@ BOOL WinDivertNpInit(const char *config_path)
                 _snprintf_s(resolved_config, sizeof(resolved_config), _TRUNCATE,
                             "%s", config_path);
             }
-            NpWriteGbMemStatus(resolved_config,
+            NpWriteGbMemStatus("startup", resolved_config,
                 WinDivertNpConfigLastValidationError()[0] ?
                     WinDivertNpConfigLastValidationError() : validation,
                 FALSE, FALSE, FALSE, NULL, load_error);
@@ -524,7 +524,7 @@ BOOL WinDivertNpInit(const char *config_path)
         }
 
         if (!cfg.Enabled) {
-            NpWriteGbMemStatus(g_np_config_path[0] ? g_np_config_path : config_path,
+            NpWriteGbMemStatus("startup", g_np_config_path[0] ? g_np_config_path : config_path,
                                "OK; NP Enabled=0", FALSE, FALSE,
                                cfg.GameBubble.TrafficTraceEnabled, NULL, ERROR_SUCCESS);
             WdxControlLogAt(CC_LOG_ERROR,
@@ -536,7 +536,7 @@ BOOL WinDivertNpInit(const char *config_path)
     }
 
     ok = NpStartCore(config_path);
-    NpWriteGbMemStatus(g_np_config_path[0] ? g_np_config_path : config_path,
+    NpWriteGbMemStatus("startup", g_np_config_path[0] ? g_np_config_path : config_path,
                        "OK", ok, ok, g_np_trace_enabled,
                        ok ? g_np_core.GameBubble.TrafficTrace : NULL,
                        ok ? ERROR_SUCCESS : GetLastError());

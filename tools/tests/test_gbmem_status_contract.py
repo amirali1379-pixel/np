@@ -9,6 +9,7 @@ class GameBubbleStatusContractTests(unittest.TestCase):
     def test_status_reports_shutdown_event_and_database_counts(self):
         source = (ROOT / "dll" / "np" / "windivert_np.c").read_text(encoding="utf-8")
         self.assertIn('fprintf(fp, "event=%s\\n"', source)
+        self.assertIn('NpWriteGbMemStatus("shutdown"', source)
         self.assertIn('shutdown_event ? "shutdown" : "startup"', source)
         self.assertNotIn('fprintf(fp, "validation=shutdown', source)
         for key in ("database_path", "database_result", "database_stage",
