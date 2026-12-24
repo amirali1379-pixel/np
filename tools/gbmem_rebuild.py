@@ -7,9 +7,9 @@ import json
 from pathlib import Path
 
 try:
-    from .gbmem_format import FLAG_DIRECTION_IN, build_database, load_database, save_database, set_active_masks
+    from .gbmem_format import FLAG_DIRECTION_IN, GBPM_RAW_RECORD, build_database, load_database, save_database, set_active_masks
 except ImportError:  # direct script execution
-    from gbmem_format import FLAG_DIRECTION_IN, build_database, load_database, save_database, set_active_masks
+    from gbmem_format import FLAG_DIRECTION_IN, GBPM_RAW_RECORD, build_database, load_database, save_database, set_active_masks
 
 
 def main() -> int:
@@ -45,7 +45,7 @@ def main() -> int:
         "training_sessions": len(traces),
         "nodes": len(checked.nodes) - 1,
         "raw_sample_count": len(checked.raw_records),
-        "raw_sample_bytes": len(checked.raw_records) * 20,
+        "raw_sample_bytes": len(checked.raw_records) * GBPM_RAW_RECORD.size,
         "eligible_nodes": eligible,
         "active_nodes_by_direction_logic": active,
         "gap_split_us": checked.gap_split_us,
