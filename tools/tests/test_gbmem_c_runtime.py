@@ -1,0 +1,118 @@
+from __future__ import annotations
+
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+import unittest
+
+from tools.gbmem_format import (
+    ACTIVE_SHIFT,
+    FLAG_ELIGIBLE,
+    build_database,
+    save_database,
+    set_active_masks,
+)
+from tools.tests.test_gbmem_format import write_trace
+
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def _write_fixture(path: Path, active_logic: int, traces: list[Path]) -> None:
+    db = build_database(
+        traces,
+        gap_split_us=200_000,
+        min_bursts=5,
+        min_sessions=2,
+        max_cv_permille=500,
+    )
+    root_slot = ((0 * 256 + 17) * 16) + 6  # OUT / UDP / 100-byte packet.
+    node_index = db.roots[root_slot]
+    if not node_index:
+        raise AssertionError("fixture did not create the expected outbound root")
+    if not (db.nodes[node_index].flags & FLAG_ELIGIBLE):
+        raise AssertionError("fixture outbound root is not eligible")
+    set_active_masks(
+        db,
+        {
+            "node_promotion_eligible": {
+                f"out_logic{active_logic}_node{node_index}": True
+            }
+        },
+    )
+    if not (db.nodes[node_index].flags & (1 << (ACTIVE_SHIFT + active_logic))):
+        raise AssertionError("fixture active Logic mask was not promoted")
+    save_database(db, path)
+
+
+@unittest.skipUnless(
+    os.name == "nt" and shutil.which("cl.exe"),
+    "Windows MSVC runtime test requires cl.exe in the configured developer environment",
+)
+class GameBubbleMemoryCRuntimeTests(unittest.TestCase):
+    def test_load_fail_closed_logic_masks_reload_and_concurrency(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="gbpm-c-runtime-") as temporary:
+            temp = Path(temporary)
+            trace_paths = [temp / "session-a.gbtr", temp / "session-b.gbtr"]
+            for session_index, trace_path in enumerate(trace_paths):
+                write_trace(trace_path, session_index)
+
+            database_a = temp / "valid-a.gbpm"
+            database_b = temp / "valid-b.gbpm"
+            database_bad = temp / "corrupt.gbpm"
+            _write_fixture(database_a, 0, trace_paths)
+            _write_fixture(database_b, 1, trace_paths)
+            corrupt = bytearray(database_b.read_bytes())
+            corrupt[-1] ^= 0x01
+            database_bad.write_bytes(corrupt)
+
+            executable = temp / "gamebubble_memory_runtime_test.exe"
+            command = [
+                "cl.exe",
+                "/nologo",
+                "/W4",
+                "/WX",
+                "/TC",
+                f"/I{ROOT / 'np-c'}",
+                str(ROOT / "tests" / "gamebubble_memory_runtime_test.c"),
+                str(ROOT / "np-c" / "windivert_np_gamebubble_memory.c"),
+                f"/Fe{executable}",
+            ]
+            compiled = subprocess.run(
+                command,
+                cwd=temp,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(
+                compiled.returncode,
+                0,
+                msg=f"MSVC C runtime test compile failed:\n{compiled.stdout}\n{compiled.stderr}",
+            )
+
+            executed = subprocess.run(
+                [
+                    str(executable),
+                    str(database_a),
+                    str(database_b),
+                    str(database_bad),
+                ],
+                cwd=temp,
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=45,
+            )
+            self.assertEqual(
+                executed.returncode,
+                0,
+                msg=f"GameBubble C runtime test failed:\n{executed.stdout}\n{executed.stderr}",
+            )
+            self.assertIn("PASS GameBubble Pattern Memory C runtime", executed.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()
