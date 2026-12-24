@@ -645,3 +645,13 @@ Persistent Database باید:
 - آخرین وضعیت تأییدشده‌ی تست‌های Python: Commit `d494fd0405085c6a077f65f2cd0dec061f41aa07`؛ 22/22 PASS؛ Run `51620644425`.
 - این Run شامل ردکردن sidecar ناقص/تکراری، Trie چرخه‌ای با CRC معتبر، privacy-safe Trace header/record، Rebuild از Raw Sample، Replay miss accounting و fingerprintهای Session است. همچنان فقط Python را پوشش می‌دهد و C/MSVC را کامپایل نمی‌کند.
 - هر تغییر بعدی در همین شاخه ثبت و در همین گزارش به‌روزرسانی می‌شود.
+
+### 16.10 رفع خطاهای واقعی دروازه‌ی Windows و اصلاح تست Timestamp
+
+- [x] CI نشان داد Golden برای baseline و HEAD هر دو فایل اصلی GameBubble را Compile می‌کند، اما نسخه‌ی HEAD هنگام Link به ۱۲ نماد از Trace و Pattern Memory نیاز دارد. Runner اکنون فایل‌های مستقل `windivert_np_gamebubble_memory.c` و `windivert_np_gamebubble_trace.c` را فقط در revisionهایی که وجود دارند Compile و Link می‌کند؛ baseline قدیمی بدون این فایل‌ها همچنان قابل ساخت می‌ماند.
+- [x] شکست تست Capture Timestamp ریشه‌یابی شد: کد Header را با مسیر واقعی `windivert_np_tcp_rtt.h` از Include Directory پروژه وارد می‌کند، اما Guard قدیمی وجود مسیر نسبی `../include/np/...` را الزام می‌کرد. فقط شرط مسیر در تست با Include واقعی هم‌راستا شد؛ هیچ RTT یا منطق GameBubble تغییر نکرد.
+- [x] Syntax-only ویندوز ۱۰۹ واحد از ۱۱۸ واحد را Compile کرد و ۸ واحد را به‌درستی به‌عنوان وابسته به Headerهای Local-only علامت زد. تنها واحد واقعاً Failed، `windivert_np_gamebubble_trace.c` بود: این فایل `windows.h` را قبل از Headerهای Winsock وارد می‌کرد. ترتیب Include به `winsock2.h` سپس `windows.h` اصلاح شد؛ تغییر فقط ترتیب Header است و منطق Trace را تغییر نمی‌دهد.
+- [x] تست‌های Python روی Windows در Run قبلی موفق شدند؛ تست‌های Python روی Linux نیز در اجرای قبلی 22/22 موفق گزارش شده بودند.
+- [ ] اجرای مجدد Golden/MSVC و تمام Workflowهای Regression پس از سه اصلاح بالا در انتظار است. تا پایان Run جدید، هیچ ادعای Pass برای Golden، Syntax-only یا Build کامل DLL ثبت نمی‌شود.
+- [ ] Golden فعلی فقط Logic 0/1/3 را با baseline مقایسه می‌کند؛ پوشش مستقل Logic 2، Build کامل DLL با فایل‌های Local-only کاربر، تست چند Worker/Ring-full و تست واقعی CS2/Valorant همچنان باز هستند.
+
