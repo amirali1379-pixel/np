@@ -310,9 +310,10 @@ VOID WdnpGbMemoryObserve(WDNP_GB_MEMORY *m, WDNP_GB_MEMORY_FLOW *f,
         node_index = m->Roots[root_index];
     } else if (f->CurrentNode != 0u && gap != 0u) {
         GBM_NODE *parent = &m->Nodes[f->CurrentNode];
-        UINT32 size_bucket = gbm_size_bucket(packet_size);
-        gap_bucket = gbm_gap_bucket(gap);
-        node_index = parent->Child[gap_bucket * WDNP_GBM_SIZE_BUCKETS + size_bucket];
+        UINT32 child_slot = gbm_gap_size_bucket(gap, packet_size);
+        size_bucket = child_slot % WDNP_GBM_SIZE_BUCKETS;
+        gap_bucket = child_slot / WDNP_GBM_SIZE_BUCKETS;
+        node_index = parent->Child[child_slot];
         if (node_index == 0u && gap_bucket > 0u)
             node_index = parent->Child[(gap_bucket - 1u) * WDNP_GBM_SIZE_BUCKETS + size_bucket];
         if (node_index == 0u && gap_bucket + 1u < WDNP_GBM_GAP_BUCKETS)
