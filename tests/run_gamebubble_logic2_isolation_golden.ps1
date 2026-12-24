@@ -20,6 +20,9 @@ try {
 
     function Build-Golden([string]$Root, [string]$Tag) {
         $outDir = Join-Path $buildRoot $Tag
+        Write-Host "Golden build root ($Tag): $Root"
+        & git -C $Root rev-parse HEAD | Out-Host
+        if ($LASTEXITCODE -ne 0) { throw "$Tag root is not a valid worktree" }
         $shimRoot = Join-Path $outDir "shim"
         $shimConfig = Join-Path $shimRoot "config"
         New-Item -ItemType Directory -Force -Path $shimConfig | Out-Null
@@ -97,14 +100,14 @@ try {
         [System.IO.File]::WriteAllText($instrumentedSource, $instrumentedText, [System.Text.Encoding]::UTF8)
         $productionCompileExit = 0
         try {
-            & cl.exe /nologo /W4 /TC /c "/I$shimRoot" "/I$Root\np-c" "/I$Root\include" "/I$Root\include\np" "$instrumentedSource" "/Fo$productionObj" | Out-Host
+            & cl.exe /nologo /showIncludes /W4 /TC /c "/I$shimRoot" "/I$Root\np-c" "/I$Root\include" "/I$Root\include\np" "$instrumentedSource" "/Fo$productionObj" | Out-Host
             $productionCompileExit = $LASTEXITCODE
         }
         finally {
             Remove-Item -LiteralPath $instrumentedSource -Force -ErrorAction SilentlyContinue
         }
         if ($productionCompileExit -ne 0) { throw "$Tag production GameBubble compilation failed: $productionCompileExit" }
-        & cl.exe /nologo /W4 /WX /TC /c "/I$Root\np-c" "/I$Root\include" "/I$Root\include\np" "$Root\tests\$probeName" "/Fo$probeObj" | Out-Host
+        & cl.exe /nologo /showIncludes /W4 /WX /TC /c "/I$Root\np-c" "/I$Root\include" "/I$Root\include\np" "$Root\tests\$probeName" "/Fo$probeObj" | Out-Host
         if ($LASTEXITCODE -ne 0) { throw "$Tag golden probe compilation failed: $LASTEXITCODE" }
 
         # Current GameBubble links its trace and pattern-memory subsystems as
