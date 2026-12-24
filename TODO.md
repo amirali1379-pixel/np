@@ -568,7 +568,7 @@ Persistent Database باید:
 
 #### C. ابزارهای Offline و Persistence
 
-- [x] tools/gbmem_format.py: فرمت GBPM نسخه 1، Trie Builder، CRC32، ذخیره اتمیک و اعتبارسنجی کامل.
+- [x] tools/gbmem_format.py: فرمت GBPM نسخه 2، Trie Builder، CRC32، ذخیره اتمیک و اعتبارسنجی کامل.
 - [x] tools/gbmem_rebuild.py: ساخت دیتابیس از چند Trace مستقل و اعمال Active mask از گزارش Replay.
 - [x] tools/gbmem_replay.py: جداسازی Train/Test، دریافت Baseline CSV واقعی از sidecar، محاسبه‌ی خطای paired، Miss و False Arm.
 - [x] Promotion در دو سطح Gate می‌شود: ابتدا جهت/Logic و سپس هر Prefix Node به‌صورت مستقل؛ بهتر بودن میانگین یک جهت باعث Active شدن خودکار همه‌ی Nodeها نمی‌شود.
