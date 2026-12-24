@@ -68,6 +68,16 @@ class GameBubbleMemoryCRuntimeTests(unittest.TestCase):
             corrupt[-1] ^= 0x01
             database_bad.write_bytes(corrupt)
 
+            shim_root = temp / "shim"
+            shim_config = shim_root / "config"
+            shim_config.mkdir(parents=True)
+            (shim_config / "windivert_control_center.h").write_text(
+                "#pragma once\\n"
+                "#define CC_LOG_INFO 1\\n"
+                "#define CC_LOG_ERROR 2\\n"
+                "#define WdxControlLogAt(...) ((void)0)\\n",
+                encoding="ascii",
+            )
             executable = temp / "gamebubble_memory_runtime_test.exe"
             command = [
                 "cl.exe",
@@ -75,6 +85,7 @@ class GameBubbleMemoryCRuntimeTests(unittest.TestCase):
                 "/W4",
                 "/WX",
                 "/TC",
+                f"/I{shim_root}",
                 f"/I{ROOT / 'np-c'}",
                 str(ROOT / "tests" / "gamebubble_memory_runtime_test.c"),
                 str(ROOT / "np-c" / "windivert_np_gamebubble_memory.c"),
