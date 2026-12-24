@@ -16,7 +16,6 @@
 #define GBTR_RING_CAP 65536u
 #define GBTR_FILE_CAP (64ULL * 1024ULL * 1024ULL)
 #define GBTR_DIR_CAP  (256ULL * 1024ULL * 1024ULL)
-#define GBTR_HEADER_BYTES 32u
 #define GBTR_FOOTER_MAGIC 0x46544247u /* GBTF */
 
 #pragma pack(push, 1)
@@ -270,7 +269,7 @@ static DWORD WINAPI gbtr_writer_thread(LPVOID context)
     for (;;) {
         LONG64 tail = InterlockedCompareExchange64(&t->Tail, 0, 0);
         LONG64 head = InterlockedCompareExchange64(&t->Head, 0, 0);
-        UINT32 n = 0, i;
+        UINT32 n = 0;
         while (tail < head && n < (UINT32)(sizeof(batch)/sizeof(batch[0]))) {
             batch[n++] = t->Ring[(UINT64)tail % t->RingCapacity];
             ++tail;
@@ -325,7 +324,6 @@ static DWORD WINAPI gbtr_writer_thread(LPVOID context)
 WDNP_GB_TRACE *WdnpGbTraceStart(const WDNP_CFG_GAME_BUBBLE *cfg)
 {
     WDNP_GB_TRACE *t;
-    GBTR_HEADER header;
     if (!cfg || !cfg->TrafficTraceEnabled) return NULL;
     t = (WDNP_GB_TRACE *)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*t));
     if (!t) return NULL;
