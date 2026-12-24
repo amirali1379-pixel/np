@@ -438,6 +438,7 @@ WDNP_GB_MEMORY *WdnpGbMemoryStart(const char *database_path,
     WDNP_GB_MEMORY *m;
     WIN32_FILE_ATTRIBUTE_DATA attributes;
     BOOL loaded = FALSE;
+    const char *failure_stage = "allocate";
     if (inbound_mode == 0u && outbound_mode == 0u)
         return NULL;
     m = (WDNP_GB_MEMORY *)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*m));
@@ -448,16 +449,24 @@ WDNP_GB_MEMORY *WdnpGbMemoryStart(const char *database_path,
     m->ConfigMinSessions = min_sessions;
     m->ConfigMaxCvPermille = max_cv_permille;
 
+    failure_stage = "resolve-database-path";
     if (!gbm_resolve_path(database_path, m->Path))
         goto fail;
+    failure_stage = "inspect-database";
     if (GetFileAttributesExW(m->Path, GetFileExInfoStandard, &attributes)) {
+        failure_stage = "validate-existing-database";
         loaded = gbm_load_database(m);
-        if (!loaded)
+        if (!loaded) {
+            SetLastError(ERROR_INVALID_DATA);
             goto fail;
+        }
     } else {
         DWORD error = GetLastError();
-        if (error != ERROR_FILE_NOT_FOUND && error != ERROR_PATH_NOT_FOUND)
+        if (error != ERROR_FILE_NOT_FOUND && error != ERROR_PATH_NOT_FOUND) {
+            failure_stage = "inspect-database-error";
             goto fail;
+        }
+        failure_stage = "create-empty-database";
         if (!gbm_create_empty_database(m))
             goto fail;
         OutputDebugStringW(L"[GameBubble Memory] created empty fail-closed GBPM; waiting for trained database: ");
@@ -476,6 +485,7 @@ WDNP_GB_MEMORY *WdnpGbMemoryStart(const char *database_path,
         OutputDebugStringW(L"\n");
     }
     m->Generation = 1u;
+    failure_stage = "create-reload-thread";
     m->ReloadThread = CreateThread(NULL, 0, gbm_reload_thread, m, 0, NULL);
     if (m->ReloadThread) {
         SetThreadPriority(m->ReloadThread, THREAD_PRIORITY_BELOW_NORMAL);
@@ -485,7 +495,14 @@ WDNP_GB_MEMORY *WdnpGbMemoryStart(const char *database_path,
     return m;
 
 fail:
-    OutputDebugStringA("[GameBubble Memory] database unavailable or invalid; fail-closed.\n");
+    {
+        DWORD error = GetLastError();
+        char message[512];
+        _snprintf_s(message, sizeof(message), _TRUNCATE,
+            "[GameBubble Memory] startup failed stage=%s error=%lu path=%ls\n",
+            failure_stage, (unsigned long)error, m->Path);
+        OutputDebugStringA(message);
+    }
     gbm_free_database_parts(m->Roots, m->Nodes, m->RawRecords);
     HeapFree(GetProcessHeap(), 0, m);
     return NULL;
