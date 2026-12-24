@@ -1344,7 +1344,6 @@
 
   <PropertyGroup Label="Configuration">
     <PlatformToolset>v143</PlatformToolset>
-    <VCToolsVersion>14.33.31629</VCToolsVersion>
     <UseDebugLibraries Condition="'$(Configuration)'=='Debug'">true</UseDebugLibraries>
     <UseDebugLibraries Condition="'$(Configuration)'=='Release'">false</UseDebugLibraries>
     <ConfigurationType>DynamicLibrary</ConfigurationType>
