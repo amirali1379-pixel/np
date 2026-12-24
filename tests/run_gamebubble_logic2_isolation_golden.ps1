@@ -178,7 +178,7 @@ try {
     if ($baselineLines.Length -ne $headLines.Length) {
         throw "Logic 0/1/3 production-path golden line-count mismatch baseline=$($baselineLines.Length) head=$($headLines.Length)"
     }
-    Write-Host "PASS production-path golden: selectors 0/1/2/3, TX/RX, idle-gaps/rollback/bursts/change-points; bitwise forecasts, deadlines, confidence and A/B counters."
+    Write-Host "PASS production-path golden: selectors 0/1/2/3, TX/RX, idle-gaps/rollback/bursts/change-points; bitwise forecasts/deadlines/confidence for all selectors and A/B counters for selectors 0/1/3."
 }
 finally {
     if (Test-Path -LiteralPath $baselineRoot) {
