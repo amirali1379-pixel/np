@@ -1,3 +1,4 @@
+
 D:.
 │   CHANGELOG
 │   CHANGES.md
@@ -32,7 +33,6 @@ D:.
 │   │   windivert_mt.c
 │   │   windivert_mt_engine.c
 │   │   windivert_mt_lane.c
-│   │   windivert_mt_runtime old hook.c
 │   │   windivert_mt_runtime.c
 │   │   windivert_mt_shard.c
 │   │   windivert_parser.c
@@ -92,6 +92,9 @@ D:.
 │   │       windivert_np_flow.c
 │   │       windivert_np_fragment.c
 │   │       windivert_np_gamebubble.c
+│   │       windivert_np_gamebubble_logic2.inc
+│   │       windivert_np_gamebubble_memory.c
+│   │       windivert_np_gamebubble_trace.c
 │   │       windivert_np_lockfree.c
 │   │       windivert_np_loss_classifier.c
 │   │       windivert_np_mtu_activator.c
@@ -148,11 +151,17 @@ D:.
 │               wqe_stealth.c
 │               wqe_util.c
 │
-├───doc
-│       log.txt
-│       OPTIMIZATION_FILES.txt
-│       QOS_FILES.txt
-│       windivert.html
+├───docs
+│   │   log.txt
+│   │   OPTIMIZATION_FILES.txt
+│   │   QOS_FILES.txt
+│   │   windivert.html
+│   │
+│   └───gamebubble
+│           HYBRID_MODEL_LOGIC_3.md
+│           LOGIC2_DESIGN.md
+│           LOGIC3_DESIGN.md
+│           RESET_BASED_MODEL_LOGIC_WEIGHTING_PLAN.md
 │
 ├───examples
 │   ├───flowtrack
@@ -213,6 +222,7 @@ D:.
 │   │   windivert_mt_lane.h
 │   │   windivert_parser.h
 │   │   windivert_parser_internal.h
+│   │   windivert_relay_dns_async.h
 │   │   windivert_xdp.h
 │   │   windivert_xdp_glue.h
 │   │   windivert_xdp_inline.h
@@ -228,7 +238,10 @@ D:.
 │   │           windivert_dns_mux_calibration.h
 │   │           windivert_dns_mux_control.h
 │   │           windivert_dns_mux_core.h
+│   │           windivert_dns_mux_domain_match.h
 │   │           windivert_dns_mux_parse.h
+│   │           windivert_dns_mux_persist_crc.h
+│   │           windivert_dns_mux_persist_time.h
 │   │           windivert_dns_mux_policy.h
 │   │           windivert_dns_mux_resolver.h
 │   │
@@ -242,9 +255,11 @@ D:.
 │   │       windivert_np_bufferbloat.h
 │   │       windivert_np_cadence.h
 │   │       windivert_np_cake.h
+│   │       windivert_np_cake_arithmetic.h
 │   │       windivert_np_circuit_breaker.h
 │   │       windivert_np_coalesce.h
 │   │       windivert_np_config.h
+│   │       windivert_np_config_validation.h
 │   │       windivert_np_congestion_fusion.h
 │   │       windivert_np_core.h
 │   │       windivert_np_cpusteer.h
@@ -259,8 +274,15 @@ D:.
 │   │       windivert_np_fingerprint.h
 │   │       windivert_np_flood_guard.h
 │   │       windivert_np_flow.h
+│   │       windivert_np_flow_key.h
 │   │       windivert_np_fragment.h
 │   │       windivert_np_gamebubble.h
+│   │       windivert_np_gamebubble_lane.h
+│   │       windivert_np_gamebubble_math.h
+│   │       windivert_np_gamebubble_memory.h
+│   │       windivert_np_gamebubble_trace.h
+│   │       windivert_np_gameflow.h
+│   │       windivert_np_ipv6_parse.h
 │   │       windivert_np_lockfree.h
 │   │       windivert_np_loss_classifier.h
 │   │       windivert_np_mtu_activator.h
@@ -281,12 +303,14 @@ D:.
 │   │       windivert_np_rtt.h
 │   │       windivert_np_shaper.h
 │   │       windivert_np_tcp_infer.h
+│   │       windivert_np_tcp_rtt.h
 │   │       windivert_np_udp_engine.h
 │   │
 │   └───relay
 │       │   windivert_qos_engine.h
 │       │   windivert_relay_control_hub.h
 │       │   windivert_relay_core.h
+│       │   windivert_relay_dns_async.h
 │       │
 │       └───qos_engine
 │               wqe_anti_censor.h
@@ -300,6 +324,7 @@ D:.
 │               wqe_drop_gate.h
 │               wqe_features.h
 │               wqe_flow.h
+│               wqe_gamebubble_override.h
 │               wqe_line.h
 │               wqe_nat.h
 │               wqe_nm_common.h
@@ -327,18 +352,83 @@ D:.
 │       dns_mux.ini
 │       engine_config.ini
 │       mirror.ini
-│       np_config - gamebuble configs only.ini
 │       np_config.ini
 │       packet_config.ini
 │       QOS_CONFIG_GUIDE_v2.txt
 │       qos_rules.ini
 │       README.txt
 │
-└───sys
-        Makefile
-        Makefile.inc
-        sources
-        windivert.c
-        windivert.rc
-        windivert.vcxproj
-        windivert_log.mc
+├───sys
+│       Makefile
+│       Makefile.inc
+│       sources
+│       windivert.c
+│       windivert.rc
+│       windivert.vcxproj
+│       windivert_log.mc
+│
+├───tests
+│   │   cake_cobalt_state_test.c
+│   │   cake_shaper_arithmetic_test.c
+│   │   check_cake_config_mapping.py
+│   │   check_cake_drop_ownership.py
+│   │   check_cake_shaper_overflow.py
+│   │   check_cake_shutdown_drain.py
+│   │   check_dns_async_nonblocking.py
+│   │   check_dns_mux_response_validation.py
+│   │   check_gamebubble_cake_accounting.py
+│   │   check_gamebubble_capture_timestamp.py
+│   │   check_gamebubble_fingerprint_bidirectional.py
+│   │   check_gamebubble_logic2_isolation.py
+│   │   check_ipv6_flow_key.py
+│   │   check_local_include_layout.py
+│   │   check_np_dequeue_event.py
+│   │   dns_async_hook_latency_test.c
+│   │   dns_cache_bridge_packet_test.c
+│   │   dns_mux_domain_match_test.c
+│   │   dns_mux_persist_crc_test.c
+│   │   dns_mux_persist_time_test.c
+│   │   gamebubble_config_validation_test.c
+│   │   gamebubble_idle_reseed_test.c
+│   │   gamebubble_ipv6_flow_key_test.c
+│   │   gamebubble_ipv6_parser_test.c
+│   │   gamebubble_logic2_isolation_golden_probe.c
+│   │   gamebubble_logic3_online_expert_test.c
+│   │   gamebubble_logic3_replay_test.c
+│   │   gamebubble_memory_runtime_test.c
+│   │   gamebubble_mt_lane_priority_test.c
+│   │   gamebubble_pattern_memory_runtime_test.c
+│   │   gamebubble_production_link_probe.c
+│   │   gamebubble_production_loader_test.c
+│   │   gamebubble_qos_np_override_test.c
+│   │   gamebubble_tcp_rtt_state_test.c
+│   │   gamebubble_trace_ring_runtime_test.c
+│   │   gamebubble_trace_sample.csv
+│   │   gamebubble_trace_sample.log
+│   │   README.md
+│   │   run_gamebubble_idle_reseed_tests(1).ps1
+│   │   run_gamebubble_idle_reseed_tests.ps1
+│   │   run_gamebubble_logic2_isolation_golden.ps1
+│   │
+│   └───fixtures
+│           gamebubble_logic3_cs2_profile_sample.ini
+│           gamebubble_logic3_profile_sample.ini
+│
+└───tools
+    │   GAMEBUBBLE_PATTERN_MEMORY.md
+    │   gbmem_dump.py
+    │   gbmem_format.py
+    │   gbmem_rebuild.py
+    │   gbmem_replay.py
+    │
+    ├───build
+    │       build_win_divert.ps1
+    │
+    └───tests
+            test_gbmem_c_runtime.py
+            test_gbmem_dump.py
+            test_gbmem_format.py
+            test_gbmem_rebuild.py
+            test_gbmem_replay.py
+            test_gbmem_runtime.py
+            test_gbtrace_c_runtime.py
