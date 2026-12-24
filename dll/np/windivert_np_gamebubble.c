@@ -2228,6 +2228,23 @@ BOOL WdnpGameBubbleInit(WDNP_GAMEBUBBLE *gb, WDNP_CONFIG *cfg)
                 "GameBubble trace requested but could not be started; prediction remains unchanged.\n");
     }
 
+    if (gb->TrafficTrace && gb->PatternMemory) {
+        gb->TrainingStopEvent = CreateEventW(NULL, TRUE, FALSE, NULL);
+        if (gb->TrainingStopEvent)
+            gb->TrainingThread = CreateThread(NULL, 0, npgb_training_worker,
+                                               gb, 0, NULL);
+        if (!gb->TrainingThread) {
+            WdxControlLogAt(CC_LOG_ERROR,
+                "[GameBubble Memory] periodic trainer worker could not start; shutdown training remains available.\n");
+            if (gb->TrainingStopEvent) {
+                CloseHandle(gb->TrainingStopEvent);
+                gb->TrainingStopEvent = NULL;
+            }
+        } else {
+            SetThreadPriority(gb->TrainingThread, THREAD_PRIORITY_BELOW_NORMAL);
+        }
+    }
+
     WdxControlLogAt(CC_LOG_INFO,
         "GB init: predictive timer "
         "(window=%uus grace=%ums conf>=%u%% | "
@@ -2247,6 +2264,17 @@ VOID WdnpGameBubbleDestroy(WDNP_GAMEBUBBLE *gb)
     WCHAR completed_trace_directory[MAX_PATH];
     completed_trace_directory[0] = L'\0';
     if (!gb) return;
+    /* Stop and join periodic work before touching trace or memory ownership. */
+    if (gb->TrainingStopEvent) SetEvent(gb->TrainingStopEvent);
+    if (gb->TrainingThread) {
+        WaitForSingleObject(gb->TrainingThread, INFINITE);
+        CloseHandle(gb->TrainingThread);
+        gb->TrainingThread = NULL;
+    }
+    if (gb->TrainingStopEvent) {
+        CloseHandle(gb->TrainingStopEvent);
+        gb->TrainingStopEvent = NULL;
+    }
     /* Finalize GBTR first: the trainer must never read an open/incomplete trace. */
     if (gb->TrafficTrace) {
         (void)WdnpGbTraceGetDirectory(gb->TrafficTrace,
