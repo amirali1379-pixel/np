@@ -84,9 +84,26 @@ def main() -> int:
     ]
     qos_changes = run("git", "diff", "--name-only", base_tree, head_tree, "--", "QOS-c")
     changed_qos = {line for line in qos_changes.splitlines() if line}
-    allowed_qos = {"QOS-c/qos_engine/wqe_core.c", "QOS-c/qos_engine/wqe_gamebubble_override.h"}
+    allowed_qos = {
+        "QOS-c/qos_engine/wqe_core.c",
+        "QOS-c/qos_engine/wqe_gamebubble_override.h",
+        "QOS-c/qos_engine/wqe_nm_common.h",
+    }
     if changed_qos - allowed_qos:
         raise AssertionError(f"unexpected QoS changes: {sorted(changed_qos - allowed_qos)}")
+    if "QOS-c/qos_engine/wqe_nm_common.h" in changed_qos:
+        base_nm_common = source_at(BASE, "QOS-c/qos_engine/wqe_nm_common.h")
+        head_nm_common = source_at("HEAD", "QOS-c/qos_engine/wqe_nm_common.h")
+        head_nm_common = head_nm_common.replace(
+            '#include "windivert_np_udp_engine.h"',
+            '#include "../../np/windivert_np_udp_engine.h"',
+        )
+        head_nm_common = head_nm_common.replace(
+            '#include "windivert_np_mtu_activator.h"',
+            '#include "../../np/windivert_np_mtu_activator.h"',
+        )
+        if head_nm_common != base_nm_common:
+            raise AssertionError("wqe_nm_common.h may only adjust the two NP header include paths")
     if changed_qos:
         base_qos = source_at(BASE, "QOS-c/qos_engine/wqe_core.c")
         qos_source = source_at("HEAD", "QOS-c/qos_engine/wqe_core.c")
