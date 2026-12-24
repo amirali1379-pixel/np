@@ -30,7 +30,7 @@ $sessions = Read-ConfigInt 'GameBubble' 'PatternMemoryMinSessions' 2
 $cv = Read-ConfigInt 'GameBubble' 'PatternMemoryMaxCvPermille' 500
 $candidates = @(Get-ChildItem -LiteralPath $TraceDirectory -Filter 'traffic-trace-*.bin' -File | Sort-Object Name)
 if ($candidates.Count -eq 0) { throw "No traffic-trace-*.bin files found in $TraceDirectory" }
-$validator = "import sys; sys.path.insert(0, sys.argv[2]); from pathlib import Path; from gbmem_format import iter_trace; [None for _ in iter_trace(Path(sys.argv[1]))]"
+$validator = "import sys; sys.path.insert(0, sys.argv[2]); from pathlib import Path; from collections import deque; from gbmem_format import iter_trace; deque(iter_trace(Path(sys.argv[1])), maxlen=0)"
 $traces = @()
 foreach ($candidate in $candidates) {
     $validationOutput = & $python.Source -c $validator $candidate.FullName $PSScriptRoot 2>&1
