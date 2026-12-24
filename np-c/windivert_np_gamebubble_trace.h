@@ -1,0 +1,27 @@
+#ifndef __WINDIVERT_NP_GAMEBUBBLE_TRACE_H
+#define __WINDIVERT_NP_GAMEBUBBLE_TRACE_H
+
+#include "windivert_np.h"
+#include "windivert_np_config.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct _WDNP_GB_TRACE WDNP_GB_TRACE;
+
+/* Capture-only telemetry. These calls never inspect packet payload bytes. */
+WDNP_GB_TRACE *WdnpGbTraceStart(const WDNP_CFG_GAME_BUBBLE *cfg);
+VOID WdnpGbTraceStop(WDNP_GB_TRACE *trace);
+VOID WdnpGbTraceRecord(WDNP_GB_TRACE *trace,
+                       const WDNP_FLOW_KEY *key,
+                       UINT8 direction, UINT32 packet_size,
+                       UINT64 monotonic_timestamp_us);
+VOID WdnpGbTraceGetStats(const WDNP_GB_TRACE *trace,
+                         BOOL *enabled, UINT64 *records_written,
+                         UINT64 *records_dropped, UINT64 *file_bytes);
+
+#ifdef __cplusplus
+}
+#endif
+#endif
