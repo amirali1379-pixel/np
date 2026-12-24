@@ -96,8 +96,16 @@ def iter_trace(path: Path) -> Iterator[dict]:
             if candidate[0] == GBTR_FOOTER_MAGIC and candidate[1] == GBTR_FOOTER.size:
                 footer = candidate
                 body_end -= GBTR_FOOTER.size
+        if footer is None:
+            raise ValueError(f"{path}: trace has no complete footer; exclude interrupted sessions from training")
         payload = body_end - GBTR_HEADER.size
         complete = payload - payload % GBTR_RECORD.size
+        if complete != payload:
+            raise ValueError(f"{path}: trace ends with a partial record")
+        if footer[3] != 0:
+            raise ValueError(f"{path}: trace reports {footer[3]} dropped records; exclude it from training")
+        if footer[2] != complete // GBTR_RECORD.size:
+            raise ValueError(f"{path}: footer record count does not match file contents")
         stream.seek(GBTR_HEADER.size)
         remaining = complete
         while remaining:
