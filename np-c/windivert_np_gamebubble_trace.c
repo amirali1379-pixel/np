@@ -80,6 +80,7 @@ struct _WDNP_GB_TRACE {
     volatile LONG StartStatus;
     volatile LONG Stop;
     volatile LONG Full;
+    volatile LONG LastWriteError;
     volatile LONG Producers;
     volatile LONG64 Head;
     volatile LONG64 Tail;
@@ -487,6 +488,9 @@ static DWORD WINAPI gbtr_writer_thread(LPVOID context)
                 continue;
             }
             if (!gbtr_write_all(t->File, batch, (DWORD)bytes)) {
+                DWORD write_error = GetLastError();
+                InterlockedExchange(&t->LastWriteError,
+                    (LONG)(write_error ? write_error : ERROR_WRITE_FAULT));
                 InterlockedExchange(&t->Full, 1);
                 while (InterlockedCompareExchange(&t->Producers, 0, 0) != 0)
                     Sleep(0);
@@ -732,6 +736,12 @@ VOID WdnpGbTraceStop(WDNP_GB_TRACE *t)
     if (t->Ring) HeapFree(GetProcessHeap(),0,t->Ring);
     if (t->BaselineRing) HeapFree(GetProcessHeap(),0,t->BaselineRing);
     HeapFree(GetProcessHeap(),0,t);
+}
+
+DWORD WdnpGbTraceGetLastWriteError(const WDNP_GB_TRACE *t)
+{
+    return t ? (DWORD)InterlockedCompareExchange(
+        (volatile LONG *)&t->LastWriteError, 0, 0) : ERROR_SUCCESS;
 }
 
 BOOL WdnpGbTraceGetPath(const WDNP_GB_TRACE *t, WCHAR *path, UINT path_chars)
