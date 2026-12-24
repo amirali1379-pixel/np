@@ -9,6 +9,7 @@
 #define GBM_MAGIC 0x4D504247u /* GBPM */
 #define GBM_VERSION 1u
 #define GBM_ROOT_COUNT (2u * 256u * WDNP_GBM_SIZE_BUCKETS)
+#define GBM_CHILD_BUCKETS (WDNP_GBM_GAP_BUCKETS * WDNP_GBM_SIZE_BUCKETS)
 #define GBM_FLAG_ELIGIBLE 0x00000001u
 #define GBM_FLAG_ACTIVE_LOGIC_SHIFT 8u
 #define GBM_FLAG_DIRECTION_IN 0x00010000u
@@ -29,7 +30,7 @@ typedef struct _GBM_FILE_HEADER {
 } GBM_FILE_HEADER;
 
 typedef struct _GBM_NODE {
-    UINT32 Child[WDNP_GBM_GAP_BUCKETS];
+    UINT32 Child[GBM_CHILD_BUCKETS];
     UINT32 P10Us;
     UINT32 P50Us;
     UINT32 P90Us;
@@ -98,6 +99,12 @@ static UINT32 gbm_gap_bucket(UINT64 gap)
     for (i = 0; i < WDNP_GBM_GAP_BUCKETS; ++i)
         if (gap <= g_gbm_gap_edges[i]) return i;
     return WDNP_GBM_GAP_BUCKETS - 1u;
+}
+
+static UINT32 gbm_gap_size_bucket(UINT64 gap, UINT32 packet_size)
+{
+    return gbm_gap_bucket(gap) * WDNP_GBM_SIZE_BUCKETS +
+           gbm_size_bucket(packet_size);
 }
 
 static BOOL gbm_resolve_path(const char *database_path,
@@ -188,7 +195,7 @@ static BOOL gbm_load_database(WDNP_GB_MEMORY *m)
             ((nodes[i].Flags & (0xFu << GBM_FLAG_ACTIVE_LOGIC_SHIFT)) != 0u &&
              (nodes[i].Flags & GBM_FLAG_ELIGIBLE) == 0u))
             goto fail;
-        for (j = 0; j < WDNP_GBM_GAP_BUCKETS; ++j) {
+        for (j = 0; j < GBM_CHILD_BUCKETS; ++j) {
             UINT32 child = nodes[i].Child[j];
             if (child > h.NodeCount) goto fail;
             if (child != 0u &&
@@ -303,12 +310,13 @@ VOID WdnpGbMemoryObserve(WDNP_GB_MEMORY *m, WDNP_GB_MEMORY_FLOW *f,
         node_index = m->Roots[root_index];
     } else if (f->CurrentNode != 0u && gap != 0u) {
         GBM_NODE *parent = &m->Nodes[f->CurrentNode];
+        UINT32 size_bucket = gbm_size_bucket(packet_size);
         gap_bucket = gbm_gap_bucket(gap);
-        node_index = parent->Child[gap_bucket];
+        node_index = parent->Child[gap_bucket * WDNP_GBM_SIZE_BUCKETS + size_bucket];
         if (node_index == 0u && gap_bucket > 0u)
-            node_index = parent->Child[gap_bucket - 1u];
+            node_index = parent->Child[(gap_bucket - 1u) * WDNP_GBM_SIZE_BUCKETS + size_bucket];
         if (node_index == 0u && gap_bucket + 1u < WDNP_GBM_GAP_BUCKETS)
-            node_index = parent->Child[gap_bucket + 1u];
+            node_index = parent->Child[(gap_bucket + 1u) * WDNP_GBM_SIZE_BUCKETS + size_bucket];
     }
 
     f->LastTimestampUs = timestamp_us;
