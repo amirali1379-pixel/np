@@ -778,3 +778,13 @@ Persistent Database باید:
 - [x] شرط‌های جایگزین Tick، `MemoryOverrideActive == 0u` برای TX/RX، وجود `memory_generation` و cap جدید 22000 به‌صورت مستقل Assert می‌شوند؛ بنابراین حذف رفتار Tick یا حفظ‌نشدن Override پذیرفته نمی‌شود.
 - [ ] اجرای مجدد Logic 2 isolation guard و کل CI پس از این اصلاح در انتظار است.
 
+### 16.27 نتیجه‌ی Guard ایزولاسیون Logic 2 پس از اصلاح
+
+- [x] Run `51629546241` / Job `159585175445`: Idle/Reseed و Logic 3 tests موفق.
+- [x] همان Job: Production GameBubble translation unit compile موفق.
+- [x] همان Job: IPv6 parser integration موفق.
+- [x] همان Job: Logic 2 production-path isolation guard موفق؛ بلوک مستقل Pattern Memory با بررسی دقیق مجاز شد و تمام بخش‌های protected غیر از آن با Baseline یکسان ماندند.
+- [x] همان Run: GCC Logic 3، DNS Cache Bridge و Local-layout staging validation همگی موفق.
+- [x] Run `51629566354`: Golden مستقل ویندوز موفق و تست‌های Pattern Memory Python موفق.
+- [ ] Syntax-only MSVC روی تمام واحدهای Staging در Job `159585175445` هنوز در حال اجراست؛ Build کامل DLL فقط در صورت کامل بودن Inventory انجام می‌شود.
+
