@@ -3,9 +3,13 @@ from __future__ import annotations
 import os
 from pathlib import Path
 import shutil
+import time
+import warnings
 import subprocess
 import tempfile
 import unittest
+
+from tools.gbmem_format import GBTR_HEADER, GBTR_RECORD, iter_trace
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -78,6 +82,48 @@ class GameBubbleTraceCRuntimeTests(unittest.TestCase):
                 msg=f"GameBubble trace ring runtime test failed:\n{executed.stdout}\n{executed.stderr}",
             )
             self.assertIn("PASS GameBubble trace ring-full", executed.stdout)
+
+            # Exercise a real forced process termination. The helper starts
+            # the production writer, emits one record, then deliberately
+            # never calls WdnpGbTraceStop; TerminateProcess leaves no footer.
+            killed_appdata = temp / "Killed Process Local AppData"
+            killed_process = subprocess.Popen(
+                [str(executable), "--hold-for-kill", str(killed_appdata)],
+                cwd=temp,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            try:
+                killed_trace_dir = killed_appdata / "NP" / "GameBubble"
+                killed_traces = []
+                deadline = time.monotonic() + 15.0
+                while time.monotonic() < deadline:
+                    killed_traces = list(killed_trace_dir.glob("traffic-trace-*.bin"))
+                    if (killed_traces and
+                            killed_traces[0].stat().st_size >=
+                            GBTR_HEADER.size + GBTR_RECORD.size):
+                        break
+                    if killed_process.poll() is not None:
+                        self.fail("forced-termination fixture exited before writing a full trace record")
+                    time.sleep(0.05)
+                self.assertTrue(
+                    killed_traces and killed_traces[0].stat().st_size >=
+                    GBTR_HEADER.size + GBTR_RECORD.size,
+                    "forced-termination fixture did not flush a complete record",
+                )
+                killed_process.terminate()
+                killed_process.wait(timeout=10)
+                with warnings.catch_warnings(record=True) as recovered_warnings:
+                    warnings.simplefilter("always")
+                    recovered_rows = list(iter_trace(killed_traces[0]))
+                self.assertTrue(recovered_rows)
+                self.assertTrue(all(row["recovered"] for row in recovered_rows))
+                self.assertTrue(any("missing GBTR footer" in str(w.message)
+                                    for w in recovered_warnings))
+            finally:
+                if killed_process.poll() is None:
+                    killed_process.terminate()
+                    killed_process.wait(timeout=10)
 
 
 if __name__ == "__main__":
