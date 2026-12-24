@@ -525,9 +525,19 @@ static DWORD WINAPI gbtr_writer_thread(LPVOID context)
         footer.Bytes = sizeof(footer);
         footer.RecordsWritten = (UINT64)InterlockedCompareExchange64(&t->Written,0,0);
         footer.RecordsDropped = (UINT64)InterlockedCompareExchange64(&t->Dropped,0,0);
-        gbtr_write_all(t->File, &footer, sizeof(footer));
-        InterlockedExchangeAdd64(&t->FileBytes, sizeof(footer));
-        FlushFileBuffers(t->File);
+        if (gbtr_write_all(t->File, &footer, sizeof(footer))) {
+            InterlockedExchangeAdd64(&t->FileBytes, sizeof(footer));
+        } else {
+            DWORD write_error = GetLastError();
+            InterlockedExchange(&t->LastWriteError,
+                (LONG)(write_error ? write_error : ERROR_WRITE_FAULT));
+        }
+        if (!FlushFileBuffers(t->File)) {
+            DWORD flush_error = GetLastError();
+            if (InterlockedCompareExchange(&t->LastWriteError, 0, 0) == 0)
+                InterlockedExchange(&t->LastWriteError,
+                    (LONG)(flush_error ? flush_error : ERROR_WRITE_FAULT));
+        }
     }
     return 0;
 }
