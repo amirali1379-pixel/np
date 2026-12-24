@@ -252,6 +252,8 @@ def load_database(path: Path) -> Database:
         raise ValueError("GBPM layout mismatch")
     if not 1 <= node_count <= 2 * MAX_NODES_PER_DIRECTION:
         raise ValueError("invalid GBPM node count")
+    if not 1_000 <= gap_split <= 20_000_000 or min_bursts < 1 or min_sessions < 1:
+        raise ValueError("invalid GBPM training thresholds")
     payload = raw[hsize:]
     expected = root_count * 4 + node_count * node_size
     if len(payload) != expected or (zlib.crc32(payload) & 0xFFFFFFFF) != crc:
@@ -268,14 +270,31 @@ def load_database(path: Path) -> Database:
             bursts=set(range(values[27])), sessions=set(range(values[28])),
             gaps=[0] * values[29], flags=values[30],
         ))
-    for index in roots:
+    for slot, index in enumerate(roots):
         if index > node_count:
             raise ValueError("GBPM root index out of range")
+        if index:
+            expected_direction = slot // (256 * SIZE_BUCKETS)
+            actual_direction = 1 if (nodes[index].flags & FLAG_DIRECTION_IN) else 0
+            if actual_direction != expected_direction:
+                raise ValueError("GBPM root crosses direction boundary")
     for node in nodes[1:]:
         if node.p10 > node.p50 or node.p50 > node.p90 or node.p90 > gap_split:
             raise ValueError("GBPM invalid quantile range")
+        if node.sessions.__len__() > node.bursts.__len__() or node.bursts.__len__() > node.gaps.__len__():
+            raise ValueError("GBPM inconsistent node sample counts")
+        if node.flags & ~(FLAG_ELIGIBLE | FLAG_DIRECTION_IN | (0xF << ACTIVE_SHIFT)):
+            raise ValueError("GBPM contains unknown node flags")
+        if (node.flags & (0xF << ACTIVE_SHIFT)) and not (node.flags & FLAG_ELIGIBLE):
+            raise ValueError("GBPM Active flag set on ineligible node")
         if any(child > node_count for child in node.children):
             raise ValueError("GBPM child index out of range")
+        node_direction = 1 if (node.flags & FLAG_DIRECTION_IN) else 0
+        for child in node.children:
+            if child:
+                child_direction = 1 if (nodes[child].flags & FLAG_DIRECTION_IN) else 0
+                if child_direction != node_direction:
+                    raise ValueError("GBPM child crosses direction boundary")
     if not 1 <= max_cv <= 1000:
         raise ValueError("GBPM invalid maximum CV threshold")
     return Database(gap_split, min_bursts, min_sessions, max_cv, roots, nodes)
