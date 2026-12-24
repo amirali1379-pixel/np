@@ -358,7 +358,33 @@ BOOL WinDivertNpInit(const char *config_path)
             return FALSE;
         }
 
+        {
+            char config_source[MAX_PATH * 2];
+            if (config_path && config_path[0]) {
+                _snprintf_s(config_source, sizeof(config_source), _TRUNCATE,
+                            "%s", config_path);
+            } else {
+                char dll_dir[MAX_PATH];
+                if (WinDivertNpConfigGetDllDir(dll_dir, sizeof(dll_dir))) {
+                    _snprintf_s(config_source, sizeof(config_source), _TRUNCATE,
+                                "%s\\PacketConfig\\np_config.ini", dll_dir);
+                } else {
+                    _snprintf_s(config_source, sizeof(config_source), _TRUNCATE,
+                                "<DLL directory unavailable>");
+                }
+            }
+            WdxControlLogAt(CC_LOG_INFO,
+                "[NP INIT] config='%s' enabled=%u trace=%u memory_in=%u memory_out=%u database='%s'\\n",
+                config_source, (unsigned)cfg.Enabled,
+                (unsigned)cfg.GameBubble.TrafficTraceEnabled,
+                (unsigned)cfg.GameBubble.PatternMemoryInboundMode,
+                (unsigned)cfg.GameBubble.PatternMemoryOutboundMode,
+                cfg.GameBubble.PatternMemoryDatabasePath);
+        }
+
         if (!cfg.Enabled) {
+            WdxControlLogAt(CC_LOG_ERROR,
+                "[NP INIT] loaded config has Enabled=0; NP/GameBubble startup skipped.\\n");
             InterlockedDecrement(&g_np_refcount);
             LeaveCriticalSection(&g_np_init_lock);
             return FALSE;
