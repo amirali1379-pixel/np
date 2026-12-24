@@ -7,7 +7,7 @@
 #include "windivert_np_gamebubble_memory.h"
 
 #define GBM_MAGIC 0x4D504247u /* GBPM */
-#define GBM_VERSION 3u
+#define GBM_VERSION 4u
 #define GBM_ROOT_COUNT (2u * 256u * WDNP_GBM_SIZE_BUCKETS)
 #define GBM_CHILD_BUCKETS (WDNP_GBM_GAP_BUCKETS * WDNP_GBM_SIZE_BUCKETS)
 #define GBM_FLAG_ELIGIBLE 0x00000001u
@@ -26,6 +26,7 @@ typedef struct _GBM_FILE_HEADER {
     UINT32 MinSessions;
     UINT32 MaxCvPermille;
     UINT32 RootCount;
+    UINT32 TrainingSessionCount;
     UINT32 RawRecordCount;
     UINT32 RawRecordBytes;
     UINT32 Crc32;
@@ -35,6 +36,7 @@ typedef struct _GBM_RAW_RECORD {
     UINT64 TimestampUs;
     UINT32 FlowId;
     UINT32 PacketSize;
+    UINT32 SessionId;
     UINT8 Direction;
     UINT8 Protocol;
     UINT16 Reserved;
@@ -171,6 +173,8 @@ static BOOL gbm_load_database(WDNP_GB_MEMORY *m)
         h.NodeCount == 0u ||
         h.NodeCount > 2u * WDNP_GBM_MAX_NODES_PER_DIRECTION ||
         h.RootCount != GBM_ROOT_COUNT ||
+        h.TrainingSessionCount < h.MinSessions || h.TrainingSessionCount == 0u ||
+        h.TrainingSessionCount > 100000u ||
         h.RawRecordCount > ((8u * 1024u * 1024u) / sizeof(GBM_RAW_RECORD)) ||
         h.RawRecordBytes != h.RawRecordCount * sizeof(GBM_RAW_RECORD) ||
         h.RawRecordBytes > (8u * 1024u * 1024u) ||
@@ -198,6 +202,7 @@ static BOOL gbm_load_database(WDNP_GB_MEMORY *m)
     for (i = 0; i < h.RawRecordCount; ++i) {
         if (raw_records[i].TimestampUs == 0u ||
             raw_records[i].PacketSize == 0u ||
+            raw_records[i].SessionId >= h.TrainingSessionCount ||
             raw_records[i].Direction > 1u ||
             raw_records[i].Reserved != 0u)
             goto fail;
@@ -433,11 +438,12 @@ char *WdnpGbMemoryStatsJson(const WDNP_GB_MEMORY *m)
     if (!buf) return NULL;
     n = _snprintf_s(buf, cap, _TRUNCATE,
         "{\"database_loaded\":true,\"node_count\":%u,\"database_bytes\":%llu,"
-        "\"raw_sample_count\":%u,\"raw_sample_bytes\":%u,"
+        "\"training_session_count\":%u,\"raw_sample_count\":%u,\"raw_sample_bytes\":%u,"
         "\"gap_split_us\":%u,\"min_bursts\":%u,\"min_sessions\":%u,"
         "\"max_cv_permille\":%u,\"drops\":0,\"directions\":{",
         (unsigned)m->Header.NodeCount,
         (unsigned long long)m->DatabaseBytes,
+        (unsigned)m->Header.TrainingSessionCount,
         (unsigned)m->RawRecordCount,
         (unsigned)m->Header.RawRecordBytes,
         (unsigned)m->Header.GapSplitUs,
