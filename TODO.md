@@ -761,3 +761,12 @@ Persistent Database باید:
 - [x] Guard اکنون این فایل را فقط با شرط برابری کامل پس از Normalize کردن همان دو include path می‌پذیرد؛ هر تغییر دیگری در فایل همچنان Fail می‌شود.
 - [ ] اجرای مجدد Logic 2 isolation guard و بقیه‌ی Workflow روی Commit جدید در انتظار است.
 
+### 16.25 تفکیک Hook مستقل Pattern Memory از منطق مشترک Scheduler
+
+- [x] Diff دقیق نشان داد تنها اختلاف `npgb_update_flow_schedule_locked` یک بلوک انتهایی `WdnpGbMemoryApplyDeadline` است؛ تمام محاسبات confidence، deadline پایه، adaptive window و منطق L0/L1/L3 قبل از آن عین Baseline هستند.
+- [x] این Hook فقط وقتی `PatternMemory` فعال و mode غیرصفر باشد اجرا می‌شود؛ override واقعی فقط در mode 2 است. Config پیش‌فرض هر دو جهت mode=0 دارد.
+- [x] Memory observation از Capture wrapper با selector واقعی هر جهت و logic انتخاب‌شده انجام می‌شود؛ Logic 2 نیز Hook مستقل خودش را در `windivert_np_gamebubble_logic2.inc` دارد.
+- [x] `WdnpGbMemoryApplyDeadline` برای mode غیر 2، پیش‌بینی غیرفعال، جهت غیرفعال، prediction disallowed، Flow/Node نامعتبر یا logic خارج از 0..3، deadline incumbent را بدون override نگه می‌دارد.
+- [x] Guard ایزولاسیون اکنون فقط همین Hook شناخته‌شده را از Scheduler حذف می‌کند و باقی بدنه‌ی Scheduler را با Baseline بایت‌به‌بایت مقایسه می‌کند؛ Hook مشاهده، default-off، fail-closed و حضور مستقل Logic 2 نیز جداگانه بررسی می‌شود.
+- [ ] اجرای مجدد Logic 2 isolation guard روی Commit جدید در انتظار است.
+
