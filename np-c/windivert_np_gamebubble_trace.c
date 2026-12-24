@@ -734,6 +734,16 @@ VOID WdnpGbTraceStop(WDNP_GB_TRACE *t)
     HeapFree(GetProcessHeap(),0,t);
 }
 
+BOOL WdnpGbTraceGetPath(const WDNP_GB_TRACE *t, WCHAR *path, UINT path_chars)
+{
+    size_t length;
+    if (!t || !path || path_chars == 0 || !t->FilePath[0]) return FALSE;
+    length = wcslen(t->FilePath);
+    if (length + 1u > path_chars) return FALSE;
+    wcscpy_s(path, path_chars, t->FilePath);
+    return TRUE;
+}
+
 VOID WdnpGbTraceGetStats(const WDNP_GB_TRACE *t, BOOL *enabled,
                          UINT64 *written, UINT64 *dropped, UINT64 *bytes)
 {
