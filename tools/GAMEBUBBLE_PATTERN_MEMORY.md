@@ -83,6 +83,6 @@ Replay ابتدا Gate کلی هر جهت/Logic را بررسی می‌کند و
 
 ## محدودیت مهم
 
-Builder و Replay عمداً Offline هستند تا مرتب‌سازی، محاسبه‌ی quantile و آموزش Trie وارد مسیر Packet نشود. Runtime فقط دیتابیس immutable و اعتبارسنجی‌شده را بارگذاری می‌کند. هیچ مرحله‌ای در این ابزارها QoS، NP، مسیر Forward یا محاسبات اصلی Logic 0/1/2/3 را حذف یا تغییر نمی‌دهد.
+Builder و Replay عمداً Offline هستند تا مرتب‌سازی، محاسبه‌ی quantile و آموزش Trie وارد مسیر Packet نشود. Runtime دیتابیس immutable و اعتبارسنجی‌شده را بارگذاری می‌کند و یک Worker کم‌اولویت، تغییر اتمیک فایل GBPM را بررسی می‌کند. اگر نسخه‌ی جدید CRC، ساختار و Thresholdهای Config را پاس کند، Snapshot با SRW lock کوتاه تعویض می‌شود؛ Flowهای زنده با Generation mismatch از نو وارد Root می‌شوند تا هیچ Node index قدیمی مصرف نشود. فایل خراب یا با Threshold متفاوت رد می‌شود و Snapshot سالم قبلی باقی می‌ماند. آموزش Trie همچنان Offline است؛ Worker Runtime فقط Hot-Reload می‌کند و در مسیر Packet عملیات ساخت/مرتب‌سازی انجام نمی‌دهد. هیچ مرحله‌ای در این ابزارها QoS، NP، مسیر Forward یا محاسبات اصلی Logic 0/1/2/3 را حذف یا تغییر نمی‌دهد.
 
 این مستند، نحوه‌ی استفاده از ابزارها و Gateها را توضیح می‌دهد؛ PASS بودن Build ویندوز یا تست عملی CS2/Valorant را ادعا نمی‌کند.
