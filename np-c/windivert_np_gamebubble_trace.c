@@ -388,6 +388,15 @@ static DWORD WINAPI gbtr_baseline_writer_thread(LPVOID context)
         WaitForSingleObject(t->BaselineWakeEvent, 250);
         ResetEvent(t->BaselineWakeEvent);
     }
+    {
+        char footer[160];
+        int length = _snprintf_s(footer, sizeof(footer), _TRUNCATE,
+            "#GBPM_BASELINE_FOOTER,%llu,%llu\\r\\n",
+            (unsigned long long)InterlockedCompareExchange64(&t->BaselineWritten, 0, 0),
+            (unsigned long long)InterlockedCompareExchange64(&t->BaselineDropped, 0, 0));
+        if (length > 0)
+            gbtr_write_all(t->BaselineFile, footer, (DWORD)length);
+    }
     FlushFileBuffers(t->BaselineFile);
     return 0;
 }
@@ -500,7 +509,7 @@ WDNP_GB_TRACE *WdnpGbTraceStart(const WDNP_CFG_GAME_BUBBLE *cfg)
     t->Salt = gbtr_now_salt();
     if (!t->Ring || !t->WakeEvent || !t->ReadyEvent ||
         !gbtr_resolve_directory(cfg, t->Directory)) goto fail;
-    if (gbtr_prune_folder(t->Directory, GBTR_FILE_CAP) == ~(UINT64)0)
+    if (gbtr_prune_folder(t->Directory, 2ULL * GBTR_FILE_CAP) == ~(UINT64)0)
         goto fail;
     if (!gbtr_create_unique_file(t)) goto fail;
     t->Thread = CreateThread(NULL, 0, gbtr_writer_thread, t, 0, NULL);
