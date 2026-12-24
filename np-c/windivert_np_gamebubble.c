@@ -23,6 +23,11 @@ extern UINT32 WdnpKeyHash(const WDNP_FLOW_KEY *a);
 extern BOOL   WdnpKeyEqual(const WDNP_FLOW_KEY *a, const WDNP_FLOW_KEY *b);
 extern UINT32 WdnpBe32(const UINT8 *p);
 
+/* Logic 2 has its own isolated schedule builder in the included implementation. */
+static VOID npgb_update_flow_schedule_l2_locked(
+    WDNP_GAMEBUBBLE *gb, WDNP_GB_FLOW *f, BOOL outbound,
+    UINT32 model_logic, const WDNP_CFG_GAME_BUBBLE *config_override);
+
 /* Used by the early compensation-cache updater before its definition below. */
 static VOID npgb_tail_error_record_locked(WDNP_GAMEBUBBLE *gb,
                                                BOOL outbound, UINT64 error_us)
@@ -6058,11 +6063,28 @@ VOID WdnpGameBubbleOnCapturePacket(WDNP_GAMEBUBBLE *gb, WDNP_CORE *core,
         memory_logic = (dir == 0u) ?
             gb->Cfg->GameBubble.OutboundUseResetBasedModelLogic :
             gb->Cfg->GameBubble.InboundUseResetBasedModelLogic;
-        if (memory_flow && gb->PatternMemory)
+        if (memory_flow && gb->PatternMemory &&
+            ((dir == 0u && gb->Cfg->GameBubble.PatternMemoryOutboundMode != 0u) ||
+             (dir != 0u && gb->Cfg->GameBubble.PatternMemoryInboundMode != 0u)))
             WdnpGbMemoryObserve(gb->PatternMemory, &memory_flow->PatternMemory,
                 dir, key->Protocol, pkt_len, now_us, memory_logic);
         npgb_observe_tcp_rtt(gb, core, key, rtt_key, dir, raw, l4_off, pkt_len, now_us);
         WdnpGameBubbleOnPacket(gb, core, key, rtt_key, dir, pkt_len, now_us);
+        if (memory_flow && gb->PatternMemory &&
+            memory_flow->PatternMemory.PacketIndex == 1u &&
+            gb->Cfg->GameBubble.PatternMemoryColdArm &&
+            memory_logic < 3u &&
+            ((dir == 0u && gb->Cfg->GameBubble.PatternMemoryOutboundMode == 2u) ||
+             (dir != 0u && gb->Cfg->GameBubble.PatternMemoryInboundMode == 2u))) {
+            if (memory_logic == 2u) {
+                npgb_update_flow_schedule_l2_locked(
+                    gb, memory_flow, dir == 0u, memory_logic,
+                    &gb->Cfg->GameBubble);
+            } else {
+                npgb_update_flow_schedule_locked(
+                    gb, memory_flow, dir == 0u, TRUE, memory_logic);
+            }
+        }
         LeaveCriticalSection(&gb->Lock);
         return;
     }
@@ -6441,12 +6463,14 @@ VOID WdnpGameBubbleTick(WDNP_GAMEBUBBLE *gb, UINT64 now_ms)
                 f->TxArmed = FALSE;
                 f->TxNextArrivalUs = 0;
                 f->TxEligibleDeadlineUs = 0;
+                f->PatternMemory.MemoryOverrideActive &= (UINT8)~1u;
             }
             if (f->RxLastArrivalUs != 0 && now_us >= f->RxLastArrivalUs &&
                 now_us - f->RxLastArrivalUs > (UINT64)gc->InboundIdleResetMs * 1000ULL) {
                 f->RxArmed = FALSE;
                 f->RxNextArrivalUs = 0;
                 f->RxEligibleDeadlineUs = 0;
+                f->PatternMemory.MemoryOverrideActive &= (UINT8)~2u;
                 if (gb->RxLeadErrorFlowIdx == flow_idx) {
                     gb->RxLeadErrorFlowIdx = 0xFFFFFFFFu;
                     gb->RxLeadErrorCacheValid = FALSE;
@@ -6456,8 +6480,9 @@ VOID WdnpGameBubbleTick(WDNP_GAMEBUBBLE *gb, UINT64 now_ms)
              * confidence/calibration decision made by OnPacket. Only an
              * already-eligible flow may have its predicted interval snapped. */
             if (do_anchor) {
-                if (gc->EnableOutbound && f->TxBurstCount == 0 &&
-                    f->TxLastArrivalUs != 0 && f->TxEligibleDeadlineUs != 0) {
+                if (gc->EnableOutbound &&
+                    (f->PatternMemory.MemoryOverrideActive & 1u) == 0u &&
+                    f->TxBurstCount == 0 && f->TxLastArrivalUs != 0 && f->TxEligibleDeadlineUs != 0) {
                     UINT32 stable_tick = npgb_stable_tick_period(
                         f->TxLevelUs, f->TxVarUs, f->TxSamples);
                     if (stable_tick >= gc->OutboundPredictionMinIntervalUs &&
@@ -6468,8 +6493,9 @@ VOID WdnpGameBubbleTick(WDNP_GAMEBUBBLE *gb, UINT64 now_ms)
                         f->TxEligibleDeadlineUs = f->TxNextArrivalUs;
                     }
                 }
-                if (gc->EnableInbound && f->RxBurstCount == 0 &&
-                    f->RxLastArrivalUs != 0 && f->RxEligibleDeadlineUs != 0) {
+                if (gc->EnableInbound &&
+                    (f->PatternMemory.MemoryOverrideActive & 2u) == 0u &&
+                    f->RxBurstCount == 0 && f->RxLastArrivalUs != 0 && f->RxEligibleDeadlineUs != 0) {
                     UINT32 stable_tick = npgb_stable_tick_period(
                         f->RxLevelUs, f->RxVarUs, f->RxSamples);
                     if (stable_tick >= gc->InboundPredictionMinIntervalUs &&
@@ -6495,6 +6521,7 @@ VOID WdnpGameBubbleTick(WDNP_GAMEBUBBLE *gb, UINT64 now_ms)
                 }
                 f->TxArmed = FALSE;
                 f->TxEligibleDeadlineUs = 0;
+                f->PatternMemory.MemoryOverrideActive &= (UINT8)~1u;
                 tx_deadline = 0;
             }
             if (rx_deadline != 0 && now_us > rx_deadline &&
@@ -6506,6 +6533,7 @@ VOID WdnpGameBubbleTick(WDNP_GAMEBUBBLE *gb, UINT64 now_ms)
                 }
                 f->RxArmed = FALSE;
                 f->RxEligibleDeadlineUs = 0;
+                f->PatternMemory.MemoryOverrideActive &= (UINT8)~2u;
                 rx_deadline = 0;
                 if (gb->RxLeadErrorFlowIdx == flow_idx) {
                     gb->RxLeadErrorFlowIdx = 0xFFFFFFFFu;
