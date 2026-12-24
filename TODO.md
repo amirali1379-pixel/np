@@ -584,10 +584,10 @@ Persistent Database باید:
 ### 16.2 نتیجه‌ی اعتبارسنجی موجود
 
 - [x] GitHub Actions برای Commit `c561408aa23c88b47e7f2918b56644f7263b8dd7` با موفقیت تمام شد؛ Run ID: `51616827063`؛ هر 17 تست Python موفق شدند. این Run فقط Trace/Trie/Database/Replay و ابزارهای Python را پوشش می‌دهد.
-- [ ] Build واقعی MSVC در Windows هنوز انجام نشده است.
-- [ ] تست Compile/Link فایل‌های C و بررسی Warningها هنوز انجام نشده است.
+- [x] Compile مستقل MSVC برای Production GameBubble TU، Memory C module و Trace C module انجام شد؛ [ ] Build کامل `windivert.vcxproj` هنوز به فایل‌های Local-only نیاز دارد.
+- [x] Compile/Link مستقل C برای Memory و Trace runtime tests با MSVC موفق شد؛ DNS Cache Bridge نیز Compile شد. [ ] Link کامل DLL و Warning audit کل پروژه هنوز باز است.
 - [ ] Golden Bit-Identical برای تمام فیلدهای Logic 0/1/2/3 در Mode 0 و Shadow هنوز اجرا نشده است.
-- [ ] تست C هم‌زمانی چند Worker، Ring پر، توقف ناگهانی و تعویض دیتابیس هنوز اجرا نشده است.
+- [x] تست C مستقل Memory: 4 Worker، hot reload و رد دیتابیس خراب؛ Trace: Ring full در Primary/Baseline، resume و shutdown/footer اجرا شد. [ ] تست هم‌زمانی چند Worker در مسیر Packet و DLL کامل هنوز باز است.
 - [ ] Capture واقعی CS2/Valorant، سنجش Drop و اندازه‌گیری هزینه‌ی CPU/Latency/Jitter هنوز انجام نشده است.
 - [ ] اثر واقعی بر Hit Registration اثبات نشده است؛ هیچ ادعای In-Game ثبت نشده است.
 
@@ -596,7 +596,7 @@ Persistent Database باید:
 - [ ] آموزش خودکار Session و ساخت Trie از Ring درون Runtime هنوز اضافه نشده است. به‌جای آن، Trace Writer کم‌اولویت فایل خام را می‌سازد، Builder آفلاین Trie را تولید می‌کند و Worker Runtime نسخه‌ی جدید GBPM را به‌صورت اتمیک Hot-Reload می‌کند. این تصمیم عمداً مرتب‌سازی/quantile/build را از پردازش Packet خارج نگه می‌دارد؛ بنابراین بخش «ساخت Trie از Ring داخل Runtime» از متن اولیه‌ی 15.4 هنوز کامل نیست.
 - [x] Raw Sample داخل GBPM: بخش Raw Sample با سقف 8 MiB کنار Compiled Trie ذخیره می‌شود؛ هر Record دارای SessionIndex است و Header، تعداد/اندازه‌ی Raw Recordها و CRC32 کل Payload اعتبارسنجی می‌شوند. ابزار Rebuild اکنون می‌تواند Trie را از همین Raw Sample بازسازی کند؛ Traceهای مستقل همچنان برای Replay و Active promotion دقیق حفظ می‌شوند.
 - [ ] سیاست بازسازی/ادغام/حذف Patternهای قدیمی: ظرفیت Trie محدود است، اما سیاست بلندمدت ادغام یا حذف Pattern بر اساس Last Usage و Success/Failure هنوز وجود ندارد.
-- [ ] تست کامل C و Runtime: تا Build و تست Windows اجرا نشود، این قسمت‌ها تأییدشده محسوب نمی‌شوند.
+- [x] تست Runtime مستقل C برای Memory و Trace روی Windows/MSVC اجرا شد؛ [ ] Runtime کل DLL و مسیر واقعی Packet تا زمان Build کامل و اجرای محلی تأیید نشده است.
 
 ### 16.4 محدودیت‌های حفظ‌شده
 
@@ -813,7 +813,7 @@ Persistent Database باید:
 - [x] اجرای Windows/MSVC موفق شد؛ `test_primary_and_baseline_ring_full_drop_resume_and_shutdown` با نتیجه `ok` اجرا شد و کل مجموعه Python ویندوز `27/27` موفق بود (Run `51631416035`).
 
 - [x] اولین اجرای Harness در Run `51631241171` پیش از اجرای تست به‌دلیل ترتیب Include در فایل تست (Windows قبل از Winsock2) در Compile شکست خورد؛ Header order در فایل تست اصلاح شد و Winsock2 اکنون پیش از Windows وارد می‌شود.
-- [ ] اجرای مجدد MSVC پس از اصلاح Include order در انتظار است.
+- [x] اجرای مجدد MSVC پس از اصلاح Include order موفق شد؛ Python ویندوز 27/27 و Trace Ring C runtime PASS (Run `51631416035`).
 
 ### 16.31 نتیجه‌ی Trace Ring Runtime و Regression کامل روی آخرین تغییرات
 
