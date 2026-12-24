@@ -130,7 +130,21 @@ def main() -> int:
             if report.get("training_session_sha256") != expected_hashes:
                 parser.error("promotion report does not match the exact training trace contents")
             set_active_masks(db, report)
-        save_database(db, args.output)
+        staging = args.output.with_name(args.output.name + ".training.tmp")
+        try:
+            if staging.exists():
+                staging.unlink()
+            save_database(db, staging)
+            # Validate the staged GBPM before the atomic replacement of the
+            # current database. A malformed build must never destroy a good DB.
+            load_database(staging)
+            staging.replace(args.output)
+        except Exception:
+            try:
+                staging.unlink(missing_ok=True)
+            except OSError:
+                pass
+            raise
         recovery_metadata = {
             "recovered": bool(recovered_sessions),
             "recovered_sessions": recovered_sessions,
