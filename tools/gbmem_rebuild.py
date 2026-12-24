@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 from pathlib import Path
 
@@ -10,6 +11,14 @@ try:
     from .gbmem_format import FLAG_DIRECTION_IN, GBPM_RAW_RECORD, build_database, load_database, save_database, set_active_masks
 except ImportError:  # direct script execution
     from gbmem_format import FLAG_DIRECTION_IN, GBPM_RAW_RECORD, build_database, load_database, save_database, set_active_masks
+
+
+def _sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for block in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
 
 
 def main() -> int:
@@ -31,6 +40,14 @@ def main() -> int:
                         args.min_sessions, args.max_cv_permille)
     if args.promotion_report:
         report = json.loads(args.promotion_report.read_text(encoding="utf-8"))
+        expected_order = [p.name for p in traces]
+        expected_hashes = {p.name: _sha256_file(p) for p in traces}
+        if report.get("sessions_disjoint") is not True:
+            parser.error("promotion report does not prove disjoint Train/Test sessions")
+        if report.get("training_session_order") != expected_order:
+            parser.error("promotion report was generated from a different ordered Train session list")
+        if report.get("training_session_sha256") != expected_hashes:
+            parser.error("promotion report does not match the exact training trace contents")
         set_active_masks(db, report)
     save_database(db, args.output)
     checked = load_database(args.output)
