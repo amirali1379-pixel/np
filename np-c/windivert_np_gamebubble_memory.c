@@ -275,6 +275,7 @@ WDNP_GB_MEMORY *WdnpGbMemoryStart(const char *database_path,
 VOID WdnpGbMemoryStop(WDNP_GB_MEMORY *m)
 {
     if (!m) return;
+    if (m->RawRecords) HeapFree(GetProcessHeap(), 0, m->RawRecords);
     if (m->Roots) HeapFree(GetProcessHeap(), 0, m->Roots);
     if (m->Nodes) HeapFree(GetProcessHeap(), 0, m->Nodes);
     HeapFree(GetProcessHeap(), 0, m);
@@ -427,6 +428,7 @@ char *WdnpGbMemoryStatsJson(const WDNP_GB_MEMORY *m)
     if (!buf) return NULL;
     n = _snprintf_s(buf, cap, _TRUNCATE,
         "{\"database_loaded\":true,\"node_count\":%u,\"database_bytes\":%llu,"
+        "\"raw_sample_count\":%u,\"raw_sample_bytes\":%u,"
         "\"gap_split_us\":%u,\"min_bursts\":%u,\"min_sessions\":%u,"
         "\"max_cv_permille\":%u,\"drops\":0,\"directions\":{",
         (unsigned)m->Header.NodeCount,
