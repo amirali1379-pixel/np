@@ -289,7 +289,21 @@ static BOOL run_case(UINT32 selector, UINT8 direction, const TRACE *trace)
         UINT64 next, deadline;
         UINT32 confidence;
         UINT64 mae0, mae1;
+        LONG hash_before, equal_before, now_before;
+        hash_before = InterlockedCompareExchange(&g_probe_keyhash_calls, 0, 0);
+        equal_before = InterlockedCompareExchange(&g_probe_keyequal_calls, 0, 0);
+        now_before = InterlockedCompareExchange(&g_probe_nowms_calls, 0, 0);
         WdnpGameBubbleOnPacket(gb, NULL, &key, &key, direction, 100u, trace->times[i]);
+        printf("PROBE call selector_arg=%u actual_selector=%u dir=%u protocol=%u enabled=%u out=%u in=%u now_us=%llu hash_delta=%ld equal_delta=%ld nowms_delta=%ld\n",
+            selector, direction == 0u ? cfg.GameBubble.OutboundUseResetBasedModelLogic :
+                                       cfg.GameBubble.InboundUseResetBasedModelLogic,
+            direction, key.Protocol, (unsigned)gb->Cfg->GameBubble.Enabled,
+            (unsigned)gb->Cfg->GameBubble.EnableOutbound,
+            (unsigned)gb->Cfg->GameBubble.EnableInbound,
+            (unsigned long long)trace->times[i],
+            g_probe_keyhash_calls - hash_before,
+            g_probe_keyequal_calls - equal_before,
+            g_probe_nowms_calls - now_before);
         flow = find_flow(gb, &key);
         if (!flow) {
             UINT32 slot;
