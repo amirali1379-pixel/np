@@ -9,7 +9,20 @@ on:
       - feat/np-gamebubble-full-coexistence
 
 jobs:
+  windows-inventory-gate:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify local-only project inventory exits 2 without linking placeholders
+        shell: pwsh
+        run: |
+          $inventoryScript = (Resolve-Path .\\tools\\build\\build_win_divert.ps1).Path
+          $repoRoot = (Get-Location).Path
+          $inventoryProcess = Start-Process -FilePath "$env:WINDIR\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$inventoryScript`" -RepositoryRoot `"$repoRoot`" -InventoryOnly" -Wait -PassThru
+          if ($inventoryProcess.ExitCode -ne 2) { throw "Expected inventory exit code 2 for absent local-only files; got $($inventoryProcess.ExitCode)" }
+
   pattern-memory-tests:
+    needs: windows-inventory-gate
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -20,18 +33,12 @@ jobs:
         run: python -m unittest discover -s tools/tests -p "test_*.py" -v
 
   gamebubble-windows-golden:
+    needs: windows-inventory-gate
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - name: Verify local-only project inventory gate exits 2 before a full build
-        shell: pwsh
-        run: |
-          $inventoryScript = (Resolve-Path .\\tools\\build\\build_win_divert.ps1).Path
-          $repoRoot = (Get-Location).Path
-          $inventoryProcess = Start-Process -FilePath "$env:WINDIR\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$inventoryScript`" -RepositoryRoot `"$repoRoot`" -InventoryOnly" -Wait -PassThru
-          if ($inventoryProcess.ExitCode -ne 2) { throw "Expected inventory exit code 2 for absent local-only files; got $($inventoryProcess.ExitCode)" }
       - uses: ilammy/msvc-dev-cmd@v1
       - name: Run production Logic 0/1/2/3 bit-identical golden probe
         shell: pwsh
