@@ -26,7 +26,7 @@ typedef struct _GBTR_HEADER {
     UINT16 HeaderBytes;
     UINT32 RecordBytes;
     UINT32 Flags;
-    UINT64 SessionSalt;
+    UINT64 ReservedSalt; /* always zero; session hash key is memory-only */
     UINT64 Reserved;
 } GBTR_HEADER;
 typedef struct _GBTR_RECORD {
@@ -259,7 +259,7 @@ static DWORD WINAPI gbtr_writer_thread(LPVOID context)
     header.Version = GBTR_VERSION;
     header.HeaderBytes = sizeof(header);
     header.RecordBytes = sizeof(GBTR_RECORD);
-    header.SessionSalt = 0; /* never persist the session hash key */
+    header.ReservedSalt = 0;
     if (!gbtr_write_all(t->File, &header, sizeof(header))) {
         InterlockedExchange(&t->Full, 1);
         InterlockedExchange(&t->Stop, 1);
