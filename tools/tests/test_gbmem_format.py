@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import struct
 import tempfile
+import warnings
 import unittest
 from pathlib import Path
 
@@ -168,9 +169,17 @@ class PatternMemoryFormatTests(unittest.TestCase):
                 list(iter_trace(dropped))
             incomplete = root / "incomplete.bin"
             write_trace(incomplete, 1)
-            incomplete.write_bytes(incomplete.read_bytes()[:-GBTR_FOOTER.size])
-            with self.assertRaisesRegex(ValueError, "no complete footer"):
-                list(iter_trace(incomplete))
+            complete_bytes = incomplete.read_bytes()[:-GBTR_FOOTER.size]
+            incomplete.write_bytes(complete_bytes + b"partial")
+            with warnings.catch_warnings(record=True) as caught:
+                warnings.simplefilter("always")
+                recovered_rows = list(iter_trace(incomplete))
+            self.assertTrue(recovered_rows)
+            self.assertTrue(all(row["recovered"] for row in recovered_rows))
+            self.assertTrue(any("missing GBTR footer" in str(w.message)
+                                for w in caught))
+            self.assertTrue(any("discarding 7 trailing bytes" in str(w.message)
+                                for w in caught))
 
     def test_child_prefix_key_includes_current_packet_size(self):
         with tempfile.TemporaryDirectory() as td:
