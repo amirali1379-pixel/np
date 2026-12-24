@@ -6050,7 +6050,9 @@ VOID WdnpGameBubbleOnCapturePacket(WDNP_GAMEBUBBLE *gb, WDNP_CORE *core,
     if (capture_timestamp && now_us != 0 && key && dir <= 1u) {
         WDNP_GB_FLOW *existing;
         WDNP_GB_FLOW *memory_flow;
+        WDNP_GB_FLOW *baseline_flow;
         UINT32 memory_logic;
+        UINT64 baseline_deadline = 0;
         UINT64 last_arrival = 0;
         EnterCriticalSection(&gb->Lock);
         existing = npgb_find(gb, key, FALSE);
@@ -6090,6 +6092,23 @@ VOID WdnpGameBubbleOnCapturePacket(WDNP_GAMEBUBBLE *gb, WDNP_CORE *core,
                 npgb_update_flow_schedule_locked(
                     gb, memory_flow, dir == 0u, TRUE, memory_logic);
             }
+        }
+        if (gb->TrafficTrace) {
+            baseline_flow = memory_flow ? memory_flow : npgb_find(gb, key, FALSE);
+            if (baseline_flow) {
+                if (gb->PatternMemory &&
+                    ((dir == 0u && gb->Cfg->GameBubble.PatternMemoryOutboundMode != 0u) ||
+                     (dir != 0u && gb->Cfg->GameBubble.PatternMemoryInboundMode != 0u))) {
+                    baseline_deadline =
+                        baseline_flow->PatternMemory[dir].IncumbentDeadlineUs;
+                } else {
+                    baseline_deadline = (dir == 0u) ?
+                        baseline_flow->TxEligibleDeadlineUs :
+                        baseline_flow->RxEligibleDeadlineUs;
+                }
+            }
+            WdnpGbTraceRecordBaseline(gb->TrafficTrace, key, dir,
+                memory_logic, now_us, baseline_deadline);
         }
         LeaveCriticalSection(&gb->Lock);
         return;
