@@ -25,6 +25,12 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+      - name: Verify local-only project inventory gate exits 2 before a full build
+        shell: pwsh
+        run: |
+          & powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\\tools\\build\\build_win_divert.ps1 -InventoryOnly
+          $inventoryExit = $LASTEXITCODE
+          if ($inventoryExit -ne 2) { throw "Expected inventory exit code 2 for absent local-only files; got $inventoryExit" }
       - uses: ilammy/msvc-dev-cmd@v1
       - name: Run production Logic 0/1/2/3 bit-identical golden probe
         shell: pwsh
