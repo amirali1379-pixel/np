@@ -6407,7 +6407,9 @@ VOID WdnpGameBubbleTick(WDNP_GAMEBUBBLE *gb, UINT64 now_ms)
     rx_miss_us = (UINT64)gc->InboundPreemptMissTimeoutUs;
 
     EnterCriticalSection(&gb->Lock);
-    if (gb->PatternMemory)
+    if (gb->PatternMemory &&
+        (gc->PatternMemoryOutboundMode == 2u ||
+         gc->PatternMemoryInboundMode == 2u))
         memory_generation = WdnpGbMemoryGeneration(gb->PatternMemory);
     if (gb->LastAdjustTickMs == 0 || now_ms < gb->LastAdjustTickMs ||
         now_ms - gb->LastAdjustTickMs >= (UINT64)gc->TickAdjustIntervalMs) {
@@ -6463,13 +6465,15 @@ VOID WdnpGameBubbleTick(WDNP_GAMEBUBBLE *gb, UINT64 now_ms)
             UINT64 remaining;
 
             if (!f->InUse) continue;
-            if (gb->PatternMemory) {
-                if (f->PatternMemory[0].DatabaseGeneration != memory_generation) {
+            if (memory_generation != 0u) {
+                if (gc->PatternMemoryOutboundMode == 2u &&
+                    f->PatternMemory[0].DatabaseGeneration != memory_generation) {
                     if (f->PatternMemory[0].MemoryOverrideActive)
                         f->TxEligibleDeadlineUs = f->PatternMemory[0].IncumbentDeadlineUs;
                     f->PatternMemory[0].MemoryOverrideActive = 0u;
                 }
-                if (f->PatternMemory[1].DatabaseGeneration != memory_generation) {
+                if (gc->PatternMemoryInboundMode == 2u &&
+                    f->PatternMemory[1].DatabaseGeneration != memory_generation) {
                     if (f->PatternMemory[1].MemoryOverrideActive)
                         f->RxEligibleDeadlineUs = f->PatternMemory[1].IncumbentDeadlineUs;
                     f->PatternMemory[1].MemoryOverrideActive = 0u;
