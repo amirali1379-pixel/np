@@ -314,7 +314,16 @@ static DWORD WINAPI gbtr_writer_thread(LPVOID context)
             InterlockedExchangeAdd64(&t->FileBytes, (LONG64)bytes);
             continue;
         }
-        if (InterlockedCompareExchange(&t->Stop, 0, 0) != 0) break;
+        if (InterlockedCompareExchange(&t->Stop, 0, 0) != 0) {
+            if (InterlockedCompareExchange(&t->Producers, 0, 0) != 0) {
+                Sleep(0);
+                continue;
+            }
+            head = InterlockedCompareExchange64(&t->Head, 0, 0);
+            tail = InterlockedCompareExchange64(&t->Tail, 0, 0);
+            if (tail < head) continue;
+            break;
+        }
         WaitForSingleObject(t->WakeEvent, 250);
         ResetEvent(t->WakeEvent);
     }
