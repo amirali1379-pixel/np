@@ -358,6 +358,9 @@ static BOOL run_case(UINT32 selector, UINT8 direction, const TRACE *trace)
             HeapFree(GetProcessHeap(), 0, gb);
             return FALSE;
         }
+        /* The pinned Logic 2 baseline predates its dedicated telemetry counters.
+         * Keep those columns neutral for selector 2 and compare its production
+         * forecast/deadline/confidence bit patterns against the same baseline. */
         memset(&zero_ab, 0, sizeof(zero_ab));
         if (direction == 0u) {
             forecast = flow->TxEnsemblePredIntervalUs;
