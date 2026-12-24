@@ -524,6 +524,15 @@ VOID WinDivertNpConfigDefaults(WDNP_CONFIG *out)
     out->GameBubble.EnableSpinPollDiagnostics = 0;
     out->GameBubble.TrafficTraceEnabled = FALSE;
     out->GameBubble.TrafficTraceDirectory[0] = '\0';
+    out->GameBubble.PatternMemoryInboundMode = 0u;
+    out->GameBubble.PatternMemoryOutboundMode = 0u;
+    out->GameBubble.PatternMemoryColdArm = FALSE;
+    out->GameBubble.PatternMemoryColdPackets = 8u;
+    out->GameBubble.PatternMemoryGapSplitUs = 200000u;
+    out->GameBubble.PatternMemoryMinBursts = 5u;
+    out->GameBubble.PatternMemoryMinSessions = 2u;
+    out->GameBubble.PatternMemoryMaxCvPermille = 500u;
+    out->GameBubble.PatternMemoryDatabasePath[0] = '\\0';
     out->GameBubble.EnableSpinPollCpuBudget = 0;
     out->GameBubble.SpinPollCpuBudgetUsPerWindow = 50000u;
     out->GameBubble.SpinPollCpuBudgetWindowMs = 1000u;
