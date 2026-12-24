@@ -830,5 +830,7 @@ Persistent Database باید:
 - [x] تست Python اجراکننده‌ی MSVC اضافه شد: `tools/tests/test_gbmem_runtime.py`. در CI ویندوز، همان `unittest discover` آن را به‌صورت خودکار اجرا می‌کند؛ در محیط بدون MSVC به‌صورت Skip گزارش می‌شود.
 - [x] سناریوهای تست: بارگذاری GBPM معتبر، تولید Shadow prediction از Prefix معتبر، عدم تغییر Deadline در Mode=1، Fail-closed در صورت `prediction_allowed=false`، رد فایل با CRC خراب بدون تغییر Generation، Hot-Reload دیتابیس معتبر بعدی و خواندن هم‌زمان Stats/Generation توسط چهار Reader.
 - [x] این تست فقط API مستقل `windivert_np_gamebubble_memory.c` را فراخوانی می‌کند؛ هیچ تابع Logic 0/1/2/3 یا Packet-path را تغییر نمی‌دهد.
-- [ ] نتیجه‌ی اجرای MSVC Runtime Test در GitHub Actions پس از Commit باید بررسی شود؛ تا آن زمان این تست «اضافه‌شده» است، نه «موفق».
+- [x] Run `51632537019` / Job `159595121325`: Golden ویندوز و کل تست‌های Python ویندوز موفق شدند؛ Native Runtime Test نیز با MSVC Compile و اجرا شد و سناریوهای startup/shadow/CRC-fail-closed/hot-reload/concurrent readers را PASS کرد.
+- [x] همان Run / Job `159595121558`: کل تست‌های Python روی Ubuntu نیز PASS شدند.
+- [x] Readerهای Native در نسخه‌ی نهایی تا پایان هر دو تعویض دیتابیس فعال می‌مانند؛ نتیجه‌ی PASS مربوط به Commit `0ab6096dd900440f6b5f851c5e377811be05bab7` است.
 
