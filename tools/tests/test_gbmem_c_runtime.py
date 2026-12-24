@@ -72,10 +72,10 @@ class GameBubbleMemoryCRuntimeTests(unittest.TestCase):
             shim_config = shim_root / "config"
             shim_config.mkdir(parents=True)
             (shim_config / "windivert_control_center.h").write_text(
-                "#pragma once\\n"
-                "#define CC_LOG_INFO 1\\n"
-                "#define CC_LOG_ERROR 2\\n"
-                "#define WdxControlLogAt(...) ((void)0)\\n",
+                "#pragma once\n"
+                "#define CC_LOG_INFO 1\n"
+                "#define CC_LOG_ERROR 2\n"
+                "#define WdxControlLogAt(...) ((void)0)\n",
                 encoding="ascii",
             )
             executable = temp / "gamebubble_memory_runtime_test.exe"
