@@ -56,6 +56,8 @@ struct _WDNP_GB_MEMORY {
     GBM_FILE_HEADER Header;
     UINT32 *Roots;
     GBM_NODE *Nodes; /* 1-based; Nodes[0] is permanently empty. */
+    GBM_RAW_RECORD *RawRecords;
+    UINT32 RawRecordCount;
     WCHAR Path[MAX_PATH];
     UINT64 DatabaseBytes;
     volatile LONG64 Lookups[4][2];
