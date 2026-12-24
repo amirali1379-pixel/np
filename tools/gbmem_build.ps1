@@ -34,7 +34,12 @@ $out = [IO.Path]::GetFullPath($OutputPath)
 $arguments = @($builder, '-o', $out, '--gap-split-us', "$gap", '--min-bursts', "$bursts", '--min-sessions', "$sessions", '--max-cv-permille', "$cv") + @($traces | ForEach-Object { $_.FullName })
 Write-Host "Training sessions: $($traces.Count)"
 Write-Host "Thresholds: GapSplitUs=$gap MinBursts=$bursts MinSessions=$sessions MaxCvPermille=$cv"
-& $python.Source @arguments
-if ($LASTEXITCODE -ne 0) { throw "gbmem_rebuild.py failed with exit code $LASTEXITCODE" }
+$summaryLines = & $python.Source @arguments
+$exitCode = $LASTEXITCODE
+if ($exitCode -ne 0) { throw "gbmem_rebuild.py failed with exit code $exitCode" }
 if (-not (Test-Path -LiteralPath $out -PathType Leaf)) { throw "Builder returned success but output database is missing: $out" }
+try { $summary = ($summaryLines -join "`n") | ConvertFrom-Json } catch { throw "Builder output was not valid JSON: $($_.Exception.Message)" }
 Write-Host "Database: $out"
+Write-Host "Sessions: $($summary.training_sessions)"
+Write-Host "Bursts: $($summary.bursts)"
+Write-Host "Eligible nodes: $($summary.eligible_nodes)"
