@@ -544,7 +544,7 @@ Persistent Database باید:
 - سقف هر فایل 64 MiB و سقف مجموع فایل‌های Trace برابر 256 MiB؛ قدیمی‌ترین فایل‌های `traffic-trace-*.bin` برای آزادسازی فضا حذف می‌شوند.
 - رکورد شامل timestamp monotonic، Flow ID ناشناس و session-salted، اندازه Packet، Direction و Protocol است. IP و Payload در فایل ذخیره نمی‌شوند.
 - شمارنده‌های Trace در JSON Stats اضافه شدند.
-- ابزار `tools/gbmem_dump.py` فایل را به CSV تبدیل می‌کند و گزارش gapهای بیش از 20/50/200ms، تفکیک IN/OUT و Flow، توزیع gap و Burstهای جداشده با gap بیش از 200ms می‌سازد.
+- ابزار `tools/gbmem_dump.py` فایل را به‌صورت streaming (بدون بارگذاری کل Trace در حافظه) به CSV تبدیل می‌کند و گزارش gapهای بیش از 20/50/200ms، تفکیک IN/OUT و Flow، توزیع gap و Burstهای جداشده با gap بیش از 200ms می‌سازد؛ timestampهای خارج از ترتیب برای gap محاسباتی نادیده گرفته و شمارش می‌شوند.
 - تست‌های واحد Decoder در `tools/tests/test_gbmem_dump.py` اضافه شدند.
 - فایل پروژه فقط با ورودی‌های جدید Trace گسترش یافت؛ مسیرهای Compile موجود تغییر نکردند.
 
