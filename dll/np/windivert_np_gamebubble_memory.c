@@ -678,11 +678,11 @@ int WdnpGbMemoryTrainFromTraceDirectory(WDNP_GB_MEMORY *m,
             candidate.Nodes = NULL;
             candidate.RawRecords = NULL;
             if (++m->Generation == 0u) m->Generation = 1u;
-            ReleaseSRWLockExclusive(&m->DatabaseLock);
-            gbm_free_database_parts(old_roots, old_nodes, old_raw);
             (void)gbm_get_write_time(m->Path, &m->LastWriteTime);
             gbm_set_diagnostic(m, "trained", "validated-and-atomically-published",
                                ERROR_SUCCESS);
+            ReleaseSRWLockExclusive(&m->DatabaseLock);
+            gbm_free_database_parts(old_roots, old_nodes, old_raw);
             WdxControlLogAt(CC_LOG_INFO,
                 "[GameBubble Memory] automatic training completed: sessions=%u raw_samples=%u eligible_nodes=%u database=%ls\n",
                 (unsigned)trained_sessions, (unsigned)trained_samples,
