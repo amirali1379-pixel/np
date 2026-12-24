@@ -20,6 +20,7 @@ typedef struct _WDNP_GB_MEMORY_FLOW {
     UINT64 LastTimestampUs;
     UINT64 PredictedIntervalUs;
     UINT64 PredictedDeadlineUs;
+    UINT64 IncumbentDeadlineUs;
     UINT32 CurrentNode;
     UINT32 PacketIndex;
     UINT32 ConsecutiveMisses;
