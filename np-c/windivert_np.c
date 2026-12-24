@@ -76,10 +76,11 @@ static VOID NpWriteGbMemStatus(const char *config_path, const char *validation,
     WCHAR trace_directory[MAX_PATH] = L"";
     char trace_stage[96] = "not-attempted";
     char trace_directory_utf8[MAX_PATH * 3] = "";
-    DWORD trace_start_error = WdnpGbTraceGetStartError();
+    DWORD trace_start_error = trace_enabled ? WdnpGbTraceGetStartError() : ERROR_SUCCESS;
     UINT64 written = 0, dropped = 0, bytes = 0;
     BOOL trace_active = FALSE;
-    DWORD writer_error = WdnpGbTraceGetLastWriteError(trace);
+    DWORD writer_error = trace_enabled ?
+        WdnpGbTraceGetLastWriteError(trace) : ERROR_SUCCESS;
     char trace_path_utf8[MAX_PATH * 3] = "<not started>";
     char key[160] = "none";
     FILE *fp = NULL;
@@ -93,14 +94,16 @@ static VOID NpWriteGbMemStatus(const char *config_path, const char *validation,
             key[key_end - key_at] = '\0';
         }
     }
-    WdnpGbTraceGetStartDiagnostic(trace_stage, sizeof(trace_stage),
-                                   trace_directory, MAX_PATH);
-    if (trace_directory[0])
-        WideCharToMultiByte(CP_UTF8, 0, trace_directory, -1,
-                            trace_directory_utf8,
-                            (int)sizeof(trace_directory_utf8), NULL, NULL);
-    WdnpGbTraceGetStats(trace, &trace_active, &written, &dropped, &bytes);
-    if (trace && WdnpGbTraceGetPath(trace, trace_path, MAX_PATH)) {
+    if (trace_enabled) {
+        WdnpGbTraceGetStartDiagnostic(trace_stage, sizeof(trace_stage),
+                                       trace_directory, MAX_PATH);
+        if (trace_directory[0])
+            WideCharToMultiByte(CP_UTF8, 0, trace_directory, -1,
+                                trace_directory_utf8,
+                                (int)sizeof(trace_directory_utf8), NULL, NULL);
+        WdnpGbTraceGetStats(trace, &trace_active, &written, &dropped, &bytes);
+    }
+    if (trace_enabled && WdnpGbTraceGetPath(trace, trace_path, MAX_PATH)) {
         WideCharToMultiByte(CP_UTF8, 0, trace_path, -1, trace_path_utf8,
                             (int)sizeof(trace_path_utf8), NULL, NULL);
     }
@@ -391,12 +394,14 @@ static VOID NpStopCore(VOID)
 {
     if (InterlockedCompareExchange(&g_np_inited, 0, 1) == 0)
         return;
+    BOOL trace_enabled;
     NpWaitCoreCalls();
-    NpWriteGbMemStatus(g_np_config_path[0] ? g_np_config_path : "<default>",
-        "shutdown", TRUE, TRUE,
-        g_np_core.Cfg.GameBubble.TrafficTraceEnabled,
-        g_np_core.GameBubble.TrafficTrace, ERROR_SUCCESS);
+    trace_enabled = g_np_core.Cfg.GameBubble.TrafficTraceEnabled;
     WdnpCoreDestroy(&g_np_core);
+    /* CoreDestroy has now joined the trace writer and captured its final
+     * counters; NULL selects that immutable post-stop snapshot. */
+    NpWriteGbMemStatus(g_np_config_path[0] ? g_np_config_path : "<default>",
+        "shutdown", TRUE, TRUE, trace_enabled, NULL, ERROR_SUCCESS);
 }
 
 /* ============================================================ */
