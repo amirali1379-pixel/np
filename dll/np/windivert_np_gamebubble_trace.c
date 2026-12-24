@@ -16,7 +16,6 @@
 #define GBTR_VERSION 1u
 #define GBTR_RING_CAP 65536u
 #define GBTR_FILE_CAP (64ULL * 1024ULL * 1024ULL)
-#define GBTR_DIR_CAP  (256ULL * 1024ULL * 1024ULL)
 #define GBTR_FOOTER_MAGIC 0x46544247u /* GBTF */
 
 static volatile LONG g_gbtr_start_error = ERROR_SUCCESS;
@@ -62,12 +61,6 @@ typedef struct _GBTR_BASELINE_RECORD {
     UINT16 Reserved;
 } GBTR_BASELINE_RECORD;
 #pragma pack(pop)
-
-typedef struct _GBTR_FILE_INFO {
-    WCHAR Path[MAX_PATH];
-    FILETIME WriteTime;
-    UINT64 Bytes;
-} GBTR_FILE_INFO;
 
 struct _WDNP_GB_TRACE {
     HANDLE File;
@@ -211,94 +204,6 @@ static BOOL gbtr_resolve_directory(const WDNP_CFG_GAME_BUBBLE *cfg,
         wcscpy_s(out, MAX_PATH, absolute);
     }
     return gbtr_make_directory(out);
-}
-
-static int gbtr_compare_oldest(const void *a, const void *b)
-{
-    const GBTR_FILE_INFO *x = (const GBTR_FILE_INFO *)a;
-    const GBTR_FILE_INFO *y = (const GBTR_FILE_INFO *)b;
-    LONG c = CompareFileTime(&x->WriteTime, &y->WriteTime);
-    return c;
-}
-
-static UINT64 gbtr_prune_folder(const WCHAR *directory, UINT64 required)
-{
-    WCHAR pattern[MAX_PATH];
-    WIN32_FIND_DATAW fd;
-    HANDLE find;
-    GBTR_FILE_INFO *items = NULL;
-    UINT32 count = 0, cap = 0, i;
-    UINT64 total = 0, freed = 0;
-    if (_snwprintf_s(pattern, MAX_PATH, _TRUNCATE, L"%s\\traffic-trace-*.*",
-                     directory) < 0) return 0;
-    /* Ensure the capture directory still exists before enumerating it.
-     * A missing/empty directory is a normal first-run condition. */
-    {
-        DWORD attributes = GetFileAttributesW(directory);
-        if (attributes == INVALID_FILE_ATTRIBUTES ||
-            (attributes & FILE_ATTRIBUTE_DIRECTORY) == 0u) {
-            if (!gbtr_make_directory(directory)) return ~(UINT64)0;
-        }
-    }
-    find = FindFirstFileW(pattern, &fd);
-    if (find == INVALID_HANDLE_VALUE) {
-        DWORD error = GetLastError();
-        if (error == ERROR_FILE_NOT_FOUND) return 0;
-        /* Retry once if an external cleanup raced the directory check. */
-        if (error == ERROR_PATH_NOT_FOUND && gbtr_make_directory(directory)) {
-            find = FindFirstFileW(pattern, &fd);
-            if (find == INVALID_HANDLE_VALUE &&
-                GetLastError() == ERROR_FILE_NOT_FOUND) return 0;
-        }
-        if (find == INVALID_HANDLE_VALUE) return ~(UINT64)0;
-    }
-    do {
-        GBTR_FILE_INFO item;
-        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
-        ZeroMemory(&item, sizeof(item));
-        if (_snwprintf_s(item.Path, MAX_PATH, _TRUNCATE, L"%s\\%s",
-                         directory, fd.cFileName) < 0) {
-            FindClose(find);
-            if (items) HeapFree(GetProcessHeap(), 0, items);
-            return ~(UINT64)0;
-        }
-        item.WriteTime = fd.ftCreationTime;
-        item.Bytes = ((UINT64)fd.nFileSizeHigh << 32) | fd.nFileSizeLow;
-        total += item.Bytes;
-        if (count == cap) {
-            UINT32 next = cap ? cap * 2u : 16u;
-            GBTR_FILE_INFO *grown = items ?
-                (GBTR_FILE_INFO *)HeapReAlloc(GetProcessHeap(),
-                    HEAP_ZERO_MEMORY, items, (SIZE_T)next * sizeof(*items)) :
-                (GBTR_FILE_INFO *)HeapAlloc(GetProcessHeap(),
-                    HEAP_ZERO_MEMORY, (SIZE_T)next * sizeof(*items));
-            if (!grown) {
-                FindClose(find);
-                if (items) HeapFree(GetProcessHeap(), 0, items);
-                return ~(UINT64)0;
-            }
-            items = grown; cap = next;
-        }
-        items[count++] = item;
-    } while (FindNextFileW(find, &fd));
-    {
-        DWORD find_error = GetLastError();
-        FindClose(find);
-        if (find_error != ERROR_NO_MORE_FILES) {
-            if (items) HeapFree(GetProcessHeap(), 0, items);
-            return ~(UINT64)0;
-        }
-    }
-    if (count > 1u) qsort(items, count, sizeof(*items), gbtr_compare_oldest);
-    for (i = 0; i < count && (total + required > GBTR_DIR_CAP); ++i) {
-        if (DeleteFileW(items[i].Path)) {
-            total -= items[i].Bytes;
-            freed += items[i].Bytes;
-        }
-    }
-    if (items) HeapFree(GetProcessHeap(), 0, items);
-    if (total + required > GBTR_DIR_CAP) return ~(UINT64)0;
-    return freed;
 }
 
 static BOOL gbtr_create_unique_file(WDNP_GB_TRACE *t)
@@ -628,17 +533,11 @@ WDNP_GB_TRACE *WdnpGbTraceStart(const WDNP_CFG_GAME_BUBBLE *cfg)
      * depend on directory enumeration or deletion of older trace files. */
     failure_stage = "create-trace-file";
     if (!gbtr_create_unique_file(t)) goto fail;
-    /* Pruning remains best-effort.  The writer still enforces the per-file cap. */
-    failure_stage = "prune-trace-folder";
-    {
-        UINT64 pruned = gbtr_prune_folder(t->Directory, 2ULL * GBTR_FILE_CAP);
-        if (pruned == ~(UINT64)0) {
-            DWORD prune_error = GetLastError();
-            WdxControlLogAt(CC_LOG_ERROR,
-                "[GameBubble Trace] prune failed; keeping new trace file and continuing startup directory='%ls' error=%lu.\n",
-                t->Directory, (unsigned long)prune_error);
-        }
-    }
+    /* Never delete untrained sessions here. The trainer currently rebuilds
+     * its model from the complete trace set; pruning would silently erase
+     * previously learned traffic before it can be merged into persistent state.
+     * Disk retention is handled only after a durable incremental model exists.
+     */
     failure_stage = "create-writer-thread";
     t->Thread = CreateThread(NULL, 0, gbtr_writer_thread, t, 0, NULL);
     if (!t->Thread) goto fail;
