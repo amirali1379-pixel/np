@@ -6107,8 +6107,15 @@ VOID WdnpGameBubbleOnCapturePacket(WDNP_GAMEBUBBLE *gb, WDNP_CORE *core,
                 if (gb->PatternMemory &&
                     ((dir == 0u && gb->Cfg->GameBubble.PatternMemoryOutboundMode != 0u) ||
                      (dir != 0u && gb->Cfg->GameBubble.PatternMemoryInboundMode != 0u))) {
-                    baseline_deadline =
-                        baseline_flow->PatternMemory[dir].IncumbentDeadlineUs;
+                    if (baseline_flow->PatternMemory[dir].MemoryOverrideActive ||
+                        baseline_flow->PatternMemory[dir].IncumbentDeadlineUs != 0u) {
+                        baseline_deadline =
+                            baseline_flow->PatternMemory[dir].IncumbentDeadlineUs;
+                    } else {
+                        baseline_deadline = (dir == 0u) ?
+                            baseline_flow->TxEligibleDeadlineUs :
+                            baseline_flow->RxEligibleDeadlineUs;
+                    }
                 } else {
                     baseline_deadline = (dir == 0u) ?
                         baseline_flow->TxEligibleDeadlineUs :
