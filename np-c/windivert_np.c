@@ -451,7 +451,7 @@ BOOL WinDivertNpInit(const char *config_path)
                 char dll_dir[MAX_PATH];
                 if (WinDivertNpConfigGetDllDir(dll_dir, sizeof(dll_dir))) {
                     _snprintf_s(config_source, sizeof(config_source), _TRUNCATE,
-                                "%s\\\\PacketConfig\\\\np_config.ini", dll_dir);
+                                "%s\\PacketConfig\\np_config.ini", dll_dir);
                 } else {
                     _snprintf_s(config_source, sizeof(config_source), _TRUNCATE,
                                 "<DLL directory unavailable>");
