@@ -2870,12 +2870,20 @@ BOOL WinDivertNpConfigValidate(WDNP_CONFIG *io)
 /* Public load                                                   */
 /* ============================================================ */
 
+static char g_npcfg_last_validation_error[512];
+
+const char *WinDivertNpConfigLastValidationError(VOID)
+{
+    return g_npcfg_last_validation_error;
+}
+
 BOOL WinDivertNpConfigLoad(WDNP_CONFIG *out, const char *path)
 {
     char full[MAX_PATH * 2];
     char validation_error[512];
     BOOL ok;
 
+    g_npcfg_last_validation_error[0] = '\0';
     if (!out) return FALSE;
 
     /* Never leave defaults behind when a supplied INI fails validation. */
@@ -2894,6 +2902,9 @@ BOOL WinDivertNpConfigLoad(WDNP_CONFIG *out, const char *path)
 
     if (!NpConfigValidateGameBubbleIni(full, validation_error,
                                        sizeof(validation_error))) {
+        strncpy_s(g_npcfg_last_validation_error,
+                  sizeof(g_npcfg_last_validation_error),
+                  validation_error, _TRUNCATE);
         OutputDebugStringA("[NP CONFIG] ");
         OutputDebugStringA(validation_error);
         OutputDebugStringA("\n");
