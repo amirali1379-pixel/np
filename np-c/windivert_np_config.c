@@ -523,7 +523,7 @@ VOID WinDivertNpConfigDefaults(WDNP_CONFIG *out)
     out->GameBubble.EnsembleDisagreementMaxPenaltyPermille = 500u;
     out->GameBubble.EnableSpinPollDiagnostics = 0;
     out->GameBubble.TrafficTraceEnabled = FALSE;
-    out->GameBubble.TrafficTraceDirectory[0] = '\\0';
+    out->GameBubble.TrafficTraceDirectory[0] = '\0';
     out->GameBubble.EnableSpinPollCpuBudget = 0;
     out->GameBubble.SpinPollCpuBudgetUsPerWindow = 50000u;
     out->GameBubble.SpinPollCpuBudgetWindowMs = 1000u;
