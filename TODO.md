@@ -824,3 +824,11 @@ Persistent Database باید:
 - [x] Syntax-only Staging PASS با محدودیت 110/118؛ 8 واحد وابسته به فایل‌های Local-only هنوز قابل تأیید نیستند. Build کامل DLL به‌دلیل Inventory ناقص SKIP شد.
 - [ ] باقی‌مانده‌ی مهم: Build کامل DLL روی چیدمان واقعی Local-only کاربر، سنجش overhead حافظه/CPU در چند Worker، Golden مستقل bit-identical برای Logic 2 و تست Runtime واقعی CS2/Valorant.
 
+### 16.28 تست Native برای Runtime دیتابیس Pattern Memory
+
+- [x] تست Native ویندوز اضافه شد: `tests/gamebubble_pattern_memory_runtime_test.c`.
+- [x] تست Python اجراکننده‌ی MSVC اضافه شد: `tools/tests/test_gbmem_runtime.py`. در CI ویندوز، همان `unittest discover` آن را به‌صورت خودکار اجرا می‌کند؛ در محیط بدون MSVC به‌صورت Skip گزارش می‌شود.
+- [x] سناریوهای تست: بارگذاری GBPM معتبر، تولید Shadow prediction از Prefix معتبر، عدم تغییر Deadline در Mode=1، Fail-closed در صورت `prediction_allowed=false`، رد فایل با CRC خراب بدون تغییر Generation، Hot-Reload دیتابیس معتبر بعدی و خواندن هم‌زمان Stats/Generation توسط چهار Reader.
+- [x] این تست فقط API مستقل `windivert_np_gamebubble_memory.c` را فراخوانی می‌کند؛ هیچ تابع Logic 0/1/2/3 یا Packet-path را تغییر نمی‌دهد.
+- [ ] نتیجه‌ی اجرای MSVC Runtime Test در GitHub Actions پس از Commit باید بررسی شود؛ تا آن زمان این تست «اضافه‌شده» است، نه «موفق».
+
