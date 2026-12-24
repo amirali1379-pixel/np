@@ -1818,6 +1818,15 @@ static BOOL npcfg_load_file(const char *path, WDNP_CONFIG *out)
     CFG_BOOL(out->GameBubble.EnableSpinPollDiagnostics, "GameBubble", "EnableSpinPollDiagnostics", 0);
     CFG_BOOL(out->GameBubble.TrafficTraceEnabled, "GameBubble", "TrafficTraceEnabled", 0);
     CFG_STR(out->GameBubble.TrafficTraceDirectory, "GameBubble", "TrafficTraceDirectory", "");
+    CFG_U32(out->GameBubble.PatternMemoryInboundMode, "GameBubble", "PatternMemoryInboundMode", 0);
+    CFG_U32(out->GameBubble.PatternMemoryOutboundMode, "GameBubble", "PatternMemoryOutboundMode", 0);
+    CFG_BOOL(out->GameBubble.PatternMemoryColdArm, "GameBubble", "PatternMemoryColdArm", 0);
+    CFG_U32(out->GameBubble.PatternMemoryColdPackets, "GameBubble", "PatternMemoryColdPackets", 8);
+    CFG_U32(out->GameBubble.PatternMemoryGapSplitUs, "GameBubble", "PatternMemoryGapSplitUs", 200000);
+    CFG_U32(out->GameBubble.PatternMemoryMinBursts, "GameBubble", "PatternMemoryMinBursts", 5);
+    CFG_U32(out->GameBubble.PatternMemoryMinSessions, "GameBubble", "PatternMemoryMinSessions", 2);
+    CFG_U32(out->GameBubble.PatternMemoryMaxCvPermille, "GameBubble", "PatternMemoryMaxCvPermille", 500);
+    CFG_STR(out->GameBubble.PatternMemoryDatabasePath, "GameBubble", "PatternMemoryDatabasePath", "");
     CFG_BOOL(out->GameBubble.EnableSpinPollCpuBudget, "GameBubble", "EnableSpinPollCpuBudget", 0);
     CFG_U32(out->GameBubble.SpinPollCpuBudgetUsPerWindow, "GameBubble", "SpinPollCpuBudgetUsPerWindow", 50000);
     CFG_U32(out->GameBubble.SpinPollCpuBudgetWindowMs, "GameBubble", "SpinPollCpuBudgetWindowMs", 1000);
@@ -2832,6 +2841,18 @@ BOOL WinDivertNpConfigValidate(WDNP_CONFIG *io)
     if (io->GameBubble.TailErrorLeadWindowSamples < 1u) io->GameBubble.TailErrorLeadWindowSamples = 1u;
     if (io->GameBubble.TailErrorLeadWindowSamples > 64u) io->GameBubble.TailErrorLeadWindowSamples = 64u;
     if (io->GameBubble.TailErrorLeadPercentilePermille > 1000u) io->GameBubble.TailErrorLeadPercentilePermille = 1000u;
+    if (io->GameBubble.PatternMemoryInboundMode > 2u) io->GameBubble.PatternMemoryInboundMode = 0u;
+    if (io->GameBubble.PatternMemoryOutboundMode > 2u) io->GameBubble.PatternMemoryOutboundMode = 0u;
+    if (io->GameBubble.PatternMemoryColdPackets < 1u) io->GameBubble.PatternMemoryColdPackets = 1u;
+    if (io->GameBubble.PatternMemoryColdPackets > 8u) io->GameBubble.PatternMemoryColdPackets = 8u;
+    if (io->GameBubble.PatternMemoryGapSplitUs < 1000u) io->GameBubble.PatternMemoryGapSplitUs = 1000u;
+    if (io->GameBubble.PatternMemoryGapSplitUs > 20000000u) io->GameBubble.PatternMemoryGapSplitUs = 20000000u;
+    if (io->GameBubble.PatternMemoryMinBursts < 1u) io->GameBubble.PatternMemoryMinBursts = 1u;
+    if (io->GameBubble.PatternMemoryMinBursts > 100000u) io->GameBubble.PatternMemoryMinBursts = 100000u;
+    if (io->GameBubble.PatternMemoryMinSessions < 1u) io->GameBubble.PatternMemoryMinSessions = 1u;
+    if (io->GameBubble.PatternMemoryMinSessions > 1000u) io->GameBubble.PatternMemoryMinSessions = 1000u;
+    if (io->GameBubble.PatternMemoryMaxCvPermille < 1u) io->GameBubble.PatternMemoryMaxCvPermille = 1u;
+    if (io->GameBubble.PatternMemoryMaxCvPermille > 1000u) io->GameBubble.PatternMemoryMaxCvPermille = 1000u;
 
     return TRUE;
 }
