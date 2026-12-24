@@ -7018,6 +7018,15 @@ char *WdnpGameBubbleStatsJson(WDNP_GAMEBUBBLE *gb)
             (unsigned long long)trace_dropped,
             (unsigned long long)trace_bytes);
     }
+    if (n > 0 && n < (int)cap && buf[n - 1] == '}') {
+        char *memory_json = WdnpGbMemoryStatsJson(gb->PatternMemory);
+        buf[n - 1] = '\\0';
+        n--;
+        n += _snprintf_s(buf + n, cap - (SIZE_T)n, _TRUNCATE,
+            ",\\\"pattern_memory\\\":%s}",
+            memory_json ? memory_json : "{\\\"database_loaded\\\":false}");
+        if (memory_json) HeapFree(GetProcessHeap(), 0, memory_json);
+    }
     LeaveCriticalSection(&gb->Lock);
 
     if (n < 0) { HeapFree(GetProcessHeap(), 0, buf); return NULL; }
