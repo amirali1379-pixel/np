@@ -282,8 +282,9 @@ static DWORD WINAPI gbtr_writer_thread(LPVOID context)
                 head = InterlockedCompareExchange64(&t->Head, 0, 0);
                 InterlockedExchangeAdd64(&t->Dropped, (LONG64)n + (LONG64)(head-tail));
                 InterlockedExchange64(&t->Tail, head);
-                InterlockedExchange(&t->Stop, 1);
-                break;
+                /* Keep the worker alive so the footer can include every
+                 * subsequent packet dropped while capture is sealed. */
+                continue;
             }
             if (!gbtr_write_all(t->File, batch, (DWORD)bytes)) {
                 InterlockedExchange(&t->Full, 1);
@@ -292,8 +293,9 @@ static DWORD WINAPI gbtr_writer_thread(LPVOID context)
                 head = InterlockedCompareExchange64(&t->Head, 0, 0);
                 InterlockedExchangeAdd64(&t->Dropped, (LONG64)n + (LONG64)(head-tail));
                 InterlockedExchange64(&t->Tail, head);
-                InterlockedExchange(&t->Stop, 1);
-                break;
+                /* Stop is deferred until GameBubble shutdown so the final
+                 * footer includes all drop counts accumulated after I/O fails. */
+                continue;
             }
             InterlockedExchange64(&t->Tail, tail);
             InterlockedExchangeAdd64(&t->Written, n);
