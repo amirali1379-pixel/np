@@ -117,6 +117,36 @@ int main(int argc, char **argv)
     CHECK(sprintf_s(trace_directory, MAX_PATH, "%s\\NP\\GameBubble",
         argv[1]) >= 0, "default trace directory construction failed");
 
+    /* With an explicit GBPM path and no trace directory, raw .bin
+     * captures must be created beside the requested database, including
+     * when LOCALAPPDATA is unavailable to the Gateway process. */
+    {
+        char custom_root[MAX_PATH], custom_db[MAX_PATH], custom_pattern[MAX_PATH];
+        WIN32_FIND_DATAA custom_find_data;
+        HANDLE custom_find;
+        CHECK(sprintf_s(custom_root, MAX_PATH, "%s\\custom path with spaces",
+            argv[1]) >= 0, "custom trace root construction failed");
+        CHECK(sprintf_s(custom_db, MAX_PATH, "%s\\traffic-memory.gbpm",
+            custom_root) >= 0, "custom GBPM path construction failed");
+        CHECK(strcpy_s(cfg.PatternMemoryDatabasePath, MAX_PATH, custom_db) == 0,
+            "custom GBPM path assignment failed");
+        CHECK(SetEnvironmentVariableA("LOCALAPPDATA", NULL),
+            "failed to clear LOCALAPPDATA for fallback test");
+        trace = WdnpGbTraceStart(&cfg);
+        CHECK(trace != NULL,
+            "trace recorder did not use the explicit GBPM parent directory");
+        CHECK(sprintf_s(custom_pattern, MAX_PATH, "%s\\traffic-trace-*.bin",
+            custom_root) >= 0, "custom trace search path construction failed");
+        custom_find = FindFirstFileA(custom_pattern, &custom_find_data);
+        CHECK(custom_find != INVALID_HANDLE_VALUE,
+            "trace .bin was not created beside explicit GBPM path");
+        FindClose(custom_find);
+        WdnpGbTraceStop(trace);
+        trace = NULL;
+        SetEnvironmentVariableA("LOCALAPPDATA", argv[1]);
+        cfg.PatternMemoryDatabasePath[0] = '\0';
+    }
+
     trace = WdnpGbTraceStart(&cfg);
     CHECK(trace != NULL, "trace recorder failed to start");
     {
