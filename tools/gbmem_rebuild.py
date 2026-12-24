@@ -81,12 +81,16 @@ def main() -> int:
             min_sessions = args.min_sessions if args.min_sessions is not None else 2
             max_cv_permille = args.max_cv_permille if args.max_cv_permille is not None else 500
 
+        expected_hashes = ({p.name: _sha256_file(p) for p in traces}
+                           if not args.from_database else None)
         db = build_database(traces, gap_split_us, min_bursts,
                             min_sessions, max_cv_permille)
+        if expected_hashes is not None and expected_hashes != {
+                p.name: _sha256_file(p) for p in traces}:
+            parser.error("a training trace changed while the GBPM database was being built")
         if args.promotion_report:
             report = json.loads(args.promotion_report.read_text(encoding="utf-8"))
             expected_order = [p.name for p in traces]
-            expected_hashes = {p.name: _sha256_file(p) for p in traces}
             if report.get("sessions_disjoint") is not True:
                 parser.error("promotion report does not prove disjoint Train/Test sessions")
             if report.get("training_session_order") != expected_order:
