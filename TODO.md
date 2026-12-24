@@ -724,3 +724,11 @@ Persistent Database باید:
 - [x] تشخیص guard جهت با Regex مستقل از CRLF/LF انجام می‌شود؛ anchorهای Pre guard، Lock و Flow-create در هر دو فایل Baseline و HEAD بررسی شدند و موجودند.
 - [ ] Run `51626761667` / `51626761624` برای اجرای مجدد Diagnostic Harness در انتظار است.
 
+### 16.20 اختلاف مقادیر ساختار در دو Translation Unit تأیید شد
+
+- [x] Diagnostic مرحله‌ی 1 در Baseline ثابت کرد Production TU مقدار `model_logic=1000` و `GameBubble.Enabled=0` می‌خواند؛ Probe در همان لحظه `model_logic=0` و `Enabled=1` دارد.
+- [x] `gb`، `Cfg`، `key` و `rtt_key` در Production TU غیرNULL هستند؛ بنابراین failure از null pointer یا selector ورودی Probe نیست.
+- [x] این اختلاف، مشکل ABI/layout بین Translation Unitها را ثابت می‌کند؛ هنوز مشخص نیست اختلاف از `WDNP_GAMEBUBBLE`، `WDNP_CONFIG`، ترتیب Include یا وضعیت packing ناشی شده باشد.
+- [x] Diagnostic اکنون آدرس `Cfg`، `sizeof(WDNP_CONFIG)`، offset بخش GameBubble، offset فیلدهای Enabled/selector، اندازه‌ی `WDNP_CFG_GAME_BUBBLE` و offset/size ساختار GameBubble را از هر دو TU چاپ می‌کند.
+- [ ] مقایسه‌ی مقادیر layout در Run `51627138330` / `51627138404` در انتظار است؛ تا تعیین عامل دقیق، هیچ اصلاحی در structهای تولیدی یا الگوریتم‌ها انجام نمی‌شود.
+
