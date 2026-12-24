@@ -156,3 +156,11 @@ node counts. It does not change the runtime Pattern Memory mode.
 Recovery regression tests run with:
 
     python -m unittest tools.tests.test_gbmem_format tools.tests.test_gbmem_rebuild -v
+
+
+The GitHub snapshot intentionally omits the user's local-only WinDivert source
+and header bodies. Windows CI therefore runs the project inventory gate and
+expects exit code 2 rather than linking a DLL against empty placeholders.
+That result is an inventory limitation, not a successful production DLL build.
+The complete MSVC build and real normal-close / forced-process-termination
+capture tests must be run against the user's complete Windows checkout.
