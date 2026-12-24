@@ -701,3 +701,12 @@ Persistent Database باید:
 - [x] Probe تستی اکنون برای هر فراخوانی، selector واقعی config، جهت، protocol، flags و delta شمارنده‌های Hash/Equal/NowMs را جداگانه چاپ می‌کند تا نقطه‌ی خروج دقیق مشخص شود.
 - [ ] Run `51625829498` با این Diagnostic در انتظار است؛ تا دریافت لاگ، هیچ تغییر در کد تولیدی GameBubble انجام نمی‌شود.
 
+### 16.17 نتیجه‌ی Diagnostic per-call و آخرین CI
+
+- [x] Run `51625829498` / Job مستقل Golden `159572714246` موفق شد؛ Golden مستقل Logicهای 0/1/3 و Python ویندوز هر دو PASS شدند.
+- [x] در همان Run، GCC Logic 3، DNS Cache Bridge و Local-layout staging validation موفق شدند.
+- [x] Diagnostic per-call در Baseline این مقادیر واقعی را ثبت کرد: `selector_arg=0`، `actual_selector=0`، `dir=0`، `protocol=17`، `enabled=1`، `out=1`، `in=1` و `now_us=1000000`؛ بااین‌حال پس از فراخوانی `WdnpGameBubbleOnPacket`، delta هر سه شمارنده‌ی Hash/Equal/NowMs صفر بود.
+- [x] بنابراین مسئله فقط «جست‌وجوی Flow» نیست؛ در اجرای Baseline مسیر از فراخوانی عمومی به مرحله‌ی `npgb_find` نمی‌رسد. دلیل دقیق داخل Translation Unit هنوز ثابت نشده است.
+- [ ] بررسی اختلاف ABI/Include و مسیر ورود Baseline باید با Diagnostic هم‌سطح داخل Translation Unit تکمیل شود؛ هیچ تغییر الگوریتمی یا Packet-path مجاز نیست.
+- [ ] Regression کامل در Run `51625829498` همچنان به‌علت Golden تو‌در‌توی Baseline Failed است؛ Syntax-only تعداد 110/118 واحد را Compile کرد و 8 واحد وابسته به فایل‌های Local-only قابل تأیید نبودند. Build کامل DLL اجرا نشد.
+
