@@ -7,7 +7,7 @@
 #include "windivert_np_gamebubble_memory.h"
 
 #define GBM_MAGIC 0x4D504247u /* GBPM */
-#define GBM_VERSION 1u
+#define GBM_VERSION 2u
 #define GBM_ROOT_COUNT (2u * 256u * WDNP_GBM_SIZE_BUCKETS)
 #define GBM_CHILD_BUCKETS (WDNP_GBM_GAP_BUCKETS * WDNP_GBM_SIZE_BUCKETS)
 #define GBM_FLAG_ELIGIBLE 0x00000001u
