@@ -717,3 +717,10 @@ Persistent Database باید:
 - [x] کپی موقت پس از Compile در `finally` حذف می‌شود. فایل تولیدی اصلی، هدرها، منطق پیش‌بینی و مسیر Packet تغییر نمی‌کنند؛ Diagnosticها به stderr می‌روند تا CSV Golden آلوده نشود.
 - [ ] اجرای Run جدید برای تعیین دقیق اولین مرحله‌ای که Baseline از آن عبور نمی‌کند در انتظار است.
 
+### 16.19 اصلاح Diagnostic Harness قبل از اجرای مجدد
+
+- [x] اولین اجرای Diagnostic موقت در Run `51626581914` قبل از Compile متوقف شد؛ anchor مربوط به selector در Baseline دو match داشت، چون یک selector دیگر نیز در همان فایل وجود دارد.
+- [x] جست‌وجوی selector اکنون از ابتدای تابع عمومی `WdnpGameBubbleOnPacket` محدود می‌شود و فقط اولین match در همان ناحیه را instrument می‌کند.
+- [x] تشخیص guard جهت با Regex مستقل از CRLF/LF انجام می‌شود؛ anchorهای Pre guard، Lock و Flow-create در هر دو فایل Baseline و HEAD بررسی شدند و موجودند.
+- [ ] Run `51626761667` / `51626761624` برای اجرای مجدد Diagnostic Harness در انتظار است.
+
