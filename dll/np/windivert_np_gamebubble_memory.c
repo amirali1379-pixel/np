@@ -503,8 +503,8 @@ static BOOL gbm_command_append_quoted(WCHAR *command, SIZE_T capacity,
     SIZE_T length;
     if (!command || !used || !value) return FALSE;
     length = wcslen(value);
-    if (*used + length + 4u >= capacity) return FALSE;
-    command[(*used)++] = L' ';
+    if (*used + length + 3u + (*used != 0u ? 1u : 0u) >= capacity) return FALSE;
+    if (*used != 0u) command[(*used)++] = L' ';
     command[(*used)++] = L'"';
     CopyMemory(command + *used, value, length * sizeof(WCHAR));
     *used += length;
