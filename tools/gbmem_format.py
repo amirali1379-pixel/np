@@ -31,6 +31,7 @@ MAX_DEPTH = 8
 MAX_NODES_PER_DIRECTION = 4096
 ROOT_COUNT = 2 * 256 * SIZE_BUCKETS
 FLAG_ELIGIBLE = 1
+FLAG_DIRECTION_IN = 1 << 16
 ACTIVE_SHIFT = 8
 GAP_EDGES_US = (
     50, 75, 100, 150, 200, 300, 400, 600, 800, 1200, 1600, 2400,
@@ -155,7 +156,10 @@ def build_database(paths: Iterable[Path], gap_split_us: int = 200_000,
         if per_direction[direction] >= MAX_NODES_PER_DIRECTION:
             return 0
         per_direction[direction] += 1
-        nodes.append(Node())
+        node = Node()
+        if direction == 1:
+            node.flags |= FLAG_DIRECTION_IN
+        nodes.append(node)
         return len(nodes) - 1
 
     for burst_id, session_id, direction, protocol, rows in _collect_bursts(paths, gap_split_us):
@@ -272,10 +276,11 @@ def set_active_masks(db: Database, report: dict) -> None:
     for node in db.nodes[1:]:
         if not (node.flags & FLAG_ELIGIBLE):
             continue
+        node_direction = 1 if (node.flags & FLAG_DIRECTION_IN) else 0
         for logic in range(4):
-            for direction, key in ((0, "out"), (1, "in")):
-                if eligible.get(f"{key}_logic{logic}") is True:
-                    node.flags |= 1 << (ACTIVE_SHIFT + logic)
+            key = "in" if node_direction else "out"
+            if eligible.get(f"{key}_logic{logic}") is True:
+                node.flags |= 1 << (ACTIVE_SHIFT + logic)
 
 
 def predict_rows(db: Database, rows: Iterable[dict]):
