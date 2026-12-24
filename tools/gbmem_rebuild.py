@@ -83,6 +83,20 @@ def main() -> int:
             traces = [p.resolve() for p in args.traces]
             if len({p.name for p in traces}) != len(traces):
                 parser.error("trace basenames must be unique so session identities remain unambiguous")
+            # The same completed capture may be discovered by more than one
+            # periodic training cycle or copied under another filename. Treat
+            # byte-identical GBTR files as one session, deterministically.
+            unique_traces = []
+            seen_trace_hashes = set()
+            for trace_path in sorted(traces, key=lambda item: item.name):
+                trace_hash = _sha256_file(trace_path)
+                if trace_hash in seen_trace_hashes:
+                    continue
+                seen_trace_hashes.add(trace_hash)
+                unique_traces.append(trace_path)
+            traces = unique_traces
+            if not traces:
+                parser.error("no unique trace sessions remain; output was left untouched")
             gap_split_us = args.gap_split_us if args.gap_split_us is not None else 200_000
             min_bursts = args.min_bursts if args.min_bursts is not None else 5
             min_sessions = args.min_sessions if args.min_sessions is not None else 2
