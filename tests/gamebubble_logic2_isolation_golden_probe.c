@@ -292,7 +292,7 @@ static BOOL run_case(UINT32 selector, UINT8 direction, const TRACE *trace)
                 (unsigned)gb->Cfg->GameBubble.Enabled,
                 (unsigned)gb->Cfg->GameBubble.EnableOutbound,
                 (unsigned)gb->Cfg->GameBubble.EnableInbound, WdnpKeyHash(&key));
-            for (slot = 0; slot < WDNP_GB_PROBE_LIMIT; ++slot) {
+            for (slot = 0; slot < WDNP_GB_BUCKETS; ++slot) {
                 WDNP_GB_FLOW *candidate = &gb->Flows[slot];
                 if (candidate->InUse) {
                     printf("DEBUG flow slot=%u equal=%u family=%u protocol=%u srcport=%u dstport=%u hash=%u\n",
