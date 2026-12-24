@@ -245,7 +245,7 @@ static DWORD WINAPI gbtr_writer_thread(LPVOID context)
     header.Version = GBTR_VERSION;
     header.HeaderBytes = sizeof(header);
     header.RecordBytes = sizeof(GBTR_RECORD);
-    header.SessionSalt = t->Salt;
+    header.SessionSalt = 0; /* never persist the session hash key */
     if (!gbtr_write_all(t->File, &header, sizeof(header))) {
         InterlockedExchange(&t->Full, 1);
         InterlockedExchange(&t->Stop, 1);
