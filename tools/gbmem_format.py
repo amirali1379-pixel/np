@@ -219,16 +219,22 @@ def build_database(paths: Iterable[Path], gap_split_us: int = 200_000,
             node.flags |= FLAG_ELIGIBLE
     if len(nodes) == 1:
         raise ValueError("training traces contain no usable multi-packet Burst")
-    raw_records = deque(maxlen=RAW_SAMPLE_CAP_BYTES // GBPM_RAW_RECORD.size)
+    max_raw_records = RAW_SAMPLE_CAP_BYTES // GBPM_RAW_RECORD.size
+    per_session_limit = max(1, max_raw_records // len(paths))
+    raw_records = []
     for session_index, path in enumerate(paths):
+        session_records = deque(maxlen=per_session_limit)
         for row in iter_trace(path):
-            raw_records.append((
+            session_records.append((
                 int(row["timestamp_us"]), int(row["flow_id"]),
                 int(row["packet_size"]), session_index,
                 int(row["direction"]), int(row["protocol"]), 0,
             ))
+        raw_records.extend(session_records)
+    if len(raw_records) > max_raw_records:
+        raw_records = raw_records[-max_raw_records:]
     return Database(gap_split_us, min_bursts, min_sessions, max_cv_permille,
-                    len(paths), roots, nodes, list(raw_records))
+                    len(paths), roots, nodes, raw_records)
 
 
 def _node_to_bytes(node: Node) -> bytes:
