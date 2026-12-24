@@ -55,6 +55,27 @@ class GameBubbleTraceDumpTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             gbmem_dump.decode(path)
 
+    def test_streaming_csv_skips_out_of_order_gap(self):
+        path = self.make_trace([
+            (1_000, 0x1111, 64, 0, 17, 0),
+            (2_000, 0x1111, 64, 0, 17, 0),
+            (1_500, 0x1111, 64, 0, 17, 0),
+            (3_000, 0x1111, 64, 0, 17, 0),
+            (5_000, 0x1111, 64, 1, 17, 0),
+            (30_000, 0x1111, 64, 1, 17, 0),
+        ])
+        csv_path = path.with_suffix(".csv")
+        with patch("sys.argv", ["gbmem_dump.py", str(path), "-o", str(csv_path)]):
+            self.assertEqual(gbmem_dump.main(), 0)
+        with csv_path.open(newline="", encoding="utf-8") as stream:
+            rows = list(csv.DictReader(stream))
+        self.assertEqual(len(rows), 6)
+        self.assertEqual(rows[2]["gap_us"], "")
+        self.assertEqual(rows[3]["gap_us"], "2000")
+        report = csv_path.with_suffix(".report.txt").read_text(encoding="utf-8")
+        self.assertIn("Out-of-order records skipped for gap stats: 1", report)
+        self.assertIn("IN aggregate", report)
+
 
 if __name__ == "__main__":
     unittest.main()
