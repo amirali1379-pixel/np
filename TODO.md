@@ -795,5 +795,12 @@ Persistent Database باید:
 - [x] تست شامل default-off، فایل خراب در Startup، دیتابیس خالی fail-closed، Override فعال Logic 0، رد Logicهای غیرفعال 1/2/3، mode-1 observe-only، غیرفعال‌بودن predictive/direction، cold-arm opt-in و inbound/outbound isolation است.
 - [x] تست hot reload معتبر و افزایش Generation، رد reload خراب و حفظ Snapshot قبلی، و اجرای هم‌زمان 4 Worker با Flow state مستقل را پوشش می‌دهد.
 - [x] Harness پایتون `tools/tests/test_gbmem_c_runtime.py` دیتابیس‌های واقعی GBPM را با Builder پروژه می‌سازد، روی Windows/MSVC تست C را Compile/Run می‌کند و در محیط‌های بدون MSVC به‌صورت Skip باقی می‌ماند.
-- [ ] اولین اجرای Windows/MSVC این C Runtime Test برای بررسی compile/runtime و اصلاح احتمالی فقط بر اساس لاگ واقعی در انتظار است.
+- [x] اجرای Windows/MSVC موفق شد: تست `test_load_fail_closed_logic_masks_reload_and_concurrency` با نتیجه `ok` اجرا شد؛ کل مجموعه Python ویندوز `25/25` موفق بود (Run `51630616447`).
+
+### 16.29 تأیید C Runtime و Regression پس از اضافه‌شدن تست حافظه
+
+- [x] Run `51630616447` / Job `159588714950`: Windows Golden موفق و `25/25` تست Python موفق؛ C Runtime test شامل load/fail-closed/logic masks/hot reload/corrupt reload/4-worker concurrency با نتیجه `ok`.
+- [x] Run `51630500596`: تمام چهار Job Regression موفق (GCC Logic 3، DNS Cache Bridge MSVC، Local-layout Staging MSVC و GameBubble regressions MSVC).
+- [x] GameBubble idle-reseed و Logic 2 production-path isolation هر دو PASS شدند؛ Syntax-only تعداد `110/118` واحد را Compile کرد و 8 واحد Local-only را نتوانست تأیید کند.
+- [x] Build کامل DLL به‌علت Inventory ناقص به‌درستی SKIP شد؛ این مرحله هنوز فقط با فایل‌های واقعی Local-only قابل تکمیل است.
 
