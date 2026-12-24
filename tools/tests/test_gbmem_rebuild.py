@@ -8,10 +8,32 @@ from pathlib import Path
 from unittest.mock import patch
 
 from tools.gbmem_rebuild import main
+from tools.gbmem_format import build_database, load_database, save_database
 from tools.tests.test_gbmem_format import write_trace
 
 
 class PatternMemoryRebuildTests(unittest.TestCase):
+    def test_rebuild_can_retrain_from_persisted_raw_samples(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            traces = [root / "session-a.bin", root / "session-b.bin"]
+            for index, path in enumerate(traces):
+                write_trace(path, index)
+            source_db = build_database(traces, min_bursts=5, min_sessions=2)
+            source_path = root / "source.gbpm"
+            save_database(source_db, source_path)
+            output = root / "rebuilt.gbpm"
+            argv = [
+                "gbmem_rebuild.py", "--from-database", str(source_path),
+                "--output", str(output),
+            ]
+            with patch("sys.argv", argv):
+                self.assertEqual(main(), 0)
+            rebuilt = load_database(output)
+            self.assertGreater(len(rebuilt.raw_records), 0)
+            self.assertGreater(len(rebuilt.nodes), 1)
+            self.assertEqual(rebuilt.training_session_count, 2)
+
     def test_promotion_rejects_changed_training_trace_content(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
