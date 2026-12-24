@@ -532,14 +532,14 @@ int WdnpGbMemoryTrainFromTraceDirectory(WDNP_GB_MEMORY *m,
     if (!gbm_find_builder(builder)) {
         gbm_set_diagnostic(m, "training-unavailable", "resolve-builder-script",
                            ERROR_FILE_NOT_FOUND);
-        WdxControlLogAt(CC_LOG_WARNING,
+        WdxControlLogAt(CC_LOG_INFO,
             "[GameBubble Memory] automatic training skipped: gbmem_rebuild.py not found; set NP_GBPM_BUILDER to its full path.\n");
         return FALSE;
     }
     if (!SearchPathW(NULL, L"python.exe", NULL, MAX_PATH, python, NULL)) {
         gbm_set_diagnostic(m, "training-unavailable", "resolve-python",
                            ERROR_FILE_NOT_FOUND);
-        WdxControlLogAt(CC_LOG_WARNING,
+        WdxControlLogAt(CC_LOG_INFO,
             "[GameBubble Memory] automatic training skipped: python.exe not found in PATH.\n");
         return FALSE;
     }
@@ -628,7 +628,7 @@ int WdnpGbMemoryTrainFromTraceDirectory(WDNP_GB_MEMORY *m,
     CloseHandle(process.hProcess);
     if (exit_code != 0u) {
         gbm_set_diagnostic(m, "training-deferred", "builder-rejected-data", exit_code);
-        WdxControlLogAt(CC_LOG_WARNING,
+        WdxControlLogAt(CC_LOG_INFO,
             "[GameBubble Memory] trainer rejected capture set exit=%lu; previous GBPM left intact.\n",
             (unsigned long)exit_code);
         return FALSE;
