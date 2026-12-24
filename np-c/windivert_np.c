@@ -69,6 +69,7 @@ static VOID NpWriteGbMemStatus(const char *config_path, const char *validation,
                               BOOL np_init, BOOL gb_init, BOOL trace_enabled,
                               WDNP_GB_TRACE *trace, DWORD error)
 {
+    DWORD saved_error = GetLastError();
     HMODULE module = NULL;
     char module_path[MAX_PATH], status_path[MAX_PATH];
     WCHAR trace_path[MAX_PATH] = L"<not started>";
@@ -106,18 +107,18 @@ static VOID NpWriteGbMemStatus(const char *config_path, const char *validation,
     if (!GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
             GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
             (LPCSTR)(ULONG_PTR)&NpWriteGbMemStatus, &module) || !module)
-        return;
-    if (!GetModuleFileNameA(module, module_path, MAX_PATH)) return;
+        { SetLastError(saved_error); return; }
+    if (!GetModuleFileNameA(module, module_path, MAX_PATH)) { SetLastError(saved_error); return; }
     module_path[MAX_PATH - 1] = '\0';
     {
         char *slash = strrchr(module_path, '\\');
         if (!slash) slash = strrchr(module_path, '/');
-        if (!slash) return;
+        if (!slash) { SetLastError(saved_error); return; }
         *slash = '\0';
         if (snprintf(status_path, sizeof(status_path), "%s\\gbmem-status.txt",
-                     module_path) < 0) return;
+                     module_path) < 0) { SetLastError(saved_error); return; }
     }
-    if (fopen_s(&fp, status_path, "a") != 0 || !fp) return;
+    if (fopen_s(&fp, status_path, "a") != 0 || !fp) { SetLastError(saved_error); return; }
     fprintf(fp, "config_path=%s\n", config_path ? config_path : "<default>");
     fprintf(fp, "validation=%s\n", validation && validation[0] ? validation : "OK");
     fprintf(fp, "validation_key=%s\n", key);
@@ -136,6 +137,7 @@ static VOID NpWriteGbMemStatus(const char *config_path, const char *validation,
     fprintf(fp, "GetLastError=%lu\n---\n", (unsigned long)error);
     fflush(fp);
     fclose(fp);
+    SetLastError(saved_error);
 }
 /* ============================================================ */
 /* Shared helpers (used by every windivert_np_*.c)               */
