@@ -276,7 +276,7 @@ def load_database(path: Path) -> Database:
         raise ValueError("invalid GBPM node count")
     if not 1_000 <= gap_split <= 20_000_000 or min_bursts < 1 or min_sessions < 1:
         raise ValueError("invalid GBPM training thresholds")
-    if not 1 <= max_cv <= 1000 or training_sessions < min_sessions:
+    if not 1 <= max_cv <= 1000 or training_sessions < 1:
         raise ValueError("GBPM invalid training session metadata")
     if raw_bytes != raw_count * GBPM_RAW_RECORD.size or raw_bytes > RAW_SAMPLE_CAP_BYTES:
         raise ValueError("GBPM raw sample section length invalid")
