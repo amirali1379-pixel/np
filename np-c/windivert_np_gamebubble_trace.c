@@ -9,6 +9,7 @@
 #include <string.h>
 #include <wchar.h>
 #include "windivert_np_gamebubble_trace.h"
+#include "config/windivert_control_center.h"
 
 #define GBTR_MAGIC 0x52544247u /* GBTR */
 #define GBTR_VERSION 1u
@@ -55,6 +56,7 @@ struct _WDNP_GB_TRACE {
     HANDLE Thread;
     HANDLE WakeEvent;
     volatile LONG Stop;
+    volatile LONG Full;
     volatile LONG64 Head;
     volatile LONG64 Tail;
     volatile LONG64 Written;
@@ -253,6 +255,7 @@ static DWORD WINAPI gbtr_writer_thread(LPVOID context)
             if (current + bytes + sizeof(GBTR_FOOTER) > GBTR_FILE_CAP) {
                 InterlockedExchangeAdd64(&t->Dropped, (LONG64)(head-tail));
                 InterlockedExchange64(&t->Tail, head);
+                InterlockedExchange(&t->Full, 1);
                 InterlockedExchange(&t->Stop, 1);
                 break;
             }
@@ -333,8 +336,12 @@ VOID WdnpGbTraceRecord(WDNP_GB_TRACE *t, const WDNP_FLOW_KEY *key,
 {
     LONG64 head, tail;
     GBTR_RECORD *r;
-    if (!t || !key || direction > 1u || timestamp_us == 0 ||
-        InterlockedCompareExchange(&t->Stop,0,0) != 0) return;
+    if (!t || !key || direction > 1u || timestamp_us == 0) return;
+    if (InterlockedCompareExchange(&t->Full,0,0) != 0) {
+        InterlockedIncrement64(&t->Dropped);
+        return;
+    }
+    if (InterlockedCompareExchange(&t->Stop,0,0) != 0) return;
     head = InterlockedCompareExchange64(&t->Head,0,0);
     tail = InterlockedCompareExchange64(&t->Tail,0,0);
     if ((UINT64)(head-tail) >= t->RingCapacity) {
