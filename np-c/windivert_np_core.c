@@ -458,13 +458,19 @@ BOOL WdnpCoreInit(WDNP_CORE *c, const char *config_path)
 
     WdnpZero(c, sizeof(*c));
 
-    if (!WinDivertNpConfigLoad(&c->Cfg, config_path))
+    if (!WinDivertNpConfigLoad(&c->Cfg, config_path)) {
+        WdxControlLogAt(CC_LOG_ERROR,
+            "[NP CORE] config load failed; GameBubble initialization was not reached.\\n");
         return FALSE;
+    }
 
     npcore_sanitize_unsupported_features(&c->Cfg);
 
-    if (!c->Cfg.Enabled)
+    if (!c->Cfg.Enabled) {
+        WdxControlLogAt(CC_LOG_ERROR,
+            "[NP CORE] configuration loaded with Enabled=0; GameBubble initialization was not reached.\\n");
         return FALSE;
+    }
 
     if (c->Cfg.EnablePacing && !c->Cfg.CakeNpCfg.Enabled) {
         WdxControlLogAt(CC_LOG_INFO,
@@ -476,21 +482,29 @@ BOOL WdnpCoreInit(WDNP_CORE *c, const char *config_path)
 
     /* ---- موجود ---- */
     if (!WdnpFlowTableInit(&c->Flows, &c->Cfg)) {
+        WdxControlLogAt(CC_LOG_ERROR,
+            "[NP CORE] FlowTable initialization failed; GameBubble may not be reached.\\n");
         DeleteCriticalSection(&c->Lock);
         return FALSE;
     }
     if (!WdnpAckTrackerInit(&c->AckTracker, &c->Cfg, &c->Flows)) {
+        WdxControlLogAt(CC_LOG_ERROR,
+            "[NP CORE] AckTracker initialization failed; GameBubble may not be reached.\\n");
         WdnpFlowTableDestroy(&c->Flows);
         DeleteCriticalSection(&c->Lock);
         return FALSE;
     }
     if (!WdnpReliabilityInit(&c->Reliability, &c->Cfg)) {
+        WdxControlLogAt(CC_LOG_ERROR,
+            "[NP CORE] Reliability initialization failed; GameBubble may not be reached.\\n");
         WdnpAckTrackerDestroy(&c->AckTracker);
         WdnpFlowTableDestroy(&c->Flows);
         DeleteCriticalSection(&c->Lock);
         return FALSE;
     }
     if (!WdnpCoalesceInit(&c->Coalesce, &c->Cfg)) {
+        WdxControlLogAt(CC_LOG_ERROR,
+            "[NP CORE] Coalesce initialization failed; GameBubble may not be reached.\\n");
         WdnpReliabilityDestroy(&c->Reliability);
         WdnpAckTrackerDestroy(&c->AckTracker);
         WdnpFlowTableDestroy(&c->Flows);
@@ -498,6 +512,8 @@ BOOL WdnpCoreInit(WDNP_CORE *c, const char *config_path)
         return FALSE;
     }
     if (!WdnpFloodGuardInit(&c->FloodGuard, &c->Cfg)) {
+        WdxControlLogAt(CC_LOG_ERROR,
+            "[NP CORE] FloodGuard initialization failed; GameBubble may not be reached.\\n");
         WdnpCoalesceDestroy(&c->Coalesce);
         WdnpReliabilityDestroy(&c->Reliability);
         WdnpAckTrackerDestroy(&c->AckTracker);
@@ -506,6 +522,8 @@ BOOL WdnpCoreInit(WDNP_CORE *c, const char *config_path)
         return FALSE;
     }
     if (!WdnpMtuInit(&c->Mtu, &c->Cfg)) {
+        WdxControlLogAt(CC_LOG_ERROR,
+            "[NP CORE] Mtu initialization failed; GameBubble may not be reached.\\n");
         WdnpFloodGuardDestroy(&c->FloodGuard);
         WdnpCoalesceDestroy(&c->Coalesce);
         WdnpReliabilityDestroy(&c->Reliability);
@@ -515,6 +533,8 @@ BOOL WdnpCoreInit(WDNP_CORE *c, const char *config_path)
         return FALSE;
     }
     if (!WdnpNoDelayInit(&c->NoDelay, &c->Cfg)) {
+        WdxControlLogAt(CC_LOG_ERROR,
+            "[NP CORE] NoDelay initialization failed; GameBubble may not be reached.\\n");
         WdnpMtuDestroy(&c->Mtu);
         WdnpFloodGuardDestroy(&c->FloodGuard);
         WdnpCoalesceDestroy(&c->Coalesce);
@@ -527,6 +547,8 @@ BOOL WdnpCoreInit(WDNP_CORE *c, const char *config_path)
 
     /* ---- ★ جدید ---- */
     if (!WdnpRttInit(&c->Rtt, &c->Cfg)) {
+        WdxControlLogAt(CC_LOG_ERROR,
+            "[NP CORE] Rtt initialization failed; GameBubble may not be reached.\\n");
         WdnpNoDelayDestroy(&c->NoDelay);
         WdnpMtuDestroy(&c->Mtu);
         WdnpFloodGuardDestroy(&c->FloodGuard);
@@ -538,6 +560,8 @@ BOOL WdnpCoreInit(WDNP_CORE *c, const char *config_path)
         return FALSE;
     }
     if (!WdnpProcInit(&c->Proc, &c->Cfg)) {
+        WdxControlLogAt(CC_LOG_ERROR,
+            "[NP CORE] Proc initialization failed; GameBubble may not be reached.\\n");
         WdnpRttDestroy(&c->Rtt);
         WdnpNoDelayDestroy(&c->NoDelay);
         WdnpMtuDestroy(&c->Mtu);
@@ -550,6 +574,8 @@ BOOL WdnpCoreInit(WDNP_CORE *c, const char *config_path)
         return FALSE;
     }
     if (!WdnpDedupInit(&c->Dedup, &c->Cfg)) {
+        WdxControlLogAt(CC_LOG_ERROR,
+            "[NP CORE] Dedup initialization failed; GameBubble may not be reached.\\n");
         WdnpProcDestroy(&c->Proc);
         WdnpRttDestroy(&c->Rtt);
         WdnpNoDelayDestroy(&c->NoDelay);
@@ -563,6 +589,8 @@ BOOL WdnpCoreInit(WDNP_CORE *c, const char *config_path)
         return FALSE;
     }
     if (!WdnpAdaptiveInit(&c->Adaptive, &c->Cfg)) {
+        WdxControlLogAt(CC_LOG_ERROR,
+            "[NP CORE] Adaptive initialization failed; GameBubble may not be reached.\\n");
         WdnpDedupDestroy(&c->Dedup);
         WdnpProcDestroy(&c->Proc);
         WdnpRttDestroy(&c->Rtt);
@@ -577,6 +605,8 @@ BOOL WdnpCoreInit(WDNP_CORE *c, const char *config_path)
         return FALSE;
     }
     if (!WdnpBbrInit(&c->Bbr, &c->Cfg)) {
+        WdxControlLogAt(CC_LOG_ERROR,
+            "[NP CORE] Bbr initialization failed; GameBubble may not be reached.\\n");
         WdnpAdaptiveDestroy(&c->Adaptive);
         WdnpDedupDestroy(&c->Dedup);
         WdnpProcDestroy(&c->Proc);
@@ -592,6 +622,8 @@ BOOL WdnpCoreInit(WDNP_CORE *c, const char *config_path)
         return FALSE;
     }
     if (!WdnpEcnInit(&c->Ecn, &c->Cfg)) {
+        WdxControlLogAt(CC_LOG_ERROR,
+            "[NP CORE] Ecn initialization failed; GameBubble may not be reached.\\n");
         WdnpBbrDestroy(&c->Bbr);
         WdnpAdaptiveDestroy(&c->Adaptive);
         WdnpDedupDestroy(&c->Dedup);
@@ -608,6 +640,8 @@ BOOL WdnpCoreInit(WDNP_CORE *c, const char *config_path)
         return FALSE;
     }
     if (!WdnpQueueInit(&c->Queue, &c->Cfg)) {
+        WdxControlLogAt(CC_LOG_ERROR,
+            "[NP CORE] Queue initialization failed; GameBubble may not be reached.\\n");
         WdnpEcnDestroy(&c->Ecn);
         WdnpBbrDestroy(&c->Bbr);
         WdnpAdaptiveDestroy(&c->Adaptive);
@@ -630,6 +664,8 @@ BOOL WdnpCoreInit(WDNP_CORE *c, const char *config_path)
     /* ============================================================ */
 
     if (!WdnpPoolInit(&c->Pool)) {
+        WdxControlLogAt(CC_LOG_ERROR,
+            "[NP CORE] Pool initialization failed; GameBubble may not be reached.\\n");
         WdnpQueueDestroy(&c->Queue);
         WdnpEcnDestroy(&c->Ecn);
         WdnpBbrDestroy(&c->Bbr);
@@ -654,6 +690,8 @@ BOOL WdnpCoreInit(WDNP_CORE *c, const char *config_path)
 
 
     if (!WdnpPathTraceInit(&c->PathTrace, &c->Cfg)) {
+        WdxControlLogAt(CC_LOG_ERROR,
+            "[NP CORE] PathTrace initialization failed; GameBubble may not be reached.\\n");
         WdnpCoalesceDestroy(&c->Coalesce);
         WdnpReliabilityDestroy(&c->Reliability);
         WdnpPoolDestroy(&c->Pool);
@@ -673,6 +711,8 @@ BOOL WdnpCoreInit(WDNP_CORE *c, const char *config_path)
         return FALSE;
     }
     if (!WdnpQueueResidenceInit(&c->QueueResidence, &c->Cfg)) {
+        WdxControlLogAt(CC_LOG_ERROR,
+            "[NP CORE] QueueResidence initialization failed; GameBubble may not be reached.\\n");
         WdnpPathTraceDestroy(&c->PathTrace);
         WdnpCoalesceDestroy(&c->Coalesce);
         WdnpReliabilityDestroy(&c->Reliability);
@@ -693,6 +733,8 @@ BOOL WdnpCoreInit(WDNP_CORE *c, const char *config_path)
         return FALSE;
     }
     if (!WdnpBufferbloatInit(&c->Bufferbloat, &c->Cfg)) {
+        WdxControlLogAt(CC_LOG_ERROR,
+            "[NP CORE] Bufferbloat initialization failed; GameBubble may not be reached.\\n");
         WdnpQueueResidenceDestroy(&c->QueueResidence);
         WdnpPathTraceDestroy(&c->PathTrace);
         WdnpCoalesceDestroy(&c->Coalesce);
@@ -714,6 +756,8 @@ BOOL WdnpCoreInit(WDNP_CORE *c, const char *config_path)
         return FALSE;
     }
     if (!WdnpShaperInit(&c->Shaper, &c->Cfg)) {
+        WdxControlLogAt(CC_LOG_ERROR,
+            "[NP CORE] Shaper initialization failed; GameBubble may not be reached.\\n");
         WdnpBufferbloatDestroy(&c->Bufferbloat);
         WdnpQueueResidenceDestroy(&c->QueueResidence);
         WdnpPathTraceDestroy(&c->PathTrace);
@@ -782,6 +826,8 @@ BOOL WdnpCoreInit(WDNP_CORE *c, const char *config_path)
     }
 
 if (!WdnpTcpInferInit(&c->TcpInfer, &c->Cfg)) {
+    WdxControlLogAt(CC_LOG_ERROR,
+        "[NP CORE] TcpInfer initialization failed; GameBubble may not be reached.\\n");
         if (c->CakeNp) { WdnpCakeDestroy(c->CakeNp); c->CakeNp = NULL; }
         WdnpShaperDestroy(&c->Shaper);
         WdnpBufferbloatDestroy(&c->Bufferbloat);
@@ -806,6 +852,8 @@ if (!WdnpTcpInferInit(&c->TcpInfer, &c->Cfg)) {
         return FALSE;
     }
     if (!WdnpAckCompressInit(&c->AckCompress, &c->Cfg)) {
+        WdxControlLogAt(CC_LOG_ERROR,
+            "[NP CORE] AckCompress initialization failed; GameBubble may not be reached.\\n");
         WdnpTcpInferDestroy(&c->TcpInfer);
         if (c->CakeNp) { WdnpCakeDestroy(c->CakeNp); c->CakeNp = NULL; }
         WdnpShaperDestroy(&c->Shaper);
@@ -831,6 +879,8 @@ if (!WdnpTcpInferInit(&c->TcpInfer, &c->Cfg)) {
         return FALSE;
     }
     if (!WdnpPlpmtudInit(&c->Plpmtud, &c->Cfg)) {
+        WdxControlLogAt(CC_LOG_ERROR,
+            "[NP CORE] Plpmtud initialization failed; GameBubble may not be reached.\\n");
         WdnpAckCompressDestroy(&c->AckCompress);
         WdnpTcpInferDestroy(&c->TcpInfer);
         if (c->CakeNp) { WdnpCakeDestroy(c->CakeNp); c->CakeNp = NULL; }
@@ -857,6 +907,8 @@ if (!WdnpTcpInferInit(&c->TcpInfer, &c->Cfg)) {
         return FALSE;
     }
     if (!WdnpCongestionFusionInit(&c->Fusion, &c->Cfg)) {
+        WdxControlLogAt(CC_LOG_ERROR,
+            "[NP CORE] CongestionFusion initialization failed; GameBubble may not be reached.\\n");
         WdnpPlpmtudDestroy(&c->Plpmtud);
         WdnpAckCompressDestroy(&c->AckCompress);
         WdnpTcpInferDestroy(&c->TcpInfer);
@@ -884,6 +936,8 @@ if (!WdnpTcpInferInit(&c->TcpInfer, &c->Cfg)) {
         return FALSE;
     }
     if (!WdnpDeadlineInit(&c->Deadline, &c->Cfg)) {
+        WdxControlLogAt(CC_LOG_ERROR,
+            "[NP CORE] Deadline initialization failed; GameBubble may not be reached.\\n");
         WdnpCongestionFusionDestroy(&c->Fusion);
         WdnpPlpmtudDestroy(&c->Plpmtud);
         WdnpAckCompressDestroy(&c->AckCompress);
@@ -912,6 +966,8 @@ if (!WdnpTcpInferInit(&c->TcpInfer, &c->Cfg)) {
         return FALSE;
     }
     if (!WdnpFairnessInit(&c->Fairness, &c->Cfg)) {
+        WdxControlLogAt(CC_LOG_ERROR,
+            "[NP CORE] Fairness initialization failed; GameBubble may not be reached.\\n");
         WdnpDeadlineDestroy(&c->Deadline);
         WdnpCongestionFusionDestroy(&c->Fusion);
         WdnpPlpmtudDestroy(&c->Plpmtud);
@@ -941,6 +997,8 @@ if (!WdnpTcpInferInit(&c->TcpInfer, &c->Cfg)) {
         return FALSE;
     }
     if (!WdnpFingerprintInit(&c->Fingerprint, &c->Cfg)) {
+        WdxControlLogAt(CC_LOG_ERROR,
+            "[NP CORE] Fingerprint initialization failed; GameBubble may not be reached.\\n");
         WdnpFairnessDestroy(&c->Fairness);
         WdnpDeadlineDestroy(&c->Deadline);
         WdnpCongestionFusionDestroy(&c->Fusion);
@@ -971,6 +1029,8 @@ if (!WdnpTcpInferInit(&c->TcpInfer, &c->Cfg)) {
         return FALSE;
     }
     if (!WdnpCadenceInit(&c->Cadence, &c->Cfg)) {
+        WdxControlLogAt(CC_LOG_ERROR,
+            "[NP CORE] Cadence initialization failed; GameBubble may not be reached.\\n");
         WdnpFingerprintDestroy(&c->Fingerprint);
         WdnpFairnessDestroy(&c->Fairness);
         WdnpDeadlineDestroy(&c->Deadline);
@@ -1002,6 +1062,8 @@ if (!WdnpTcpInferInit(&c->TcpInfer, &c->Cfg)) {
         return FALSE;
     }
     if (!WdnpLossClassifierInit(&c->LossClassifier, &c->Cfg)) {
+        WdxControlLogAt(CC_LOG_ERROR,
+            "[NP CORE] LossClassifier initialization failed; GameBubble may not be reached.\\n");
         WdnpCadenceDestroy(&c->Cadence);
         WdnpFingerprintDestroy(&c->Fingerprint);
         WdnpFairnessDestroy(&c->Fairness);
@@ -1034,6 +1096,8 @@ if (!WdnpTcpInferInit(&c->TcpInfer, &c->Cfg)) {
         return FALSE;
     }
     if (!WdnpPathAnomalyInit(&c->PathAnomaly, &c->Cfg)) {
+        WdxControlLogAt(CC_LOG_ERROR,
+            "[NP CORE] PathAnomaly initialization failed; GameBubble may not be reached.\\n");
         WdnpLossClassifierDestroy(&c->LossClassifier);
         WdnpCadenceDestroy(&c->Cadence);
         WdnpFingerprintDestroy(&c->Fingerprint);
@@ -1067,6 +1131,8 @@ if (!WdnpTcpInferInit(&c->TcpInfer, &c->Cfg)) {
         return FALSE;
     }
     if (!WdnpFeatureScorerInit(&c->FeatureScorer, &c->Cfg)) {
+        WdxControlLogAt(CC_LOG_ERROR,
+            "[NP CORE] FeatureScorer initialization failed; GameBubble may not be reached.\\n");
         WdnpPathAnomalyDestroy(&c->PathAnomaly);
         WdnpLossClassifierDestroy(&c->LossClassifier);
         WdnpCadenceDestroy(&c->Cadence);
@@ -1101,6 +1167,8 @@ if (!WdnpTcpInferInit(&c->TcpInfer, &c->Cfg)) {
         return FALSE;
     }
     if (!WdnpRollbackInit(&c->Rollback, &c->Cfg)) {
+        WdxControlLogAt(CC_LOG_ERROR,
+            "[NP CORE] Rollback initialization failed; GameBubble may not be reached.\\n");
         WdnpFeatureScorerDestroy(&c->FeatureScorer);
         WdnpPathAnomalyDestroy(&c->PathAnomaly);
         WdnpLossClassifierDestroy(&c->LossClassifier);
@@ -1136,6 +1204,8 @@ if (!WdnpTcpInferInit(&c->TcpInfer, &c->Cfg)) {
         return FALSE;
     }
     if (!WdnpProfileInit(&c->Profile, &c->Cfg)) {
+        WdxControlLogAt(CC_LOG_ERROR,
+            "[NP CORE] Profile initialization failed; GameBubble may not be reached.\\n");
         WdnpRollbackDestroy(&c->Rollback);
         WdnpFeatureScorerDestroy(&c->FeatureScorer);
         WdnpPathAnomalyDestroy(&c->PathAnomaly);
@@ -1172,6 +1242,8 @@ if (!WdnpTcpInferInit(&c->TcpInfer, &c->Cfg)) {
         return FALSE;
     }
     if (!WdnpFeatureMatrixInit(&c->FeatureMatrix, &c->Cfg)) {
+        WdxControlLogAt(CC_LOG_ERROR,
+            "[NP CORE] FeatureMatrix initialization failed; GameBubble may not be reached.\\n");
         WdnpProfileDestroy(&c->Profile);
         WdnpRollbackDestroy(&c->Rollback);
         WdnpFeatureScorerDestroy(&c->FeatureScorer);
@@ -1210,24 +1282,32 @@ if (!WdnpTcpInferInit(&c->TcpInfer, &c->Cfg)) {
     }
 
     if (!WdnpCrossLayerInit(&c->CrossLayer, &c->Cfg)) {
+        WdxControlLogAt(CC_LOG_ERROR,
+            "[NP CORE] CrossLayer initialization failed; GameBubble may not be reached.\\n");
         WdnpFeatureMatrixDestroy(&c->FeatureMatrix);
         /* ... cascade destroy ... */
         return FALSE;
     }
 
     if (!WdnpRsFecMgrInit(&c->RsFec, &c->Cfg)) {
+        WdxControlLogAt(CC_LOG_ERROR,
+            "[NP CORE] RsFecMgr initialization failed; GameBubble may not be reached.\\n");
         WdnpCrossLayerDestroy(&c->CrossLayer);
         WdnpFeatureMatrixDestroy(&c->FeatureMatrix);
         /* cascade... */
         return FALSE;
     }
     if (!WdnpCircuitBreakerInit(&c->CircuitBreaker, &c->Cfg)) {
+        WdxControlLogAt(CC_LOG_ERROR,
+            "[NP CORE] CircuitBreaker initialization failed; GameBubble may not be reached.\\n");
         WdnpRsFecMgrDestroy(&c->RsFec);
         WdnpCrossLayerDestroy(&c->CrossLayer);
         /* cascade... */
         return FALSE;
     }
     if (!WdnpAblationInit(&c->Ablation, &c->Cfg)) {
+        WdxControlLogAt(CC_LOG_ERROR,
+            "[NP CORE] Ablation initialization failed; GameBubble may not be reached.\\n");
         WdnpCircuitBreakerDestroy(&c->CircuitBreaker);
         WdnpRsFecMgrDestroy(&c->RsFec);
         WdnpCrossLayerDestroy(&c->CrossLayer);
@@ -1237,17 +1317,23 @@ if (!WdnpTcpInferInit(&c->TcpInfer, &c->Cfg)) {
 
     /* ★★ Phase 4 modules */
     if (!WdnpDpcInit(&c->Dpc, &c->Cfg)) {
+        WdxControlLogAt(CC_LOG_ERROR,
+            "[NP CORE] Dpc initialization failed; GameBubble may not be reached.\\n");
         WdnpAblationDestroy(&c->Ablation);
         /* cascade ... */
         return FALSE;
     }
     if (!WdnpPtiInit(&c->Pti, &c->Cfg)) {
+        WdxControlLogAt(CC_LOG_ERROR,
+            "[NP CORE] Pti initialization failed; GameBubble may not be reached.\\n");
         WdnpDpcDestroy(&c->Dpc);
         WdnpAblationDestroy(&c->Ablation);
         /* cascade ... */
         return FALSE;
     }
     if (!WdnpCpuSteerInit(&c->CpuSteer, &c->Cfg)) {
+        WdxControlLogAt(CC_LOG_ERROR,
+            "[NP CORE] CpuSteer initialization failed; GameBubble may not be reached.\\n");
         WdnpPtiDestroy(&c->Pti);
         WdnpDpcDestroy(&c->Dpc);
         WdnpAblationDestroy(&c->Ablation);
@@ -1256,6 +1342,8 @@ if (!WdnpTcpInferInit(&c->TcpInfer, &c->Cfg)) {
     }
 	
     if (!WdnpGameBubbleInit(&c->GameBubble, &c->Cfg)) {
+        WdxControlLogAt(CC_LOG_ERROR,
+            "[NP CORE] GameBubble initialization failed; GameBubble may not be reached.\\n");
         WdnpCpuSteerDestroy(&c->CpuSteer);
         /* ... cascade unwind ... */
         return FALSE;
