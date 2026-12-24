@@ -335,6 +335,102 @@ static DWORD WINAPI gbm_reload_thread(LPVOID context)
     return 0;
 }
 
+static BOOL gbm_ensure_parent_directory(const WCHAR *file_path)
+{
+    WCHAR directory[MAX_PATH];
+    WCHAR *last;
+    SIZE_T i, length;
+    DWORD attributes;
+    if (!file_path) return FALSE;
+    length = wcslen(file_path);
+    if (length == 0u || length >= MAX_PATH) return FALSE;
+    wcscpy_s(directory, MAX_PATH, file_path);
+    last = wcsrchr(directory, L'\\');
+    if (!last) last = wcsrchr(directory, L'/');
+    if (!last) return FALSE;
+    *last = L'\0';
+    length = wcslen(directory);
+    for (i = 3u; i < length; ++i) {
+        if (directory[i] == L'\\' || directory[i] == L'/') {
+            WCHAR saved = directory[i];
+            directory[i] = L'\0';
+            if (directory[0] && !CreateDirectoryW(directory, NULL) &&
+                GetLastError() != ERROR_ALREADY_EXISTS) return FALSE;
+            directory[i] = saved;
+        }
+    }
+    if (!CreateDirectoryW(directory, NULL) &&
+        GetLastError() != ERROR_ALREADY_EXISTS) return FALSE;
+    attributes = GetFileAttributesW(directory);
+    return attributes != INVALID_FILE_ATTRIBUTES &&
+           (attributes & FILE_ATTRIBUTE_DIRECTORY) != 0u;
+}
+
+/* Create a structurally valid, inert GBPM on first start. It deliberately
+ * contains one empty sentinel node and no samples: it is not prediction data.
+ * Offline Builder replaces it atomically once trace data is available. */
+static BOOL gbm_create_empty_database(WDNP_GB_MEMORY *m)
+{
+    WCHAR temporary[MAX_PATH];
+    HANDLE file = INVALID_HANDLE_VALUE;
+    DWORD written, error;
+    BOOL ok = FALSE;
+    UINT32 root_bytes = GBM_ROOT_COUNT * (UINT32)sizeof(UINT32);
+    UINT32 node_bytes = (UINT32)sizeof(GBM_NODE);
+    if (!m || !m->Path[0] || !gbm_ensure_parent_directory(m->Path))
+        return FALSE;
+    m->Roots = (UINT32 *)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY,
+        (SIZE_T)root_bytes);
+    m->Nodes = (GBM_NODE *)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY,
+        2u * sizeof(GBM_NODE));
+    if (!m->Roots || !m->Nodes) return FALSE;
+
+    m->Header.Magic = GBM_MAGIC;
+    m->Header.Version = GBM_VERSION;
+    m->Header.HeaderBytes = sizeof(GBM_FILE_HEADER);
+    m->Header.NodeBytes = sizeof(GBM_NODE);
+    m->Header.NodeCount = 1u;
+    m->Header.GapSplitUs = m->ConfigGapSplitUs;
+    m->Header.MinBursts = m->ConfigMinBursts;
+    m->Header.MinSessions = m->ConfigMinSessions;
+    m->Header.MaxCvPermille = m->ConfigMaxCvPermille;
+    m->Header.RootCount = GBM_ROOT_COUNT;
+    m->Header.TrainingSessionCount = 1u;
+    m->Header.RawRecordCount = 0u;
+    m->Header.RawRecordBytes = 0u;
+    m->Header.Crc32 = gbm_crc32_three_parts(
+        (const BYTE *)m->Roots, root_bytes,
+        (const BYTE *)&m->Nodes[1], node_bytes, NULL, 0u);
+
+    if (_snwprintf_s(temporary, MAX_PATH, _TRUNCATE,
+            L"%s.init-%lu.tmp", m->Path, GetCurrentProcessId()) < 0)
+        return FALSE;
+    file = CreateFileW(temporary, GENERIC_WRITE, 0, NULL, CREATE_NEW,
+                       FILE_ATTRIBUTE_NORMAL, NULL);
+    if (file == INVALID_HANDLE_VALUE) return FALSE;
+    ok = WriteFile(file, &m->Header, sizeof(m->Header), &written, NULL) &&
+         written == sizeof(m->Header) &&
+         WriteFile(file, m->Roots, root_bytes, &written, NULL) &&
+         written == root_bytes &&
+         WriteFile(file, &m->Nodes[1], node_bytes, &written, NULL) &&
+         written == node_bytes && FlushFileBuffers(file);
+    error = ok ? ERROR_SUCCESS : GetLastError();
+    CloseHandle(file);
+    if (ok) {
+        ok = MoveFileExW(temporary, m->Path, MOVEFILE_WRITE_THROUGH);
+        if (!ok) error = GetLastError();
+    }
+    if (!ok) {
+        DeleteFileW(temporary);
+        if (error == ERROR_ALREADY_EXISTS || error == ERROR_FILE_EXISTS)
+            return FALSE; /* another initializer won; caller can retry load */
+        return FALSE;
+    }
+    m->DatabaseBytes = sizeof(m->Header) + root_bytes + node_bytes;
+    (void)gbm_get_write_time(m->Path, &m->LastWriteTime);
+    return TRUE;
+}
+
 WDNP_GB_MEMORY *WdnpGbMemoryStart(const char *database_path,
     UINT32 inbound_mode, UINT32 outbound_mode, UINT32 gap_split_us,
     UINT32 min_bursts, UINT32 min_sessions, UINT32 max_cv_permille)
@@ -362,22 +458,9 @@ WDNP_GB_MEMORY *WdnpGbMemoryStart(const char *database_path,
         DWORD error = GetLastError();
         if (error != ERROR_FILE_NOT_FOUND && error != ERROR_PATH_NOT_FOUND)
             goto fail;
-        m->Roots = (UINT32 *)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY,
-            (SIZE_T)GBM_ROOT_COUNT * sizeof(UINT32));
-        m->Nodes = (GBM_NODE *)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY,
-            sizeof(GBM_NODE));
-        if (!m->Roots || !m->Nodes)
+        if (!gbm_create_empty_database(m))
             goto fail;
-        m->Header.Magic = GBM_MAGIC;
-        m->Header.Version = GBM_VERSION;
-        m->Header.HeaderBytes = sizeof(GBM_FILE_HEADER);
-        m->Header.NodeBytes = sizeof(GBM_NODE);
-        m->Header.GapSplitUs = gap_split_us;
-        m->Header.MinBursts = min_bursts;
-        m->Header.MinSessions = min_sessions;
-        m->Header.MaxCvPermille = max_cv_permille;
-        m->Header.RootCount = GBM_ROOT_COUNT;
-        OutputDebugStringW(L"[GameBubble Memory] no database yet; waiting for a validated GBPM file: ");
+        OutputDebugStringW(L"[GameBubble Memory] created empty fail-closed GBPM; waiting for trained database: ");
         OutputDebugStringW(m->Path);
         OutputDebugStringW(L"\n");
     }
