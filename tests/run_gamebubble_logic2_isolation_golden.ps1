@@ -2,7 +2,7 @@ $ErrorActionPreference = "Stop"
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $buildRoot = Join-Path $env:TEMP "gamebubble-logic2-isolation-golden"
 $baselineRoot = Join-Path $buildRoot "baseline-worktree"
-$baseSha = "e8350bb6f40bbba6e86e8029b2f5d6fa3df0d20c"
+$baseSha = "c6ca4a996e11a9018f466ce24a2cb43a9c32d3d6"
 $probeName = "gamebubble_logic2_isolation_golden_probe.c"
 New-Item -ItemType Directory -Force -Path $buildRoot | Out-Null
 Push-Location $repoRoot
