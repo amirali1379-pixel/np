@@ -8,7 +8,7 @@
 - tools/gbmem_format.py: فرمت نسخه‌دار GBPM، آموزش Trie، ذخیره اتمیک، CRC و اعتبارسنجی ساختار.
 - tools/gbmem_rebuild.py: ساخت دیتابیس از Sessionهای مستقل.
 - tools/gbmem_replay.py: Replay با جداسازی Train/Test و مقایسه با Deadline واقعی Logicها.
-- tools/tests/test_gbmem_format.py و test_gbmem_replay.py: تست‌های فرمت، Session isolation، جهت‌ها، CRC، eligibility و Replay.
+- tools/tests/test_gbmem_format.py، test_gbmem_rebuild.py و test_gbmem_replay.py: تست‌های فرمت، Session isolation، جهت‌ها، CRC، eligibility، fingerprint و Replay.
 - Trace Capture یک sidecar CSV جداگانه برای Deadline واقعی Logic می‌نویسد؛ نوشتن فایل فقط در Writer thread کم‌اولویت انجام می‌شود.
 
 ## داده و حریم خصوصی
