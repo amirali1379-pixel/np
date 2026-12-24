@@ -118,6 +118,42 @@ class PatternMemoryFormatTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "no complete footer"):
                 list(iter_trace(incomplete))
 
+    def test_child_prefix_key_includes_current_packet_size(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            traces = []
+            for session in range(2):
+                path = root / f"size-session-{session}.bin"
+                records = []
+                for flow in range(1, 7):
+                    base = 2_000_000 + flow * 100_000
+                    second_size = 100 if flow <= 3 else 1400
+                    next_gap = 1000 if flow <= 3 else 3000
+                    records.extend([
+                        (base, flow, 100, 0, 17, 0),
+                        (base + 1000, flow, second_size, 0, 17, 0),
+                        (base + 1000 + next_gap, flow, second_size, 0, 17, 0),
+                    ])
+                records.sort()
+                with path.open("wb") as stream:
+                    stream.write(GBTR_HEADER.pack(GBTR_MAGIC, 1, GBTR_HEADER.size,
+                                                  GBTR_RECORD.size, 0, 0, 0))
+                    for record in records:
+                        stream.write(GBTR_RECORD.pack(*record))
+                    stream.write(GBTR_FOOTER.pack(GBTR_FOOTER_MAGIC,
+                                                  GBTR_FOOTER.size, len(records), 0))
+                traces.append(path)
+            db = build_database(traces, min_bursts=5, min_sessions=2)
+            root_slot = ((0 * 256 + 17) * 16) + 6
+            root_node = db.nodes[db.roots[root_slot]]
+            from tools.gbmem_format import gap_bucket, size_bucket, SIZE_BUCKETS
+            gap_edge = gap_bucket(1000)
+            child_small = root_node.children[gap_edge * SIZE_BUCKETS + size_bucket(100)]
+            child_large = root_node.children[gap_edge * SIZE_BUCKETS + size_bucket(1400)]
+            self.assertNotEqual(child_small, 0)
+            self.assertNotEqual(child_large, 0)
+            self.assertNotEqual(child_small, child_large)
+
     def test_prefix_replay_starts_at_root_then_descends(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
