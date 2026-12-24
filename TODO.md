@@ -634,6 +634,12 @@ Persistent Database باید:
 - [ ] این Golden فعلی selectorهای 0/1/3 را پوشش می‌دهد؛ Logic 2 همچنان باید با تست ایزولاسیون مستقل خودش پوشش داده شود. این Workflow ادعای Bit-Identical برای Logic 2 یا Build کامل DLL ویندوز ندارد.
 - [ ] Build کامل windivert.vcxproj در چیدمان واقعی کاربر و تست Runtime چند Worker همچنان باز است.
 
+### 16.9 اصلاح مسیر Include در Golden Runner
+
+- [x] اولین اجرای Windows CI ثابت کرد که MSVC و baseline worktree آماده می‌شوند، اما Compile شاخه‌ی جاری به‌علت نبودن مسیر `include/np` در آرگومان‌های `/I` متوقف شد؛ این خطا از Harness است و هنوز نتیجه‌ای درباره‌ی Golden یا Regression نمی‌دهد.
+- [x] مسیر واقعی Header یعنی `include/np` به هر دو فرمان Compile (نسخه‌ی baseline و HEAD) اضافه شد؛ هیچ فایل تولیدی GameBubble یا منطق پیش‌بینی تغییر نکرد.
+- [ ] اجرای مجدد Windows Golden و Python روی Windows باید موفق شود؛ در صورت خطای بعدی فقط بر اساس خروجی واقعی اصلاح می‌شود.
+
 ### 16.6 کامیت‌ها
 
 - آخرین وضعیت تأییدشده‌ی تست‌های Python: Commit `d494fd0405085c6a077f65f2cd0dec061f41aa07`؛ 22/22 PASS؛ Run `51620644425`.
