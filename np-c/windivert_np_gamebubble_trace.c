@@ -425,6 +425,8 @@ VOID WdnpGbTraceStop(WDNP_GB_TRACE *t)
 {
     if (!t) return;
     InterlockedExchange(&t->Stop,1);
+    while (InterlockedCompareExchange(&t->Producers,0,0) != 0)
+        Sleep(0);
     SetEvent(t->WakeEvent);
     if (t->Thread) { WaitForSingleObject(t->Thread,INFINITE); CloseHandle(t->Thread); }
     if (t->File != INVALID_HANDLE_VALUE) CloseHandle(t->File);
