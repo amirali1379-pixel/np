@@ -835,5 +835,14 @@ Persistent Database باید:
 - [x] Readerهای Native در نسخه‌ی نهایی تا پایان هر دو تعویض دیتابیس فعال می‌مانند؛ نتیجه‌ی PASS مربوط به Commit `0ab6096dd900440f6b5f851c5e377811be05bab7` است.
 
 - [x] بررسی CI روی Commit `0ab6096` یک ایراد صرفاً در Harness نشان داد: Include تست Native مسیر نسبی `../np-c` داشت و با قرارداد Local-layout مخزن مغایر بود؛ Include به نام Header تغییر کرد و همان `/I np-c` موجود در دستور MSVC آن را resolve می‌کند.
-- [ ] CI پس از اصلاح Include تست Native و Local-layout contract باید دوباره PASS شود.
+- [x] Run `51632749950` روی Commit `a5705d87`: Native Runtime Test، Golden مستقل ویندوز و تمام Python tests در Windows/Ubuntu موفق شدند.
+- [x] Run `51632749939` روی همان Commit: Logic 2 production-path isolation، Regressionهای MSVC، DNS Cache Bridge compile، Local-layout validation و GCC Logic 3 math tests همگی موفق شدند.
+- [x] Syntax-only پروژه: 110/118 واحد Compile شدند؛ 8 واحد به وابستگی‌های Local-only محیط واقعی نیاز دارند. Build کامل DLL به‌درستی SKIP شد؛ بنابراین Build کامل DLL تأییدشده نیست.
+
+### 16.29 وضعیت نهایی اجرای CI بعد از اصلاح Harness
+
+- [x] ایراد مسیر Include تست Native رفع شد؛ Local-layout contract در Run `51632749939` موفق است.
+- [x] Runtime Test روی MSVC در Run `51632749950` موفق است؛ نسخه‌ی نهایی Readerهای هم‌زمان هنگام جایگزینی فایل فعال بودند.
+- [x] هیچ فایل Production Logic 0/1/2/3 برای افزودن این تست‌ها تغییر نکرده است.
+- [ ] 8 واحد Local-only و Build کامل DLL همچنان نیازمند Inventory واقعی سیستم ویندوز کاربر هستند؛ از CI فعلی نمی‌توان Build کامل DLL را نتیجه گرفت.
 
