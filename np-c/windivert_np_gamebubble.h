@@ -20,6 +20,7 @@ typedef enum {
 } WDNP_GB_SPIN_MODE;
 
 typedef struct WDNP_CORE WDNP_CORE;
+typedef struct _WDNP_GB_TRACE WDNP_GB_TRACE;
 
 #define NPGB_L2_LEGACY_STATE_FIELDS(X) \
     X(UINT64, TxLastArrivalUs) \
@@ -467,6 +468,7 @@ typedef struct _WDNP_GB_AB_COUNTERS {
 
 typedef struct WDNP_GAMEBUBBLE {
     WDNP_CONFIG  *Cfg;
+    WDNP_GB_TRACE *TrafficTrace; /* NULL unless explicit trace capture is enabled. */
     /* Tracks runtime gate transitions so legacy aggregate counters can drop
      * old RX contributions once without disturbing TX history. */
     BOOL          InboundRuntimeEnabled;
