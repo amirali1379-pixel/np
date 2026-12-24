@@ -746,3 +746,10 @@ Persistent Database باید:
 - [x] اسکریپت Golden اکنون مسیرهای Include را با `Join-Path $Root` برای هر Worktree می‌سازد و در لاگ چاپ می‌کند؛ این تغییر فقط Harness است.
 - [ ] اجرای مجدد Golden مستقل و Regression کامل روی Commit جدید در انتظار است؛ پس از تطابق Includeها باید مقایسه‌ی Baseline/HEAD دوباره PASS شود، بدون تغییر منطق تولیدی.
 
+### 16.23 جلوگیری از Shadow شدن Includeهای Baseline توسط Current Working Directory
+
+- [x] Run `51627863385` نشان داد با وجود Include roots صریح Baseline، Probe هنوز Header را به‌صورت مسیر نسبی `np-c\windivert_np_gamebubble.h` از CWD شاخه‌ی HEAD Resolve می‌کرد؛ Production source به‌دلیل قرارداشتن در پوشه‌ی Baseline، Header درست را می‌گرفت.
+- [x] کامپایل Probe اکنون در `Push-Location $Root` اجرا می‌شود و در `finally` به CWD قبلی بازمی‌گردد؛ آرگومان‌های Include صریح نیز حفظ شده‌اند.
+- [x] مسیر CWD در CI چاپ می‌شود تا منبع Resolve شدن Header قابل مشاهده باشد.
+- [ ] Run جدید باید ثابت کند Probe و Production در Baseline هر دو فقط Headerهای Baseline را می‌خوانند و Golden تو‌در‌تو PASS می‌شود.
+
