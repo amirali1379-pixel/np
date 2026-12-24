@@ -54,6 +54,8 @@ struct _WDNP_GB_TRACE {
     HANDLE File;
     HANDLE Thread;
     HANDLE WakeEvent;
+    HANDLE ReadyEvent;
+    volatile LONG StartStatus;
     volatile LONG Stop;
     volatile LONG Full;
     volatile LONG Producers;
@@ -262,9 +264,13 @@ static DWORD WINAPI gbtr_writer_thread(LPVOID context)
     if (!gbtr_write_all(t->File, &header, sizeof(header))) {
         InterlockedExchange(&t->Full, 1);
         InterlockedExchange(&t->Stop, 1);
+        InterlockedExchange(&t->StartStatus, -1);
+        SetEvent(t->ReadyEvent);
         return 1;
     }
     InterlockedExchange64(&t->FileBytes, sizeof(header));
+    InterlockedExchange(&t->StartStatus, 1);
+    SetEvent(t->ReadyEvent);
 
     for (;;) {
         LONG64 tail = InterlockedCompareExchange64(&t->Tail, 0, 0);
@@ -332,8 +338,9 @@ WDNP_GB_TRACE *WdnpGbTraceStart(const WDNP_CFG_GAME_BUBBLE *cfg)
     t->Ring = (GBTR_RECORD *)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY,
         (SIZE_T)t->RingCapacity * sizeof(GBTR_RECORD));
     t->WakeEvent = CreateEventW(NULL, TRUE, FALSE, NULL);
+    t->ReadyEvent = CreateEventW(NULL, TRUE, FALSE, NULL);
     t->Salt = gbtr_now_salt();
-    if (!t->Ring || !t->WakeEvent ||
+    if (!t->Ring || !t->WakeEvent || !t->ReadyEvent ||
         !gbtr_resolve_directory(cfg, t->Directory)) goto fail;
     if (gbtr_prune_folder(t->Directory, GBTR_FILE_CAP) == ~(UINT64)0)
         goto fail;
@@ -341,6 +348,9 @@ WDNP_GB_TRACE *WdnpGbTraceStart(const WDNP_CFG_GAME_BUBBLE *cfg)
     t->Thread = CreateThread(NULL, 0, gbtr_writer_thread, t, 0, NULL);
     if (!t->Thread) goto fail;
     SetThreadPriority(t->Thread, THREAD_PRIORITY_BELOW_NORMAL);
+    if (WaitForSingleObject(t->ReadyEvent, 5000) != WAIT_OBJECT_0 ||
+        InterlockedCompareExchange(&t->StartStatus, 0, 0) != 1)
+        goto fail;
     WdxControlLogAt(CC_LOG_INFO,
         "GameBubble trace enabled: output=%ls ring_records=%u file_cap_mb=64 folder_cap_mb=256\n",
         t->FilePath, (unsigned)t->RingCapacity);
@@ -352,6 +362,7 @@ fail:
         if (t->FilePath[0]) DeleteFileW(t->FilePath);
     }
     if (t->WakeEvent) CloseHandle(t->WakeEvent);
+    if (t->ReadyEvent) CloseHandle(t->ReadyEvent);
     if (t->Ring) HeapFree(GetProcessHeap(),0,t->Ring);
     HeapFree(GetProcessHeap(),0,t);
     return NULL;
@@ -414,6 +425,7 @@ VOID WdnpGbTraceStop(WDNP_GB_TRACE *t)
     if (t->Thread) { WaitForSingleObject(t->Thread,INFINITE); CloseHandle(t->Thread); }
     if (t->File != INVALID_HANDLE_VALUE) CloseHandle(t->File);
     if (t->WakeEvent) CloseHandle(t->WakeEvent);
+    if (t->ReadyEvent) CloseHandle(t->ReadyEvent);
     if (t->Ring) HeapFree(GetProcessHeap(),0,t->Ring);
     HeapFree(GetProcessHeap(),0,t);
 }
