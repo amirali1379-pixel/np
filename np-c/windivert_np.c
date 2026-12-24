@@ -112,15 +112,26 @@ static VOID NpWriteGbMemStatus(const char *config_path, const char *validation,
             GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
             (LPCSTR)(ULONG_PTR)&NpWriteGbMemStatus, &module) || !module)
         { SetLastError(saved_error); return; }
-    if (!GetModuleFileNameA(module, module_path, MAX_PATH)) { SetLastError(saved_error); return; }
+    {
+        DWORD module_path_length = GetModuleFileNameA(module, module_path, MAX_PATH);
+        if (!module_path_length || module_path_length >= MAX_PATH) {
+            SetLastError(saved_error);
+            return;
+        }
+    }
     module_path[MAX_PATH - 1] = '\0';
     {
         char *slash = strrchr(module_path, '\\');
         if (!slash) slash = strrchr(module_path, '/');
         if (!slash) { SetLastError(saved_error); return; }
         *slash = '\0';
-        if (snprintf(status_path, sizeof(status_path), "%s\\gbmem-status.txt",
-                     module_path) < 0) { SetLastError(saved_error); return; }
+        int status_path_length = snprintf(status_path, sizeof(status_path),
+            "%s\\gbmem-status.txt", module_path);
+        if (status_path_length < 0 ||
+            (size_t)status_path_length >= sizeof(status_path)) {
+            SetLastError(saved_error);
+            return;
+        }
     }
     if (fopen_s(&fp, status_path, "a") != 0 || !fp) { SetLastError(saved_error); return; }
     fprintf(fp, "config_path=%s\n", config_path ? config_path : "<default>");
