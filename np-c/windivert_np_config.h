@@ -1246,6 +1246,7 @@ typedef struct {
 
 VOID WinDivertNpConfigDefaults(WDNP_CONFIG *out);
 BOOL WinDivertNpConfigLoad(WDNP_CONFIG *out, const char *path);
+const char *WinDivertNpConfigLastValidationError(VOID);
 BOOL WinDivertNpConfigValidate(WDNP_CONFIG *io);
 BOOL WinDivertNpConfigGetDllDir(char *out, UINT out_len);
 
