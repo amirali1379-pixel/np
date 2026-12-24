@@ -652,6 +652,15 @@ Persistent Database باید:
 - [x] شکست تست Capture Timestamp ریشه‌یابی شد: کد Header را با مسیر واقعی `windivert_np_tcp_rtt.h` از Include Directory پروژه وارد می‌کند، اما Guard قدیمی وجود مسیر نسبی `../include/np/...` را الزام می‌کرد. فقط شرط مسیر در تست با Include واقعی هم‌راستا شد؛ هیچ RTT یا منطق GameBubble تغییر نکرد.
 - [x] Syntax-only ویندوز ۱۰۹ واحد از ۱۱۸ واحد را Compile کرد و ۸ واحد را به‌درستی به‌عنوان وابسته به Headerهای Local-only علامت زد. تنها واحد واقعاً Failed، `windivert_np_gamebubble_trace.c` بود: این فایل `windows.h` را قبل از Headerهای Winsock وارد می‌کرد. ترتیب Include به `winsock2.h` سپس `windows.h` اصلاح شد؛ تغییر فقط ترتیب Header است و منطق Trace را تغییر نمی‌دهد.
 - [x] تست‌های Python روی Windows در Run قبلی موفق شدند؛ تست‌های Python روی Linux نیز در اجرای قبلی 22/22 موفق گزارش شده بودند.
-- [ ] اجرای مجدد Golden/MSVC و تمام Workflowهای Regression پس از سه اصلاح بالا در انتظار است. تا پایان Run جدید، هیچ ادعای Pass برای Golden، Syntax-only یا Build کامل DLL ثبت نمی‌شود.
+- [x] Golden روی Windows/MSVC موفق شد: Run `51623187559`، Job `159563848474`؛ مقایسه‌ی تولیدی Logicهای 0/1/3 در TX/RX و چهار Trace با Baseline بیت‌به‌بیت یکسان بود.
+- [x] همان Job تست‌های Python ویندوز را با نتیجه‌ی `24/24` موفق اجرا کرد.
+- [ ] Workflow کامل Regression و Syntax-only پس از اصلاح ترتیب Include و Harness لینک هنوز باید روی آخرین Commit دوباره اجرا شود؛ Build کامل DLL همچنان به فایل‌های Local-only نیاز دارد.
 - [ ] Golden فعلی فقط Logic 0/1/3 را با baseline مقایسه می‌کند؛ پوشش مستقل Logic 2، Build کامل DLL با فایل‌های Local-only کاربر، تست چند Worker/Ring-full و تست واقعی CS2/Valorant همچنان باز هستند.
+
+### 16.11 اصلاح Probe لینک تولیدی در Idle/Reseed
+
+- [x] لاگ Run `51623179258` نشان داد Probe مستقل داخل `run_gamebubble_idle_reseed_tests.ps1` فقط `windivert_np_gamebubble.c` و Probe را Link می‌کرد؛ ۱۲ نماد تعریف‌شده در فایل‌های مستقل Memory و Trace به همین دلیل unresolved می‌ماندند.
+- [x] اسکریپت اکنون فایل‌های `windivert_np_gamebubble_memory.c` و `windivert_np_gamebubble_trace.c` را در صورت وجود Compile و به Link اضافه می‌کند؛ مسیر `include/np` نیز به فرمان‌های Compile افزوده شد. این تغییر فقط Harness تست است و هیچ Stub برای توابع تولیدی اضافه نمی‌کند.
+- [ ] اجرای مجدد تست Idle/Reseed و Logic 3 پس از این اصلاح در انتظار است.
+- [ ] در Run قبلی Syntax-only، تنها واحد واقعی Failed، Trace بود که ترتیب Winsock آن در Commit `bb0c5a6989a7ed32ec4c8fb7ab07fcec35207d2b` اصلاح شد؛ اجرای مجدد گیت روی آخرین Commit لازم است.
 
