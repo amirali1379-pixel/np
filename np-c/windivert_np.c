@@ -392,9 +392,9 @@ static BOOL NpStartCore(const char *config_path)
 
 static VOID NpStopCore(VOID)
 {
+    BOOL trace_enabled;
     if (InterlockedCompareExchange(&g_np_inited, 0, 1) == 0)
         return;
-    BOOL trace_enabled;
     NpWaitCoreCalls();
     trace_enabled = g_np_core.Cfg.GameBubble.TrafficTraceEnabled;
     WdnpCoreDestroy(&g_np_core);
