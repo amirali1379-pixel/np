@@ -702,3 +702,43 @@ VOID WdnpGbTraceGetBaselineStats(const WDNP_GB_TRACE *t,
     if (bytes) *bytes = t ? (UINT64)InterlockedCompareExchange64(
         (volatile LONG64 *)&t->BaselineFileBytes, 0, 0) : 0;
 }
+
+#ifdef WDNP_GB_TRACE_TEST_HOOKS
+BOOL WdnpGbTraceTestPauseWriters(WDNP_GB_TRACE *t)
+{
+    if (!t || !t->Thread || !t->BaselineThread) return FALSE;
+    if (SuspendThread(t->Thread) == (DWORD)-1) return FALSE;
+    if (SuspendThread(t->BaselineThread) == (DWORD)-1) {
+        ResumeThread(t->Thread);
+        return FALSE;
+    }
+    return TRUE;
+}
+
+VOID WdnpGbTraceTestForceRingFull(WDNP_GB_TRACE *t, BOOL baseline)
+{
+    if (!t) return;
+    if (baseline) {
+        InterlockedExchange64(&t->BaselineTail, 0);
+        InterlockedExchange64(&t->BaselineHead, (LONG64)GBTR_RING_CAP);
+    } else {
+        InterlockedExchange64(&t->Tail, 0);
+        InterlockedExchange64(&t->Head, (LONG64)t->RingCapacity);
+    }
+}
+
+BOOL WdnpGbTraceTestResetAndResume(WDNP_GB_TRACE *t)
+{
+    if (!t || !t->Thread || !t->BaselineThread) return FALSE;
+    InterlockedExchange64(&t->Tail, 0);
+    InterlockedExchange64(&t->Head, 0);
+    InterlockedExchange64(&t->BaselineTail, 0);
+    InterlockedExchange64(&t->BaselineHead, 0);
+    ResetEvent(t->WakeEvent);
+    ResetEvent(t->BaselineWakeEvent);
+    if (ResumeThread(t->BaselineThread) == (DWORD)-1) return FALSE;
+    if (ResumeThread(t->Thread) == (DWORD)-1) return FALSE;
+    return TRUE;
+}
+#endif
+
