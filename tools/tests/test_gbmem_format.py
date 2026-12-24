@@ -58,6 +58,20 @@ class PatternMemoryFormatTests(unittest.TestCase):
             self.assertEqual(load_database(output).nodes[1].flags,
                              loaded.nodes[1].flags)
 
+    def test_gbpm_persists_bounded_raw_samples_with_trie(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            traces = [root / "raw-a.bin", root / "raw-b.bin"]
+            for index, path in enumerate(traces):
+                write_trace(path, index)
+            db = build_database(traces)
+            self.assertEqual(len(db.raw_records), 18)
+            output = root / "raw.gbpm"
+            save_database(db, output)
+            loaded = load_database(output)
+            self.assertEqual(loaded.raw_records, db.raw_records)
+            self.assertLessEqual(output.stat().st_size, 8 * 1024 * 1024 + 14 * 1024 * 1024)
+
     def test_crc_and_truncation_rejected(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
