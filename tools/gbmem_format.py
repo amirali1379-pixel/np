@@ -219,8 +219,10 @@ def build_database(paths: Iterable[Path], gap_split_us: int = 200_000,
         stable = node.p50 > 0 and (node.p90 - node.p10) * 1000 <= max_cv_permille * node.p50
         if (len(node.bursts) >= min_bursts and len(node.sessions) >= min_sessions and stable):
             node.flags |= FLAG_ELIGIBLE
+    # Keep a single inert sentinel node when traces contain no usable Burst.
+    # This produces a valid, fail-closed GBPM artifact instead of no file.
     if len(nodes) == 1:
-        raise ValueError("training traces contain no usable multi-packet Burst")
+        nodes.append(Node())
     max_raw_records = RAW_SAMPLE_CAP_BYTES // GBPM_RAW_RECORD.size
     if len(paths) > max_raw_records:
         raise ValueError(
