@@ -33,7 +33,9 @@ typedef struct _WDNP_GB_MEMORY_FLOW {
     uint8_t Reserved;
 } WDNP_GB_MEMORY_FLOW;
 
-WDNP_GB_MEMORY *WdnpGbMemoryStart(const char *database_path,\n    uint32_t inbound_mode, uint32_t outbound_mode, uint32_t gap_split_us,\n    uint32_t min_bursts, uint32_t min_sessions, uint32_t max_cv_permille);
+WDNP_GB_MEMORY *WdnpGbMemoryStart(const char *database_path,
+    uint32_t inbound_mode, uint32_t outbound_mode, uint32_t gap_split_us,
+    uint32_t min_bursts, uint32_t min_sessions, uint32_t max_cv_permille);
 void WdnpGbMemoryStop(WDNP_GB_MEMORY *memory);
 void WdnpGbMemoryObserve(WDNP_GB_MEMORY *memory,
                          WDNP_GB_MEMORY_FLOW *flow,
