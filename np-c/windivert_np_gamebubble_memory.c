@@ -291,7 +291,9 @@ VOID WdnpGbMemoryObserve(WDNP_GB_MEMORY *m, WDNP_GB_MEMORY_FLOW *f,
         f->DisabledUntilBurstEnd = 0u;
         f->PredictedIntervalUs = 0u;
         f->PredictedDeadlineUs = 0u;
+        f->IncumbentDeadlineUs = 0u;
     }
+    f->IncumbentDeadlineUs = 0u;
 
     if (f->PacketIndex == 0u) {
         size_bucket = gbm_size_bucket(packet_size);
@@ -348,7 +350,7 @@ UINT64 WdnpGbMemoryApplyDeadline(WDNP_GB_MEMORY *m,
 {
     UINT32 flags;
     BOOL cold_eligible;
-    if (f) f->MemoryOverrideActive = 0u;
+    if (f) { f->MemoryOverrideActive = 0u; f->IncumbentDeadlineUs = incumbent_deadline_us; }
     if (!m || !f || direction > 1u || logic > 3u ||
         mode != 2u || !predictive_enabled || !direction_enabled ||
         f->DisabledUntilBurstEnd || f->PredictedDeadlineUs == 0u ||
