@@ -93,7 +93,8 @@ int main(int argc, char **argv)
     BOOL enabled = FALSE;
     UINT64 written = 0, dropped = 0, file_bytes = 0;
     UINT64 baseline_written = 0, baseline_dropped = 0, baseline_bytes = 0;
-    char pattern[MAX_PATH], primary_path[MAX_PATH], baseline_path[MAX_PATH];
+    char pattern[MAX_PATH], trace_directory[MAX_PATH];
+    char primary_path[MAX_PATH], baseline_path[MAX_PATH];
     WIN32_FIND_DATAA find_data;
     HANDLE find;
     BYTE *primary_data = NULL;
@@ -109,12 +110,27 @@ int main(int argc, char **argv)
     CHECK(argc == 2, "expected one trace output directory");
     ZeroMemory(&cfg, sizeof(cfg));
     cfg.TrafficTraceEnabled = TRUE;
-    CHECK(strcpy_s(cfg.TrafficTraceDirectory,
-        sizeof(cfg.TrafficTraceDirectory), argv[1]) == 0,
-        "trace directory copy failed");
+    /* Match the production configuration: TrafficTraceDirectory is blank,
+     * so the recorder must create %LOCALAPPDATA%\\NP\\GameBubble itself. */
+    CHECK(SetEnvironmentVariableA("LOCALAPPDATA", argv[1]),
+        "failed to override LOCALAPPDATA for isolated test");
+    CHECK(sprintf_s(trace_directory, MAX_PATH, "%s\\NP\\GameBubble",
+        argv[1]) >= 0, "default trace directory construction failed");
 
     trace = WdnpGbTraceStart(&cfg);
     CHECK(trace != NULL, "trace recorder failed to start");
+    {
+        DWORD attributes = GetFileAttributesA(trace_directory);
+        CHECK(attributes != INVALID_FILE_ATTRIBUTES &&
+              (attributes & FILE_ATTRIBUTE_DIRECTORY) != 0,
+            "blank TrafficTraceDirectory did not create the default directory");
+    }
+    CHECK(sprintf_s(pattern, MAX_PATH, "%s\\traffic-trace-*.bin",
+        trace_directory) >= 0, "immediate trace search path failed");
+    find = FindFirstFileA(pattern, &find_data);
+    CHECK(find != INVALID_HANDLE_VALUE,
+        "primary trace file was not created during WdnpGbTraceStart");
+    FindClose(find);
 
     ZeroMemory(&key, sizeof(key));
     key.Family = 4u;
@@ -163,12 +179,12 @@ int main(int argc, char **argv)
     WdnpGbTraceStop(trace);
     trace = NULL;
 
-    CHECK(sprintf_s(pattern, MAX_PATH, "%s\\traffic-trace-*.bin", argv[1]) >= 0,
+    CHECK(sprintf_s(pattern, MAX_PATH, "%s\\traffic-trace-*.bin", trace_directory) >= 0,
         "primary trace search path failed");
     find = FindFirstFileA(pattern, &find_data);
     CHECK(find != INVALID_HANDLE_VALUE, "primary trace file was not created");
     CHECK(sprintf_s(primary_path, MAX_PATH, "%s\\%s",
-        argv[1], find_data.cFileName) >= 0,
+        trace_directory, find_data.cFileName) >= 0,
         "primary trace path construction failed");
     FindClose(find);
 
