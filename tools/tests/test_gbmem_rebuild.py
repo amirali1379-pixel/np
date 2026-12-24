@@ -57,6 +57,26 @@ class PatternMemoryRebuildTests(unittest.TestCase):
             self.assertEqual(database.raw_records[0][2], 64)
             self.assertFalse(any(node.flags & 1 for node in database.nodes[1:]))
 
+    def test_rebuild_marks_recovered_sessions_in_sidecar(self):
+        import warnings
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            trace = root / "interrupted-session.bin"
+            write_trace(trace, 0)
+            trace.write_bytes(trace.read_bytes()[:-24] + b"tail!")
+            output = root / "recovered.gbpm"
+            argv = ["gbmem_rebuild.py", str(trace), "--output", str(output)]
+            with patch("sys.argv", argv), warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                self.assertEqual(main(), 0)
+            metadata = json.loads(
+                (root / "recovered.gbpm.recovered.json").read_text(encoding="utf-8")
+            )
+            self.assertTrue(metadata["recovered"])
+            self.assertEqual(metadata["recovered_sessions"], [trace.name])
+            self.assertTrue(output.is_file())
+
     def test_promotion_rejects_changed_training_trace_content(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
