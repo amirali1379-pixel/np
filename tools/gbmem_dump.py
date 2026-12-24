@@ -15,52 +15,72 @@ MAGIC = 0x52544247
 FOOTER_MAGIC = 0x46544247
 VERSION = 1
 THRESHOLDS_US = (20_000, 50_000, 200_000)
+READ_RECORDS = 4096
 
 
-def percentile(values: list[int], pct: float) -> int:
-    if not values:
-        return 0
-    ordered = sorted(values)
-    index = round((len(ordered) - 1) * pct)
-    return ordered[index]
+def inspect_trace(path: Path):
+    """Read only the fixed header/footer and return validated file boundaries."""
+    file_size = path.stat().st_size
+    if file_size < HEADER.size:
+        raise ValueError("file is shorter than the GBTR header")
+    with path.open("rb") as stream:
+        raw = stream.read(HEADER.size)
+        magic, version, header_size, record_size, flags, salt, reserved = HEADER.unpack(raw)
+        if magic != MAGIC:
+            raise ValueError("bad GBTR magic")
+        if version != VERSION:
+            raise ValueError(f"unsupported trace version: {version}")
+        if header_size != HEADER.size or record_size != RECORD.size:
+            raise ValueError("header/record size does not match GBTR v1")
+
+        body_end = file_size
+        footer = None
+        if file_size >= HEADER.size + FOOTER.size:
+            stream.seek(file_size - FOOTER.size)
+            candidate = FOOTER.unpack(stream.read(FOOTER.size))
+            if candidate[0] == FOOTER_MAGIC and candidate[1] == FOOTER.size:
+                footer = candidate
+                body_end -= FOOTER.size
+
+    payload_bytes = body_end - HEADER.size
+    complete_bytes = payload_bytes - (payload_bytes % RECORD.size)
+    return {
+        "complete_bytes": complete_bytes,
+        "truncated_bytes": payload_bytes - complete_bytes,
+        "footer": footer,
+        "salt": salt,
+    }
+
+
+def iter_records(path: Path, complete_bytes: int):
+    """Stream records in capture order; memory use is independent of file size."""
+    remaining = complete_bytes
+    with path.open("rb") as stream:
+        stream.seek(HEADER.size)
+        while remaining:
+            count = min(READ_RECORDS, remaining // RECORD.size)
+            block = stream.read(count * RECORD.size)
+            if len(block) != count * RECORD.size:
+                raise ValueError("trace changed or was truncated while being decoded")
+            remaining -= len(block)
+            for offset in range(0, len(block), RECORD.size):
+                ts, flow_id, size, direction, protocol, _ = RECORD.unpack_from(block, offset)
+                if direction not in (0, 1):
+                    continue
+                yield {
+                    "timestamp_us": ts,
+                    "flow_id": f"{flow_id:08x}",
+                    "packet_size": size,
+                    "direction": "OUT" if direction == 0 else "IN",
+                    "protocol": protocol,
+                }
 
 
 def decode(path: Path):
-    data = path.read_bytes()
-    if len(data) < HEADER.size:
-        raise ValueError("file is shorter than the GBTR header")
-    magic, version, header_size, record_size, flags, salt, reserved = HEADER.unpack_from(data)
-    if magic != MAGIC:
-        raise ValueError("bad GBTR magic")
-    if version != VERSION:
-        raise ValueError(f"unsupported trace version: {version}")
-    if header_size != HEADER.size or record_size != RECORD.size:
-        raise ValueError("header/record size does not match GBTR v1")
-
-    body_end = len(data)
-    footer = None
-    if len(data) >= HEADER.size + FOOTER.size:
-        candidate = FOOTER.unpack_from(data, len(data) - FOOTER.size)
-        if candidate[0] == FOOTER_MAGIC and candidate[1] == FOOTER.size:
-            footer = candidate
-            body_end -= FOOTER.size
-
-    payload = data[HEADER.size:body_end]
-    complete_bytes = len(payload) - (len(payload) % RECORD.size)
-    truncated_bytes = len(payload) - complete_bytes
-    records = []
-    for offset in range(0, complete_bytes, RECORD.size):
-        ts, flow_id, size, direction, protocol, _ = RECORD.unpack_from(payload, offset)
-        if direction not in (0, 1):
-            continue
-        records.append({
-            "timestamp_us": ts,
-            "flow_id": f"{flow_id:08x}",
-            "packet_size": size,
-            "direction": "OUT" if direction == 0 else "IN",
-            "protocol": protocol,
-        })
-    return records, footer, truncated_bytes, salt
+    """Convenience materializing decoder used by unit tests and small traces."""
+    metadata = inspect_trace(path)
+    records = list(iter_records(path, metadata["complete_bytes"]))
+    return records, metadata["footer"], metadata["truncated_bytes"], metadata["salt"]
 
 
 def add_gaps(records):
@@ -89,10 +109,12 @@ def describe(name: str, gaps: list[int]) -> list[str]:
     lines = [f"{name}: gaps={len(gaps)}"]
     if not gaps:
         return lines
+    ordered = sorted(gaps)
+    def pct(fraction: float) -> int:
+        return ordered[round((len(ordered) - 1) * fraction)]
     lines.append(
         "  gap_us: min={0} p50={1} p90={2} p99={3} max={4}".format(
-            min(gaps), percentile(gaps, .50), percentile(gaps, .90),
-            percentile(gaps, .99), max(gaps)
+            ordered[0], pct(.50), pct(.90), pct(.99), ordered[-1]
         )
     )
     for threshold in THRESHOLDS_US:
@@ -108,33 +130,44 @@ def main() -> int:
                         help="CSV output path (default: same name with .csv)")
     args = parser.parse_args()
 
-    records, footer, truncated, _salt = decode(args.trace)
-    rows, grouped = add_gaps(records)
+    metadata = inspect_trace(args.trace)
     csv_path = args.output or args.trace.with_suffix(".csv")
     report_path = csv_path.with_suffix(".report.txt")
     csv_path.parent.mkdir(parents=True, exist_ok=True)
 
+    last_timestamp = {}
+    grouped_gaps = defaultdict(list)
+    by_direction = {"OUT": [], "IN": []}
+    record_count = 0
     columns = ("timestamp_us", "flow_id", "packet_size", "direction", "protocol", "gap_us")
     with csv_path.open("w", newline="", encoding="utf-8") as stream:
         writer = csv.DictWriter(stream, fieldnames=columns)
         writer.writeheader()
-        writer.writerows(rows)
+        for row in iter_records(args.trace, metadata["complete_bytes"]):
+            record_count += 1
+            key = (row["flow_id"], row["direction"])
+            previous = last_timestamp.get(key)
+            gap = "" if previous is None else row["timestamp_us"] - previous
+            row["gap_us"] = gap
+            last_timestamp[key] = row["timestamp_us"]
+            if gap != "":
+                grouped_gaps[key].append(gap)
+                by_direction[row["direction"]].append(gap)
+            writer.writerow(row)
 
-    by_direction = {"OUT": [], "IN": []}
-    for (_, direction), gaps in grouped.items():
-        by_direction[direction].extend(gaps)
-
+    unique_flows = len({flow_id for flow_id, _direction in last_timestamp})
+    footer = metadata["footer"]
     report = [
         f"Trace: {args.trace}",
-        f"Records decoded: {len(records)}",
-        f"Unique anonymous flows: {len({r['flow_id'] for r in records})}",
-        f"Trailing incomplete bytes: {truncated}",
+        f"Records decoded: {record_count}",
+        f"Unique anonymous flows: {unique_flows}",
+        f"Trailing incomplete bytes: {metadata['truncated_bytes']}",
     ]
     if footer:
         report.extend([
             f"Writer records written: {footer[2]}",
             f"Writer records dropped: {footer[3]}",
-            f"Footer present: yes",
+            "Footer present: yes",
         ])
     else:
         report.append("Footer present: no (capture may have been interrupted)")
@@ -143,7 +176,7 @@ def main() -> int:
     report.append("")
     report.extend(describe("IN aggregate", by_direction["IN"]))
     report.append("")
-    for (flow_id, direction), gaps in sorted(grouped.items()):
+    for (flow_id, direction), gaps in sorted(grouped_gaps.items()):
         report.extend(describe(f"{direction} flow={flow_id}", gaps))
         report.append("")
     report_path.write_text("\n".join(report) + "\n", encoding="utf-8")
