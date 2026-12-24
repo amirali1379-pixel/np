@@ -99,7 +99,7 @@ static VOID gbm_set_diagnostic(const WDNP_GB_MEMORY *m, const char *result,
     }
     AcquireSRWLockExclusive(&g_gbm_diagnostic_lock);
     if (m && m->Path[0]) wcscpy_s(g_gbm_diagnostic_path, MAX_PATH, m->Path);
-    else g_gbm_diagnostic_path[0] = L'\\0';
+    else g_gbm_diagnostic_path[0] = L'\0';
     strncpy_s(g_gbm_diagnostic_result, sizeof(g_gbm_diagnostic_result),
               result ? result : "not-attempted", _TRUNCATE);
     strncpy_s(g_gbm_diagnostic_stage, sizeof(g_gbm_diagnostic_stage),
@@ -116,7 +116,7 @@ VOID WdnpGbMemoryGetDiagnostic(char *path_utf8, UINT32 path_chars,
 {
     AcquireSRWLockShared(&g_gbm_diagnostic_lock);
     if (path_utf8 && path_chars) {
-        path_utf8[0] = '\\0';
+        path_utf8[0] = '\0';
         if (g_gbm_diagnostic_path[0])
             (void)WideCharToMultiByte(CP_UTF8, 0, g_gbm_diagnostic_path, -1,
                 path_utf8, (int)path_chars, NULL, NULL);
