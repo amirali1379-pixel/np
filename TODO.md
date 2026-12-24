@@ -739,3 +739,10 @@ Persistent Database باید:
 - [x] در Golden مستقل، هر دو TU layout یکسان داشتند (Config=4240، GameBubble offset=3104، GB config=1124، GameBubble object=3,099,824) و Golden موفق بود.
 - [ ] اکنون مسیر Worktree واقعی و مسیر تمام Headerهای Resolveشده با `/showIncludes` چاپ می‌شود تا علت تفاوت در اجرای تو‌در‌تو دقیقاً مشخص شود؛ هنوز هیچ Header یا Struct تولیدی تغییر نکرده است.
 
+### 16.22 ریشه‌یابی نهایی اختلاف ABI در Golden تو‌در‌تو
+
+- [x] لاگ `/showIncludes` در Run `51627561892` ثابت کرد Production source از `baseline-worktree\np-c\windivert_np_config.h` استفاده می‌کند، اما Probe از `D:\a\np\np\np-c\windivert_np_config.h` (HEAD) استفاده می‌کرد.
+- [x] به همین علت Production baseline با Config قدیمی (4240 بایت) و Probe با Config جدید HEAD (4808 بایت) کامپایل می‌شد؛ مقدار selector=1000 و Enabled=0 نتیجه‌ی مستقیم همین mismatch بود.
+- [x] اسکریپت Golden اکنون مسیرهای Include را با `Join-Path $Root` برای هر Worktree می‌سازد و در لاگ چاپ می‌کند؛ این تغییر فقط Harness است.
+- [ ] اجرای مجدد Golden مستقل و Regression کامل روی Commit جدید در انتظار است؛ پس از تطابق Includeها باید مقایسه‌ی Baseline/HEAD دوباره PASS شود، بدون تغییر منطق تولیدی.
+
