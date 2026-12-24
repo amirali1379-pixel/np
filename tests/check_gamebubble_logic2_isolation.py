@@ -76,12 +76,41 @@ def main() -> int:
         "include/np/windivert_np_config_validation.h",
         "tests/gamebubble_logic3_replay_test.c",
     }
-    deletions = [
-        (x.split("\t")[1], x.split("\t")[2])
-        for x in numstat.splitlines()
-        if len(x.split("\t")) == 3 and x.split("\t")[1] != "0"
-        and x.split("\t")[2] in protected_paths
-    ]
+    expected_removed_lines = {
+        "include/np/windivert_np_config_validation.h": [
+            '            npcfgv_iequals(key, "L3EnableBestExpertOverride")) {',
+        ],
+        "np-c/windivert_np_config.c": [
+            '#include "../include/np/windivert_np_config_validation.h"',
+            '#include "../windivert_config.h"',
+        ],
+        "np-c/windivert_np_gamebubble.c": [
+            r'#include "..\include\np\windivert_np_gamebubble_math.h"',
+            '    UINT32 armed = 0, i;',
+            '                if (gc->EnableOutbound && f->TxBurstCount == 0 &&',
+            '                    f->TxLastArrivalUs != 0 && f->TxEligibleDeadlineUs != 0) {',
+            '                if (gc->EnableInbound && f->RxBurstCount == 0 &&',
+            '                    f->RxLastArrivalUs != 0 && f->RxEligibleDeadlineUs != 0) {',
+            '    SIZE_T cap = 14000;',
+        ],
+        "np-c/windivert_np_gamebubble.h": [
+            '#include "../include/np/windivert_np_gamebubble_math.h"',
+        ],
+        "tests/gamebubble_logic3_replay_test.c": [
+            '#include "../include/np/windivert_np_gamebubble_math.h"',
+            '#include "../include/np/windivert_np_config_validation.h"',
+        ],
+    }
+    deletions = []
+    for path in protected_paths:
+        diff = run("git", "diff", "--unified=0", base_tree, head_tree, "--", path)
+        actual_removed = [
+            line[1:] for line in diff.splitlines()
+            if line.startswith("-") and not line.startswith("---")
+        ]
+        expected = expected_removed_lines.get(path, [])
+        if sorted(actual_removed) != sorted(expected):
+            deletions.append((path, actual_removed, expected))
     qos_changes = run("git", "diff", "--name-only", base_tree, head_tree, "--", "QOS-c")
     changed_qos = {line for line in qos_changes.splitlines() if line}
     allowed_qos = {
@@ -147,10 +176,9 @@ def main() -> int:
         if "return np_game_override || !classifier_veto;" not in helper_source:
             raise AssertionError("positive NP identity must win the existing classifier veto")
     if deletions:
-        c_diff = run("git", "diff", "--unified=0", base_tree, head_tree, "--", "np-c/windivert_np_gamebubble.c")
-        removed = [line for line in c_diff.splitlines() if line.startswith("-") and not line.startswith("---")]
-        print("=== deleted lines in production source ===")
-        print("\n".join(removed))
+        print("=== unexpected deleted lines in protected paths ===")
+        for path, actual, expected in deletions:
+            print(f"{path}: actual={actual!r} expected={expected!r}")
 
     base_c=source_at(BASE,"np-c/windivert_np_gamebubble.c")
     head_c=source_at("HEAD","np-c/windivert_np_gamebubble.c")
