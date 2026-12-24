@@ -26,9 +26,10 @@ class GameBubbleTraceCRuntimeTests(unittest.TestCase):
             shim_config.mkdir(parents=True)
             (shim_config / "windivert_control_center.h").write_text(
                 "#pragma once\n"
-                "#include <windows.h>\n"
-                "#define CC_LOG_INFO 1u\n"
-                "VOID WdxControlLogAt(UINT32 level, const char *format, ...);\n",
+                "#define CC_LOG_INFO 1\n"
+                "#define CC_LOG_ERROR 2\n"
+                "#define CC_LOG_TRACE 3\n"
+                "#define WdxControlLogAt(...) ((void)0)\n",
                 encoding="ascii",
             )
 
