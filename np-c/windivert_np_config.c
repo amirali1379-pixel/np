@@ -522,6 +522,8 @@ VOID WinDivertNpConfigDefaults(WDNP_CONFIG *out)
     out->GameBubble.EnsembleDisagreementPenaltyScalePermille = 1250u;
     out->GameBubble.EnsembleDisagreementMaxPenaltyPermille = 500u;
     out->GameBubble.EnableSpinPollDiagnostics = 0;
+    out->GameBubble.TrafficTraceEnabled = FALSE;
+    out->GameBubble.TrafficTraceDirectory[0] = '\\0';
     out->GameBubble.EnableSpinPollCpuBudget = 0;
     out->GameBubble.SpinPollCpuBudgetUsPerWindow = 50000u;
     out->GameBubble.SpinPollCpuBudgetWindowMs = 1000u;
@@ -1814,6 +1816,8 @@ static BOOL npcfg_load_file(const char *path, WDNP_CONFIG *out)
     CFG_U32(out->GameBubble.EnsembleDisagreementPenaltyScalePermille, "GameBubble", "EnsembleDisagreementPenaltyScalePermille", 1250);
     CFG_U32(out->GameBubble.EnsembleDisagreementMaxPenaltyPermille, "GameBubble", "EnsembleDisagreementMaxPenaltyPermille", 500);
     CFG_BOOL(out->GameBubble.EnableSpinPollDiagnostics, "GameBubble", "EnableSpinPollDiagnostics", 0);
+    CFG_BOOL(out->GameBubble.TrafficTraceEnabled, "GameBubble", "TrafficTraceEnabled", 0);
+    CFG_STR(out->GameBubble.TrafficTraceDirectory, "GameBubble", "TrafficTraceDirectory", "");
     CFG_BOOL(out->GameBubble.EnableSpinPollCpuBudget, "GameBubble", "EnableSpinPollCpuBudget", 0);
     CFG_U32(out->GameBubble.SpinPollCpuBudgetUsPerWindow, "GameBubble", "SpinPollCpuBudgetUsPerWindow", 50000);
     CFG_U32(out->GameBubble.SpinPollCpuBudgetWindowMs, "GameBubble", "SpinPollCpuBudgetWindowMs", 1000);
