@@ -113,7 +113,6 @@ def main() -> int:
             "source": str(args.from_database.resolve()) if args.from_database else "trace_files",
             "nodes": len(checked.nodes) - 1,
             "bursts": burst_count,
-            "eligible_nodes": eligible,
             "raw_sample_count": len(checked.raw_records),
             "raw_sample_bytes": len(checked.raw_records) * GBPM_RAW_RECORD.size,
             "eligible_nodes": eligible,
