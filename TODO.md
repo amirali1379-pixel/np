@@ -680,3 +680,9 @@ Persistent Database باید:
 - [ ] اجرای CI جدید برای دریافت این مقادیر و تعیین اینکه Flow ساخته نشده یا صرفاً جست‌وجوی کلید در Probe ناسازگار است، در انتظار است.
 - [ ] تا روشن‌شدن علت، هیچ تغییر در `npgb_find`، ساخت Flow یا مسیر Packet انجام نمی‌شود.
 
+### 16.14 تشخیص مرحله‌ی Flow Creation
+
+- [x] چون Diagnostic قبلی `Count=0 / ActiveCount=0` نشان داد Flow در Baseline ساخته نشده، شمارنده‌های فراخوانی Stubهای `WdnpKeyHash`، `WdnpKeyEqual` و `WdnpNowMs` به Probe اضافه شدند.
+- [x] این شمارنده‌ها فقط در فایل تست هستند؛ کد تولیدی و مسیر Packet تغییر نکرده‌اند.
+- [ ] CI برای ثبت تعداد فراخوانی‌ها و تشخیص Early-return در برابر ناسازگاری layout/lookup در انتظار است. مستقل Golden روی همان commit همچنان موفق است.
+
