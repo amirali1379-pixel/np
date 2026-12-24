@@ -618,6 +618,6 @@ Persistent Database باید:
 
 ### 16.6 کامیت‌ها
 
-- آخرین وضعیت تأییدشده‌ی تست‌های Python: Commit `c561408aa23c88b47e7f2918b56644f7263b8dd7`؛ 17/17 PASS؛ Run `51616827063`.
-- پس از آن، اصلاح جلوگیری از دوبار شمردن ColdArm در Commit `ffdc67edec15ff68b42796a27cfb4e2be405b998` اعمال شد؛ اجرای CI این Commit جداگانه در حال/در انتظار بررسی است.
+- آخرین وضعیت تأییدشده‌ی تست‌های Python: Commit `9badd698c8c021aa8730d7738eae57670d8f1cc1`؛ 17/17 PASS؛ Run `51617712766`.
+- این Run پس از اصلاحات Replay، fingerprintهای Train/Test، ColdArm duplicate guard و اضافه‌شدن Hot-Reload worker ثبت شده است؛ فقط تست‌های Python را پوشش می‌دهد و C/MSVC را کامپایل نمی‌کند.
 - هر تغییر بعدی در همین شاخه ثبت و در همین گزارش به‌روزرسانی می‌شود.
