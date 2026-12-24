@@ -285,7 +285,7 @@ static BOOL gbtr_create_baseline_file(WDNP_GB_TRACE *t)
     wcscpy_s(t->BaselinePath, MAX_PATH, t->FilePath);
     dot = wcsrchr(t->BaselinePath, L'.');
     if (!dot) return FALSE;
-    *dot = L'\\0';
+    *dot = L'\0';
     if (_snwprintf_s(t->BaselinePath + wcslen(t->BaselinePath),
             MAX_PATH - wcslen(t->BaselinePath), _TRUNCATE,
             L"-baseline.csv") < 0)
@@ -312,7 +312,7 @@ static DWORD WINAPI gbtr_baseline_writer_thread(LPVOID context)
     GBTR_BASELINE_RECORD batch[256];
     char output[256 * 384];
     static const char csv_header[] =
-        "session_id,flow_id,direction,logic,timestamp_us,baseline_deadline_us\\r\\n";
+        "session_id,flow_id,direction,logic,timestamp_us,baseline_deadline_us\r\n";
     if (!gbtr_write_all(t->BaselineFile, csv_header,
                         (DWORD)(sizeof(csv_header) - 1u))) {
         InterlockedExchange(&t->BaselineStartStatus, -1);
@@ -351,8 +351,8 @@ static DWORD WINAPI gbtr_baseline_writer_thread(LPVOID context)
                         used += (SIZE_T)k;
                     }
                     if (used + 2u >= sizeof(output)) { used = 0; break; }
-                    output[used++] = '\\r';
-                    output[used++] = '\\n';
+                    output[used++] = '\r';
+                    output[used++] = '\n';
                 }
                 if (used != 0u) {
                     UINT64 current = (UINT64)InterlockedCompareExchange64(
@@ -391,7 +391,7 @@ static DWORD WINAPI gbtr_baseline_writer_thread(LPVOID context)
     {
         char footer[160];
         int length = _snprintf_s(footer, sizeof(footer), _TRUNCATE,
-            "#GBPM_BASELINE_FOOTER,%llu,%llu\\r\\n",
+            "#GBPM_BASELINE_FOOTER,%llu,%llu\r\n",
             (unsigned long long)InterlockedCompareExchange64(&t->BaselineWritten, 0, 0),
             (unsigned long long)InterlockedCompareExchange64(&t->BaselineDropped, 0, 0));
         if (length > 0)
