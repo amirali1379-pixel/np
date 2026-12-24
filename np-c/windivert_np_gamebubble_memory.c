@@ -45,6 +45,7 @@ struct _WDNP_GB_MEMORY {
     UINT32 *Roots;
     GBM_NODE *Nodes; /* 1-based; Nodes[0] is permanently empty. */
     WCHAR Path[MAX_PATH];
+    UINT64 DatabaseBytes;
     volatile LONG64 Lookups[4][2];
     volatile LONG64 Matches[4][2];
     volatile LONG64 Overrides[4][2];
@@ -134,6 +135,12 @@ static BOOL gbm_load_database(WDNP_GB_MEMORY *m)
     UINT32 i;
     if (!m || !m->Path[0]) return FALSE;
     if (_wfopen_s(&fp, m->Path, L"rb") != 0 || !fp) return FALSE;
+    {
+        WIN32_FILE_ATTRIBUTE_DATA attributes;
+        if (GetFileAttributesExW(m->Path, GetFileExInfoStandard, &attributes))
+            m->DatabaseBytes = ((UINT64)attributes.nFileSizeHigh << 32) |
+                               (UINT64)attributes.nFileSizeLow;
+    }
     if (fread(&h, 1, sizeof(h), fp) != sizeof(h)) goto fail;
     if (h.Magic != GBM_MAGIC || h.Version != GBM_VERSION ||
         h.HeaderBytes != sizeof(h) || h.NodeBytes != sizeof(GBM_NODE) ||
@@ -355,8 +362,16 @@ char *WdnpGbMemoryStatsJson(const WDNP_GB_MEMORY *m)
     if (!m) return NULL;
     buf = (char *)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, cap);
     if (!buf) return NULL;
-    n = _snprintf_s(buf, cap, _TRUNCATE, "{\"database_loaded\":true,\"node_count\":%u,\"directions\":{",
-                    (unsigned)m->Header.NodeCount);
+    n = _snprintf_s(buf, cap, _TRUNCATE,
+        "{\"database_loaded\":true,\"node_count\":%u,\"database_bytes\":%llu,"
+        "\"gap_split_us\":%u,\"min_bursts\":%u,\"min_sessions\":%u,"
+        "\"max_cv_permille\":%u,\"drops\":0,\"directions\":{",
+        (unsigned)m->Header.NodeCount,
+        (unsigned long long)m->DatabaseBytes,
+        (unsigned)m->Header.GapSplitUs,
+        (unsigned)m->Header.MinBursts,
+        (unsigned)m->Header.MinSessions,
+        (unsigned)m->Header.MaxCvPermille);
     if (n < 0) { HeapFree(GetProcessHeap(), 0, buf); return NULL; }
     pos = n;
     for (direction = 0; direction < 2u; ++direction) {
