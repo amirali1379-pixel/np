@@ -52,15 +52,27 @@ try {
     $probeObj = Join-Path $buildDir "gamebubble_production_link_probe.obj"
     $productionLinkExe = Join-Path $buildDir "gamebubble_production_link_probe.exe"
     $productionLinkSource = Join-Path $PSScriptRoot "gamebubble_production_link_probe.c"
-    & cl.exe /nologo /W4 /TC /DWDNP_GB_TEST_HOOKS /c "/I$productionShimRoot" "/I$repoRoot\np-c" "/I$repoRoot\include" "$repoRoot\np-c\windivert_np_gamebubble.c" "/Fo$productionObj"
+    & cl.exe /nologo /W4 /TC /DWDNP_GB_TEST_HOOKS /c "/I$productionShimRoot" "/I$repoRoot\np-c" "/I$repoRoot\include" "/I$repoRoot\include\np" "$repoRoot\np-c\windivert_np_gamebubble.c" "/Fo$productionObj"
     if ($LASTEXITCODE -ne 0) {
         throw "Production GameBubble translation-unit compilation failed with exit code $LASTEXITCODE"
     }
-    & cl.exe /nologo /W4 /WX /TC /c "/I$repoRoot\np-c" "/I$repoRoot\include" "$productionLinkSource" "/Fo$probeObj"
+    & cl.exe /nologo /W4 /WX /TC /c "/I$repoRoot\np-c" "/I$repoRoot\include" "/I$repoRoot\include\np" "$productionLinkSource" "/Fo$probeObj"
     if ($LASTEXITCODE -ne 0) {
         throw "Production GameBubble link-probe source compilation failed with exit code $LASTEXITCODE"
     }
-    & link.exe "$probeObj" "$productionObj" /OUT:"$productionLinkExe" winmm.lib
+    $productionLinkObjects = @($probeObj, $productionObj)
+    foreach ($helper in @("windivert_np_gamebubble_memory.c", "windivert_np_gamebubble_trace.c")) {
+        $helperSource = Join-Path $repoRoot "np-c\$helper"
+        if (Test-Path -LiteralPath $helperSource) {
+            $helperObject = Join-Path $buildDir ([IO.Path]::GetFileNameWithoutExtension($helper) + "_link.obj")
+            & cl.exe /nologo /W4 /TC /DWIN32_LEAN_AND_MEAN /c "/I$productionShimRoot" "/I$repoRoot\np-c" "/I$repoRoot\include" "/I$repoRoot\include\np" $helperSource "/Fo$helperObject"
+            if ($LASTEXITCODE -ne 0) {
+                throw "Production GameBubble helper compilation failed ($helper) with exit code $LASTEXITCODE"
+            }
+            $productionLinkObjects += $helperObject
+        }
+    }
+    & link.exe $productionLinkObjects /OUT:"$productionLinkExe" winmm.lib
     if ($LASTEXITCODE -ne 0) {
         throw "Production GameBubble translation-unit link probe failed with exit code $LASTEXITCODE"
     }
