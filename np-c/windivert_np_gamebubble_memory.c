@@ -257,7 +257,7 @@ VOID WdnpGbMemoryObserve(WDNP_GB_MEMORY *m, WDNP_GB_MEMORY_FLOW *f,
     }
 
     if (new_burst) {
-        f->MemoryOverrideActive &= (UINT8)~(1u << direction);
+        f->MemoryOverrideActive = 0u;
         f->CurrentNode = 0u;
         f->PacketIndex = 0u;
         f->ConsecutiveMisses = 0u;
@@ -321,7 +321,7 @@ UINT64 WdnpGbMemoryApplyDeadline(WDNP_GB_MEMORY *m,
 {
     UINT32 flags;
     BOOL cold_eligible;
-    if (f && direction <= 1u) f->MemoryOverrideActive &= (UINT8)~(1u << direction);
+    if (f) f->MemoryOverrideActive = 0u;
     if (!m || !f || direction > 1u || logic > 3u ||
         mode != 2u || !predictive_enabled || !direction_enabled ||
         f->DisabledUntilBurstEnd || f->PredictedDeadlineUs == 0u ||
@@ -341,7 +341,7 @@ UINT64 WdnpGbMemoryApplyDeadline(WDNP_GB_MEMORY *m,
     } else if (!prediction_allowed) {
         return incumbent_deadline_us;
     }
-    f->MemoryOverrideActive |= (UINT8)(1u << direction);
+    f->MemoryOverrideActive = 1u;
     InterlockedIncrement64(&m->Overrides[logic][direction]);
     return f->PredictedDeadlineUs;
 }
