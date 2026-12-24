@@ -31,6 +31,7 @@ VOID WdnpGbTraceGetBaselineStats(const WDNP_GB_TRACE *trace,
 VOID WdnpGbTraceGetStats(const WDNP_GB_TRACE *trace,
                          BOOL *enabled, UINT64 *records_written,
                          UINT64 *records_dropped, UINT64 *file_bytes);
+BOOL WdnpGbTraceGetPath(const WDNP_GB_TRACE *trace, WCHAR *path, UINT path_chars);
 
 #ifdef __cplusplus
 }
