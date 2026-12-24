@@ -143,6 +143,14 @@ static int NpConfigValidateGameBubbleIni(const char *path,
               npcfgv_iequals(key, "L3DeadlineCvReferencePermille") ||
               npcfgv_iequals(key, "L2TechniqueDisableMask") ||
               npcfgv_iequals(key, "TrafficTraceEnabled") ||
+              npcfgv_iequals(key, "PatternMemoryInboundMode") ||
+              npcfgv_iequals(key, "PatternMemoryOutboundMode") ||
+              npcfgv_iequals(key, "PatternMemoryColdArm") ||
+              npcfgv_iequals(key, "PatternMemoryColdPackets") ||
+              npcfgv_iequals(key, "PatternMemoryGapSplitUs") ||
+              npcfgv_iequals(key, "PatternMemoryMinBursts") ||
+              npcfgv_iequals(key, "PatternMemoryMinSessions") ||
+              npcfgv_iequals(key, "PatternMemoryMaxCvPermille") ||
               npcfgv_ends_with(key, "AlphaPermille") ||
               npcfgv_ends_with(key, "BetaPermille") ||
               npcfgv_ends_with(key, "FloorPermille") ||
@@ -163,10 +171,24 @@ static int NpConfigValidateGameBubbleIni(const char *path,
         if (npcfgv_iequals(key, "L3EnableLongTimescaleExpert") ||
             npcfgv_iequals(key, "L3EnableRobustStatistics") ||
             npcfgv_iequals(key, "L3EnableBestExpertOverride") ||
-            npcfgv_iequals(key, "TrafficTraceEnabled")) {
+            npcfgv_iequals(key, "TrafficTraceEnabled") ||
+            npcfgv_iequals(key, "PatternMemoryColdArm")) {
             minimum = 0;
             maximum = 1;
             range = "0..1";
+        } else if (npcfgv_iequals(key, "PatternMemoryInboundMode") ||
+                   npcfgv_iequals(key, "PatternMemoryOutboundMode")) {
+            minimum = 0; maximum = 2; range = "0..2 (Off/Shadow/Active)";
+        } else if (npcfgv_iequals(key, "PatternMemoryColdPackets")) {
+            minimum = 1; maximum = 8; range = "1..8";
+        } else if (npcfgv_iequals(key, "PatternMemoryGapSplitUs")) {
+            minimum = 1000; maximum = 20000000; range = "1000..20000000";
+        } else if (npcfgv_iequals(key, "PatternMemoryMinBursts")) {
+            minimum = 1; maximum = 100000; range = "1..100000";
+        } else if (npcfgv_iequals(key, "PatternMemoryMinSessions")) {
+            minimum = 1; maximum = 1000; range = "1..1000";
+        } else if (npcfgv_iequals(key, "PatternMemoryMaxCvPermille")) {
+            minimum = 1; maximum = 1000; range = "1..1000";
         } else if (npcfgv_iequals(key, "L3DeadlineSigmaKPermille")) {
             minimum = 0;
             maximum = 1000;
