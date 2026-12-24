@@ -33,9 +33,9 @@ try {
         $probeObj = Join-Path $outDir "gamebubble_logic2_isolation_golden_probe.obj"
         $exe = Join-Path $outDir "gamebubble_logic2_isolation_golden_probe.exe"
         $output = Join-Path $outDir "golden.txt"
-        & cl.exe /nologo /W4 /TC /c "/I$shimRoot" "/I$Root\np-c" "/I$Root\include" "$Root\np-c\windivert_np_gamebubble.c" "/Fo$productionObj" | Out-Host
+        & cl.exe /nologo /W4 /TC /c "/I$shimRoot" "/I$Root\np-c" "/I$Root\include" "/I$Root\include\np" "$Root\np-c\windivert_np_gamebubble.c" "/Fo$productionObj" | Out-Host
         if ($LASTEXITCODE -ne 0) { throw "$Tag production GameBubble compilation failed: $LASTEXITCODE" }
-        & cl.exe /nologo /W4 /WX /TC /c "/I$Root\np-c" "/I$Root\include" "$Root\tests\$probeName" "/Fo$probeObj" | Out-Host
+        & cl.exe /nologo /W4 /WX /TC /c "/I$Root\np-c" "/I$Root\include" "/I$Root\include\np" "$Root\tests\$probeName" "/Fo$probeObj" | Out-Host
         if ($LASTEXITCODE -ne 0) { throw "$Tag golden probe compilation failed: $LASTEXITCODE" }
         & link.exe "$probeObj" "$productionObj" "/OUT:$exe" winmm.lib | Out-Host
         if ($LASTEXITCODE -ne 0) { throw "$Tag golden probe link failed: $LASTEXITCODE" }
