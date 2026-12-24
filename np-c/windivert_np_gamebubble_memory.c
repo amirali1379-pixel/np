@@ -605,10 +605,11 @@ char *WdnpGbMemoryStatsJson(const WDNP_GB_MEMORY *m)
     if (!buf) return NULL;
     AcquireSRWLockShared((PSRWLOCK)&m->DatabaseLock);
     n = _snprintf_s(buf, cap, _TRUNCATE,
-        "{\"database_loaded\":true,\"node_count\":%u,\"database_bytes\":%llu,"
+        "{\"database_loaded\":%s,\"node_count\":%u,\"database_bytes\":%llu,"
         "\"training_session_count\":%u,\"raw_sample_count\":%u,\"raw_sample_bytes\":%u,"
         "\"gap_split_us\":%u,\"min_bursts\":%u,\"min_sessions\":%u,"
         "\"max_cv_permille\":%u,\"drops\":0,\"directions\":{",
+        m->Header.NodeCount != 0u ? "true" : "false",
         (unsigned)m->Header.NodeCount,
         (unsigned long long)m->DatabaseBytes,
         (unsigned)m->Header.TrainingSessionCount,
