@@ -7165,10 +7165,14 @@ char *WdnpGameBubbleStatsJson(WDNP_GAMEBUBBLE *gb)
         BOOL trace_enabled = FALSE;
         UINT64 trace_written = 0, trace_dropped = 0, trace_bytes = 0;
         UINT64 baseline_written = 0, baseline_dropped = 0, baseline_bytes = 0;
+        /* The periodic worker swaps and closes trace objects. Snapshot
+         * trace counters while holding the same lock used for that swap. */
+        EnterCriticalSection(&gb->Lock);
         WdnpGbTraceGetStats(gb->TrafficTrace, &trace_enabled,
                             &trace_written, &trace_dropped, &trace_bytes);
         WdnpGbTraceGetBaselineStats(gb->TrafficTrace,
             &baseline_written, &baseline_dropped, &baseline_bytes);
+        LeaveCriticalSection(&gb->Lock);
         buf[n - 1] = '\0';
         n--;
         n += _snprintf_s(buf + n, cap - (SIZE_T)n, _TRUNCATE,
