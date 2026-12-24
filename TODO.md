@@ -692,3 +692,12 @@ Persistent Database باید:
 - [x] مقایسه‌ی Includeهای Translation Unit تولیدی و Probe یک تفاوت قطعی نشان داد: تولیدی قبل از تعریف ساختارهای GameBubble، `mmsystem.h` را وارد می‌کند ولی Probe وارد نمی‌کرد. Probe اکنون همان Header را با همان ترتیب Windows SDK وارد می‌کند تا layout و محیط ترجمه یکسان باشند.
 - [ ] این اصلاح هنوز باید با Golden مستقل و Regression تو‌در‌تو تأیید شود؛ تا آن زمان علت Layout فقط فرضیه‌ی آزمون‌پذیر است، نه نتیجه‌ی قطعی.
 
+### 16.16 تفکیک شکست Golden از تست‌های واقعی GameBubble
+
+- [x] لاگ Run `51624916882` نشان داد تست اولیه‌ی Idle/Reseed موفق شد؛ Compile و Link واحد تولیدی GameBubble همراه Memory و Trace نیز موفق بود.
+- [x] در همان Run، Differential تولیدی در حالت‌های ثبت‌شده‌ی all-on، bayesian، phase-pll، long-timescale، robust-mad، best-of، adaptive-model-selection، lag-pattern، AR2، stable-tick، prediction-calibration، change-point و recovery برای چهار Trace و TX/RX بیت‌به‌بیت PASS شد؛ تست‌های مستقل Logic 2 نیز تا مرحله‌ی گزارش هزینه/Replay و سناریوهای ثبت‌شده PASS شدند.
+- [x] شکست نهایی از Golden تو‌در‌توی Baseline بود؛ پیام واقعی: `FAIL missing-flow selector=0 direction=0 trace=idle-gaps packet=0 count=0 active=0`. این شکست پیش از تولید Flow در Probe است و به‌تنهایی نشانه‌ی اختلاف خروجی پیش‌بینی نیست.
+- [x] بررسی سورس نشان داد Baseline و HEAD از نظر محل ورود به `WdnpGameBubbleOnPacket` و guardهای Pre مسیر مشابه دارند؛ تغییر کد تولیدی برای رفع این تست مجاز نیست.
+- [x] Probe تستی اکنون برای هر فراخوانی، selector واقعی config، جهت، protocol، flags و delta شمارنده‌های Hash/Equal/NowMs را جداگانه چاپ می‌کند تا نقطه‌ی خروج دقیق مشخص شود.
+- [ ] Run `51625829498` با این Diagnostic در انتظار است؛ تا دریافت لاگ، هیچ تغییر در کد تولیدی GameBubble انجام نمی‌شود.
+
