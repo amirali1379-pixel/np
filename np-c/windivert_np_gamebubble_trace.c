@@ -154,7 +154,8 @@ static UINT64 gbtr_prune_folder(const WCHAR *directory, UINT64 required)
     if (_snwprintf_s(pattern, MAX_PATH, _TRUNCATE, L"%s\\traffic-trace-*.bin",
                      directory) < 0) return 0;
     find = FindFirstFileW(pattern, &fd);
-    if (find == INVALID_HANDLE_VALUE) return 0;
+    if (find == INVALID_HANDLE_VALUE)
+        return GetLastError() == ERROR_FILE_NOT_FOUND ? 0 : ~(UINT64)0;
     do {
         GBTR_FILE_INFO item;
         if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
@@ -189,6 +190,7 @@ static UINT64 gbtr_prune_folder(const WCHAR *directory, UINT64 required)
         }
     }
     if (items) HeapFree(GetProcessHeap(), 0, items);
+    if (total + required > GBTR_DIR_CAP) return ~(UINT64)0;
     return freed;
 }
 
