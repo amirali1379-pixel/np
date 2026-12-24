@@ -62,6 +62,7 @@ static HANDLE           g_np_active_zero_event = NULL;
 static volatile LONG    g_np_active_dequeue_calls = 0;
 static HANDLE           g_np_dequeue_zero_event = NULL;
 static char             g_np_config_path[MAX_PATH * 2];
+static BOOL             g_np_trace_enabled;
 
 /* Best-effort startup status beside the loaded DLL. Diagnostic I/O must
  * never alter NP initialization or packet-processing behavior. */
@@ -479,6 +480,7 @@ BOOL WinDivertNpInit(const char *config_path)
             }
             strncpy_s(g_np_config_path, sizeof(g_np_config_path),
                       config_source, _TRUNCATE);
+            g_np_trace_enabled = cfg.GameBubble.TrafficTraceEnabled;
             WdxControlLogAt(CC_LOG_INFO,
                 "[NP INIT] config='%s' enabled=%u trace=%u memory_in=%u memory_out=%u database='%s'\n",
                 config_source, (unsigned)cfg.Enabled,
@@ -502,8 +504,7 @@ BOOL WinDivertNpInit(const char *config_path)
 
     ok = NpStartCore(config_path);
     NpWriteGbMemStatus(g_np_config_path[0] ? g_np_config_path : config_path,
-                       "OK", ok, ok,
-                       ok ? g_np_core.Cfg.GameBubble.TrafficTraceEnabled : FALSE,
+                       "OK", ok, ok, g_np_trace_enabled,
                        ok ? g_np_core.GameBubble.TrafficTrace : NULL,
                        ok ? ERROR_SUCCESS : GetLastError());
     if (!ok) {
