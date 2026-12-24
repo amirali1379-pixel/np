@@ -6971,6 +6971,21 @@ char *WdnpGameBubbleStatsJson(WDNP_GAMEBUBBLE *gb)
             (long long)InterlockedCompareExchange64(&gb->RxL2AB.InsideSpinWindow,0,0),
             gb->RxL2AB.FinalForecastMaeEwmaUs);
     }
+    if (n > 0 && n < (int)cap && buf[n - 1] == '}') {
+        BOOL trace_enabled = FALSE;
+        UINT64 trace_written = 0, trace_dropped = 0, trace_bytes = 0;
+        WdnpGbTraceGetStats(gb->TrafficTrace, &trace_enabled,
+                            &trace_written, &trace_dropped, &trace_bytes);
+        buf[n - 1] = '\0';
+        n--;
+        n += _snprintf_s(buf + n, cap - (SIZE_T)n, _TRUNCATE,
+            ",\\"traffic_trace\\":{\\"enabled\\":%s,\\"records_written\\":%llu,"
+            "\\"records_dropped\\":%llu,\\"file_bytes\\":%llu}}",
+            trace_enabled ? "true" : "false",
+            (unsigned long long)trace_written,
+            (unsigned long long)trace_dropped,
+            (unsigned long long)trace_bytes);
+    }
     LeaveCriticalSection(&gb->Lock);
 
     if (n < 0) { HeapFree(GetProcessHeap(), 0, buf); return NULL; }
