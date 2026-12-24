@@ -1,0 +1,367 @@
+#include <windows.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <wchar.h>
+#include "windivert_np_gamebubble_memory.h"
+
+#define GBM_MAGIC 0x4D504247u /* GBPM */
+#define GBM_VERSION 1u
+#define GBM_ROOT_COUNT (2u * 256u * WDNP_GBM_SIZE_BUCKETS)
+#define GBM_FLAG_ELIGIBLE 0x00000001u
+#define GBM_FLAG_ACTIVE_LOGIC_SHIFT 8u
+
+#pragma pack(push, 1)
+typedef struct _GBM_FILE_HEADER {
+    UINT32 Magic;
+    UINT16 Version;
+    UINT16 HeaderBytes;
+    UINT32 NodeBytes;
+    UINT32 NodeCount;
+    UINT32 GapSplitUs;
+    UINT32 MinBursts;
+    UINT32 MinSessions;
+    UINT32 RootCount;
+    UINT32 Crc32;
+} GBM_FILE_HEADER;
+
+typedef struct _GBM_NODE {
+    UINT32 Child[WDNP_GBM_GAP_BUCKETS];
+    UINT32 P10Us;
+    UINT32 P50Us;
+    UINT32 P90Us;
+    UINT32 BurstCount;
+    UINT32 SessionCount;
+    UINT32 SampleCount;
+    UINT32 Flags;
+} GBM_NODE;
+#pragma pack(pop)
+
+struct _WDNP_GB_MEMORY {
+    GBM_FILE_HEADER Header;
+    UINT32 *Roots;
+    GBM_NODE *Nodes; /* 1-based; Nodes[0] is permanently empty. */
+    WCHAR Path[MAX_PATH];
+    volatile LONG64 Lookups[4][2];
+    volatile LONG64 Matches[4][2];
+    volatile LONG64 Overrides[4][2];
+    volatile LONG64 Hits[4][2];
+    volatile LONG64 Misses[4][2];
+    volatile LONG64 Fallbacks[4][2];
+    volatile LONG64 DisabledBursts[4][2];
+};
+
+static const UINT32 g_gbm_gap_edges[WDNP_GBM_GAP_BUCKETS] = {
+    50u, 75u, 100u, 150u, 200u, 300u, 400u, 600u,
+    800u, 1200u, 1600u, 2400u, 3200u, 4800u, 6400u, 9600u,
+    12800u, 19200u, 25600u, 38400u, 51200u, 76800u, 102400u, 153600u
+};
+
+static UINT32 gbm_crc32(const BYTE *data, SIZE_T bytes)
+{
+    UINT32 crc = 0xFFFFFFFFu;
+    SIZE_T i;
+    for (i = 0; i < bytes; ++i) {
+        UINT32 bit;
+        crc ^= data[i];
+        for (bit = 0; bit < 8u; ++bit)
+            crc = (crc >> 1) ^ (0xEDB88320u & (UINT32)-(LONG)(crc & 1u));
+    }
+    return ~crc;
+}
+
+static UINT32 gbm_size_bucket(UINT32 size)
+{
+    UINT32 bucket = 0;
+    if (size == 0u) return 0u;
+    while (size > 1u && bucket + 1u < WDNP_GBM_SIZE_BUCKETS) {
+        size >>= 1;
+        ++bucket;
+    }
+    return bucket;
+}
+
+static UINT32 gbm_gap_bucket(UINT64 gap)
+{
+    UINT32 i;
+    for (i = 0; i < WDNP_GBM_GAP_BUCKETS; ++i)
+        if (gap <= g_gbm_gap_edges[i]) return i;
+    return WDNP_GBM_GAP_BUCKETS - 1u;
+}
+
+static BOOL gbm_resolve_path(const WDNP_CFG_GAME_BUBBLE *cfg,
+                             WCHAR out[MAX_PATH])
+{
+    WCHAR local[MAX_PATH], expanded[MAX_PATH], absolute[MAX_PATH];
+    DWORD n;
+    if (cfg && cfg->PatternMemoryDatabasePath[0]) {
+        char ansi[MAX_PATH];
+        DWORD written = ExpandEnvironmentStringsA(
+            cfg->PatternMemoryDatabasePath, ansi, MAX_PATH);
+        if (written == 0u || written > MAX_PATH ||
+            MultiByteToWideChar(CP_ACP, 0, ansi, -1, expanded, MAX_PATH) == 0)
+            return FALSE;
+    } else {
+        n = GetEnvironmentVariableW(L"LOCALAPPDATA", local, MAX_PATH);
+        if (n == 0u || n >= MAX_PATH) return FALSE;
+        if (_snwprintf_s(expanded, MAX_PATH, _TRUNCATE,
+            L"%s\\NP\\GameBubble\\traffic-memory.gbpm", local) < 0)
+            return FALSE;
+    }
+    n = GetFullPathNameW(expanded, MAX_PATH, absolute, NULL);
+    if (n == 0u || n >= MAX_PATH) return FALSE;
+    wcscpy_s(out, MAX_PATH, absolute);
+    return TRUE;
+}
+
+static BOOL gbm_load_database(WDNP_GB_MEMORY *m)
+{
+    FILE *fp = NULL;
+    GBM_FILE_HEADER h;
+    UINT32 *roots = NULL;
+    GBM_NODE *nodes = NULL;
+    SIZE_T root_bytes, node_bytes, payload_bytes;
+    UINT32 i;
+    if (!m || !m->Path[0]) return FALSE;
+    if (_wfopen_s(&fp, m->Path, L"rb") != 0 || !fp) return FALSE;
+    if (fread(&h, 1, sizeof(h), fp) != sizeof(h)) goto fail;
+    if (h.Magic != GBM_MAGIC || h.Version != GBM_VERSION ||
+        h.HeaderBytes != sizeof(h) || h.NodeBytes != sizeof(GBM_NODE) ||
+        h.NodeCount == 0u ||
+        h.NodeCount > 2u * WDNP_GBM_MAX_NODES_PER_DIRECTION ||
+        h.RootCount != GBM_ROOT_COUNT ||
+        h.GapSplitUs < 1000u || h.GapSplitUs > 20000000u)
+        goto fail;
+    root_bytes = (SIZE_T)h.RootCount * sizeof(UINT32);
+    node_bytes = ((SIZE_T)h.NodeCount + 1u) * sizeof(GBM_NODE);
+    if (root_bytes > SIZE_MAX - node_bytes) goto fail;
+    payload_bytes = root_bytes + node_bytes;
+    roots = (UINT32 *)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, root_bytes);
+    nodes = (GBM_NODE *)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, node_bytes);
+    if (!roots || !nodes) goto fail;
+    if (fread(roots, 1, root_bytes, fp) != root_bytes ||
+        fread(&nodes[1], 1, (SIZE_T)h.NodeCount * sizeof(GBM_NODE), fp) !=
+            (SIZE_T)h.NodeCount * sizeof(GBM_NODE))
+        goto fail;
+    if (fgetc(fp) != EOF) goto fail;
+    if (gbm_crc32((const BYTE *)roots, payload_bytes - sizeof(GBM_NODE)) != h.Crc32)
+        goto fail;
+    for (i = 0; i < GBM_ROOT_COUNT; ++i)
+        if (roots[i] > h.NodeCount) goto fail;
+    for (i = 1; i <= h.NodeCount; ++i) {
+        UINT32 j;
+        if (nodes[i].P10Us > nodes[i].P50Us ||
+            nodes[i].P50Us > nodes[i].P90Us ||
+            nodes[i].P90Us > h.GapSplitUs)
+            goto fail;
+        for (j = 0; j < WDNP_GBM_GAP_BUCKETS; ++j)
+            if (nodes[i].Child[j] > h.NodeCount) goto fail;
+    }
+    m->Header = h;
+    m->Roots = roots;
+    m->Nodes = nodes;
+    fclose(fp);
+    return TRUE;
+fail:
+    if (fp) fclose(fp);
+    if (roots) HeapFree(GetProcessHeap(), 0, roots);
+    if (nodes) HeapFree(GetProcessHeap(), 0, nodes);
+    return FALSE;
+}
+
+WDNP_GB_MEMORY *WdnpGbMemoryStart(const WDNP_CFG_GAME_BUBBLE *cfg)
+{
+    WDNP_GB_MEMORY *m;
+    if (!cfg || (cfg->PatternMemoryInboundMode == 0u &&
+                 cfg->PatternMemoryOutboundMode == 0u))
+        return NULL;
+    m = (WDNP_GB_MEMORY *)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*m));
+    if (!m) return NULL;
+    if (!gbm_resolve_path(cfg, m->Path) || !gbm_load_database(m)) {
+        OutputDebugStringA("[GameBubble Memory] database unavailable or invalid; fail-closed.
+");
+        if (m->Roots) HeapFree(GetProcessHeap(), 0, m->Roots);
+        if (m->Nodes) HeapFree(GetProcessHeap(), 0, m->Nodes);
+        HeapFree(GetProcessHeap(), 0, m);
+        return NULL;
+    }
+    OutputDebugStringW(L"[GameBubble Memory] validated Prefix Trie database loaded.\n");
+    return m;
+}
+
+VOID WdnpGbMemoryStop(WDNP_GB_MEMORY *m)
+{
+    if (!m) return;
+    if (m->Roots) HeapFree(GetProcessHeap(), 0, m->Roots);
+    if (m->Nodes) HeapFree(GetProcessHeap(), 0, m->Nodes);
+    HeapFree(GetProcessHeap(), 0, m);
+}
+
+VOID WdnpGbMemoryObserve(WDNP_GB_MEMORY *m, WDNP_GB_MEMORY_FLOW *f,
+                         UINT8 direction, UINT8 protocol,
+                         UINT32 packet_size, UINT64 timestamp_us,
+                         UINT32 logic)
+{
+    UINT64 gap = 0;
+    UINT32 node_index = 0, root_index, size_bucket, gap_bucket;
+    GBM_NODE *node;
+    BOOL new_burst = FALSE;
+    if (!m || !f || direction > 1u || logic > 3u || timestamp_us == 0u)
+        return;
+    InterlockedIncrement64(&m->Lookups[logic][direction]);
+    if (!m->Roots || !m->Nodes) {
+        InterlockedIncrement64(&m->Fallbacks[logic][direction]);
+        return;
+    }
+
+    if (f->LastTimestampUs != 0u) {
+        if (timestamp_us <= f->LastTimestampUs ||
+            timestamp_us - f->LastTimestampUs > m->Header.GapSplitUs ||
+            f->LastDirection != direction || f->LastProtocol != protocol) {
+            new_burst = TRUE;
+        } else {
+            gap = timestamp_us - f->LastTimestampUs;
+            if (f->PredictedIntervalUs != 0u) {
+                if (gap >= f->LastP10Us && gap <= f->LastP90Us) {
+                    InterlockedIncrement64(&m->Hits[logic][direction]);
+                    f->ConsecutiveMisses = 0u;
+                } else {
+                    InterlockedIncrement64(&m->Misses[logic][direction]);
+                    if (f->ConsecutiveMisses < 2u) ++f->ConsecutiveMisses;
+                    if (f->ConsecutiveMisses >= 2u && !f->DisabledUntilBurstEnd) {
+                        f->DisabledUntilBurstEnd = 1u;
+                        InterlockedIncrement64(&m->DisabledBursts[logic][direction]);
+                    }
+                }
+            }
+        }
+    } else {
+        new_burst = TRUE;
+    }
+
+    if (new_burst) {
+        f->CurrentNode = 0u;
+        f->PacketIndex = 0u;
+        f->ConsecutiveMisses = 0u;
+        f->DisabledUntilBurstEnd = 0u;
+        f->PredictedIntervalUs = 0u;
+        f->PredictedDeadlineUs = 0u;
+    }
+
+    if (f->PacketIndex == 0u) {
+        size_bucket = gbm_size_bucket(packet_size);
+        root_index = (((UINT32)direction * 256u + (UINT32)protocol) *
+                      WDNP_GBM_SIZE_BUCKETS) + size_bucket;
+        node_index = m->Roots[root_index];
+    } else if (f->CurrentNode != 0u && gap != 0u) {
+        GBM_NODE *parent = &m->Nodes[f->CurrentNode];
+        gap_bucket = gbm_gap_bucket(gap);
+        node_index = parent->Child[gap_bucket];
+        if (node_index == 0u && gap_bucket > 0u)
+            node_index = parent->Child[gap_bucket - 1u];
+        if (node_index == 0u && gap_bucket + 1u < WDNP_GBM_GAP_BUCKETS)
+            node_index = parent->Child[gap_bucket + 1u];
+    }
+
+    f->LastTimestampUs = timestamp_us;
+    f->LastDirection = direction;
+    f->LastProtocol = protocol;
+    f->PredictedIntervalUs = 0u;
+    f->PredictedDeadlineUs = 0u;
+    f->LastP10Us = f->LastP90Us = 0u;
+    if (node_index == 0u || node_index > m->Header.NodeCount) {
+        f->CurrentNode = 0u;
+        if (f->PacketIndex < WDNP_GBM_MAX_DEPTH) ++f->PacketIndex;
+        InterlockedIncrement64(&m->Fallbacks[logic][direction]);
+        return;
+    }
+
+    f->CurrentNode = node_index;
+    if (f->PacketIndex < WDNP_GBM_MAX_DEPTH) ++f->PacketIndex;
+    node = &m->Nodes[node_index];
+    if ((node->Flags & GBM_FLAG_ELIGIBLE) != 0u &&
+        node->P50Us != 0u && !f->DisabledUntilBurstEnd) {
+        f->PredictedIntervalUs = node->P50Us;
+        f->PredictedDeadlineUs = timestamp_us + (UINT64)node->P50Us;
+        f->LastP10Us = node->P10Us;
+        f->LastP90Us = node->P90Us;
+        InterlockedIncrement64(&m->Matches[logic][direction]);
+    } else {
+        InterlockedIncrement64(&m->Fallbacks[logic][direction]);
+    }
+}
+
+UINT64 WdnpGbMemoryApplyDeadline(WDNP_GB_MEMORY *m,
+                                  const WDNP_GB_MEMORY_FLOW *f,
+                                  UINT8 direction, UINT32 logic,
+                                  UINT32 mode, BOOL predictive_enabled,
+                                  BOOL direction_enabled,
+                                  BOOL prediction_allowed,
+                                  BOOL cold_arm, UINT32 cold_packets,
+                                  UINT64 now_us,
+                                  UINT64 incumbent_deadline_us)
+{
+    UINT32 flags;
+    BOOL cold_eligible;
+    if (!m || !f || direction > 1u || logic > 3u ||
+        mode != 2u || !predictive_enabled || !direction_enabled ||
+        f->DisabledUntilBurstEnd || f->PredictedDeadlineUs == 0u ||
+        f->PredictedDeadlineUs <= now_us || f->CurrentNode == 0u ||
+        f->CurrentNode > m->Header.NodeCount ||
+        f->PacketIndex > cold_packets)
+        return incumbent_deadline_us;
+    flags = m->Nodes[f->CurrentNode].Flags;
+    if ((flags & GBM_FLAG_ELIGIBLE) == 0u ||
+        (flags & (1u << (GBM_FLAG_ACTIVE_LOGIC_SHIFT + logic))) == 0u)
+        return incumbent_deadline_us;
+    cold_eligible = (incumbent_deadline_us == 0u);
+    if (cold_eligible) {
+        if (!cold_arm || logic == 3u || !prediction_allowed)
+            return incumbent_deadline_us;
+    } else if (!prediction_allowed) {
+        return incumbent_deadline_us;
+    }
+    InterlockedIncrement64(&m->Overrides[logic][direction]);
+    return f->PredictedDeadlineUs;
+}
+
+char *WdnpGbMemoryStatsJson(const WDNP_GB_MEMORY *m)
+{
+    char *buf;
+    SIZE_T cap = 4096u;
+    int n, pos = 0;
+    UINT32 logic, direction;
+    if (!m) return NULL;
+    buf = (char *)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, cap);
+    if (!buf) return NULL;
+    n = _snprintf_s(buf, cap, _TRUNCATE, "{\"database_loaded\":true,\"node_count\":%u,\"directions\":{",
+                    (unsigned)m->Header.NodeCount);
+    if (n < 0) { HeapFree(GetProcessHeap(), 0, buf); return NULL; }
+    pos = n;
+    for (direction = 0; direction < 2u; ++direction) {
+        int k = _snprintf_s(buf + pos, cap - (SIZE_T)pos, _TRUNCATE,
+            "%s\"%s\":{", direction ? "," : "",
+            direction ? "in" : "out");
+        if (k < 0) break;
+        pos += k;
+        for (logic = 0; logic < 4u; ++logic) {
+            k = _snprintf_s(buf + pos, cap - (SIZE_T)pos, _TRUNCATE,
+                "%s\"logic%u\":{\"lookups\":%lld,\"matches\":%lld,"
+                "\"overrides\":%lld,\"hits\":%lld,\"misses\":%lld,"
+                "\"fallbacks\":%lld,\"disabled_bursts\":%lld}",
+                logic ? "," : "", (unsigned)logic,
+                (long long)InterlockedCompareExchange64((volatile LONG64 *)&m->Lookups[logic][direction],0,0),
+                (long long)InterlockedCompareExchange64((volatile LONG64 *)&m->Matches[logic][direction],0,0),
+                (long long)InterlockedCompareExchange64((volatile LONG64 *)&m->Overrides[logic][direction],0,0),
+                (long long)InterlockedCompareExchange64((volatile LONG64 *)&m->Hits[logic][direction],0,0),
+                (long long)InterlockedCompareExchange64((volatile LONG64 *)&m->Misses[logic][direction],0,0),
+                (long long)InterlockedCompareExchange64((volatile LONG64 *)&m->Fallbacks[logic][direction],0,0),
+                (long long)InterlockedCompareExchange64((volatile LONG64 *)&m->DisabledBursts[logic][direction],0,0));
+            if (k < 0) break;
+            pos += k;
+        }
+        if (pos < (int)cap - 2) buf[pos++] = '}';
+    }
+    if (pos < (int)cap - 2) { buf[pos++] = '}'; buf[pos++] = '}'; buf[pos] = '\0'; }
+    return buf;
+}
