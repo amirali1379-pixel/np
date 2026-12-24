@@ -14,7 +14,10 @@ import math
 from collections import defaultdict
 from pathlib import Path
 
-from gbmem_format import build_database, iter_trace, predict_rows
+try:
+    from .gbmem_format import build_database, iter_trace, predict_rows
+except ImportError:  # direct script execution
+    from gbmem_format import build_database, iter_trace, predict_rows
 
 
 def _direction(value: str) -> int:
