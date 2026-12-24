@@ -47,8 +47,10 @@ class PatternMemoryFormatTests(unittest.TestCase):
                                                "in_logic0": False}}
             set_active_masks(loaded, report)
             self.assertTrue(any(n.flags & (1 << 8) for n in loaded.nodes[1:]))
-            self.assertFalse(any(n.flags & (1 << 8) for n in loaded.nodes[1:]
-                                 if n.p50 and n is not None))
+            out_root = ((0 * 256 + 17) * 16) + 6
+            in_root = ((1 * 256 + 17) * 16) + 6
+            self.assertTrue(loaded.nodes[loaded.roots[out_root]].flags & (1 << 8))
+            self.assertFalse(loaded.nodes[loaded.roots[in_root]].flags & (1 << 8))
             save_database(loaded, output)
             self.assertEqual(load_database(output).nodes[1].flags,
                              loaded.nodes[1].flags)
