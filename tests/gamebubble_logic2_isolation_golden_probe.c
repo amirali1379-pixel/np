@@ -17,18 +17,23 @@ VOID WdnpRttOnSample(WDNP_RTT_TRACKER *tracker, const WDNP_FLOW_KEY *key,
                      double rtt_ms, UINT64 now_ms) {
     (void)tracker; (void)key; (void)rtt_ms; (void)now_ms;
 }
+static volatile LONG g_probe_keyhash_calls;
+static volatile LONG g_probe_keyequal_calls;
+static volatile LONG g_probe_nowms_calls;
 VOID WdnpZero(PVOID p, SIZE_T n) { memset(p, 0, n); }
-UINT64 WdnpNowMs(VOID) { return 1; }
+UINT64 WdnpNowMs(VOID) { InterlockedIncrement(&g_probe_nowms_calls); return 1; }
 UINT64 WdnpNowUs(VOID) { return 1; }
 UINT64 WDNPNowUs(VOID) { return 1; }
 UINT32 WdnpKeyHash(const WDNP_FLOW_KEY *key) {
     const unsigned char *p = (const unsigned char *)key;
+    InterlockedIncrement(&g_probe_keyhash_calls);
     UINT32 h = 2166136261u;
     SIZE_T i;
     for (i = 0; i < sizeof(*key); ++i) h = (h ^ p[i]) * 16777619u;
     return h;
 }
 BOOL WdnpKeyEqual(const WDNP_FLOW_KEY *a, const WDNP_FLOW_KEY *b) {
+    InterlockedIncrement(&g_probe_keyequal_calls);
     return memcmp(a, b, sizeof(*a)) == 0;
 }
 BOOL WdnpRttGet(WDNP_RTT_TRACKER *tracker, const WDNP_FLOW_KEY *key,
@@ -287,11 +292,12 @@ static BOOL run_case(UINT32 selector, UINT8 direction, const TRACE *trace)
         flow = find_flow(gb, &key);
         if (!flow) {
             UINT32 slot;
-            printf("FAIL missing-flow selector=%u direction=%u trace=%s packet=%u count=%u active=%u enabled=%u outbound=%u inbound=%u keyhash=%u\n",
+            printf("FAIL missing-flow selector=%u direction=%u trace=%s packet=%u count=%u active=%u enabled=%u outbound=%u inbound=%u keyhash=%u hashcalls=%ld equalcalls=%ld nowmscalls=%ld\n",
                 selector, direction, trace->name, i, gb->Count, gb->ActiveCount,
                 (unsigned)gb->Cfg->GameBubble.Enabled,
                 (unsigned)gb->Cfg->GameBubble.EnableOutbound,
-                (unsigned)gb->Cfg->GameBubble.EnableInbound, WdnpKeyHash(&key));
+                (unsigned)gb->Cfg->GameBubble.EnableInbound, WdnpKeyHash(&key),
+                g_probe_keyhash_calls, g_probe_keyequal_calls, g_probe_nowms_calls);
             for (slot = 0; slot < WDNP_GB_BUCKETS; ++slot) {
                 WDNP_GB_FLOW *candidate = &gb->Flows[slot];
                 if (candidate->InUse) {
