@@ -42,6 +42,16 @@ class PatternMemoryNativeRuntimeTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as td:
             work = Path(td)
+            shim_root = work / "shim"
+            shim_config = shim_root / "config"
+            shim_config.mkdir(parents=True)
+            (shim_config / "windivert_control_center.h").write_text(
+                "#pragma once\\n"
+                "#define CC_LOG_INFO 1\\n"
+                "#define CC_LOG_ERROR 2\\n"
+                "#define WdxControlLogAt(...) ((void)0)\\n",
+                encoding="ascii",
+            )
             traces = [work / "train-a.bin", work / "train-b.bin"]
             for index, trace in enumerate(traces):
                 write_stable_runtime_trace(trace)
@@ -65,6 +75,7 @@ class PatternMemoryNativeRuntimeTests(unittest.TestCase):
             compile_result = subprocess.run(
                 [
                     "cl", "/nologo", "/W3", "/TC",
+                    f"/I{shim_root}",
                     f"/I{header_dir}",
                     f"/Fe:{executable}",
                     str(source), str(memory_source),
