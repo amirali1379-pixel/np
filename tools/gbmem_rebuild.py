@@ -101,6 +101,7 @@ def main() -> int:
         save_database(db, args.output)
         checked = load_database(args.output)
         eligible = sum(bool(n.flags & 1) for n in checked.nodes[1:])
+        burst_count = len(set().union(*(n.bursts for n in db.nodes[1:])))
         active = {f"{d}_logic{logic}": sum(
             bool(n.flags & (1 << (8 + logic))) and
             bool(n.flags & FLAG_DIRECTION_IN) == (d == "in")
@@ -111,6 +112,8 @@ def main() -> int:
             "training_sessions": len(traces),
             "source": str(args.from_database.resolve()) if args.from_database else "trace_files",
             "nodes": len(checked.nodes) - 1,
+            "bursts": burst_count,
+            "eligible_nodes": eligible,
             "raw_sample_count": len(checked.raw_records),
             "raw_sample_bytes": len(checked.raw_records) * GBPM_RAW_RECORD.size,
             "eligible_nodes": eligible,
