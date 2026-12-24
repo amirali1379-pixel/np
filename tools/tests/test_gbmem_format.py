@@ -66,10 +66,13 @@ class PatternMemoryFormatTests(unittest.TestCase):
                 write_trace(path, index)
             db = build_database(traces)
             self.assertEqual(len(db.raw_records), 18)
+            self.assertEqual(db.training_session_count, 2)
+            self.assertEqual({record[3] for record in db.raw_records}, {0, 1})
             output = root / "raw.gbpm"
             save_database(db, output)
             loaded = load_database(output)
             self.assertEqual(loaded.raw_records, db.raw_records)
+            self.assertEqual(loaded.training_session_count, 2)
             self.assertLessEqual(output.stat().st_size, 8 * 1024 * 1024 + 14 * 1024 * 1024)
 
     def test_crc_and_truncation_rejected(self):
