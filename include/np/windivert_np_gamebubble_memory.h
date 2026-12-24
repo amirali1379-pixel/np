@@ -26,6 +26,7 @@ typedef struct _WDNP_GB_MEMORY_FLOW {
     uint32_t ConsecutiveMisses;
     uint32_t LastP10Us;
     uint32_t LastP90Us;
+    uint32_t DatabaseGeneration;
     uint8_t DisabledUntilBurstEnd;
     uint8_t MemoryOverrideActive;
     uint8_t LastDirection;
