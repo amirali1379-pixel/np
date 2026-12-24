@@ -531,6 +531,7 @@ static DWORD WINAPI gbtr_writer_thread(LPVOID context)
 WDNP_GB_TRACE *WdnpGbTraceStart(const WDNP_CFG_GAME_BUBBLE *cfg)
 {
     WDNP_GB_TRACE *t;
+    const char *failure_stage = "allocate";
     if (!cfg || !cfg->TrafficTraceEnabled) return NULL;
     t = (WDNP_GB_TRACE *)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*t));
     if (!t) return NULL;
@@ -547,14 +548,19 @@ WDNP_GB_TRACE *WdnpGbTraceStart(const WDNP_CFG_GAME_BUBBLE *cfg)
     t->BaselineWakeEvent = CreateEventW(NULL, TRUE, FALSE, NULL);
     t->BaselineReadyEvent = CreateEventW(NULL, TRUE, FALSE, NULL);
     t->Salt = gbtr_now_salt();
+    failure_stage = "allocate-ring-events-or-resolve-directory";
     if (!t->Ring || !t->WakeEvent || !t->ReadyEvent ||
         !gbtr_resolve_directory(cfg, t->Directory)) goto fail;
+    failure_stage = "prune-trace-folder";
     if (gbtr_prune_folder(t->Directory, 2ULL * GBTR_FILE_CAP) == ~(UINT64)0)
         goto fail;
+    failure_stage = "create-trace-file";
     if (!gbtr_create_unique_file(t)) goto fail;
+    failure_stage = "create-writer-thread";
     t->Thread = CreateThread(NULL, 0, gbtr_writer_thread, t, 0, NULL);
     if (!t->Thread) goto fail;
     SetThreadPriority(t->Thread, THREAD_PRIORITY_BELOW_NORMAL);
+    failure_stage = "wait-for-writer-ready";
     if (WaitForSingleObject(t->ReadyEvent, 5000) != WAIT_OBJECT_0 ||
         InterlockedCompareExchange(&t->StartStatus, 0, 0) != 1)
         goto fail;
@@ -586,6 +592,13 @@ WDNP_GB_TRACE *WdnpGbTraceStart(const WDNP_CFG_GAME_BUBBLE *cfg)
         t->FilePath, (unsigned)t->RingCapacity);
     return t;
 fail:
+    {
+        DWORD error = GetLastError();
+        WdxControlLogAt(CC_LOG_ERROR,
+            "[GameBubble Trace] startup failed stage=%s error=%lu directory='%ls' file='%ls'; partial file will be removed.\n",
+            failure_stage, (unsigned long)error, t->Directory, t->FilePath);
+        SetLastError(error);
+    }
     InterlockedExchange(&t->Stop, 1);
     InterlockedExchange(&t->BaselineStop, 1);
     if (t->WakeEvent) SetEvent(t->WakeEvent);
