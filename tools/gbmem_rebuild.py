@@ -24,6 +24,29 @@ def _sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
+def _filter_trainable_traces(traces, require_complete):
+    """Validate each capture independently so one bad old trace cannot poison every rebuild."""
+    accepted = []
+    recovered = []
+    rejected = []
+    for trace_path in traces:
+        try:
+            with warnings.catch_warnings(record=True) as trace_warnings:
+                warnings.simplefilter("always")
+                for _ in iter_trace(trace_path):
+                    pass
+        except (OSError, ValueError) as exc:
+            rejected.append((trace_path.name, str(exc)))
+            continue
+        if trace_warnings:
+            recovered.append(trace_path.name)
+            if require_complete:
+                rejected.append((trace_path.name, "incomplete trace footer"))
+                continue
+        accepted.append(trace_path)
+    return accepted, recovered, rejected
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("traces", nargs="*", type=Path, help="training GBTR trace files")
@@ -105,23 +128,23 @@ def main() -> int:
         expected_hashes = ({p.name: _sha256_file(p) for p in traces}
                             if not args.from_database else None)
         recovered_sessions = []
+        rejected_sessions = []
         if not args.from_database:
-            complete_traces = []
-            for trace_path in traces:
-                with warnings.catch_warnings(record=True) as trace_warnings:
-                    warnings.simplefilter("always")
-                    for _ in iter_trace(trace_path):
-                        pass
-                if trace_warnings:
-                    recovered_sessions.append(trace_path.name)
-                    if args.require_complete_traces:
-                        continue
-                complete_traces.append(trace_path)
-            if args.require_complete_traces:
-                traces = complete_traces
-                if not traces:
-                    parser.error("no complete trace sessions remain; output was left untouched")
-                expected_hashes = {p.name: _sha256_file(p) for p in traces}
+            traces, recovered_sessions, rejected_sessions = _filter_trainable_traces(
+                traces, args.require_complete_traces)
+            if rejected_sessions:
+                print(json.dumps({
+                    "event": "trace_filter",
+                    "accepted_sessions": len(traces),
+                    "recovered_sessions": recovered_sessions,\n            "rejected_sessions": [\n                {"trace": name, "reason": reason}\n                for name, reason in rejected_sessions\n            ],
+                    "rejected_sessions": [
+                        {"trace": name, "reason": reason}
+                        for name, reason in rejected_sessions
+                    ],
+                }), file=__import__("sys").stderr)
+            if not traces:
+                parser.error("no valid trainable trace sessions remain; output was left untouched")
+            expected_hashes = {p.name: _sha256_file(p) for p in traces}
         db = build_database(traces, gap_split_us, min_bursts,
                             min_sessions, max_cv_permille)
         if expected_hashes is not None and expected_hashes != {
