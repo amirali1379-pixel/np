@@ -32,6 +32,8 @@ def inspect_trace(path: Path):
             raise ValueError(f"unsupported trace version: {version}")
         if header_size != HEADER.size or record_size != RECORD.size:
             raise ValueError("header/record size does not match GBTR v1")
+        if flags != 0 or salt != 0 or reserved != 0:
+            raise ValueError("privacy-unsafe GBTR header: flags, salt and reserved fields must be zero")
 
         body_end = file_size
         footer = None
@@ -64,9 +66,9 @@ def iter_records(path: Path, complete_bytes: int):
                 raise ValueError("trace changed or was truncated while being decoded")
             remaining -= len(block)
             for offset in range(0, len(block), RECORD.size):
-                ts, flow_id, size, direction, protocol, _ = RECORD.unpack_from(block, offset)
-                if direction not in (0, 1):
-                    continue
+                ts, flow_id, size, direction, protocol, reserved = RECORD.unpack_from(block, offset)
+                if not ts or not size or direction not in (0, 1) or reserved != 0:
+                    raise ValueError("invalid or reserved GBTR packet record field")
                 yield {
                     "timestamp_us": ts,
                     "flow_id": f"{flow_id:08x}",
