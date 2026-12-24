@@ -19,8 +19,10 @@ class GameBubbleTraceCRuntimeTests(unittest.TestCase):
     def test_primary_and_baseline_ring_full_drop_resume_and_shutdown(self) -> None:
         with tempfile.TemporaryDirectory(prefix="gbtrace-c-runtime-") as temporary:
             temp = Path(temporary)
-            output_dir = temp / "capture"
-            output_dir.mkdir()
+            # Deliberately leave this path absent and include spaces. The C
+            # runtime test sets LOCALAPPDATA here and leaves
+            # TrafficTraceDirectory blank, matching the production config.
+            output_dir = temp / "Local App Data With Spaces"
             shim_root = temp / "shim"
             shim_config = shim_root / "config"
             shim_config.mkdir(parents=True)
