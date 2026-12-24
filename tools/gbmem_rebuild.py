@@ -40,6 +40,8 @@ def main() -> int:
                         help="refuse to write/replace the output unless at least one node passes eligibility")
     parser.add_argument("--require-complete-traces", action="store_true",
                         help="reject traces without a clean footer; never train from recovered/incomplete sessions")
+    parser.add_argument("--require-training-data", action="store_true",
+                        help="refuse to publish a database unless at least one packet sample is persisted")
     args = parser.parse_args()
 
     if bool(args.traces) == bool(args.from_database):
@@ -103,11 +105,8 @@ def main() -> int:
                 complete_traces.append(trace_path)
             if args.require_complete_traces:
                 traces = complete_traces
-                if len(traces) < min_sessions:
-                    parser.error(
-                        f"only {len(traces)} complete trace sessions remain; "
-                        f"PatternMemoryMinSessions={min_sessions}; output was left untouched"
-                    )
+                if not traces:
+                    parser.error("no complete trace sessions remain; output was left untouched")
                 expected_hashes = {p.name: _sha256_file(p) for p in traces}
         db = build_database(traces, gap_split_us, min_bursts,
                             min_sessions, max_cv_permille)
@@ -115,6 +114,8 @@ def main() -> int:
                 p.name: _sha256_file(p) for p in traces}:
             parser.error("a training trace changed while the GBPM database was being built")
         eligible_before_save = sum(bool(node.flags & 1) for node in db.nodes[1:])
+        if args.require_training_data and len(db.raw_records) == 0:
+            parser.error("training produced zero persisted packet samples; output was left untouched")
         if args.require_eligible and eligible_before_save == 0:
             parser.error(
                 "training produced zero eligible nodes; output was left untouched. "

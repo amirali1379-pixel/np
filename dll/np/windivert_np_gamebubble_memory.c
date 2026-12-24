@@ -590,7 +590,7 @@ int WdnpGbMemoryTrainFromTraceDirectory(WDNP_GB_MEMORY *m,
             used += (SIZE_T)n;
         }
     }
-    GBM_APPEND_TEXT(L" --require-eligible --require-complete-traces");
+    GBM_APPEND_TEXT(L" --require-training-data --require-complete-traces");
     do {
         if ((find_data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0u) {
             if (_snwprintf_s(trace_path, MAX_PATH, _TRUNCATE,
@@ -603,12 +603,9 @@ int WdnpGbMemoryTrainFromTraceDirectory(WDNP_GB_MEMORY *m,
     } while (FindNextFileW(find, &find_data));
     FindClose(find);
     find = INVALID_HANDLE_VALUE;
-    if (trace_count < m->ConfigMinSessions) {
-        gbm_set_diagnostic(m, "waiting-for-sessions", "insufficient-complete-traces",
-                           ERROR_INSUFFICIENT_BUFFER);
-        WdxControlLogAt(CC_LOG_INFO,
-            "[GameBubble Memory] training deferred: complete trace sessions=%u required=%u; existing database preserved.\n",
-            (unsigned)trace_count, (unsigned)m->ConfigMinSessions);
+    if (trace_count == 0u) {
+        gbm_set_diagnostic(m, "waiting-for-traces", "no-trace-files",
+                           ERROR_FILE_NOT_FOUND);
         return FALSE;
     }
     ZeroMemory(&startup, sizeof(startup));
@@ -656,16 +653,17 @@ int WdnpGbMemoryTrainFromTraceDirectory(WDNP_GB_MEMORY *m,
             if ((candidate.Nodes[i].Flags & GBM_FLAG_ELIGIBLE) != 0u) ++eligible;
         gbm_free_database_parts(candidate.Roots, candidate.Nodes,
                                 candidate.RawRecords);
-        if (eligible == 0u) {
-            gbm_set_diagnostic(m, "training-deferred", "zero-eligible-nodes",
+        if (candidate.RawRecordCount == 0u) {
+            gbm_set_diagnostic(m, "training-deferred", "zero-persisted-packet-samples",
                                ERROR_INVALID_DATA);
             return FALSE;
         }
         gbm_set_diagnostic(m, "trained", "validated-and-atomically-published",
                            ERROR_SUCCESS);
         WdxControlLogAt(CC_LOG_INFO,
-            "[GameBubble Memory] automatic training completed: sessions=%u eligible_nodes=%u database=%ls\n",
-            (unsigned)trace_count, (unsigned)eligible, m->Path);
+            "[GameBubble Memory] automatic training completed: sessions=%u raw_samples=%u eligible_nodes=%u database=%ls\n",
+            (unsigned)trace_count, (unsigned)candidate.RawRecordCount,
+            (unsigned)eligible, m->Path);
         ok = TRUE;
     }
     return ok;
