@@ -567,7 +567,12 @@ WDNP_GB_TRACE *WdnpGbTraceStart(const WDNP_CFG_GAME_BUBBLE *cfg)
     g_gbtr_last_path[0] = L'\0';
     if (!cfg || !cfg->TrafficTraceEnabled) return NULL;
     t = (WDNP_GB_TRACE *)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*t));
-    if (!t) return NULL;
+    if (!t) {
+        InterlockedExchange(&g_gbtr_start_error, ERROR_NOT_ENOUGH_MEMORY);
+        strcpy_s(g_gbtr_start_stage, sizeof(g_gbtr_start_stage), "allocate-trace-state");
+        SetLastError(ERROR_NOT_ENOUGH_MEMORY);
+        return NULL;
+    }
     t->File = INVALID_HANDLE_VALUE;
     t->BaselineFile = INVALID_HANDLE_VALUE;
     t->RingCapacity = GBTR_RING_CAP;
