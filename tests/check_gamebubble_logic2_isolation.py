@@ -154,9 +154,68 @@ def main() -> int:
 
     base_c=source_at(BASE,"np-c/windivert_np_gamebubble.c")
     head_c=source_at("HEAD","np-c/windivert_np_gamebubble.c")
-    for marker in ("static VOID WdnpGameBubbleOnPacketPost64641ad(","static VOID WdnpGameBubbleOnPacketPre64641ad(","static VOID npgb_update_flow_schedule_locked("):
+    for marker in ("static VOID WdnpGameBubbleOnPacketPost64641ad(","static VOID WdnpGameBubbleOnPacketPre64641ad("):
         if extract_function(base_c,marker)!=extract_function(head_c,marker):
             raise AssertionError(f"protected shared production function changed: {marker}")
+
+    # Pattern Memory is an independent, opt-in deadline layer. The shared
+    # predictor/scheduler body must remain byte-identical after removing only
+    # this exact additive hook; any other scheduler edit still fails.
+    scheduler_marker = "static VOID npgb_update_flow_schedule_locked("
+    base_scheduler = extract_function(base_c, scheduler_marker)
+    head_scheduler = extract_function(head_c, scheduler_marker)
+    memory_deadline_hook = """    if (gb->PatternMemory &&
+        (outbound ? gc->PatternMemoryOutboundMode : gc->PatternMemoryInboundMode) != 0u) {
+        new_deadline = WdnpGbMemoryApplyDeadline(
+            gb->PatternMemory, &f->PatternMemory[outbound ? 0u : 1u],
+            outbound ? 0u : 1u, model_logic,
+            outbound ? gc->PatternMemoryOutboundMode : gc->PatternMemoryInboundMode,
+            gc->EnablePredictiveTimer,
+            outbound ? gc->EnableOutbound : gc->EnableInbound,
+            prediction_allowed, gc->PatternMemoryColdArm,
+            gc->PatternMemoryColdPackets, WdnpNowUs(), new_deadline);
+        if (outbound) f->TxEligibleDeadlineUs = new_deadline;
+        else f->RxEligibleDeadlineUs = new_deadline;
+    }
+"""
+    if head_scheduler.count(memory_deadline_hook) != 1:
+        raise AssertionError("shared scheduler must contain exactly one known opt-in Pattern Memory hook")
+    if head_scheduler.replace(memory_deadline_hook, "", 1) != base_scheduler:
+        raise AssertionError("shared scheduler changed beyond the exact additive Pattern Memory hook")
+
+    capture = extract_function(head_c, "VOID WdnpGameBubbleOnCapturePacket(")
+    if (
+        capture.count("WdnpGbMemoryObserve(") != 1
+        or "memory_logic = (dir == 0u) ?" not in capture
+        or "PatternMemoryOutboundMode != 0u" not in capture
+        or "PatternMemoryInboundMode != 0u" not in capture
+    ):
+        raise AssertionError("Pattern Memory observation must be mode-gated and use the selected per-direction logic")
+
+    l2_source = source_at("HEAD", "np-c/windivert_np_gamebubble_logic2.inc")
+    if l2_source.count("WdnpGbMemoryApplyDeadline(") != 1:
+        raise AssertionError("Logic 2 must use exactly one independent Pattern Memory deadline hook")
+
+    config_source = source_at("HEAD", "np-c/windivert_np_config.c")
+    if (
+        "out->GameBubble.PatternMemoryInboundMode = 0u;" not in config_source
+        or "out->GameBubble.PatternMemoryOutboundMode = 0u;" not in config_source
+    ):
+        raise AssertionError("Pattern Memory must remain disabled by default")
+
+    memory_source = source_at("HEAD", "np-c/windivert_np_gamebubble_memory.c")
+    memory_apply = extract_function(memory_source, "UINT64 WdnpGbMemoryApplyDeadline(")
+    for required in (
+        "mode != 2u",
+        "!predictive_enabled",
+        "!direction_enabled",
+        "!prediction_allowed",
+        "f->PredictedDeadlineUs == 0u",
+        "logic > 3u",
+    ):
+        if required not in memory_apply:
+            raise AssertionError(f"Pattern Memory override is missing fail-closed gate: {required}")
+
     base_packet=extract_function(base_c,"VOID WdnpGameBubbleOnPacket(")
     head_packet=extract_function(head_c,"VOID WdnpGameBubbleOnPacket(")
     if base_packet != head_packet:
