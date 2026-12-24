@@ -440,8 +440,10 @@ WDNP_GB_MEMORY *WdnpGbMemoryStart(const char *database_path,
     WIN32_FILE_ATTRIBUTE_DATA attributes;
     BOOL loaded = FALSE;
     const char *failure_stage = "allocate";
-    if (inbound_mode == 0u && outbound_mode == 0u)
-        return NULL;
+    /* Database lifecycle is independent of prediction enablement.
+     * Even with both directions disabled, initialize the inert GBPM so the
+     * DLL owns first-run database creation. Packet prediction remains gated
+     * by the per-direction modes at every call site. */
     m = (WDNP_GB_MEMORY *)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*m));
     if (!m) return NULL;
     InitializeSRWLock(&m->DatabaseLock);
@@ -489,12 +491,14 @@ WDNP_GB_MEMORY *WdnpGbMemoryStart(const char *database_path,
         OutputDebugStringW(L"\n");
     }
     m->Generation = 1u;
-    failure_stage = "create-reload-thread";
-    m->ReloadThread = CreateThread(NULL, 0, gbm_reload_thread, m, 0, NULL);
-    if (m->ReloadThread) {
-        SetThreadPriority(m->ReloadThread, THREAD_PRIORITY_BELOW_NORMAL);
-    } else {
-        OutputDebugStringA("[GameBubble Memory] hot-reload worker unavailable; loaded snapshot remains active.\n");
+    if (inbound_mode != 0u || outbound_mode != 0u) {
+        failure_stage = "create-reload-thread";
+        m->ReloadThread = CreateThread(NULL, 0, gbm_reload_thread, m, 0, NULL);
+        if (m->ReloadThread) {
+            SetThreadPriority(m->ReloadThread, THREAD_PRIORITY_BELOW_NORMAL);
+        } else {
+            OutputDebugStringA("[GameBubble Memory] hot-reload worker unavailable; loaded snapshot remains active.\n");
+        }
     }
     return m;
 
