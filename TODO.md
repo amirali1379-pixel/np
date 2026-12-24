@@ -732,3 +732,10 @@ Persistent Database باید:
 - [x] Diagnostic اکنون آدرس `Cfg`، `sizeof(WDNP_CONFIG)`، offset بخش GameBubble، offset فیلدهای Enabled/selector، اندازه‌ی `WDNP_CFG_GAME_BUBBLE` و offset/size ساختار GameBubble را از هر دو TU چاپ می‌کند.
 - [ ] مقایسه‌ی مقادیر layout در Run `51627138330` / `51627138404` در انتظار است؛ تا تعیین عامل دقیق، هیچ اصلاحی در structهای تولیدی یا الگوریتم‌ها انجام نمی‌شود.
 
+### 16.21 مقایسه‌ی اندازه‌ی Structها در Baseline و Probe
+
+- [x] Run `51627138330` در Baseline دو layout متفاوت گزارش کرد: Production TU `sizeof(WDNP_CONFIG)=4240`، offset بخش GameBubble برابر 3104 و `sizeof(WDNP_CFG_GAME_BUBBLE)=1124`؛ Probe به‌ترتیب 4808، 3112 و 1684 گزارش کرد.
+- [x] `sizeof(WDNP_GAMEBUBBLE)` نیز بین دو TU متفاوت بود (Production: 3,099,824؛ Probe: 7,257,376). این اختلاف، مشکل layout واقعی را تأیید می‌کند و دلیل مستقیم خواندن selector اشتباه است.
+- [x] در Golden مستقل، هر دو TU layout یکسان داشتند (Config=4240، GameBubble offset=3104، GB config=1124، GameBubble object=3,099,824) و Golden موفق بود.
+- [ ] اکنون مسیر Worktree واقعی و مسیر تمام Headerهای Resolveشده با `/showIncludes` چاپ می‌شود تا علت تفاوت در اجرای تو‌در‌تو دقیقاً مشخص شود؛ هنوز هیچ Header یا Struct تولیدی تغییر نکرده است.
+
