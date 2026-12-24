@@ -36,6 +36,8 @@ def main() -> int:
     parser.add_argument("--max-cv-permille", type=int)
     parser.add_argument("--promotion-report", type=Path,
                         help="Replay JSON report; only individually passing prefix nodes get Active flags")
+    parser.add_argument("--require-eligible", action="store_true",
+                        help="refuse to write/replace the output unless at least one node passes eligibility")
     args = parser.parse_args()
 
     if bool(args.traces) == bool(args.from_database):
@@ -98,6 +100,12 @@ def main() -> int:
         if expected_hashes is not None and expected_hashes != {
                 p.name: _sha256_file(p) for p in traces}:
             parser.error("a training trace changed while the GBPM database was being built")
+        eligible_before_save = sum(bool(node.flags & 1) for node in db.nodes[1:])
+        if args.require_eligible and eligible_before_save == 0:
+            parser.error(
+                "training produced zero eligible nodes; output was left untouched. "
+                "Capture more independent sessions or review MinBursts/MinSessions/MaxCvPermille."
+            )
         if args.promotion_report:
             report = json.loads(args.promotion_report.read_text(encoding="utf-8"))
             expected_order = [p.name for p in traces]

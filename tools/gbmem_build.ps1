@@ -33,7 +33,8 @@ if ($candidates.Count -eq 0) { throw "No traffic-trace-*.bin files found in $Tra
 $validator = "import sys; sys.path.insert(0, sys.argv[2]); from pathlib import Path; from collections import deque; from gbmem_format import iter_trace; deque(iter_trace(Path(sys.argv[1])), maxlen=0)"
 $traces = @()
 foreach ($candidate in $candidates) {
-    $validationOutput = & $python.Source -c $validator $candidate.FullName $PSScriptRoot 2>&1
+    # A missing footer means the capture is still open or was interrupted; never train it.
+    $validationOutput = & $python.Source -W error::RuntimeWarning -c $validator $candidate.FullName $PSScriptRoot 2>&1
     $validationExit = $LASTEXITCODE
     if ($validationExit -eq 0) {
         $traces += $candidate
@@ -41,9 +42,12 @@ foreach ($candidate in $candidates) {
         Write-Warning "Skipping invalid trace $($candidate.FullName): $($validationOutput -join ' ')"
     }
 }
-if ($traces.Count -eq 0) { throw "No valid traffic traces were found in $TraceDirectory" }
+if ($traces.Count -eq 0) { throw "No complete, valid traffic traces were found in $TraceDirectory. Stop Gateway normally so each trace receives its footer." }
+if ($traces.Count -lt $sessions) {
+    throw "Not enough independent complete sessions: found $($traces.Count), but PatternMemoryMinSessions=$sessions. Keep the existing GBPM unchanged and capture more sessions."
+}
 $out = [IO.Path]::GetFullPath($OutputPath)
-$arguments = @($builder, '-o', $out, '--gap-split-us', "$gap", '--min-bursts', "$bursts", '--min-sessions', "$sessions", '--max-cv-permille', "$cv") + @($traces | ForEach-Object { $_.FullName })
+$arguments = @($builder, '-o', $out, '--gap-split-us', "$gap", '--min-bursts', "$bursts", '--min-sessions', "$sessions", '--max-cv-permille', "$cv", '--require-eligible') + @($traces | ForEach-Object { $_.FullName })
 Write-Host "Valid training sessions: $($traces.Count) / $($candidates.Count)"
 Write-Host "Thresholds: GapSplitUs=$gap MinBursts=$bursts MinSessions=$sessions MaxCvPermille=$cv"
 $summaryLines = & $python.Source @arguments

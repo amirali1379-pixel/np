@@ -57,6 +57,32 @@ class PatternMemoryRebuildTests(unittest.TestCase):
             self.assertEqual(database.raw_records[0][2], 64)
             self.assertFalse(any(node.flags & 1 for node in database.nodes[1:]))
 
+    def test_require_eligible_preserves_existing_database_when_training_is_empty(self):
+        from tools.gbmem_format import (
+            GBTR_HEADER, GBTR_RECORD, GBTR_FOOTER,
+            GBTR_MAGIC, GBTR_FOOTER_MAGIC,
+        )
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            trace = root / "single-packet-session.bin"
+            with trace.open("wb") as stream:
+                stream.write(GBTR_HEADER.pack(
+                    GBTR_MAGIC, 1, GBTR_HEADER.size, GBTR_RECORD.size, 0, 0, 0))
+                stream.write(GBTR_RECORD.pack(1000000, 123, 64, 0, 17, 0))
+                stream.write(GBTR_FOOTER.pack(
+                    GBTR_FOOTER_MAGIC, GBTR_FOOTER.size, 1, 0))
+            output = root / "existing.gbpm"
+            original = b"previous-valid-database-must-survive"
+            output.write_bytes(original)
+            argv = [
+                "gbmem_rebuild.py", str(trace), "--output", str(output),
+                "--require-eligible",
+            ]
+            with patch("sys.argv", argv), self.assertRaises(SystemExit):
+                main()
+            self.assertEqual(output.read_bytes(), original)
+            self.assertFalse(output.with_suffix(".gbpm.tmp").exists())
+
     def test_rebuild_marks_recovered_sessions_in_sidecar(self):
         import warnings
 
