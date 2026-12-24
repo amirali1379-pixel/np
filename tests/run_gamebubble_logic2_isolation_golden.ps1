@@ -55,7 +55,13 @@ try {
         & link.exe $linkObjects "/OUT:$exe" winmm.lib | Out-Host
         if ($LASTEXITCODE -ne 0) { throw "$Tag golden probe link failed: $LASTEXITCODE" }
         & $exe 1> $output
-        if ($LASTEXITCODE -ne 0) { throw "$Tag golden probe runtime failed: $LASTEXITCODE" }
+        $runtimeExit = $LASTEXITCODE
+        if ($runtimeExit -ne 0) {
+            if (Test-Path -LiteralPath $output) {
+                Get-Content -LiteralPath $output | ForEach-Object { Write-Host "$Tag runtime output: $_" }
+            }
+            throw "$Tag golden probe runtime failed: $runtimeExit"
+        }
         return $output
     }
 
