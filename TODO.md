@@ -535,7 +535,7 @@ Persistent Database باید:
 ### تغییرات ثبت‌شده
 - رابط Trace در `np-c/windivert_np_gamebubble_trace.h` و نسخه include در `include/np/windivert_np_gamebubble_trace.h`.
 - Recorder مستقل در `np-c/windivert_np_gamebubble_trace.c`: Ring از پیش تخصیص‌یافته با 65536 رکورد، Writer پس‌زمینه با اولویت پایین‌تر، فایل باینری نسخه 1 و Footer شامل تعداد رکوردهای نوشته‌شده و Dropها.
-- اتصال ثبت فقط به `WdnpGameBubbleOnCapturePacket`: در مسیر capture timestamp، پس از کنترل duplicate و پیش از اجرای مدل؛ مسیر Core تکراری نمونه‌ی دوم تولید نمی‌کند. ثبت fallback بدون capture timestamp نیز فقط از همان wrapper انجام می‌شود.
+- اتصال ثبت فقط به `WdnpGameBubbleOnCapturePacket`: در مسیر capture timestamp، پس از کنترل duplicate و پیش از اجرای مدل؛ مسیر Core بدون timestamp منبع Trace نیست تا هم ثبت یکتا بماند و هم producer Ring زیر همان Lock سریال شود.
 - تنظیمات جدید در بخش `[GameBubble]`:
   - `TrafficTraceEnabled=0` (پیش‌فرض خاموش؛ فقط مقدار 1 فعال می‌کند).
   - `TrafficTraceDirectory=` (خالی یعنی مسیر پیش‌فرض).
