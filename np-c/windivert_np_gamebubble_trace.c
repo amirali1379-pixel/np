@@ -19,6 +19,10 @@
 #define GBTR_DIR_CAP  (256ULL * 1024ULL * 1024ULL)
 #define GBTR_FOOTER_MAGIC 0x46544247u /* GBTF */
 
+static volatile LONG g_gbtr_start_error = ERROR_SUCCESS;
+static char g_gbtr_start_stage[96] = "not-attempted";
+static WCHAR g_gbtr_start_directory[MAX_PATH];
+
 #pragma pack(push, 1)
 typedef struct _GBTR_HEADER {
     UINT32 Magic;
@@ -546,6 +550,9 @@ WDNP_GB_TRACE *WdnpGbTraceStart(const WDNP_CFG_GAME_BUBBLE *cfg)
 {
     WDNP_GB_TRACE *t;
     const char *failure_stage = "allocate";
+    InterlockedExchange(&g_gbtr_start_error, ERROR_SUCCESS);
+    strcpy_s(g_gbtr_start_stage, sizeof(g_gbtr_start_stage), "not-attempted");
+    g_gbtr_start_directory[0] = L'\\0';
     if (!cfg || !cfg->TrafficTraceEnabled) return NULL;
     t = (WDNP_GB_TRACE *)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*t));
     if (!t) return NULL;
@@ -608,6 +615,12 @@ WDNP_GB_TRACE *WdnpGbTraceStart(const WDNP_CFG_GAME_BUBBLE *cfg)
 fail:
     {
         DWORD error = GetLastError();
+        InterlockedExchange(&g_gbtr_start_error,
+            (LONG)(error ? error : ERROR_GEN_FAILURE));
+        strncpy_s(g_gbtr_start_stage, sizeof(g_gbtr_start_stage),
+                  failure_stage, _TRUNCATE);
+        if (t->Directory[0])
+            wcscpy_s(g_gbtr_start_directory, MAX_PATH, t->Directory);
         WdxControlLogAt(CC_LOG_ERROR,
             "[GameBubble Trace] startup failed stage=%s error=%lu directory='%ls' file='%ls'; partial file will be removed.\n",
             failure_stage, (unsigned long)error, t->Directory, t->FilePath);
@@ -746,6 +759,24 @@ VOID WdnpGbTraceStop(WDNP_GB_TRACE *t)
     if (t->Ring) HeapFree(GetProcessHeap(),0,t->Ring);
     if (t->BaselineRing) HeapFree(GetProcessHeap(),0,t->BaselineRing);
     HeapFree(GetProcessHeap(),0,t);
+}
+
+DWORD WdnpGbTraceGetStartError(VOID)
+{
+    return (DWORD)InterlockedCompareExchange(&g_gbtr_start_error, 0, 0);
+}
+
+VOID WdnpGbTraceGetStartDiagnostic(char *stage, UINT stage_chars,
+                                   WCHAR *directory, UINT directory_chars)
+{
+    if (stage && stage_chars)
+        strncpy_s(stage, stage_chars, g_gbtr_start_stage, _TRUNCATE);
+    if (directory && directory_chars) {
+        if (g_gbtr_start_directory[0])
+            wcscpy_s(directory, directory_chars, g_gbtr_start_directory);
+        else
+            directory[0] = L'\\0';
+    }
 }
 
 DWORD WdnpGbTraceGetLastWriteError(const WDNP_GB_TRACE *t)
