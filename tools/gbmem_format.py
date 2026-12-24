@@ -222,6 +222,11 @@ def build_database(paths: Iterable[Path], gap_split_us: int = 200_000,
     if len(nodes) == 1:
         raise ValueError("training traces contain no usable multi-packet Burst")
     max_raw_records = RAW_SAMPLE_CAP_BYTES // GBPM_RAW_RECORD.size
+    if len(paths) > max_raw_records:
+        raise ValueError(
+            "training session count exceeds the GBPM raw-sample capacity; "
+            "refusing to silently discard complete sessions"
+        )
     per_session_limit = max(1, max_raw_records // len(paths))
     raw_records = []
     for session_index, path in enumerate(paths):
@@ -234,7 +239,7 @@ def build_database(paths: Iterable[Path], gap_split_us: int = 200_000,
             ))
         raw_records.extend(session_records)
     if len(raw_records) > max_raw_records:
-        raw_records = raw_records[-max_raw_records:]
+        raise AssertionError("per-session raw-sample cap accounting failed")
     return Database(gap_split_us, min_bursts, min_sessions, max_cv_permille,
                     len(paths), roots, nodes, raw_records)
 
