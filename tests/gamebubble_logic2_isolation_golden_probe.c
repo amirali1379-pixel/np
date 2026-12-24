@@ -23,14 +23,24 @@ static volatile LONG g_probe_keyequal_calls;
 static volatile LONG g_probe_nowms_calls;
 static volatile LONG g_probe_diag_lines;
 VOID WdnpGbGoldenDiag(UINT32 stage, UINT32 model_logic, UINT32 dir,
-                      UINT32 protocol, UINT32 flags, UINT64 now_us)
+                      UINT32 protocol, UINT32 flags, UINT64 now_us,
+                      UINT64 cfg_ptr, UINT32 config_size,
+                      UINT32 config_gamebubble_offset,
+                      UINT32 gamebubble_enabled_offset,
+                      UINT32 gamebubble_selector_offset,
+                      UINT32 gamebubble_cfg_size,
+                      UINT32 gamebubble_struct_size,
+                      UINT32 gamebubble_cfg_ptr_offset)
 {
     LONG line = InterlockedIncrement(&g_probe_diag_lines);
     if (line <= 16) {
         fprintf(stderr,
-            "GBDIAG stage=%u model=%u dir=%u proto=%u flags=0x%08x now=%llu\n",
+            "GBDIAG stage=%u model=%u dir=%u proto=%u flags=0x%08x now=%llu cfg=%p cfgsize=%u cfgGBoff=%u GBenabledOff=%u GBselectorOff=%u GBcfgsize=%u GBstructSize=%u GBcfgPtrOff=%u\n",
             stage, model_logic, dir, protocol, flags,
-            (unsigned long long)now_us);
+            (unsigned long long)now_us, (void *)(ULONG_PTR)cfg_ptr,
+            config_size, config_gamebubble_offset, gamebubble_enabled_offset,
+            gamebubble_selector_offset, gamebubble_cfg_size,
+            gamebubble_struct_size, gamebubble_cfg_ptr_offset);
     }
 }
 VOID WdnpZero(PVOID p, SIZE_T n) { memset(p, 0, n); }
@@ -306,7 +316,7 @@ static BOOL run_case(UINT32 selector, UINT8 direction, const TRACE *trace)
         equal_before = InterlockedCompareExchange(&g_probe_keyequal_calls, 0, 0);
         now_before = InterlockedCompareExchange(&g_probe_nowms_calls, 0, 0);
         WdnpGameBubbleOnPacket(gb, NULL, &key, &key, direction, 100u, trace->times[i]);
-        fprintf(stderr, "PROBE call selector_arg=%u actual_selector=%u dir=%u protocol=%u enabled=%u out=%u in=%u now_us=%llu hash_delta=%ld equal_delta=%ld nowms_delta=%ld\n",
+        fprintf(stderr, "PROBE call selector_arg=%u actual_selector=%u dir=%u protocol=%u enabled=%u out=%u in=%u now_us=%llu hash_delta=%ld equal_delta=%ld nowms_delta=%ld gb=%p cfg=%p cfgsize=%u cfgGBoff=%u GBenabledOff=%u GBselectorOff=%u GBcfgsize=%u GBstructSize=%u GBcfgPtrOff=%u\n",
             selector, direction == 0u ? cfg.GameBubble.OutboundUseResetBasedModelLogic :
                                        cfg.GameBubble.InboundUseResetBasedModelLogic,
             direction, key.Protocol, (unsigned)gb->Cfg->GameBubble.Enabled,
@@ -315,7 +325,15 @@ static BOOL run_case(UINT32 selector, UINT8 direction, const TRACE *trace)
             (unsigned long long)trace->times[i],
             g_probe_keyhash_calls - hash_before,
             g_probe_keyequal_calls - equal_before,
-            g_probe_nowms_calls - now_before);
+            g_probe_nowms_calls - now_before,
+            (void *)gb, (void *)gb->Cfg,
+            (unsigned)sizeof(WDNP_CONFIG),
+            (unsigned)FIELD_OFFSET(WDNP_CONFIG, GameBubble),
+            (unsigned)FIELD_OFFSET(WDNP_CFG_GAME_BUBBLE, Enabled),
+            (unsigned)FIELD_OFFSET(WDNP_CFG_GAME_BUBBLE, OutboundUseResetBasedModelLogic),
+            (unsigned)sizeof(WDNP_CFG_GAME_BUBBLE),
+            (unsigned)sizeof(WDNP_GAMEBUBBLE),
+            (unsigned)FIELD_OFFSET(WDNP_GAMEBUBBLE, Cfg));
         flow = find_flow(gb, &key);
         if (!flow) {
             UINT32 slot;
