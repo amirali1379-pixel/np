@@ -308,20 +308,37 @@ static BOOL gbtr_create_unique_file(WDNP_GB_TRACE *t)
     UINT32 suffix;
     GetLocalTime(&st);
     for (suffix = 0; suffix < 10000u; ++suffix) {
+        int path_length;
         if (suffix == 0) {
-            _snwprintf_s(candidate, MAX_PATH, _TRUNCATE,
+            path_length = _snwprintf_s(candidate, MAX_PATH, _TRUNCATE,
                 L"%s\\traffic-trace-%04u%02u%02u-%02u%02u%02u.bin",
                 t->Directory, st.wYear, st.wMonth, st.wDay,
                 st.wHour, st.wMinute, st.wSecond);
         } else {
-            _snwprintf_s(candidate, MAX_PATH, _TRUNCATE,
+            path_length = _snwprintf_s(candidate, MAX_PATH, _TRUNCATE,
                 L"%s\\traffic-trace-%04u%02u%02u-%02u%02u%02u-%u.bin",
                 t->Directory, st.wYear, st.wMonth, st.wDay,
                 st.wHour, st.wMinute, st.wSecond, suffix);
         }
+        if (path_length < 0) {
+            SetLastError(ERROR_BUFFER_OVERFLOW);
+            return FALSE;
+        }
+        /* Preserve the attempted path even when CreateFileW fails. The
+         * status reporter can now distinguish a bad parent from a bad name. */
+        wcscpy_s(g_gbtr_last_path, MAX_PATH, candidate);
         t->File = CreateFileW(candidate, GENERIC_WRITE, FILE_SHARE_READ,
             NULL, CREATE_NEW, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN,
             NULL);
+        if (t->File == INVALID_HANDLE_VALUE &&
+            GetLastError() == ERROR_PATH_NOT_FOUND) {
+            /* The directory may have been removed between resolution and
+             * file creation (e.g. concurrent cleanup). Recreate and retry once. */
+            if (gbtr_make_directory(t->Directory))
+                t->File = CreateFileW(candidate, GENERIC_WRITE, FILE_SHARE_READ,
+                    NULL, CREATE_NEW,
+                    FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN, NULL);
+        }
         if (t->File != INVALID_HANDLE_VALUE) {
             wcscpy_s(t->FilePath, MAX_PATH, candidate);
             return TRUE;

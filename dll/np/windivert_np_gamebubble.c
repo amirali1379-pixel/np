@@ -2200,16 +2200,10 @@ BOOL WdnpGameBubbleInit(WDNP_GAMEBUBBLE *gb, WDNP_CONFIG *cfg)
         (unsigned)cfg->GameBubble.PatternMemoryOutboundMode,
         cfg->GameBubble.PatternMemoryDatabasePath);
 
-    if (cfg->GameBubble.TrafficTraceEnabled) {
-        gb->TrafficTrace = WdnpGbTraceStart(&cfg->GameBubble);
-        if (!gb->TrafficTrace)
-            WdxControlLogAt(CC_LOG_ERROR,
-                "GameBubble trace requested but could not be started; prediction remains unchanged.\n");
-    }
-
-    /* Always resolve the configured database during GameBubble startup.
-     * If no trained GBPM exists, memory starts fail-closed in RAM; no empty
-     * on-disk database is fabricated. Direction modes only gate prediction. */
+    /* Initialize the database path first. Its parent directory may also
+     * be the configured trace directory, so the trace writer must not race
+     * first-run directory creation. A missing model is a valid fail-closed
+     * sentinel on disk and remains non-predictive until training succeeds. */
     gb->PatternMemory = WdnpGbMemoryStart(
         cfg->GameBubble.PatternMemoryDatabasePath,
         cfg->GameBubble.PatternMemoryInboundMode,
@@ -2224,6 +2218,15 @@ BOOL WdnpGameBubbleInit(WDNP_GAMEBUBBLE *gb, WDNP_CONFIG *cfg)
             (unsigned)cfg->GameBubble.PatternMemoryInboundMode,
             (unsigned)cfg->GameBubble.PatternMemoryOutboundMode,
             (unsigned long)GetLastError());
+
+    /* Start capture only after database-path initialization has had a chance
+     * to create the shared first-run directory. */
+    if (cfg->GameBubble.TrafficTraceEnabled) {
+        gb->TrafficTrace = WdnpGbTraceStart(&cfg->GameBubble);
+        if (!gb->TrafficTrace)
+            WdxControlLogAt(CC_LOG_ERROR,
+                "GameBubble trace requested but could not be started; prediction remains unchanged.\n");
+    }
 
     WdxControlLogAt(CC_LOG_INFO,
         "GB init: predictive timer "

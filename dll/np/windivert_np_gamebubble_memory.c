@@ -417,8 +417,9 @@ static BOOL gbm_ensure_parent_directory(const WCHAR *file_path)
            (attributes & FILE_ATTRIBUTE_DIRECTORY) != 0u;
 }
 
-/* A missing database is represented only by an in-memory, fail-closed
- * snapshot. Never create a fake GBPM file with zero learned samples. */
+/* A missing database starts as a valid, fail-closed sentinel GBPM.
+ * It contains no eligible patterns or raw samples; training replaces it
+ * atomically after complete trace sessions become available. */
 static BOOL gbm_init_empty_snapshot(WDNP_GB_MEMORY *m)
 {
     if (!m || !m->Path[0]) { SetLastError(ERROR_INVALID_PARAMETER); return FALSE; }
@@ -450,6 +451,94 @@ static BOOL gbm_init_empty_snapshot(WDNP_GB_MEMORY *m)
     m->DatabaseBytes = 0u;
     ZeroMemory(&m->LastWriteTime, sizeof(m->LastWriteTime));
     return TRUE;
+}
+
+static BOOL gbm_write_bootstrap_database(WDNP_GB_MEMORY *m)
+{
+    UINT32 *roots = NULL;
+    GBM_NODE sentinel;
+    GBM_FILE_HEADER header;
+    WCHAR temporary[MAX_PATH];
+    HANDLE file = INVALID_HANDLE_VALUE;
+    DWORD written;
+    SIZE_T root_bytes = (SIZE_T)GBM_ROOT_COUNT * sizeof(UINT32);
+    BOOL ok = FALSE;
+
+    if (!m || !m->Path[0]) {
+        SetLastError(ERROR_INVALID_PARAMETER);
+        return FALSE;
+    }
+    if (GetFileAttributesW(m->Path) != INVALID_FILE_ATTRIBUTES)
+        return TRUE;
+    if (!gbm_ensure_parent_directory(m->Path)) return FALSE;
+    if (_snwprintf_s(temporary, MAX_PATH, _TRUNCATE,
+            L"%s.bootstrap-%lu.tmp", m->Path,
+            (unsigned long)GetCurrentProcessId()) < 0) {
+        SetLastError(ERROR_BUFFER_OVERFLOW);
+        return FALSE;
+    }
+
+    roots = (UINT32 *)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, root_bytes);
+    if (!roots) {
+        SetLastError(ERROR_NOT_ENOUGH_MEMORY);
+        return FALSE;
+    }
+    ZeroMemory(&sentinel, sizeof(sentinel));
+    ZeroMemory(&header, sizeof(header));
+    header.Magic = GBM_MAGIC;
+    header.Version = GBM_VERSION;
+    header.HeaderBytes = (UINT16)sizeof(header);
+    header.NodeBytes = (UINT32)sizeof(GBM_NODE);
+    header.NodeCount = 1u;
+    header.GapSplitUs = m->ConfigGapSplitUs;
+    header.MinBursts = m->ConfigMinBursts;
+    header.MinSessions = m->ConfigMinSessions;
+    header.MaxCvPermille = m->ConfigMaxCvPermille;
+    header.RootCount = GBM_ROOT_COUNT;
+    /* One bootstrap generation, not a learned traffic session. */
+    header.TrainingSessionCount = 1u;
+    header.RawRecordCount = 0u;
+    header.RawRecordBytes = 0u;
+    header.Crc32 = gbm_crc32_three_parts((const BYTE *)roots, root_bytes,
+        (const BYTE *)&sentinel, sizeof(sentinel), NULL, 0u);
+
+    file = CreateFileW(temporary, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS,
+                       FILE_ATTRIBUTE_NORMAL | FILE_FLAG_WRITE_THROUGH, NULL);
+    if (file == INVALID_HANDLE_VALUE) goto cleanup;
+    if (!WriteFile(file, &header, (DWORD)sizeof(header), &written, NULL))
+        goto cleanup;
+    if (written != (DWORD)sizeof(header)) {
+        SetLastError(ERROR_WRITE_FAULT);
+        goto cleanup;
+    }
+    if (!WriteFile(file, roots, (DWORD)root_bytes, &written, NULL))
+        goto cleanup;
+    if (written != (DWORD)root_bytes) {
+        SetLastError(ERROR_WRITE_FAULT);
+        goto cleanup;
+    }
+    if (!WriteFile(file, &sentinel, (DWORD)sizeof(sentinel), &written, NULL))
+        goto cleanup;
+    if (written != (DWORD)sizeof(sentinel)) {
+        SetLastError(ERROR_WRITE_FAULT);
+        goto cleanup;
+    }
+    if (!FlushFileBuffers(file)) goto cleanup;
+    CloseHandle(file);
+    file = INVALID_HANDLE_VALUE;
+
+    if (MoveFileExW(temporary, m->Path, MOVEFILE_WRITE_THROUGH)) {
+        ok = TRUE;
+    } else if (GetFileAttributesW(m->Path) != INVALID_FILE_ATTRIBUTES) {
+        /* Another process won the first-create race. Keep its database. */
+        DeleteFileW(temporary);
+        ok = TRUE;
+    }
+cleanup:
+    if (file != INVALID_HANDLE_VALUE) CloseHandle(file);
+    if (!ok) DeleteFileW(temporary);
+    HeapFree(GetProcessHeap(), 0, roots);
+    return ok;
 }
 
 static BOOL gbm_file_exists(const WCHAR *path)
@@ -748,13 +837,32 @@ WDNP_GB_MEMORY *WdnpGbMemoryStart(const char *database_path,
         failure_stage = "initialize-empty-runtime-snapshot";
         if (!gbm_init_empty_snapshot(m))
             goto fail;
-        gbm_set_diagnostic(m, "waiting-for-training-data", failure_stage,
-                           ERROR_SUCCESS);
+        failure_stage = "create-bootstrap-database";
+        if (!gbm_write_bootstrap_database(m)) {
+            DWORD bootstrap_error = GetLastError();
+            gbm_set_diagnostic(m, "bootstrap-write-failed", failure_stage,
+                               bootstrap_error);
+            WdxControlLogAt(CC_LOG_ERROR,
+                "[GameBubble Memory] bootstrap GBPM creation failed path=%ls error=%lu; in-memory fail-closed snapshot remains active.\n",
+                m->Path, (unsigned long)bootstrap_error);
+        } else {
+            (void)gbm_get_write_time(m->Path, &m->LastWriteTime);
+            {
+                WIN32_FILE_ATTRIBUTE_DATA file_attributes;
+                if (GetFileAttributesExW(m->Path, GetFileExInfoStandard,
+                                         &file_attributes))
+                    m->DatabaseBytes =
+                        ((UINT64)file_attributes.nFileSizeHigh << 32) |
+                        (UINT64)file_attributes.nFileSizeLow;
+            }
+            gbm_set_diagnostic(m, "waiting-for-training-data",
+                               "bootstrap-database-created", ERROR_SUCCESS);
+        }
         OutputDebugStringW(L"[GameBubble Memory] no trained GBPM exists; using an in-memory fail-closed snapshot until trace training succeeds: ");
         OutputDebugStringW(m->Path);
         OutputDebugStringW(L"\n");
         WdxControlLogAt(CC_LOG_INFO,
-            "[GameBubble Memory] no trained database yet; no empty GBPM file was created: %ls\n",
+            "[GameBubble Memory] no trained database yet; runtime snapshot remains fail-closed: %ls\n",
             m->Path);
     }
     if (loaded) {
