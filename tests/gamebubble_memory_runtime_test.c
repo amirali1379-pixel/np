@@ -1,0 +1,287 @@
+#include <windows.h>
+#include <stdio.h>
+#include <string.h>
+#include "windivert_np_gamebubble_memory.h"
+
+#define GBM_TEST_GAP_SPLIT_US 200000u
+#define GBM_TEST_MIN_BURSTS 5u
+#define GBM_TEST_MIN_SESSIONS 2u
+#define GBM_TEST_MAX_CV_PERMILLE 500u
+#define GBM_TEST_PROTOCOL 17u
+#define GBM_TEST_PACKET_SIZE 100u
+#define GBM_TEST_WORKERS 4u
+#define GBM_TEST_ITERATIONS 2000u
+
+#define CHECK(condition, message) \
+    do { \
+        if (!(condition)) { \
+            fprintf(stderr, "FAIL line %d: %s\n", __LINE__, message); \
+            return 1; \
+        } \
+    } while (0)
+
+typedef struct _GBM_WORKER_CONTEXT {
+    WDNP_GB_MEMORY *Memory;
+    UINT32 WorkerId;
+} GBM_WORKER_CONTEXT;
+
+static BOOL set_future_write_time(const char *path, DWORD seconds)
+{
+    HANDLE file;
+    FILETIME write_time;
+    ULARGE_INTEGER value;
+    BOOL ok;
+
+    file = CreateFileA(path, FILE_WRITE_ATTRIBUTES,
+        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+        NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (file == INVALID_HANDLE_VALUE) return FALSE;
+
+    GetSystemTimeAsFileTime(&write_time);
+    value.LowPart = write_time.dwLowDateTime;
+    value.HighPart = write_time.dwHighDateTime;
+    value.QuadPart += (ULONGLONG)seconds * 10000000ULL;
+    write_time.dwLowDateTime = value.LowPart;
+    write_time.dwHighDateTime = value.HighPart;
+    ok = SetFileTime(file, NULL, NULL, &write_time);
+    CloseHandle(file);
+    return ok;
+}
+
+static BOOL replace_file_atomically(const char *source, const char *destination,
+                                    DWORD future_seconds)
+{
+    char temporary[MAX_PATH];
+
+    if (sprintf_s(temporary, MAX_PATH, "%s.swap", destination) < 0)
+        return FALSE;
+    DeleteFileA(temporary);
+    if (!CopyFileA(source, temporary, FALSE)) return FALSE;
+    if (!set_future_write_time(temporary, future_seconds)) {
+        DeleteFileA(temporary);
+        return FALSE;
+    }
+    if (!MoveFileExA(temporary, destination,
+            MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+        DeleteFileA(temporary);
+        return FALSE;
+    }
+    return TRUE;
+}
+
+static BOOL wait_for_generation(WDNP_GB_MEMORY *memory, UINT32 previous,
+                                DWORD timeout_ms)
+{
+    DWORD elapsed = 0;
+    while (elapsed < timeout_ms) {
+        if (WdnpGbMemoryGeneration(memory) != previous) return TRUE;
+        Sleep(100);
+        elapsed += 100;
+    }
+    return FALSE;
+}
+
+static DWORD WINAPI memory_worker(LPVOID parameter)
+{
+    GBM_WORKER_CONTEXT *context = (GBM_WORKER_CONTEXT *)parameter;
+    WDNP_GB_MEMORY_FLOW flow;
+    UINT32 i;
+
+    ZeroMemory(&flow, sizeof(flow));
+    for (i = 0; i < GBM_TEST_ITERATIONS; ++i) {
+        UINT64 timestamp = 1000000ULL +
+            (UINT64)context->WorkerId * 10000000ULL +
+            (UINT64)i * 1000ULL;
+        WdnpGbMemoryObserve(context->Memory, &flow, 0u,
+            GBM_TEST_PROTOCOL, GBM_TEST_PACKET_SIZE, timestamp, 1u);
+        (void)WdnpGbMemoryApplyDeadline(context->Memory, &flow, 0u, 1u,
+            2u, TRUE, TRUE, TRUE, FALSE, 8u, timestamp,
+            timestamp + 5000ULL);
+    }
+    return 0;
+}
+
+int main(int argc, char **argv)
+{
+    WDNP_GB_MEMORY *memory = NULL;
+    WDNP_GB_MEMORY *empty_memory = NULL;
+    WDNP_GB_MEMORY_FLOW flow;
+    WDNP_GB_MEMORY_FLOW inbound_flow;
+    UINT32 generation1, generation2;
+    UINT64 incumbent = 1005000ULL;
+    UINT64 predicted;
+    UINT64 result;
+    char missing_path[MAX_PATH];
+    char *stats = NULL;
+    HANDLE threads[GBM_TEST_WORKERS];
+    GBM_WORKER_CONTEXT contexts[GBM_TEST_WORKERS];
+    UINT32 i;
+    DWORD wait_result;
+
+    CHECK(argc == 4, "expected valid-a.gbpm valid-b.gbpm corrupt.gbpm");
+
+    CHECK(WdnpGbMemoryStart(argv[1], 0u, 0u, GBM_TEST_GAP_SPLIT_US,
+        GBM_TEST_MIN_BURSTS, GBM_TEST_MIN_SESSIONS,
+        GBM_TEST_MAX_CV_PERMILLE) == NULL,
+        "mode zero must leave Pattern Memory disabled");
+
+    CHECK(WdnpGbMemoryStart(argv[3], 1u, 2u, GBM_TEST_GAP_SPLIT_US,
+        GBM_TEST_MIN_BURSTS, GBM_TEST_MIN_SESSIONS,
+        GBM_TEST_MAX_CV_PERMILLE) == NULL,
+        "corrupt database must fail closed at startup");
+
+    CHECK(sprintf_s(missing_path, MAX_PATH, "%s.missing", argv[1]) >= 0,
+        "missing database path construction failed");
+    DeleteFileA(missing_path);
+    empty_memory = WdnpGbMemoryStart(missing_path, 1u, 2u,
+        GBM_TEST_GAP_SPLIT_US, GBM_TEST_MIN_BURSTS,
+        GBM_TEST_MIN_SESSIONS, GBM_TEST_MAX_CV_PERMILLE);
+    CHECK(empty_memory != NULL,
+        "missing database should start in empty fail-closed observer mode");
+    ZeroMemory(&inbound_flow, sizeof(inbound_flow));
+    WdnpGbMemoryObserve(empty_memory, &inbound_flow, 0u,
+        GBM_TEST_PROTOCOL, GBM_TEST_PACKET_SIZE, 1000000ULL, 0u);
+    CHECK(inbound_flow.PredictedDeadlineUs == 0u,
+        "empty database must not create a prediction");
+    result = WdnpGbMemoryApplyDeadline(empty_memory, &inbound_flow,
+        0u, 0u, 2u, TRUE, TRUE, TRUE, FALSE, 8u, 1000000ULL, incumbent);
+    CHECK(result == incumbent && inbound_flow.MemoryOverrideActive == 0u,
+        "empty database must preserve incumbent deadline");
+    WdnpGbMemoryStop(empty_memory);
+    empty_memory = NULL;
+
+    memory = WdnpGbMemoryStart(argv[1], 1u, 2u, GBM_TEST_GAP_SPLIT_US,
+        GBM_TEST_MIN_BURSTS, GBM_TEST_MIN_SESSIONS,
+        GBM_TEST_MAX_CV_PERMILLE);
+    CHECK(memory != NULL, "valid database failed to load");
+    generation1 = WdnpGbMemoryGeneration(memory);
+    CHECK(generation1 != 0u, "initial database generation must be nonzero");
+
+    ZeroMemory(&flow, sizeof(flow));
+    WdnpGbMemoryObserve(memory, &flow, 0u, GBM_TEST_PROTOCOL,
+        GBM_TEST_PACKET_SIZE, 1000000ULL, 0u);
+    predicted = flow.PredictedDeadlineUs;
+    CHECK(predicted > 1000000ULL,
+        "eligible outbound root must produce a predicted deadline");
+
+    result = WdnpGbMemoryApplyDeadline(memory, &flow, 0u, 0u, 2u,
+        TRUE, TRUE, TRUE, FALSE, 8u, 1000000ULL, incumbent);
+    CHECK(result == predicted && flow.MemoryOverrideActive == 1u,
+        "active Logic 0 outbound node should override in mode 2");
+
+    result = WdnpGbMemoryApplyDeadline(memory, &flow, 0u, 0u, 1u,
+        TRUE, TRUE, TRUE, FALSE, 8u, 1000000ULL, incumbent);
+    CHECK(result == incumbent && flow.MemoryOverrideActive == 0u,
+        "mode 1 must remain observe-only");
+
+    result = WdnpGbMemoryApplyDeadline(memory, &flow, 0u, 1u, 2u,
+        TRUE, TRUE, TRUE, FALSE, 8u, 1000000ULL, incumbent);
+    CHECK(result == incumbent, "inactive Logic 1 mask must preserve incumbent");
+    result = WdnpGbMemoryApplyDeadline(memory, &flow, 0u, 2u, 2u,
+        TRUE, TRUE, TRUE, FALSE, 8u, 1000000ULL, incumbent);
+    CHECK(result == incumbent, "inactive Logic 2 mask must preserve incumbent");
+    result = WdnpGbMemoryApplyDeadline(memory, &flow, 0u, 3u, 2u,
+        TRUE, TRUE, TRUE, FALSE, 8u, 1000000ULL, incumbent);
+    CHECK(result == incumbent, "inactive Logic 3 mask must preserve incumbent");
+
+    result = WdnpGbMemoryApplyDeadline(memory, &flow, 0u, 0u, 2u,
+        FALSE, TRUE, TRUE, FALSE, 8u, 1000000ULL, incumbent);
+    CHECK(result == incumbent, "disabled predictive timer must preserve incumbent");
+    result = WdnpGbMemoryApplyDeadline(memory, &flow, 0u, 0u, 2u,
+        TRUE, FALSE, TRUE, FALSE, 8u, 1000000ULL, incumbent);
+    CHECK(result == incumbent, "disabled direction must preserve incumbent");
+    result = WdnpGbMemoryApplyDeadline(memory, &flow, 0u, 0u, 2u,
+        TRUE, TRUE, FALSE, FALSE, 8u, 1000000ULL, incumbent);
+    CHECK(result == incumbent, "prediction disallowed must preserve incumbent");
+
+    flow.DisabledUntilBurstEnd = 1u;
+    result = WdnpGbMemoryApplyDeadline(memory, &flow, 0u, 0u, 2u,
+        TRUE, TRUE, TRUE, FALSE, 8u, 1000000ULL, incumbent);
+    CHECK(result == incumbent, "disabled burst must preserve incumbent");
+    flow.DisabledUntilBurstEnd = 0u;
+
+    result = WdnpGbMemoryApplyDeadline(memory, &flow, 0u, 0u, 2u,
+        TRUE, TRUE, TRUE, FALSE, 8u, 1000000ULL, 0u);
+    CHECK(result == 0u && flow.MemoryOverrideActive == 0u,
+        "cold arm must be denied when cold-arm config is off");
+    result = WdnpGbMemoryApplyDeadline(memory, &flow, 0u, 0u, 2u,
+        TRUE, TRUE, TRUE, TRUE, 8u, 1000000ULL, 0u);
+    CHECK(result == predicted && flow.MemoryOverrideActive == 1u,
+        "eligible Logic 0 node may cold-arm only when explicitly enabled");
+
+    ZeroMemory(&inbound_flow, sizeof(inbound_flow));
+    WdnpGbMemoryObserve(memory, &inbound_flow, 1u, GBM_TEST_PROTOCOL,
+        GBM_TEST_PACKET_SIZE, 1000000ULL, 0u);
+    CHECK(inbound_flow.PredictedDeadlineUs == 0u,
+        "outbound-only database must not predict inbound");
+    result = WdnpGbMemoryApplyDeadline(memory, &inbound_flow, 1u, 0u, 2u,
+        TRUE, TRUE, TRUE, TRUE, 8u, 1000000ULL, incumbent);
+    CHECK(result == incumbent,
+        "direction-mismatched database node must preserve incumbent");
+
+    CHECK(replace_file_atomically(argv[2], argv[1], 5u),
+        "atomic replacement with second valid database failed");
+    CHECK(wait_for_generation(memory, generation1, 7000u),
+        "valid hot reload did not advance database generation");
+    generation2 = WdnpGbMemoryGeneration(memory);
+    CHECK(generation2 != generation1, "valid reload generation must change");
+
+    ZeroMemory(&flow, sizeof(flow));
+    WdnpGbMemoryObserve(memory, &flow, 0u, GBM_TEST_PROTOCOL,
+        GBM_TEST_PACKET_SIZE, 2000000ULL, 1u);
+    CHECK(flow.DatabaseGeneration == generation2,
+        "flow state must reset to the new database generation");
+    predicted = flow.PredictedDeadlineUs;
+    CHECK(predicted > 2000000ULL, "reloaded Logic 1 node must predict");
+    result = WdnpGbMemoryApplyDeadline(memory, &flow, 0u, 1u, 2u,
+        TRUE, TRUE, TRUE, FALSE, 8u, 2000000ULL, incumbent);
+    CHECK(result == predicted && flow.MemoryOverrideActive == 1u,
+        "reloaded Logic 1 active mask should override");
+    result = WdnpGbMemoryApplyDeadline(memory, &flow, 0u, 0u, 2u,
+        TRUE, TRUE, TRUE, FALSE, 8u, 2000000ULL, incumbent);
+    CHECK(result == incumbent,
+        "reloaded database must not leak Logic 1 activation into Logic 0");
+
+    CHECK(replace_file_atomically(argv[3], argv[1], 10u),
+        "atomic replacement with corrupt database failed");
+    Sleep(1800u);
+    CHECK(WdnpGbMemoryGeneration(memory) == generation2,
+        "corrupt hot reload must not replace the validated snapshot");
+    ZeroMemory(&flow, sizeof(flow));
+    WdnpGbMemoryObserve(memory, &flow, 0u, GBM_TEST_PROTOCOL,
+        GBM_TEST_PACKET_SIZE, 3000000ULL, 1u);
+    predicted = flow.PredictedDeadlineUs;
+    result = WdnpGbMemoryApplyDeadline(memory, &flow, 0u, 1u, 2u,
+        TRUE, TRUE, TRUE, FALSE, 8u, 3000000ULL, incumbent);
+    CHECK(predicted > 3000000ULL && result == predicted,
+        "prior validated snapshot must remain active after corrupt reload");
+
+    for (i = 0; i < GBM_TEST_WORKERS; ++i) {
+        contexts[i].Memory = memory;
+        contexts[i].WorkerId = i;
+        threads[i] = CreateThread(NULL, 0, memory_worker,
+            &contexts[i], 0, NULL);
+        CHECK(threads[i] != NULL, "failed to create concurrent memory worker");
+    }
+    wait_result = WaitForMultipleObjects(GBM_TEST_WORKERS, threads, TRUE, 20000u);
+    CHECK(wait_result == WAIT_OBJECT_0,
+        "concurrent memory workers failed or timed out");
+    for (i = 0; i < GBM_TEST_WORKERS; ++i) {
+        CloseHandle(threads[i]);
+        threads[i] = NULL;
+    }
+
+    stats = WdnpGbMemoryStatsJson(memory);
+    CHECK(stats != NULL, "memory stats JSON allocation failed");
+    CHECK(strstr(stats, "\"logic1\"") != NULL &&
+          strstr(stats, "\"lookups\":") != NULL,
+          "memory stats JSON must include per-logic counters");
+    HeapFree(GetProcessHeap(), 0, stats);
+    stats = NULL;
+
+    WdnpGbMemoryStop(memory);
+    memory = NULL;
+    DeleteFileA(missing_path);
+    printf("PASS GameBubble Pattern Memory C runtime, reload and concurrency tests\n");
+    return 0;
+}
