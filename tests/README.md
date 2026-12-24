@@ -124,3 +124,35 @@ To capture a live UDP arrival trace, build the client with
 emits `arrival_us`, direction and selector. Replay the resulting mixed log
 directly with the same `--csv` option. The flag is disabled in normal builds
 and adds no INI key.
+
+
+## GameBubble traffic-memory capture and offline build
+
+Set `[GameBubble] TrafficTraceEnabled=1` to record metadata-only GBTR
+sessions. Pattern Memory inbound/outbound modes remain independent and may stay
+`0`; trace capture does not enable prediction or change Logic 0/1/2/3.
+
+The recorder writes `traffic-trace-*.bin` beside the configured trace
+directory. On orderly Relay shutdown, `WinDivertClose` releases the NP handle
+and the trace writer flushes its footer. A forced process termination cannot
+run shutdown handlers; `tools/gbmem_format.py` therefore recovers complete
+records from a footerless trace, warns that the session was recovered, and
+drops an incomplete trailing record. The offline builder records recovered
+session names in a sibling `.recovered.json` metadata file.
+
+The DLL writes best-effort startup/shutdown diagnostics to
+`gbmem-status.txt` beside the loaded DLL. Failure to write this diagnostic
+file does not affect NP, GameBubble, or packet processing.
+
+Build a database explicitly from a trace folder; the builder never writes into
+`PacketConfig` unless the caller explicitly supplies that output path:
+
+    .\tools\gbmem_build.ps1 -TraceDirectory "C:\\NP Traces" -ConfigPath ".\\np_config.ini" -OutputPath "C:\\NP Data\\traffic-memory.gbpm"
+
+The script requires Python 3 on PATH, reads the four PatternMemory training
+thresholds from the selected config, and prints Session, Burst and eligible
+node counts. It does not change the runtime Pattern Memory mode.
+
+Recovery regression tests run with:
+
+    python -m unittest tools.tests.test_gbmem_format tools.tests.test_gbmem_rebuild -v
