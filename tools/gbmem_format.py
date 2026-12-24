@@ -10,7 +10,7 @@ import json
 import math
 import struct
 import zlib
-from collections import defaultdict, deque
+from collections import defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Iterable, Iterator
@@ -28,7 +28,7 @@ GAP_BUCKETS = 24
 SIZE_BUCKETS = 16
 MAX_DEPTH = 8
 MAX_NODES_PER_DIRECTION = 4096
-RAW_SAMPLE_CAP_BYTES = 8 * 1024 * 1024
+GBPM_MAX_SECTION_BYTES = 0xFFFFFFFF
 CHILD_BUCKETS = GAP_BUCKETS * SIZE_BUCKETS
 GBPM_NODE = struct.Struct(f"<{CHILD_BUCKETS + 7}I")
 GBPM_RAW_RECORD = struct.Struct("<QIIIBBH")
@@ -235,25 +235,30 @@ def build_database(paths: Iterable[Path], gap_split_us: int = 200_000,
     # This produces a valid, fail-closed GBPM artifact instead of no file.
     if len(nodes) == 1:
         nodes.append(Node())
-    max_raw_records = RAW_SAMPLE_CAP_BYTES // GBPM_RAW_RECORD.size
-    if len(paths) > max_raw_records:
-        raise ValueError(
-            "training session count exceeds the GBPM raw-sample capacity; "
-            "refusing to silently discard complete sessions"
-        )
-    per_session_limit = max(1, max_raw_records // len(paths))
+    if len(paths) > 0xFFFFFFFF:
+        raise ValueError("GBPM training session count exceeds its 32-bit format field")
+    # Keep every unique packet-metadata record. Exact duplicates can arise when
+    # overlapping/copied captures are included in the same training run.
+    # Never evict older samples to satisfy an arbitrary memory-size quota.
     raw_records = []
+    seen_records = set()
     for session_index, path in enumerate(paths):
-        session_records = deque(maxlen=per_session_limit)
         for row in iter_trace(path):
-            session_records.append((
+            key = (
                 int(row["timestamp_us"]), int(row["flow_id"]),
-                int(row["packet_size"]), session_index,
-                int(row["direction"]), int(row["protocol"]), 0,
+                int(row["packet_size"]), int(row["direction"]),
+                int(row["protocol"]),
+            )
+            if key in seen_records:
+                continue
+            seen_records.add(key)
+            raw_records.append((
+                key[0], key[1], key[2], session_index, key[3], key[4], 0,
             ))
-        raw_records.extend(session_records)
-    if len(raw_records) > max_raw_records:
-        raise AssertionError("per-session raw-sample cap accounting failed")
+            if len(raw_records) > GBPM_MAX_SECTION_BYTES // GBPM_RAW_RECORD.size:
+                raise ValueError(
+                    "GBPM raw sample section exceeds its 32-bit on-disk format limit"
+                )
     return Database(gap_split_us, min_bursts, min_sessions, max_cv_permille,
                     len(paths), roots, nodes, raw_records)
 
@@ -271,8 +276,8 @@ def save_database(db: Database, path: Path) -> None:
     roots_bytes = struct.pack(f"<{len(db.roots)}I", *db.roots)
     node_bytes = b"".join(_node_to_bytes(n) for n in db.nodes[1:])
     raw_bytes = b"".join(GBPM_RAW_RECORD.pack(*record) for record in db.raw_records)
-    if len(raw_bytes) > RAW_SAMPLE_CAP_BYTES:
-        raise ValueError("GBPM raw sample section exceeds its fixed cap")
+    if len(raw_bytes) > GBPM_MAX_SECTION_BYTES:
+        raise ValueError("GBPM raw sample section exceeds its 32-bit on-disk format limit")
     payload = roots_bytes + node_bytes + raw_bytes
     crc = zlib.crc32(payload) & 0xFFFFFFFF
     header = GBPM_HEADER.pack(
@@ -305,7 +310,8 @@ def load_database(path: Path) -> Database:
         raise ValueError("invalid GBPM training thresholds")
     if not 1 <= max_cv <= 1000 or training_sessions < 1:
         raise ValueError("GBPM invalid training session metadata")
-    if raw_bytes != raw_count * GBPM_RAW_RECORD.size or raw_bytes > RAW_SAMPLE_CAP_BYTES:
+    if (raw_count > GBPM_MAX_SECTION_BYTES // GBPM_RAW_RECORD.size or
+            raw_bytes != raw_count * GBPM_RAW_RECORD.size):
         raise ValueError("GBPM raw sample section length invalid")
     payload = raw[hsize:]
     expected = root_count * 4 + node_count * node_size + raw_bytes

@@ -239,7 +239,7 @@ class PatternMemoryFormatTests(unittest.TestCase):
             self.assertEqual(replay[1]["memory_deadline_us"], 13_000)
 
 
-    def test_raw_sample_cap_never_silently_drops_training_sessions(self):
+    def test_raw_samples_are_not_truncated_by_a_fixed_cap(self):
         import tools.gbmem_format as gbmem_format
 
         with tempfile.TemporaryDirectory() as td:
@@ -247,32 +247,26 @@ class PatternMemoryFormatTests(unittest.TestCase):
             traces = [root / "session-a.bin", root / "session-b.bin"]
             for index, path in enumerate(traces):
                 write_trace(path, index)
-            original_cap = gbmem_format.RAW_SAMPLE_CAP_BYTES
-            try:
-                gbmem_format.RAW_SAMPLE_CAP_BYTES = gbmem_format.GBPM_RAW_RECORD.size
-                with self.assertRaisesRegex(
-                    ValueError, "session count exceeds.*capacity"
-                ):
-                    build_database(traces, min_bursts=5, min_sessions=2)
-            finally:
-                gbmem_format.RAW_SAMPLE_CAP_BYTES = original_cap
+            # A legacy 8 MiB setting must not control persistence any more.
+            gbmem_format.RAW_SAMPLE_CAP_BYTES = gbmem_format.GBPM_RAW_RECORD.size
+            db = build_database(traces, min_bursts=5, min_sessions=2)
+            self.assertEqual(len(db.raw_records), 18)
+            output = root / "uncapped.gbpm"
+            save_database(db, output)
+            loaded = load_database(output)
+            self.assertEqual(len(loaded.raw_records), 18)
+            self.assertEqual(loaded.raw_records, db.raw_records)
 
-    def test_raw_sample_cap_preserves_each_session_when_capacity_is_limited(self):
-        import tools.gbmem_format as gbmem_format
-
+    def test_exact_duplicate_packet_metadata_is_stored_once(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
-            traces = [root / "session-a.bin", root / "session-b.bin"]
-            for index, path in enumerate(traces):
-                write_trace(path, index)
-            original_cap = gbmem_format.RAW_SAMPLE_CAP_BYTES
-            try:
-                gbmem_format.RAW_SAMPLE_CAP_BYTES = gbmem_format.GBPM_RAW_RECORD.size * 2
-                db = build_database(traces, min_bursts=5, min_sessions=2)
-            finally:
-                gbmem_format.RAW_SAMPLE_CAP_BYTES = original_cap
-            self.assertEqual(len(db.raw_records), 2)
-            self.assertEqual({record[3] for record in db.raw_records}, {0, 1})
+            first = root / "session-a.bin"
+            duplicate = root / "copied-session.bin"
+            write_trace(first, 0)
+            duplicate.write_bytes(first.read_bytes())
+            db = build_database([first, duplicate], min_bursts=5, min_sessions=2)
+            self.assertEqual(len(db.raw_records), 9)
+            self.assertEqual(db.training_session_count, 2)
 
 if __name__ == "__main__":
     unittest.main()
