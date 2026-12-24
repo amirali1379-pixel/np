@@ -73,6 +73,7 @@ static VOID NpWriteGbMemStatus(const char *config_path, const char *validation,
     WCHAR trace_path[MAX_PATH] = L"<not started>";
     UINT64 written = 0, dropped = 0, bytes = 0;
     BOOL trace_active = FALSE;
+    DWORD writer_error = WdnpGbTraceGetLastWriteError(trace);
     char trace_path_utf8[MAX_PATH * 3] = "<not started>";
     char key[160] = "none";
     FILE *fp = NULL;
@@ -117,6 +118,7 @@ static VOID NpWriteGbMemStatus(const char *config_path, const char *validation,
     fprintf(fp, "records_written=%llu\n", (unsigned long long)written);
     fprintf(fp, "records_dropped=%llu\n", (unsigned long long)dropped);
     fprintf(fp, "trace_bytes=%llu\n", (unsigned long long)bytes);
+    fprintf(fp, "writer_WriteFile_error=%lu\n", (unsigned long)writer_error);
     fprintf(fp, "GetLastError=%lu\n---\n", (unsigned long)error);
     fflush(fp);
     fclose(fp);
@@ -374,6 +376,10 @@ static VOID NpStopCore(VOID)
     if (InterlockedCompareExchange(&g_np_inited, 0, 1) == 0)
         return;
     NpWaitCoreCalls();
+    NpWriteGbMemStatus("<resolved config path is recorded at startup>",
+        "shutdown", TRUE, TRUE,
+        g_np_core.Cfg.GameBubble.TrafficTraceEnabled,
+        g_np_core.GameBubble.TrafficTrace, ERROR_SUCCESS);
     WdnpCoreDestroy(&g_np_core);
 }
 
