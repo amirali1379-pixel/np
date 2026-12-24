@@ -2207,9 +2207,9 @@ BOOL WdnpGameBubbleInit(WDNP_GAMEBUBBLE *gb, WDNP_CONFIG *cfg)
                 "GameBubble trace requested but could not be started; prediction remains unchanged.\n");
     }
 
-    /* Always let the DLL resolve/create the database during GameBubble
-     * startup. The direction modes control prediction use only; they must
-     * never suppress first-run GBPM file creation. */
+    /* Always resolve the configured database during GameBubble startup.
+     * If no trained GBPM exists, memory starts fail-closed in RAM; no empty
+     * on-disk database is fabricated. Direction modes only gate prediction. */
     gb->PatternMemory = WdnpGbMemoryStart(
         cfg->GameBubble.PatternMemoryDatabasePath,
         cfg->GameBubble.PatternMemoryInboundMode,

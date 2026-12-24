@@ -688,9 +688,9 @@ WDNP_GB_MEMORY *WdnpGbMemoryStart(const char *database_path,
     const char *failure_stage = "allocate";
     gbm_set_diagnostic(NULL, "starting", failure_stage, ERROR_SUCCESS);
     /* Database lifecycle is independent of prediction enablement.
-     * Even with both directions disabled, initialize the inert GBPM so the
-     * DLL owns first-run database creation. Packet prediction remains gated
-     * by the per-direction modes at every call site. */
+     * Even with both directions disabled, resolve the path and initialize a
+     * fail-closed in-memory snapshot when no trained GBPM exists. Never write
+     * an empty on-disk database. Packet prediction remains direction-gated. */
     m = (WDNP_GB_MEMORY *)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*m));
     if (!m) {
         DWORD error = GetLastError();
