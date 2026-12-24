@@ -834,3 +834,6 @@ Persistent Database باید:
 - [x] همان Run / Job `159595121558`: کل تست‌های Python روی Ubuntu نیز PASS شدند.
 - [x] Readerهای Native در نسخه‌ی نهایی تا پایان هر دو تعویض دیتابیس فعال می‌مانند؛ نتیجه‌ی PASS مربوط به Commit `0ab6096dd900440f6b5f851c5e377811be05bab7` است.
 
+- [x] بررسی CI روی Commit `0ab6096` یک ایراد صرفاً در Harness نشان داد: Include تست Native مسیر نسبی `../np-c` داشت و با قرارداد Local-layout مخزن مغایر بود؛ Include به نام Header تغییر کرد و همان `/I np-c` موجود در دستور MSVC آن را resolve می‌کند.
+- [ ] CI پس از اصلاح Include تست Native و Local-layout contract باید دوباره PASS شود.
+
