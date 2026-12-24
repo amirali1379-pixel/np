@@ -131,6 +131,7 @@ static BOOL gbtr_resolve_directory(const WDNP_CFG_GAME_BUBBLE *cfg,
         WCHAR absolute[MAX_PATH];
         DWORD full_length = GetFullPathNameW(expanded, MAX_PATH, absolute, NULL);
         if (full_length == 0 || full_length >= MAX_PATH) return FALSE;
+        if (wcslen(absolute) > MAX_PATH - 64u) return FALSE;
         wcscpy_s(out, MAX_PATH, absolute);
     }
     return gbtr_make_directory(out);
@@ -182,7 +183,14 @@ static UINT64 gbtr_prune_folder(const WCHAR *directory, UINT64 required)
         }
         items[count++] = item;
     } while (FindNextFileW(find, &fd));
-    FindClose(find);
+    {
+        DWORD find_error = GetLastError();
+        FindClose(find);
+        if (find_error != ERROR_NO_MORE_FILES) {
+            if (items) HeapFree(GetProcessHeap(), 0, items);
+            return ~(UINT64)0;
+        }
+    }
     if (count > 1u) qsort(items, count, sizeof(*items), gbtr_compare_oldest);
     for (i = 0; i < count && (total + required > GBTR_DIR_CAP); ++i) {
         if (DeleteFileW(items[i].Path)) {
