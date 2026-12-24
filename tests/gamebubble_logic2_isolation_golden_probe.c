@@ -21,6 +21,18 @@ VOID WdnpRttOnSample(WDNP_RTT_TRACKER *tracker, const WDNP_FLOW_KEY *key,
 static volatile LONG g_probe_keyhash_calls;
 static volatile LONG g_probe_keyequal_calls;
 static volatile LONG g_probe_nowms_calls;
+static volatile LONG g_probe_diag_lines;
+VOID WdnpGbGoldenDiag(UINT32 stage, UINT32 model_logic, UINT32 dir,
+                      UINT32 protocol, UINT32 flags, UINT64 now_us)
+{
+    LONG line = InterlockedIncrement(&g_probe_diag_lines);
+    if (line <= 16) {
+        fprintf(stderr,
+            "GBDIAG stage=%u model=%u dir=%u proto=%u flags=0x%08x now=%llu\n",
+            stage, model_logic, dir, protocol, flags,
+            (unsigned long long)now_us);
+    }
+}
 VOID WdnpZero(PVOID p, SIZE_T n) { memset(p, 0, n); }
 UINT64 WdnpNowMs(VOID) { InterlockedIncrement(&g_probe_nowms_calls); return 1; }
 UINT64 WdnpNowUs(VOID) { return 1; }
@@ -294,7 +306,7 @@ static BOOL run_case(UINT32 selector, UINT8 direction, const TRACE *trace)
         equal_before = InterlockedCompareExchange(&g_probe_keyequal_calls, 0, 0);
         now_before = InterlockedCompareExchange(&g_probe_nowms_calls, 0, 0);
         WdnpGameBubbleOnPacket(gb, NULL, &key, &key, direction, 100u, trace->times[i]);
-        printf("PROBE call selector_arg=%u actual_selector=%u dir=%u protocol=%u enabled=%u out=%u in=%u now_us=%llu hash_delta=%ld equal_delta=%ld nowms_delta=%ld\n",
+        fprintf(stderr, "PROBE call selector_arg=%u actual_selector=%u dir=%u protocol=%u enabled=%u out=%u in=%u now_us=%llu hash_delta=%ld equal_delta=%ld nowms_delta=%ld\n",
             selector, direction == 0u ? cfg.GameBubble.OutboundUseResetBasedModelLogic :
                                        cfg.GameBubble.InboundUseResetBasedModelLogic,
             direction, key.Protocol, (unsigned)gb->Cfg->GameBubble.Enabled,
