@@ -343,30 +343,50 @@ WDNP_GB_MEMORY *WdnpGbMemoryStart(const char *database_path,
         return NULL;
     m = (WDNP_GB_MEMORY *)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*m));
     if (!m) return NULL;
+    InitializeSRWLock(&m->DatabaseLock);
+    m->ConfigGapSplitUs = gap_split_us;
+    m->ConfigMinBursts = min_bursts;
+    m->ConfigMinSessions = min_sessions;
+    m->ConfigMaxCvPermille = max_cv_permille;
     if (!gbm_resolve_path(database_path, m->Path) || !gbm_load_database(m) ||
         m->Header.GapSplitUs != gap_split_us ||
         m->Header.MinBursts != min_bursts ||
         m->Header.MinSessions != min_sessions ||
         m->Header.MaxCvPermille != max_cv_permille) {
         OutputDebugStringA("[GameBubble Memory] database unavailable or invalid; fail-closed.\n");
-        if (m->RawRecords) HeapFree(GetProcessHeap(), 0, m->RawRecords);
-        if (m->Roots) HeapFree(GetProcessHeap(), 0, m->Roots);
-        if (m->Nodes) HeapFree(GetProcessHeap(), 0, m->Nodes);
+        gbm_free_database_parts(m->Roots, m->Nodes, m->RawRecords);
         HeapFree(GetProcessHeap(), 0, m);
         return NULL;
     }
+    m->Generation = 1u;
+    (void)gbm_get_write_time(m->Path, &m->LastWriteTime);
     OutputDebugStringW(L"[GameBubble Memory] validated Prefix Trie database loaded: ");
     OutputDebugStringW(m->Path);
     OutputDebugStringW(L"\n");
+    m->ReloadThread = CreateThread(NULL, 0, gbm_reload_thread, m, 0, NULL);
+    if (m->ReloadThread) {
+        SetThreadPriority(m->ReloadThread, THREAD_PRIORITY_BELOW_NORMAL);
+    } else {
+        OutputDebugStringA("[GameBubble Memory] hot-reload worker unavailable; loaded snapshot remains active.\n");
+    }
     return m;
 }
 
 VOID WdnpGbMemoryStop(WDNP_GB_MEMORY *m)
 {
     if (!m) return;
-    if (m->RawRecords) HeapFree(GetProcessHeap(), 0, m->RawRecords);
-    if (m->Roots) HeapFree(GetProcessHeap(), 0, m->Roots);
-    if (m->Nodes) HeapFree(GetProcessHeap(), 0, m->Nodes);
+    InterlockedExchange(&m->ReloadStop, 1);
+    if (m->ReloadThread) {
+        WaitForSingleObject(m->ReloadThread, INFINITE);
+        CloseHandle(m->ReloadThread);
+        m->ReloadThread = NULL;
+    }
+    AcquireSRWLockExclusive(&m->DatabaseLock);
+    gbm_free_database_parts(m->Roots, m->Nodes, m->RawRecords);
+    m->Roots = NULL;
+    m->Nodes = NULL;
+    m->RawRecords = NULL;
+    ReleaseSRWLockExclusive(&m->DatabaseLock);
     HeapFree(GetProcessHeap(), 0, m);
 }
 
