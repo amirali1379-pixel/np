@@ -673,3 +673,10 @@ Persistent Database باید:
 - [x] اسکریپت Golden اکنون هنگام Runtime failure، خروجی stdout Probe را هم در CI چاپ می‌کند تا علت دقیق `baseline golden probe runtime failed: 1` قابل مشاهده شود. این فقط Diagnostic در Harness است.
 - [ ] اجرای مجدد کامل Regression پس از Diagnostic و تعیین علت اختلاف مستقل/تو‌در‌تو در انتظار است.
 
+### 16.13 ریشه‌یابی Missing Flow در Baseline Golden
+
+- [x] Diagnostic stdout ثابت کرد خطای Baseline Golden از Link نیست؛ Probe بعد از اولین Packet در selector 0 / OUT نتوانسته Flow را با Key ورودی پیدا کند.
+- [x] Probe اکنون فقط در مسیر شکست، Count/ActiveCount، وضعیت Enabled و Hash کلید را چاپ می‌کند و برای Slotهای فعال، InUse، نتیجه‌ی KeyEqual، Family/Protocol/Ports و Hash را گزارش می‌دهد.
+- [ ] اجرای CI جدید برای دریافت این مقادیر و تعیین اینکه Flow ساخته نشده یا صرفاً جست‌وجوی کلید در Probe ناسازگار است، در انتظار است.
+- [ ] تا روشن‌شدن علت، هیچ تغییر در `npgb_find`، ساخت Flow یا مسیر Packet انجام نمی‌شود.
+
