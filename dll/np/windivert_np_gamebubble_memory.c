@@ -478,7 +478,7 @@ static BOOL gbm_find_builder(WCHAR builder[MAX_PATH])
     if (n == 0u || n >= MAX_PATH) return FALSE;
     slash = wcsrchr(module_path, L'\\');
     if (!slash) return FALSE;
-    *slash = L'\\0';
+    *slash = L'\0';
     if (_snwprintf_s(candidate, MAX_PATH, _TRUNCATE,
             L"%s\\tools\\gbmem_rebuild.py", module_path) >= 0 &&
         gbm_file_exists(candidate)) {
@@ -509,7 +509,7 @@ static BOOL gbm_command_append_quoted(WCHAR *command, SIZE_T capacity,
     CopyMemory(command + *used, value, length * sizeof(WCHAR));
     *used += length;
     command[(*used)++] = L'"';
-    command[*used] = L'\\0';
+    command[*used] = L'\0';
     return TRUE;
 }
 
