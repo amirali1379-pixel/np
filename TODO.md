@@ -686,3 +686,9 @@ Persistent Database باید:
 - [x] این شمارنده‌ها فقط در فایل تست هستند؛ کد تولیدی و مسیر Packet تغییر نکرده‌اند.
 - [ ] CI برای ثبت تعداد فراخوانی‌ها و تشخیص Early-return در برابر ناسازگاری layout/lookup در انتظار است. مستقل Golden روی همان commit همچنان موفق است.
 
+### 16.15 هم‌ترازکردن Headerهای Probe با Translation Unit تولیدی
+
+- [x] Counterها در Baseline نشان دادند `WdnpKeyHash` یک‌بار فراخوانی می‌شود، اما `WdnpKeyEqual` و `WdnpNowMs` فراخوانی نمی‌شوند؛ Flow در `npgb_find` پیش از ثبت Slot متوقف می‌شود، در حالی که Probe مقدار `ActiveCount=0` می‌بیند.
+- [x] مقایسه‌ی Includeهای Translation Unit تولیدی و Probe یک تفاوت قطعی نشان داد: تولیدی قبل از تعریف ساختارهای GameBubble، `mmsystem.h` را وارد می‌کند ولی Probe وارد نمی‌کرد. Probe اکنون همان Header را با همان ترتیب Windows SDK وارد می‌کند تا layout و محیط ترجمه یکسان باشند.
+- [ ] این اصلاح هنوز باید با Golden مستقل و Regression تو‌در‌تو تأیید شود؛ تا آن زمان علت Layout فقط فرضیه‌ی آزمون‌پذیر است، نه نتیجه‌ی قطعی.
+
