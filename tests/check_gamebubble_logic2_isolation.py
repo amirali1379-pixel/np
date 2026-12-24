@@ -244,6 +244,23 @@ def main() -> int:
         if required not in memory_apply:
             raise AssertionError(f"Pattern Memory override is missing fail-closed gate: {required}")
 
+    # The existing Tick anchor must not erase a live Pattern Memory override.
+    for required in (
+        "f->PatternMemory[0].MemoryOverrideActive == 0u",
+        "f->PatternMemory[1].MemoryOverrideActive == 0u",
+        "SIZE_T cap = 22000;",
+        "memory_generation",
+    ):
+        if required not in head_c:
+            raise AssertionError(f"Pattern Memory Tick/diagnostic integration is missing: {required}")
+
+    validation_source = source_at("HEAD", "include/np/windivert_np_config_validation.h")
+    if (
+        'npcfgv_iequals(key, "TrafficTraceEnabled")' not in validation_source
+        or 'npcfgv_iequals(key, "PatternMemoryColdArm")' not in validation_source
+    ):
+        raise AssertionError("Pattern Memory boolean config keys must be validated")
+
     base_packet=extract_function(base_c,"VOID WdnpGameBubbleOnPacket(")
     head_packet=extract_function(head_c,"VOID WdnpGameBubbleOnPacket(")
     if base_packet != head_packet:
