@@ -2193,7 +2193,7 @@ BOOL WdnpGameBubbleInit(WDNP_GAMEBUBBLE *gb, WDNP_CONFIG *cfg)
     npgb_resolve_nt_timer();
 
     WdxControlLogAt(CC_LOG_INFO,
-        "[GameBubble startup] trace=%u trace_dir='%s' memory_in=%u memory_out=%u db='%s'\\n",
+        "[GameBubble startup] trace=%u trace_dir='%s' memory_in=%u memory_out=%u db='%s'\n",
         (unsigned)cfg->GameBubble.TrafficTraceEnabled,
         cfg->GameBubble.TrafficTraceDirectory,
         (unsigned)cfg->GameBubble.PatternMemoryInboundMode,
