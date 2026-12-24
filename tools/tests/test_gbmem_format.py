@@ -1,0 +1,113 @@
+from __future__ import annotations
+
+import struct
+import tempfile
+import unittest
+from pathlib import Path
+
+from tools.gbmem_format import (
+    GBTR_HEADER, GBTR_RECORD, GBTR_FOOTER, GBTR_MAGIC, GBTR_FOOTER_MAGIC,
+    FLAG_ELIGIBLE, build_database, load_database, predict_rows, save_database,
+    set_active_masks,
+)
+
+
+def write_trace(path: Path, session_index: int, direction: int = 0) -> None:
+    records = []
+    for flow in range(1, 4):
+        base = 1_000_000 + flow * 100_000
+        for offset, ts in enumerate((base, base + 1_000, base + 3_000)):
+            records.append((ts, flow, 100, direction, 17, 0))
+    records.sort()
+    with path.open("wb") as stream:
+        stream.write(GBTR_HEADER.pack(GBTR_MAGIC, 1, GBTR_HEADER.size,
+                                      GBTR_RECORD.size, 0, 0, 0))
+        for row in records:
+            stream.write(GBTR_RECORD.pack(*row))
+        stream.write(GBTR_FOOTER.pack(GBTR_FOOTER_MAGIC,
+                                      GBTR_FOOTER.size, len(records), 0))
+
+
+class PatternMemoryFormatTests(unittest.TestCase):
+    def test_multisession_trie_roundtrip_and_active_promotion(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            traces = [root / "session-a.bin", root / "session-b.bin"]
+            for i, path in enumerate(traces):
+                write_trace(path, i)
+            db = build_database(traces, min_bursts=5, min_sessions=2)
+            self.assertGreater(sum(bool(n.flags & FLAG_ELIGIBLE)
+                                   for n in db.nodes[1:]), 0)
+            output = root / "memory.gbpm"
+            save_database(db, output)
+            loaded = load_database(output)
+            self.assertEqual(len(loaded.nodes), len(db.nodes))
+            self.assertEqual(loaded.roots, db.roots)
+            report = {"promotion_eligible": {"out_logic0": True,
+                                               "in_logic0": False}}
+            set_active_masks(loaded, report)
+            self.assertTrue(any(n.flags & (1 << 8) for n in loaded.nodes[1:]))
+            self.assertFalse(any(n.flags & (1 << 8) for n in loaded.nodes[1:]
+                                 if n.p50 and n is not None))
+            save_database(loaded, output)
+            self.assertEqual(load_database(output).nodes[1].flags,
+                             loaded.nodes[1].flags)
+
+    def test_crc_and_truncation_rejected(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            traces = [root / "one.bin", root / "two.bin"]
+            for i, path in enumerate(traces):
+                write_trace(path, i)
+            output = root / "memory.gbpm"
+            save_database(build_database(traces, min_bursts=5, min_sessions=2), output)
+            raw = bytearray(output.read_bytes())
+            raw[-1] ^= 0x80
+            output.write_bytes(raw)
+            with self.assertRaisesRegex(ValueError, "CRC"):
+                load_database(output)
+            output.write_bytes(raw[:-3])
+            with self.assertRaisesRegex(ValueError, "length or CRC"):
+                load_database(output)
+
+    def test_direction_isolation(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            traces = []
+            for session in range(2):
+                out = root / f"out-{session}.bin"
+                inn = root / f"in-{session}.bin"
+                write_trace(out, session, 0)
+                write_trace(inn, session, 1)
+                traces.extend((out, inn))
+            db = build_database(traces, min_bursts=5, min_sessions=2)
+            out_root = ((0 * 256 + 17) * 16) + 6
+            in_root = ((1 * 256 + 17) * 16) + 6
+            self.assertNotEqual(db.roots[out_root], 0)
+            self.assertNotEqual(db.roots[in_root], 0)
+            self.assertNotEqual(db.roots[out_root], db.roots[in_root])
+
+    def test_prefix_replay_starts_at_root_then_descends(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            traces = [root / "a.bin", root / "b.bin"]
+            for i, path in enumerate(traces):
+                write_trace(path, i)
+            db = build_database(traces, min_bursts=5, min_sessions=2)
+            rows = [
+                {"session_id": "heldout", "flow_id": 55, "direction": 0,
+                 "protocol": 17, "timestamp_us": 10_000, "packet_size": 100},
+                {"session_id": "heldout", "flow_id": 55, "direction": 0,
+                 "protocol": 17, "timestamp_us": 11_000, "packet_size": 100},
+                {"session_id": "heldout", "flow_id": 55, "direction": 0,
+                 "protocol": 17, "timestamp_us": 13_000, "packet_size": 100},
+            ]
+            replay = list(predict_rows(db, rows))
+            self.assertIsNotNone(replay[0]["memory_deadline_us"])
+            self.assertIsNotNone(replay[1]["memory_deadline_us"])
+            self.assertEqual(replay[0]["memory_deadline_us"], 11_000)
+            self.assertEqual(replay[1]["memory_deadline_us"], 13_000)
+
+
+if __name__ == "__main__":
+    unittest.main()
