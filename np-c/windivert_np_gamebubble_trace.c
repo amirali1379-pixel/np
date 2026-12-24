@@ -228,8 +228,11 @@ static BOOL gbtr_create_unique_file(WDNP_GB_TRACE *t)
             wcscpy_s(t->FilePath, MAX_PATH, candidate);
             return TRUE;
         }
-        if (GetLastError() != ERROR_FILE_EXISTS &&
-            GetLastError() != ERROR_ALREADY_EXISTS) return FALSE;
+        {
+            DWORD error = GetLastError();
+            if (error != ERROR_FILE_EXISTS && error != ERROR_ALREADY_EXISTS)
+                return FALSE;
+        }
     }
     return FALSE;
 }
