@@ -161,10 +161,16 @@ static UINT64 gbtr_prune_folder(const WCHAR *directory, UINT64 required)
         total += item.Bytes;
         if (count == cap) {
             UINT32 next = cap ? cap * 2u : 16u;
-            GBTR_FILE_INFO *grown = (GBTR_FILE_INFO *)HeapReAlloc(
-                GetProcessHeap(), HEAP_ZERO_MEMORY, items,
-                (SIZE_T)next * sizeof(*items));
-            if (!grown) break;
+            GBTR_FILE_INFO *grown = items ?
+                (GBTR_FILE_INFO *)HeapReAlloc(GetProcessHeap(),
+                    HEAP_ZERO_MEMORY, items, (SIZE_T)next * sizeof(*items)) :
+                (GBTR_FILE_INFO *)HeapAlloc(GetProcessHeap(),
+                    HEAP_ZERO_MEMORY, (SIZE_T)next * sizeof(*items));
+            if (!grown) {
+                FindClose(find);
+                if (items) HeapFree(GetProcessHeap(), 0, items);
+                return ~(UINT64)0;
+            }
             items = grown; cap = next;
         }
         items[count++] = item;
@@ -253,14 +259,16 @@ static DWORD WINAPI gbtr_writer_thread(LPVOID context)
             UINT64 bytes = (UINT64)n * sizeof(GBTR_RECORD);
             UINT64 current = (UINT64)InterlockedCompareExchange64(&t->FileBytes,0,0);
             if (current + bytes + sizeof(GBTR_FOOTER) > GBTR_FILE_CAP) {
-                InterlockedExchangeAdd64(&t->Dropped, (LONG64)(head-tail));
+                InterlockedExchangeAdd64(&t->Dropped, (LONG64)n + (LONG64)(head-tail));
                 InterlockedExchange64(&t->Tail, head);
                 InterlockedExchange(&t->Full, 1);
                 InterlockedExchange(&t->Stop, 1);
                 break;
             }
             if (!gbtr_write_all(t->File, batch, (DWORD)bytes)) {
-                InterlockedExchangeAdd64(&t->Dropped, n);
+                InterlockedExchangeAdd64(&t->Dropped, (LONG64)n + (LONG64)(head-tail));
+                InterlockedExchange64(&t->Tail, head);
+                InterlockedExchange(&t->Full, 1);
                 InterlockedExchange(&t->Stop, 1);
                 break;
             }
@@ -301,10 +309,12 @@ WDNP_GB_TRACE *WdnpGbTraceStart(const WDNP_CFG_GAME_BUBBLE *cfg)
     t->Salt = gbtr_now_salt();
     if (!t->Ring || !t->WakeEvent ||
         !gbtr_resolve_directory(cfg, t->Directory)) goto fail;
-    gbtr_prune_folder(t->Directory, GBTR_FILE_CAP);
+    if (gbtr_prune_folder(t->Directory, GBTR_FILE_CAP) == ~(UINT64)0)
+        goto fail;
     if (!gbtr_create_unique_file(t)) goto fail;
     t->Thread = CreateThread(NULL, 0, gbtr_writer_thread, t, 0, NULL);
     if (!t->Thread) goto fail;
+    SetThreadPriority(t->Thread, THREAD_PRIORITY_BELOW_NORMAL);
     WdxControlLogAt(CC_LOG_INFO,
         "GameBubble trace enabled: output=%ls ring_records=%u file_cap_mb=64 folder_cap_mb=256\n",
         t->FilePath, (unsigned)t->RingCapacity);
