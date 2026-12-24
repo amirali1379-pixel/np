@@ -339,6 +339,8 @@ WDNP_GB_MEMORY *WdnpGbMemoryStart(const char *database_path,
     UINT32 min_bursts, UINT32 min_sessions, UINT32 max_cv_permille)
 {
     WDNP_GB_MEMORY *m;
+    WIN32_FILE_ATTRIBUTE_DATA attributes;
+    BOOL loaded = FALSE;
     if (inbound_mode == 0u && outbound_mode == 0u)
         return NULL;
     m = (WDNP_GB_MEMORY *)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*m));
@@ -348,21 +350,48 @@ WDNP_GB_MEMORY *WdnpGbMemoryStart(const char *database_path,
     m->ConfigMinBursts = min_bursts;
     m->ConfigMinSessions = min_sessions;
     m->ConfigMaxCvPermille = max_cv_permille;
-    if (!gbm_resolve_path(database_path, m->Path) || !gbm_load_database(m) ||
-        m->Header.GapSplitUs != gap_split_us ||
-        m->Header.MinBursts != min_bursts ||
-        m->Header.MinSessions != min_sessions ||
-        m->Header.MaxCvPermille != max_cv_permille) {
-        OutputDebugStringA("[GameBubble Memory] database unavailable or invalid; fail-closed.\n");
-        gbm_free_database_parts(m->Roots, m->Nodes, m->RawRecords);
-        HeapFree(GetProcessHeap(), 0, m);
-        return NULL;
+
+    if (!gbm_resolve_path(database_path, m->Path))
+        goto fail;
+    if (GetFileAttributesExW(m->Path, GetFileExInfoStandard, &attributes)) {
+        loaded = gbm_load_database(m);
+        if (!loaded)
+            goto fail;
+    } else {
+        DWORD error = GetLastError();
+        if (error != ERROR_FILE_NOT_FOUND && error != ERROR_PATH_NOT_FOUND)
+            goto fail;
+        m->Roots = (UINT32 *)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY,
+            (SIZE_T)GBM_ROOT_COUNT * sizeof(UINT32));
+        m->Nodes = (GBM_NODE *)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY,
+            sizeof(GBM_NODE));
+        if (!m->Roots || !m->Nodes)
+            goto fail;
+        m->Header.Magic = GBM_MAGIC;
+        m->Header.Version = GBM_VERSION;
+        m->Header.HeaderBytes = sizeof(GBM_FILE_HEADER);
+        m->Header.NodeBytes = sizeof(GBM_NODE);
+        m->Header.GapSplitUs = gap_split_us;
+        m->Header.MinBursts = min_bursts;
+        m->Header.MinSessions = min_sessions;
+        m->Header.MaxCvPermille = max_cv_permille;
+        m->Header.RootCount = GBM_ROOT_COUNT;
+        OutputDebugStringW(L"[GameBubble Memory] no database yet; waiting for a validated GBPM file: ");
+        OutputDebugStringW(m->Path);
+        OutputDebugStringW(L"\n");
+    }
+    if (loaded) {
+        if (m->Header.GapSplitUs != gap_split_us ||
+            m->Header.MinBursts != min_bursts ||
+            m->Header.MinSessions != min_sessions ||
+            m->Header.MaxCvPermille != max_cv_permille)
+            goto fail;
+        (void)gbm_get_write_time(m->Path, &m->LastWriteTime);
+        OutputDebugStringW(L"[GameBubble Memory] validated Prefix Trie database loaded: ");
+        OutputDebugStringW(m->Path);
+        OutputDebugStringW(L"\n");
     }
     m->Generation = 1u;
-    (void)gbm_get_write_time(m->Path, &m->LastWriteTime);
-    OutputDebugStringW(L"[GameBubble Memory] validated Prefix Trie database loaded: ");
-    OutputDebugStringW(m->Path);
-    OutputDebugStringW(L"\n");
     m->ReloadThread = CreateThread(NULL, 0, gbm_reload_thread, m, 0, NULL);
     if (m->ReloadThread) {
         SetThreadPriority(m->ReloadThread, THREAD_PRIORITY_BELOW_NORMAL);
@@ -370,7 +399,14 @@ WDNP_GB_MEMORY *WdnpGbMemoryStart(const char *database_path,
         OutputDebugStringA("[GameBubble Memory] hot-reload worker unavailable; loaded snapshot remains active.\n");
     }
     return m;
+
+fail:
+    OutputDebugStringA("[GameBubble Memory] database unavailable or invalid; fail-closed.\n");
+    gbm_free_database_parts(m->Roots, m->Nodes, m->RawRecords);
+    HeapFree(GetProcessHeap(), 0, m);
+    return NULL;
 }
+
 
 VOID WdnpGbMemoryStop(WDNP_GB_MEMORY *m)
 {
