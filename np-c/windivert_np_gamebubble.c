@@ -6407,7 +6407,9 @@ VOID WdnpGameBubbleTick(WDNP_GAMEBUBBLE *gb, UINT64 now_ms)
     rx_miss_us = (UINT64)gc->InboundPreemptMissTimeoutUs;
 
     EnterCriticalSection(&gb->Lock);
-    if (gb->PatternMemory)
+    if (gb->PatternMemory &&
+        (gc->PatternMemoryOutboundMode == 2u ||
+         gc->PatternMemoryInboundMode == 2u))
         memory_generation = WdnpGbMemoryGeneration(gb->PatternMemory);
     if (gb->LastAdjustTickMs == 0 || now_ms < gb->LastAdjustTickMs ||
         now_ms - gb->LastAdjustTickMs >= (UINT64)gc->TickAdjustIntervalMs) {
