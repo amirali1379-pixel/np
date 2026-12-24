@@ -2110,6 +2110,44 @@ static VOID npgb_update_aggregate(WDNP_CORE *core,
     }
 }
 
+/* Rotate the capture every ten minutes. Training runs only after the old
+ * trace has been sealed, and always on this background thread. */
+static DWORD WINAPI npgb_training_worker(LPVOID context)
+{
+    WDNP_GAMEBUBBLE *gb = (WDNP_GAMEBUBBLE *)context;
+    HANDLE stop_event;
+    if (!gb || !gb->TrainingStopEvent) return 1u;
+    stop_event = gb->TrainingStopEvent;
+    for (;;) {
+        DWORD wait = WaitForSingleObject(stop_event, 600000u);
+        WDNP_GB_TRACE *replacement, *completed;
+        WCHAR trace_directory[MAX_PATH];
+        if (wait == WAIT_OBJECT_0) break;
+        if (wait != WAIT_TIMEOUT) break;
+        if (!gb->Cfg || !gb->Cfg->GameBubble.TrafficTraceEnabled ||
+            !gb->PatternMemory) continue;
+        replacement = WdnpGbTraceStart(&gb->Cfg->GameBubble);
+        if (!replacement) {
+            WdxControlLogAt(CC_LOG_ERROR,
+                "[GameBubble Memory] 10-minute trace rotation failed; current capture retained for retry.\n");
+            continue;
+        }
+        EnterCriticalSection(&gb->Lock);
+        completed = gb->TrafficTrace;
+        gb->TrafficTrace = replacement;
+        LeaveCriticalSection(&gb->Lock);
+        trace_directory[0] = L'\0';
+        if (completed) {
+            (void)WdnpGbTraceGetDirectory(completed, trace_directory, MAX_PATH);
+            WdnpGbTraceStop(completed);
+        }
+        if (trace_directory[0] && gb->PatternMemory)
+            (void)WdnpGbMemoryTrainFromTraceDirectory(
+                gb->PatternMemory, trace_directory);
+    }
+    return 0u;
+}
+
 /* ============================================================ */
 /* Init / Destroy                                                */
 /* ============================================================ */
