@@ -69,6 +69,7 @@ struct _WDNP_GB_TRACE {
     HANDLE BaselineReadyEvent;
     volatile LONG BaselineStartStatus;
     volatile LONG BaselineFull;
+    volatile LONG BaselineStop;
     volatile LONG BaselineProducers;
     volatile LONG64 BaselineHead;
     volatile LONG64 BaselineTail;
@@ -374,7 +375,7 @@ static DWORD WINAPI gbtr_baseline_writer_thread(LPVOID context)
             InterlockedExchange64(&t->BaselineTail, tail);
             continue;
         }
-        if (InterlockedCompareExchange(&t->Stop, 0, 0) != 0) {
+        if (InterlockedCompareExchange(&t->BaselineStop, 0, 0) != 0) {
             if (InterlockedCompareExchange(&t->BaselineProducers, 0, 0) != 0) {
                 Sleep(0);
                 continue;
@@ -516,7 +517,7 @@ WDNP_GB_TRACE *WdnpGbTraceStart(const WDNP_CFG_GAME_BUBBLE *cfg)
             SetThreadPriority(t->BaselineThread, THREAD_PRIORITY_BELOW_NORMAL);
             if (WaitForSingleObject(t->BaselineReadyEvent, 5000) != WAIT_OBJECT_0 ||
                 InterlockedCompareExchange(&t->BaselineStartStatus, 0, 0) != 1) {
-                InterlockedExchange(&t->Stop, 1);
+                InterlockedExchange(&t->BaselineStop, 1);
                 SetEvent(t->BaselineWakeEvent);
                 WaitForSingleObject(t->BaselineThread, INFINITE);
                 CloseHandle(t->BaselineThread);
@@ -538,6 +539,7 @@ WDNP_GB_TRACE *WdnpGbTraceStart(const WDNP_CFG_GAME_BUBBLE *cfg)
     return t;
 fail:
     InterlockedExchange(&t->Stop, 1);
+    InterlockedExchange(&t->BaselineStop, 1);
     if (t->WakeEvent) SetEvent(t->WakeEvent);
     if (t->BaselineWakeEvent) SetEvent(t->BaselineWakeEvent);
     if (t->Thread) { WaitForSingleObject(t->Thread,INFINITE); CloseHandle(t->Thread); }
@@ -622,6 +624,7 @@ VOID WdnpGbTraceRecordBaseline(WDNP_GB_TRACE *t,
         return;
     InterlockedIncrement(&t->BaselineProducers);
     if (InterlockedCompareExchange(&t->BaselineFull, 0, 0) != 0 ||
+        InterlockedCompareExchange(&t->BaselineStop, 0, 0) != 0 ||
         InterlockedCompareExchange(&t->Stop, 0, 0) != 0) {
         InterlockedIncrement64(&t->BaselineDropped);
         InterlockedDecrement(&t->BaselineProducers);
@@ -651,6 +654,7 @@ VOID WdnpGbTraceStop(WDNP_GB_TRACE *t)
 {
     if (!t) return;
     InterlockedExchange(&t->Stop,1);
+    InterlockedExchange(&t->BaselineStop,1);
     while (InterlockedCompareExchange(&t->Producers,0,0) != 0 ||
            InterlockedCompareExchange(&t->BaselineProducers,0,0) != 0)
         Sleep(0);
