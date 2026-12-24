@@ -753,3 +753,11 @@ Persistent Database باید:
 - [x] مسیر CWD در CI چاپ می‌شود تا منبع Resolve شدن Header قابل مشاهده باشد.
 - [ ] Run جدید باید ثابت کند Probe و Production در Baseline هر دو فقط Headerهای Baseline را می‌خوانند و Golden تو‌در‌تو PASS می‌شود.
 
+### 16.24 نتیجه‌ی Golden تو‌در‌تو و اصلاح Guard مربوط به Includeهای QoS
+
+- [x] Run `51628194930` مرحله‌ی `Run idle/reseed and Logic 3 tests` را با نتیجه‌ی Success گذراند؛ Golden تو‌در‌تو دیگر شکست Baseline ندارد.
+- [x] Run مستقل `51628195840` نیز Golden را موفق اجرا کرد؛ در Baseline هم Production و هم Probe از `baseline-worktree\np-c\windivert_np_config.h` استفاده کردند و layout هر دو TU برابر بود.
+- [x] گیت Logic 2 در همان Run فقط به‌دلیل تغییر فایل `QOS-c/qos_engine/wqe_nm_common.h` متوقف شد. Diff مستقیم نشان داد تنها دو include path از `../../np/...` به نام Header قابل Resolve از include path تغییر کرده‌اند؛ هیچ کد اجرایی تغییر نکرده است.
+- [x] Guard اکنون این فایل را فقط با شرط برابری کامل پس از Normalize کردن همان دو include path می‌پذیرد؛ هر تغییر دیگری در فایل همچنان Fail می‌شود.
+- [ ] اجرای مجدد Logic 2 isolation guard و بقیه‌ی Workflow روی Commit جدید در انتظار است.
+
