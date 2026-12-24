@@ -43,14 +43,17 @@ class PatternMemoryFormatTests(unittest.TestCase):
             loaded = load_database(output)
             self.assertEqual(len(loaded.nodes), len(db.nodes))
             self.assertEqual(loaded.roots, db.roots)
-            report = {"promotion_eligible": {"out_logic0": True,
-                                               "in_logic0": False}}
-            set_active_masks(loaded, report)
-            self.assertTrue(any(n.flags & (1 << 8) for n in loaded.nodes[1:]))
             out_root = ((0 * 256 + 17) * 16) + 6
             in_root = ((1 * 256 + 17) * 16) + 6
-            self.assertTrue(loaded.nodes[loaded.roots[out_root]].flags & (1 << 8))
-            self.assertFalse(loaded.nodes[loaded.roots[in_root]].flags & (1 << 8))
+            out_node = loaded.roots[out_root]
+            in_node = loaded.roots[in_root]
+            report = {"node_promotion_eligible": {
+                f"out_logic0_node{out_node}": True,
+                f"in_logic0_node{in_node}": False,
+            }}
+            set_active_masks(loaded, report)
+            self.assertTrue(loaded.nodes[out_node].flags & (1 << 8))
+            self.assertFalse(loaded.nodes[in_node].flags & (1 << 8))
             save_database(loaded, output)
             self.assertEqual(load_database(output).nodes[1].flags,
                              loaded.nodes[1].flags)
