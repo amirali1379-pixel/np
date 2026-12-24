@@ -41,6 +41,14 @@ def _quantile(values: list[int], q: float):
     return ordered[max(0, math.ceil(q * len(ordered)) - 1)]
 
 
+def _sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for block in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--train", nargs="+", type=Path, required=True)
@@ -195,7 +203,10 @@ def main() -> int:
     report = {
         "format": "gbmem-replay-v1",
         "training_sessions": sorted(train_ids),
+        "training_session_order": [p.name for p in train],
+        "training_session_sha256": {p.name: _sha256_file(p) for p in train},
         "test_sessions": sorted(test_ids),
+        "test_session_sha256": {p.name: _sha256_file(p) for p in test},
         "sessions_disjoint": not bool(train_ids & test_ids),
         "tolerance_us": args.tolerance_us,
         "min_samples": args.min_samples,
