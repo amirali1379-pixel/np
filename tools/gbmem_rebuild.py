@@ -42,6 +42,8 @@ def main() -> int:
         "database": str(args.output),
         "training_sessions": len(traces),
         "nodes": len(checked.nodes) - 1,
+        "raw_sample_count": len(checked.raw_records),
+        "raw_sample_bytes": len(checked.raw_records) * 20,
         "eligible_nodes": eligible,
         "active_nodes_by_direction_logic": active,
         "gap_split_us": checked.gap_split_us,
