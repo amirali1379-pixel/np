@@ -114,7 +114,7 @@ def main() -> int:
             "recovered_sessions": recovered_sessions,
         }
         recovery_path = args.output.with_suffix(args.output.suffix + ".recovered.json")
-        recovery_path.write_text(json.dumps(recovery_metadata, indent=2) + "\\n",
+        recovery_path.write_text(json.dumps(recovery_metadata, indent=2) + "\n",
                                  encoding="utf-8")
         checked = load_database(args.output)
         eligible = sum(bool(n.flags & 1) for n in checked.nodes[1:])
