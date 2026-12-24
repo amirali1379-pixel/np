@@ -525,3 +525,33 @@ Persistent Database باید:
 - فایل‌های جدید: `np-c/windivert_np_gamebubble_memory.c/.h` و افزودن به `windivert.vcxproj`.
 - Stats JSON: تعداد lookup، match، override، miss، fallback، drop و حجم دیتابیس، تفکیک IN/OUT و Logic.
 - بعد از هر مرحله Build با MSVC و همه تست‌های موجود؛ گزارش تست اجرانشده را صریح بنویس.
+
+
+## 16. وضعیت اجرای مرحله صفر: ضبط Trace واقعی
+
+**وضعیت: پیاده‌سازی اولیه انجام شده؛ تأیید نهایی منوط به Build با MSVC و تست روی ترافیک واقعی است.**  
+در این مرحله هیچ Trie، Pattern Matching، Prior یا اتصال به پیش‌بینی Logicها اضافه نشده است.
+
+### تغییرات ثبت‌شده
+- رابط Trace در `np-c/windivert_np_gamebubble_trace.h` و نسخه include در `include/np/windivert_np_gamebubble_trace.h`.
+- Recorder مستقل در `np-c/windivert_np_gamebubble_trace.c`: Ring از پیش تخصیص‌یافته با 65536 رکورد، Writer پس‌زمینه با اولویت پایین‌تر، فایل باینری نسخه 1 و Footer شامل تعداد رکوردهای نوشته‌شده و Dropها.
+- اتصال ثبت فقط به `WdnpGameBubbleOnCapturePacket`: در مسیر capture timestamp، پس از کنترل duplicate و پیش از اجرای مدل؛ مسیر Core تکراری نمونه‌ی دوم تولید نمی‌کند. ثبت fallback بدون capture timestamp نیز فقط از همان wrapper انجام می‌شود.
+- تنظیمات جدید در بخش `[GameBubble]`:
+  - `TrafficTraceEnabled=0` (پیش‌فرض خاموش؛ فقط مقدار 1 فعال می‌کند).
+  - `TrafficTraceDirectory=` (خالی یعنی مسیر پیش‌فرض).
+  - مقدار `TrafficTraceEnabled` در اعتبارسنجی INI به بازه 0..1 محدود شد.
+- مسیر پیش‌فرض: `%LOCALAPPDATA%\NP\GameBubble`. نام فایل یکتا و timestampدار است؛ فایل موجود overwrite نمی‌شود.
+- سقف هر فایل 64 MiB و سقف مجموع فایل‌های Trace برابر 256 MiB؛ قدیمی‌ترین فایل‌های `traffic-trace-*.bin` برای آزادسازی فضا حذف می‌شوند.
+- رکورد شامل timestamp monotonic، Flow ID ناشناس و session-salted، اندازه Packet، Direction و Protocol است. IP و Payload در فایل ذخیره نمی‌شوند.
+- شمارنده‌های Trace در JSON Stats اضافه شدند.
+- ابزار `tools/gbmem_dump.py` فایل را به CSV تبدیل می‌کند و گزارش gapهای بیش از 20/50/200ms، تفکیک IN/OUT و Flow، توزیع gap و Burstهای جداشده با gap بیش از 200ms می‌سازد.
+- تست‌های واحد Decoder در `tools/tests/test_gbmem_dump.py` اضافه شدند.
+- فایل پروژه فقط با ورودی‌های جدید Trace گسترش یافت؛ مسیرهای Compile موجود تغییر نکردند.
+
+### اعتبارسنجی انجام‌شده
+- ساختارهای باینری در تست مصنوعی: Header=32 bytes، Record=20 bytes، Footer=24 bytes؛ decode و تفکیک gapهای IN/OUT موفق.
+- تست Python واقعی روی فایل ویندوزی و Build با MSVC هنوز اجرا نشده‌اند؛ محیط فعلی ابزار MSVC/Windows ندارد.
+- تست ترافیک واقعی، بررسی تعداد gapها و بررسی dropها پس از اجرای طولانی هنوز انجام نشده است.
+
+### محدودیت مهم
+تا وقتی Build ویندوز و تست ترافیک واقعی تأیید نشده، این مرحله را «کامل/قابل استفاده در تولید» تلقی نکن. مراحل Trie و اتصال به Logicها همچنان قفل هستند.
