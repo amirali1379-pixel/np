@@ -45,7 +45,7 @@ UINT64 WdnpGbMemoryApplyDeadline(WDNP_GB_MEMORY *memory,
                                   BOOL direction_enabled,
                                   BOOL prediction_allowed,
                                   BOOL cold_arm, UINT32 cold_packets,
-                                  UINT64 incumbent_deadline_us);
+                                  UINT64 now_us, UINT64 incumbent_deadline_us);
 char *WdnpGbMemoryStatsJson(const WDNP_GB_MEMORY *memory);
 
 #ifdef __cplusplus
