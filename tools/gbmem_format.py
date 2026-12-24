@@ -10,7 +10,7 @@ import json
 import math
 import struct
 import zlib
-from collections import defaultdict
+from collections import defaultdict, deque
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Iterable, Iterator
@@ -21,13 +21,14 @@ GBTR_FOOTER = struct.Struct("<IIQQ")
 GBTR_MAGIC = 0x52544247
 GBTR_FOOTER_MAGIC = 0x46544247
 
-GBPM_HEADER = struct.Struct("<4sHHIIIIIIII")
+GBPM_HEADER = struct.Struct("<4sHHIIIIIIIIII")
 GBPM_MAGIC = b"GBPM"
-GBPM_VERSION = 2
+GBPM_VERSION = 3
 GAP_BUCKETS = 24
 SIZE_BUCKETS = 16
 MAX_DEPTH = 8
 MAX_NODES_PER_DIRECTION = 4096
+RAW_SAMPLE_CAP_BYTES = 8 * 1024 * 1024
 CHILD_BUCKETS = GAP_BUCKETS * SIZE_BUCKETS
 GBPM_NODE = struct.Struct(f"<{CHILD_BUCKETS + 7}I")
 ROOT_COUNT = 2 * 256 * SIZE_BUCKETS
@@ -61,6 +62,7 @@ class Database:
     max_cv_permille: int
     roots: list[int]
     nodes: list[Node]  # index 0 is reserved
+    raw_records: list[tuple[int, int, int, int, int, int]] = field(default_factory=list)
 
 
 def size_bucket(size: int) -> int:
@@ -211,7 +213,16 @@ def build_database(paths: Iterable[Path], gap_split_us: int = 200_000,
         stable = node.p50 > 0 and (node.p90 - node.p10) * 1000 <= max_cv_permille * node.p50
         if (len(node.bursts) >= min_bursts and len(node.sessions) >= min_sessions and stable):
             node.flags |= FLAG_ELIGIBLE
-    return Database(gap_split_us, min_bursts, min_sessions, max_cv_permille, roots, nodes)
+    raw_records = deque(maxlen=RAW_SAMPLE_CAP_BYTES // GBTR_RECORD.size)
+    for path in paths:
+        for row in iter_trace(path):
+            raw_records.append((
+                int(row["timestamp_us"]), int(row["flow_id"]),
+                int(row["packet_size"]), int(row["direction"]),
+                int(row["protocol"]), 0,
+            ))
+    return Database(gap_split_us, min_bursts, min_sessions, max_cv_permille,
+                    roots, nodes, list(raw_records))
 
 
 def _node_to_bytes(node: Node) -> bytes:
@@ -226,12 +237,16 @@ def save_database(db: Database, path: Path) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     roots_bytes = struct.pack(f"<{len(db.roots)}I", *db.roots)
     node_bytes = b"".join(_node_to_bytes(n) for n in db.nodes[1:])
-    payload = roots_bytes + node_bytes
+    raw_bytes = b"".join(GBTR_RECORD.pack(*record) for record in db.raw_records)
+    if len(raw_bytes) > RAW_SAMPLE_CAP_BYTES:
+        raise ValueError("GBPM raw sample section exceeds its fixed cap")
+    payload = roots_bytes + node_bytes + raw_bytes
     crc = zlib.crc32(payload) & 0xFFFFFFFF
     header = GBPM_HEADER.pack(
         GBPM_MAGIC, GBPM_VERSION, GBPM_HEADER.size, GBPM_NODE.size,
         len(db.nodes) - 1, db.gap_split_us, db.min_bursts,
-        db.min_sessions, db.max_cv_permille, len(db.roots), crc,
+        db.min_sessions, db.max_cv_permille, len(db.roots),
+        len(db.raw_records), len(raw_bytes), crc,
     )
     tmp = path.with_suffix(path.suffix + ".tmp")
     with tmp.open("wb") as stream:
@@ -240,13 +255,13 @@ def save_database(db: Database, path: Path) -> None:
         stream.flush()
     tmp.replace(path)
 
-
 def load_database(path: Path) -> Database:
     raw = Path(path).read_bytes()
     if len(raw) < GBPM_HEADER.size:
         raise ValueError("truncated GBPM header")
     fields = GBPM_HEADER.unpack_from(raw)
-    magic, version, hsize, node_size, node_count, gap_split, min_bursts, min_sessions, max_cv, root_count, crc = fields
+    (magic, version, hsize, node_size, node_count, gap_split, min_bursts,
+     min_sessions, max_cv, root_count, raw_count, raw_bytes, crc) = fields
     if magic != GBPM_MAGIC or version != GBPM_VERSION or hsize != GBPM_HEADER.size:
         raise ValueError("invalid GBPM magic/version/header")
     if node_size != GBPM_NODE.size or root_count != ROOT_COUNT:
@@ -255,11 +270,15 @@ def load_database(path: Path) -> Database:
         raise ValueError("invalid GBPM node count")
     if not 1_000 <= gap_split <= 20_000_000 or min_bursts < 1 or min_sessions < 1:
         raise ValueError("invalid GBPM training thresholds")
+    if not 1 <= max_cv <= 1000:
+        raise ValueError("GBPM invalid maximum CV threshold")
+    if raw_bytes != raw_count * GBTR_RECORD.size or raw_bytes > RAW_SAMPLE_CAP_BYTES:
+        raise ValueError("GBPM raw sample section length invalid")
     payload = raw[hsize:]
-    expected = root_count * 4 + node_count * node_size
+    expected = root_count * 4 + node_count * node_size + raw_bytes
     if len(payload) != expected or (zlib.crc32(payload) & 0xFFFFFFFF) != crc:
         raise ValueError("GBPM length or CRC mismatch")
-    roots = list(struct.unpack_from(f"<{root_count}I", payload))
+    roots = list(struct.unpack_from(f"<{root_count}I", payload, 0))
     nodes = [Node()]
     offset = root_count * 4
     for _ in range(node_count):
@@ -285,24 +304,29 @@ def load_database(path: Path) -> Database:
     for node in nodes[1:]:
         if node.p10 > node.p50 or node.p50 > node.p90 or node.p90 > gap_split:
             raise ValueError("GBPM invalid quantile range")
-        if node.sessions.__len__() > node.bursts.__len__() or node.bursts.__len__() > node.gaps.__len__():
+        if len(node.sessions) > len(node.bursts) or len(node.bursts) > len(node.gaps):
             raise ValueError("GBPM inconsistent node sample counts")
         if node.flags & ~(FLAG_ELIGIBLE | FLAG_DIRECTION_IN | (0xF << ACTIVE_SHIFT)):
             raise ValueError("GBPM contains unknown node flags")
         if (node.flags & (0xF << ACTIVE_SHIFT)) and not (node.flags & FLAG_ELIGIBLE):
             raise ValueError("GBPM Active flag set on ineligible node")
-        if any(child > node_count for child in node.children):
-            raise ValueError("GBPM child index out of range")
         node_direction = 1 if (node.flags & FLAG_DIRECTION_IN) else 0
         for child in node.children:
+            if child > node_count:
+                raise ValueError("GBPM child index out of range")
             if child:
                 child_direction = 1 if (nodes[child].flags & FLAG_DIRECTION_IN) else 0
                 if child_direction != node_direction:
                     raise ValueError("GBPM child crosses direction boundary")
-    if not 1 <= max_cv <= 1000:
-        raise ValueError("GBPM invalid maximum CV threshold")
-    return Database(gap_split, min_bursts, min_sessions, max_cv, roots, nodes)
-
+    raw_records = []
+    raw_offset = root_count * 4 + node_count * node_size
+    for offset in range(raw_offset, raw_offset + raw_bytes, GBTR_RECORD.size):
+        record = GBTR_RECORD.unpack_from(payload, offset)
+        if record[0] == 0 or record[2] == 0 or record[3] > 1 or record[5] != 0:
+            raise ValueError("GBPM raw sample record invalid")
+        raw_records.append(record)
+    return Database(gap_split, min_bursts, min_sessions, max_cv,
+                    roots, nodes, raw_records)
 
 def set_active_masks(db: Database, report: dict) -> None:
     """Promote only individual Prefix Trie nodes proven by held-out replay."""
