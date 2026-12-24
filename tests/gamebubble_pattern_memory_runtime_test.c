@@ -13,14 +13,14 @@ static DWORD WINAPI reader_thread(LPVOID parameter)
 {
     READER_CONTEXT *context = (READER_CONTEXT *)parameter;
     UINT32 i;
-    for (i = 0; i < 2000u &&
+    for (i = 0; i < 12000u &&
          InterlockedCompareExchange(&context->Stop, 0, 0) == 0; ++i) {
         char *json = WdnpGbMemoryStatsJson(context->Memory);
         if (!json || strstr(json, "\"database_loaded\":true") == NULL)
             InterlockedIncrement(&context->Failures);
         if (json) HeapFree(GetProcessHeap(), 0, json);
         (void)WdnpGbMemoryGeneration(context->Memory);
-        Sleep(0);
+        Sleep(1);
     }
     return 0;
 }
