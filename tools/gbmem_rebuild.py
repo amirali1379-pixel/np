@@ -7,9 +7,9 @@ import json
 from pathlib import Path
 
 try:
-    from .gbmem_format import build_database, load_database, save_database, set_active_masks
+    from .gbmem_format import FLAG_DIRECTION_IN, build_database, load_database, save_database, set_active_masks
 except ImportError:  # direct script execution
-    from gbmem_format import build_database, load_database, save_database, set_active_masks
+    from gbmem_format import FLAG_DIRECTION_IN, build_database, load_database, save_database, set_active_masks
 
 
 def main() -> int:
@@ -21,7 +21,7 @@ def main() -> int:
     parser.add_argument("--min-sessions", type=int, default=2)
     parser.add_argument("--max-cv-permille", type=int, default=500)
     parser.add_argument("--promotion-report", type=Path,
-                        help="replay JSON report; only passing direction/logic pairs get Active flags")
+                        help="replay JSON report; only individually passing prefix nodes get Active flags")
     args = parser.parse_args()
 
     traces = [p.resolve() for p in args.traces]
@@ -36,7 +36,9 @@ def main() -> int:
     checked = load_database(args.output)
     eligible = sum(bool(n.flags & 1) for n in checked.nodes[1:])
     active = {f"{d}_logic{logic}": sum(
-        bool(n.flags & (1 << (8 + logic))) for n in checked.nodes[1:]
+        bool(n.flags & (1 << (8 + logic))) and
+        bool(n.flags & FLAG_DIRECTION_IN) == (d == "in")
+        for n in checked.nodes[1:]
     ) for d in ("out", "in") for logic in range(4)}
     print(json.dumps({
         "database": str(args.output),
