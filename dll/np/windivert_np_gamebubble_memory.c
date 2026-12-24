@@ -549,10 +549,13 @@ static BOOL gbm_file_exists(const WCHAR *path)
 
 static BOOL gbm_find_builder(WCHAR builder[MAX_PATH])
 {
-    WCHAR env[MAX_PATH], module_path[MAX_PATH], candidate[MAX_PATH];
+    WCHAR env[MAX_PATH], module_path[MAX_PATH], search_dir[MAX_PATH];
+    WCHAR candidate[MAX_PATH];
     WCHAR *slash;
     DWORD n;
+    UINT32 depth;
     HMODULE module = NULL;
+
     n = GetEnvironmentVariableW(L"NP_GBPM_BUILDER", env, MAX_PATH);
     if (n > 0u && n < MAX_PATH && gbm_file_exists(env)) {
         wcscpy_s(builder, MAX_PATH, env);
@@ -564,23 +567,29 @@ static BOOL gbm_find_builder(WCHAR builder[MAX_PATH])
         return FALSE;
     n = GetModuleFileNameW(module, module_path, MAX_PATH);
     if (n == 0u || n >= MAX_PATH) return FALSE;
+
     slash = wcsrchr(module_path, L'\\');
     if (!slash) return FALSE;
     *slash = L'\0';
-    if (_snwprintf_s(candidate, MAX_PATH, _TRUNCATE,
-            L"%s\\tools\\gbmem_rebuild.py", module_path) >= 0 &&
-        gbm_file_exists(candidate)) {
-        wcscpy_s(builder, MAX_PATH, candidate); return TRUE;
-    }
-    if (_snwprintf_s(candidate, MAX_PATH, _TRUNCATE,
-            L"%s\\..\\tools\\gbmem_rebuild.py", module_path) >= 0 &&
-        gbm_file_exists(candidate)) {
-        wcscpy_s(builder, MAX_PATH, candidate); return TRUE;
-    }
-    if (_snwprintf_s(candidate, MAX_PATH, _TRUNCATE,
-            L"%s\\..\\..\\tools\\gbmem_rebuild.py", module_path) >= 0 &&
-        gbm_file_exists(candidate)) {
-        wcscpy_s(builder, MAX_PATH, candidate); return TRUE;
+    wcscpy_s(search_dir, MAX_PATH, module_path);
+
+    /*
+     * The DLL may be deployed several levels below the repository root
+     * (for example dll\\x64\\Release). Search each ancestor instead of
+     * assuming a fixed output-directory depth.
+     */
+    for (depth = 0u; depth < 8u; ++depth) {
+        if (_snwprintf_s(candidate, MAX_PATH, _TRUNCATE,
+                L"%s\\tools\\gbmem_rebuild.py", search_dir) >= 0 &&
+            gbm_file_exists(candidate)) {
+            wcscpy_s(builder, MAX_PATH, candidate);
+            return TRUE;
+        }
+        slash = wcsrchr(search_dir, L'\\');
+        if (!slash || slash == search_dir ||
+            (slash == search_dir + 2 && search_dir[1] == L':'))
+            break;
+        *slash = L'\0';
     }
     return FALSE;
 }
@@ -624,11 +633,12 @@ int WdnpGbMemoryTrainFromTraceDirectory(WDNP_GB_MEMORY *m,
             "[GameBubble Memory] automatic training skipped: gbmem_rebuild.py not found; set NP_GBPM_BUILDER to its full path.\n");
         return FALSE;
     }
-    if (!SearchPathW(NULL, L"python.exe", NULL, MAX_PATH, python, NULL)) {
+    if (!SearchPathW(NULL, L"python.exe", NULL, MAX_PATH, python, NULL) &&
+        !SearchPathW(NULL, L"py.exe", NULL, MAX_PATH, python, NULL)) {
         gbm_set_diagnostic(m, "training-unavailable", "resolve-python",
                            ERROR_FILE_NOT_FOUND);
-        WdxControlLogAt(CC_LOG_INFO,
-            "[GameBubble Memory] automatic training skipped: python.exe not found in PATH.\n");
+        WdxControlLogAt(CC_LOG_ERROR,
+            "[GameBubble Memory] automatic training unavailable: neither python.exe nor py.exe is discoverable in PATH.\n");
         return FALSE;
     }
     if (_snwprintf_s(pattern, MAX_PATH, _TRUNCATE,
