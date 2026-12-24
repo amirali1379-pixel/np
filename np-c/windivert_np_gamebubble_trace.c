@@ -22,6 +22,12 @@
 static volatile LONG g_gbtr_start_error = ERROR_SUCCESS;
 static char g_gbtr_start_stage[96] = "not-attempted";
 static WCHAR g_gbtr_start_directory[MAX_PATH];
+static WCHAR g_gbtr_last_path[MAX_PATH];
+static volatile LONG g_gbtr_last_enabled;
+static volatile LONG64 g_gbtr_last_written;
+static volatile LONG64 g_gbtr_last_dropped;
+static volatile LONG64 g_gbtr_last_bytes;
+static volatile LONG g_gbtr_last_write_error;
 
 #pragma pack(push, 1)
 typedef struct _GBTR_HEADER {
@@ -750,6 +756,16 @@ VOID WdnpGbTraceStop(WDNP_GB_TRACE *t)
     if (t->BaselineWakeEvent) SetEvent(t->BaselineWakeEvent);
     if (t->Thread) { WaitForSingleObject(t->Thread,INFINITE); CloseHandle(t->Thread); }
     if (t->BaselineThread) { WaitForSingleObject(t->BaselineThread,INFINITE); CloseHandle(t->BaselineThread); }
+    InterlockedExchange(&g_gbtr_last_enabled, 1);
+    InterlockedExchange64(&g_gbtr_last_written,
+        InterlockedCompareExchange64(&t->Written, 0, 0));
+    InterlockedExchange64(&g_gbtr_last_dropped,
+        InterlockedCompareExchange64(&t->Dropped, 0, 0));
+    InterlockedExchange64(&g_gbtr_last_bytes,
+        InterlockedCompareExchange64(&t->FileBytes, 0, 0));
+    InterlockedExchange(&g_gbtr_last_write_error,
+        InterlockedCompareExchange(&t->LastWriteError, 0, 0));
+    if (t->FilePath[0]) wcscpy_s(g_gbtr_last_path, MAX_PATH, t->FilePath);
     if (t->File != INVALID_HANDLE_VALUE) CloseHandle(t->File);
     if (t->BaselineFile != INVALID_HANDLE_VALUE) CloseHandle(t->BaselineFile);
     if (t->WakeEvent) CloseHandle(t->WakeEvent);
@@ -782,26 +798,37 @@ VOID WdnpGbTraceGetStartDiagnostic(char *stage, UINT stage_chars,
 DWORD WdnpGbTraceGetLastWriteError(const WDNP_GB_TRACE *t)
 {
     return t ? (DWORD)InterlockedCompareExchange(
-        (volatile LONG *)&t->LastWriteError, 0, 0) : ERROR_SUCCESS;
+        (volatile LONG *)&t->LastWriteError, 0, 0) :
+        (DWORD)InterlockedCompareExchange(&g_gbtr_last_write_error, 0, 0);
 }
 
 BOOL WdnpGbTraceGetPath(const WDNP_GB_TRACE *t, WCHAR *path, UINT path_chars)
 {
+    const WCHAR *source;
     size_t length;
-    if (!t || !path || path_chars == 0 || !t->FilePath[0]) return FALSE;
-    length = wcslen(t->FilePath);
+    if (!path || path_chars == 0) return FALSE;
+    source = (t && t->FilePath[0]) ? t->FilePath : g_gbtr_last_path;
+    if (!source[0]) return FALSE;
+    length = wcslen(source);
     if (length + 1u > path_chars) return FALSE;
-    wcscpy_s(path, path_chars, t->FilePath);
+    wcscpy_s(path, path_chars, source);
     return TRUE;
 }
 
 VOID WdnpGbTraceGetStats(const WDNP_GB_TRACE *t, BOOL *enabled,
                          UINT64 *written, UINT64 *dropped, UINT64 *bytes)
 {
-    if (enabled) *enabled = (t != NULL);
-    if (written) *written = t ? (UINT64)InterlockedCompareExchange64((volatile LONG64 *)&t->Written,0,0) : 0;
-    if (dropped) *dropped = t ? (UINT64)InterlockedCompareExchange64((volatile LONG64 *)&t->Dropped,0,0) : 0;
-    if (bytes) *bytes = t ? (UINT64)InterlockedCompareExchange64((volatile LONG64 *)&t->FileBytes,0,0) : 0;
+    if (enabled) *enabled = t != NULL ||
+        InterlockedCompareExchange(&g_gbtr_last_enabled, 0, 0) != 0;
+    if (written) *written = t ?
+        (UINT64)InterlockedCompareExchange64((volatile LONG64 *)&t->Written,0,0) :
+        (UINT64)InterlockedCompareExchange64(&g_gbtr_last_written,0,0);
+    if (dropped) *dropped = t ?
+        (UINT64)InterlockedCompareExchange64((volatile LONG64 *)&t->Dropped,0,0) :
+        (UINT64)InterlockedCompareExchange64(&g_gbtr_last_dropped,0,0);
+    if (bytes) *bytes = t ?
+        (UINT64)InterlockedCompareExchange64((volatile LONG64 *)&t->FileBytes,0,0) :
+        (UINT64)InterlockedCompareExchange64(&g_gbtr_last_bytes,0,0);
 }
 
 VOID WdnpGbTraceGetBaselineStats(const WDNP_GB_TRACE *t,
