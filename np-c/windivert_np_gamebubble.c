@@ -6463,17 +6463,17 @@ VOID WdnpGameBubbleTick(WDNP_GAMEBUBBLE *gb, UINT64 now_ms)
             UINT64 remaining;
 
             if (!f->InUse) continue;
-            if (gb->PatternMemory) {
-                if (f->PatternMemory[0].DatabaseGeneration != memory_generation) {
-                    if (f->PatternMemory[0].MemoryOverrideActive)
-                        f->TxEligibleDeadlineUs = f->PatternMemory[0].IncumbentDeadlineUs;
-                    f->PatternMemory[0].MemoryOverrideActive = 0u;
-                }
-                if (f->PatternMemory[1].DatabaseGeneration != memory_generation) {
-                    if (f->PatternMemory[1].MemoryOverrideActive)
-                        f->RxEligibleDeadlineUs = f->PatternMemory[1].IncumbentDeadlineUs;
-                    f->PatternMemory[1].MemoryOverrideActive = 0u;
-                }
+            if (f->PatternMemory[0].MemoryOverrideActive &&
+                (gc->PatternMemoryOutboundMode != 2u ||
+                 f->PatternMemory[0].DatabaseGeneration != memory_generation)) {
+                f->TxEligibleDeadlineUs = f->PatternMemory[0].IncumbentDeadlineUs;
+                f->PatternMemory[0].MemoryOverrideActive = 0u;
+            }
+            if (f->PatternMemory[1].MemoryOverrideActive &&
+                (gc->PatternMemoryInboundMode != 2u ||
+                 f->PatternMemory[1].DatabaseGeneration != memory_generation)) {
+                f->RxEligibleDeadlineUs = f->PatternMemory[1].IncumbentDeadlineUs;
+                f->PatternMemory[1].MemoryOverrideActive = 0u;
             }
             {
                 UINT32 flow_idle_ms = (gc->OutboundIdleResetMs > gc->InboundIdleResetMs) ?
