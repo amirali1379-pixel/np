@@ -22,13 +22,14 @@ GBTR_MAGIC = 0x52544247
 GBTR_FOOTER_MAGIC = 0x46544247
 
 GBPM_HEADER = struct.Struct("<4sHHIIIIIIII")
-GBPM_NODE = struct.Struct("<31I")
+GBPM_NODE = struct.Struct(f"<{CHILD_BUCKETS + 7}I")
 GBPM_MAGIC = b"GBPM"
 GBPM_VERSION = 1
 GAP_BUCKETS = 24
 SIZE_BUCKETS = 16
 MAX_DEPTH = 8
 MAX_NODES_PER_DIRECTION = 4096
+CHILD_BUCKETS = GAP_BUCKETS * SIZE_BUCKETS
 ROOT_COUNT = 2 * 256 * SIZE_BUCKETS
 FLAG_ELIGIBLE = 1
 FLAG_DIRECTION_IN = 1 << 16
@@ -42,7 +43,7 @@ GAP_EDGES_US = (
 
 @dataclass
 class Node:
-    children: list[int] = field(default_factory=lambda: [0] * GAP_BUCKETS)
+    children: list[int] = field(default_factory=lambda: [0] * CHILD_BUCKETS)
     gaps: list[int] = field(default_factory=list)
     bursts: set[int] = field(default_factory=set)
     sessions: set[int] = field(default_factory=set)
@@ -191,7 +192,7 @@ def build_database(paths: Iterable[Path], gap_split_us: int = 200_000,
             node.sessions.add(session_id)
             if depth >= MAX_DEPTH:
                 break
-            edge = gap_bucket(gap)
+            edge = gap_bucket(gap) * SIZE_BUCKETS + size_bucket(rows[i + 1]["packet_size"])
             child = node.children[edge]
             if child == 0:
                 child = allocate(direction)
@@ -265,10 +266,13 @@ def load_database(path: Path) -> Database:
         values = GBPM_NODE.unpack_from(payload, offset)
         offset += node_size
         nodes.append(Node(
-            children=list(values[:GAP_BUCKETS]),
-            p10=values[24], p50=values[25], p90=values[26],
-            bursts=set(range(values[27])), sessions=set(range(values[28])),
-            gaps=[0] * values[29], flags=values[30],
+            children=list(values[:CHILD_BUCKETS]),
+            p10=values[CHILD_BUCKETS], p50=values[CHILD_BUCKETS + 1],
+            p90=values[CHILD_BUCKETS + 2],
+            bursts=set(range(values[CHILD_BUCKETS + 3])),
+            sessions=set(range(values[CHILD_BUCKETS + 4])),
+            gaps=[0] * values[CHILD_BUCKETS + 5],
+            flags=values[CHILD_BUCKETS + 6],
         ))
     for slot, index in enumerate(roots):
         if index > node_count:
@@ -332,12 +336,15 @@ def predict_rows(db: Database, rows: Iterable[dict]):
             node_index = prior["node"]
             packet_index = prior["packet_index"] + 1
             if node_index:
-                edge = gap_bucket(gap)
-                node_index = db.nodes[node_index].children[edge]
-                if not node_index and edge > 0:
-                    node_index = db.nodes[prior["node"]].children[edge - 1]
-                if not node_index and edge + 1 < GAP_BUCKETS:
-                    node_index = db.nodes[prior["node"]].children[edge + 1]
+                gap_edge = gap_bucket(gap)
+                size_edge = size_bucket(int(row["packet_size"]))
+                edge = gap_edge * SIZE_BUCKETS + size_edge
+                parent = db.nodes[prior["node"]]
+                node_index = parent.children[edge]
+                if not node_index and gap_edge > 0:
+                    node_index = parent.children[(gap_edge - 1) * SIZE_BUCKETS + size_edge]
+                if not node_index and gap_edge + 1 < GAP_BUCKETS:
+                    node_index = parent.children[(gap_edge + 1) * SIZE_BUCKETS + size_edge]
         pred = None
         p10 = p50 = p90 = 0
         if node_index and node_index < len(db.nodes):
