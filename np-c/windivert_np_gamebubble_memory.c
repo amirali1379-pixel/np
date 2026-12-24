@@ -567,6 +567,7 @@ char *WdnpGbMemoryStatsJson(const WDNP_GB_MEMORY *m)
     if (!m) return NULL;
     buf = (char *)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, cap);
     if (!buf) return NULL;
+    AcquireSRWLockShared((PSRWLOCK)&m->DatabaseLock);
     n = _snprintf_s(buf, cap, _TRUNCATE,
         "{\"database_loaded\":true,\"node_count\":%u,\"database_bytes\":%llu,"
         "\"training_session_count\":%u,\"raw_sample_count\":%u,\"raw_sample_bytes\":%u,"
@@ -581,7 +582,11 @@ char *WdnpGbMemoryStatsJson(const WDNP_GB_MEMORY *m)
         (unsigned)m->Header.MinBursts,
         (unsigned)m->Header.MinSessions,
         (unsigned)m->Header.MaxCvPermille);
-    if (n < 0) { HeapFree(GetProcessHeap(), 0, buf); return NULL; }
+    if (n < 0) {
+        ReleaseSRWLockShared((PSRWLOCK)&m->DatabaseLock);
+        HeapFree(GetProcessHeap(), 0, buf);
+        return NULL;
+    }
     pos = n;
     for (direction = 0; direction < 2u; ++direction) {
         int k = _snprintf_s(buf + pos, cap - (SIZE_T)pos, _TRUNCATE,
@@ -608,5 +613,6 @@ char *WdnpGbMemoryStatsJson(const WDNP_GB_MEMORY *m)
         if (pos < (int)cap - 2) buf[pos++] = '}';
     }
     if (pos < (int)cap - 2) { buf[pos++] = '}'; buf[pos++] = '}'; buf[pos] = '\0'; }
+    ReleaseSRWLockShared((PSRWLOCK)&m->DatabaseLock);
     return buf;
 }
