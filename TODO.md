@@ -810,8 +810,17 @@ Persistent Database باید:
 - [x] تست C با Pause کنترل‌شده‌ی Writer، Ring اصلی و Baseline را دقیقاً Full می‌کند، یک Record را از هر کدام Drop می‌کند، Cursorها را بدون Reset کردن شمارنده‌ها به حالت خالی برمی‌گرداند و Writerها را Resume می‌کند.
 - [x] تست بعد از Resume دوباره Record عادی می‌نویسد، سپس Stop/Flush را اجرا و Header/Record/Footer فایل GBTR و Footer فایل CSV Baseline را از روی دیسک اعتبارسنجی می‌کند.
 - [x] Harness ویندوز/MSVC در `tools/tests/test_gbtrace_c_runtime.py` با Shim محدود Control Center اضافه شد؛ این Shim فقط برای تست مستقل است و جایگزین فایل‌های Local-only Build اصلی نیست.
-- [ ] اولین اجرای Windows/MSVC تست Ring Full/Resume/Shutdown در انتظار است.
+- [x] اجرای Windows/MSVC موفق شد؛ `test_primary_and_baseline_ring_full_drop_resume_and_shutdown` با نتیجه `ok` اجرا شد و کل مجموعه Python ویندوز `27/27` موفق بود (Run `51631416035`).
 
 - [x] اولین اجرای Harness در Run `51631241171` پیش از اجرای تست به‌دلیل ترتیب Include در فایل تست (Windows قبل از Winsock2) در Compile شکست خورد؛ Header order در فایل تست اصلاح شد و Winsock2 اکنون پیش از Windows وارد می‌شود.
 - [ ] اجرای مجدد MSVC پس از اصلاح Include order در انتظار است.
+
+### 16.31 نتیجه‌ی Trace Ring Runtime و Regression کامل روی آخرین تغییرات
+
+- [x] Run `51631416035` / Job `159591376462`: Golden مستقل موفق و Python ویندوز `27/27` موفق؛ هر دو C Runtime test مربوط به Pattern Memory و Trace Ring اجرا و PASS شدند.
+- [x] Trace test ثابت کرد Ring اصلی و Baseline در حالت Full هرکدام Drop را ثبت می‌کنند، بعد از خالی‌سازی کنترل‌شده دوباره Record می‌پذیرند و Footer/Record count فایل‌ها پس از Stop صحیح است.
+- [x] همان Run: چهار Job Regression موفق شدند؛ GCC Logic 3، GameBubble MSVC regressions، Local-layout staging MSVC و DNS Cache Bridge MSVC.
+- [x] Logic 2 production-path isolation، Golden تو‌در‌تو، Idle/Reseed، Compile واحد تولیدی GameBubble و IPv6 parser integration در Regression موفق شدند.
+- [x] Syntax-only Staging PASS با محدودیت 110/118؛ 8 واحد وابسته به فایل‌های Local-only هنوز قابل تأیید نیستند. Build کامل DLL به‌دلیل Inventory ناقص SKIP شد.
+- [ ] باقی‌مانده‌ی مهم: Build کامل DLL روی چیدمان واقعی Local-only کاربر، سنجش overhead حافظه/CPU در چند Worker، Golden مستقل bit-identical برای Logic 2 و تست Runtime واقعی CS2/Valorant.
 
