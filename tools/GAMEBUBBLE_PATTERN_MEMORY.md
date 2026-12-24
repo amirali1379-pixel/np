@@ -65,7 +65,7 @@ Builder الگوی هر Burst را بر اساس جهت و پروتکل می‌�
 
 ## Replay و مجوز Active
 
-Train و Test باید Sessionهای کاملاً جدا باشند. برای هر Trace تست، sidecar متناظر را به Replay بدهید:
+Train و Test باید Sessionهای کاملاً جدا باشند. گزارش Replay علاوه بر نام‌ها، SHA-256 محتوای هر Trace و ترتیب دقیق فایل‌های Train را ثبت می‌کند؛ Rebuild هنگام Promotion ترتیب و Hashها را دوباره کنترل می‌کند و گزارش مربوط به فایل‌های دیگر را رد می‌کند. برای هر Trace تست، sidecar متناظر را به Replay بدهید:
 
     python tools/gbmem_replay.py --train .\traces\train-01.bin .\traces\train-02.bin --test .\traces\test-logic0.bin .\traces\test-logic1.bin --baseline-csv .\traces\test-logic0-baseline.csv .\traces\test-logic1-baseline.csv --report .\replay-report.json
 
