@@ -5,12 +5,14 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import tempfile
+from collections import defaultdict
 from pathlib import Path
 
 try:
-    from .gbmem_format import FLAG_DIRECTION_IN, GBPM_RAW_RECORD, build_database, load_database, save_database, set_active_masks
+    from .gbmem_format import (FLAG_DIRECTION_IN, GBPM_RAW_RECORD, GBTR_HEADER, GBTR_RECORD, GBTR_FOOTER, GBTR_MAGIC, GBTR_FOOTER_MAGIC, build_database, load_database, save_database, set_active_masks)
 except ImportError:  # direct script execution
-    from gbmem_format import FLAG_DIRECTION_IN, GBPM_RAW_RECORD, build_database, load_database, save_database, set_active_masks
+    from gbmem_format import (FLAG_DIRECTION_IN, GBPM_RAW_RECORD, GBTR_HEADER, GBTR_RECORD, GBTR_FOOTER, GBTR_MAGIC, GBTR_FOOTER_MAGIC, build_database, load_database, save_database, set_active_masks)
 
 
 def _sha256_file(path: Path) -> str:
@@ -23,56 +25,103 @@ def _sha256_file(path: Path) -> str:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("traces", nargs="+", type=Path, help="training GBTR trace files")
+    parser.add_argument("traces", nargs="*", type=Path, help="training GBTR trace files")
+    parser.add_argument("--from-database", type=Path,
+                        help="rebuild from the bounded raw samples stored in an existing GBPM")
     parser.add_argument("-o", "--output", type=Path, required=True, help="output .gbpm database")
-    parser.add_argument("--gap-split-us", type=int, default=200_000)
-    parser.add_argument("--min-bursts", type=int, default=5)
-    parser.add_argument("--min-sessions", type=int, default=2)
-    parser.add_argument("--max-cv-permille", type=int, default=500)
+    parser.add_argument("--gap-split-us", type=int)
+    parser.add_argument("--min-bursts", type=int)
+    parser.add_argument("--min-sessions", type=int)
+    parser.add_argument("--max-cv-permille", type=int)
     parser.add_argument("--promotion-report", type=Path,
-                        help="replay JSON report; only individually passing prefix nodes get Active flags")
+                        help="Replay JSON report; only individually passing prefix nodes get Active flags")
     args = parser.parse_args()
 
-    traces = [p.resolve() for p in args.traces]
-    if len({p.name for p in traces}) != len(traces):
-        parser.error("trace basenames must be unique so session identities remain unambiguous")
-    db = build_database(traces, args.gap_split_us, args.min_bursts,
-                        args.min_sessions, args.max_cv_permille)
-    if args.promotion_report:
-        report = json.loads(args.promotion_report.read_text(encoding="utf-8"))
-        expected_order = [p.name for p in traces]
-        expected_hashes = {p.name: _sha256_file(p) for p in traces}
-        if report.get("sessions_disjoint") is not True:
-            parser.error("promotion report does not prove disjoint Train/Test sessions")
-        if report.get("training_session_order") != expected_order:
-            parser.error("promotion report was generated from a different ordered Train session list")
-        if report.get("training_session_sha256") != expected_hashes:
-            parser.error("promotion report does not match the exact training trace contents")
-        set_active_masks(db, report)
-    save_database(db, args.output)
-    checked = load_database(args.output)
-    eligible = sum(bool(n.flags & 1) for n in checked.nodes[1:])
-    active = {f"{d}_logic{logic}": sum(
-        bool(n.flags & (1 << (8 + logic))) and
-        bool(n.flags & FLAG_DIRECTION_IN) == (d == "in")
-        for n in checked.nodes[1:]
-    ) for d in ("out", "in") for logic in range(4)}
-    print(json.dumps({
-        "database": str(args.output),
-        "training_sessions": len(traces),
-        "nodes": len(checked.nodes) - 1,
-        "raw_sample_count": len(checked.raw_records),
-        "raw_sample_bytes": len(checked.raw_records) * GBPM_RAW_RECORD.size,
-        "eligible_nodes": eligible,
-        "active_nodes_by_direction_logic": active,
-        "gap_split_us": checked.gap_split_us,
-        "min_bursts": checked.min_bursts,
-        "min_sessions": checked.min_sessions,
-        "training_session_count": checked.training_session_count,
-        "max_cv_permille": checked.max_cv_permille,
-        "active_flags_require_promotion_report": True,
-    }, indent=2))
-    return 0
+    if bool(args.traces) == bool(args.from_database):
+        parser.error("provide either GBTR trace files or --from-database, not both")
+    if args.from_database and args.promotion_report:
+        parser.error("Active promotion requires original ordered Train trace files, not a GBPM raw-sample rebuild")
+
+    temp = None
+    try:
+        if args.from_database:
+            source_path = args.from_database.resolve()
+            source = load_database(source_path)
+            grouped = defaultdict(list)
+            for record in source.raw_records:
+                grouped[int(record[3])].append(record)
+            if not grouped:
+                parser.error(f"{source_path}: GBPM contains no persisted raw samples")
+            temp = tempfile.TemporaryDirectory(prefix="gbpm-raw-rebuild-")
+            temp_root = Path(temp.name)
+            traces = []
+            for new_session, old_session in enumerate(sorted(grouped)):
+                rows = sorted(grouped[old_session],
+                              key=lambda r: (int(r[0]), int(r[4]), int(r[1])))
+                trace_path = temp_root / f"raw-session-{new_session:06d}.bin"
+                with trace_path.open("wb") as stream:
+                    stream.write(GBTR_HEADER.pack(
+                        GBTR_MAGIC, 1, GBTR_HEADER.size, GBTR_RECORD.size, 0, 0, 0))
+                    for timestamp, flow_id, packet_size, _session, direction, protocol, _reserved in rows:
+                        stream.write(GBTR_RECORD.pack(
+                            timestamp, flow_id, packet_size, direction, protocol, 0))
+                    stream.write(GBTR_FOOTER.pack(
+                        GBTR_FOOTER_MAGIC, GBTR_FOOTER.size, len(rows), 0))
+                traces.append(trace_path)
+            gap_split_us = args.gap_split_us or source.gap_split_us
+            min_bursts = args.min_bursts or source.min_bursts
+            min_sessions = args.min_sessions or source.min_sessions
+            max_cv_permille = args.max_cv_permille or source.max_cv_permille
+        else:
+            traces = [p.resolve() for p in args.traces]
+            if len({p.name for p in traces}) != len(traces):
+                parser.error("trace basenames must be unique so session identities remain unambiguous")
+            gap_split_us = args.gap_split_us if args.gap_split_us is not None else 200_000
+            min_bursts = args.min_bursts if args.min_bursts is not None else 5
+            min_sessions = args.min_sessions if args.min_sessions is not None else 2
+            max_cv_permille = args.max_cv_permille if args.max_cv_permille is not None else 500
+
+        db = build_database(traces, gap_split_us, min_bursts,
+                            min_sessions, max_cv_permille)
+        if args.promotion_report:
+            report = json.loads(args.promotion_report.read_text(encoding="utf-8"))
+            expected_order = [p.name for p in traces]
+            expected_hashes = {p.name: _sha256_file(p) for p in traces}
+            if report.get("sessions_disjoint") is not True:
+                parser.error("promotion report does not prove disjoint Train/Test sessions")
+            if report.get("training_session_order") != expected_order:
+                parser.error("promotion report was generated from a different ordered Train session list")
+            if report.get("training_session_sha256") != expected_hashes:
+                parser.error("promotion report does not match the exact training trace contents")
+            set_active_masks(db, report)
+        save_database(db, args.output)
+        checked = load_database(args.output)
+        eligible = sum(bool(n.flags & 1) for n in checked.nodes[1:])
+        active = {f"{d}_logic{logic}": sum(
+            bool(n.flags & (1 << (8 + logic))) and
+            bool(n.flags & FLAG_DIRECTION_IN) == (d == "in")
+            for n in checked.nodes[1:]
+        ) for d in ("out", "in") for logic in range(4)}
+        print(json.dumps({
+            "database": str(args.output),
+            "training_sessions": len(traces),
+            "source": str(args.from_database.resolve()) if args.from_database else "trace_files",
+            "nodes": len(checked.nodes) - 1,
+            "raw_sample_count": len(checked.raw_records),
+            "raw_sample_bytes": len(checked.raw_records) * GBPM_RAW_RECORD.size,
+            "eligible_nodes": eligible,
+            "active_nodes_by_direction_logic": active,
+            "gap_split_us": checked.gap_split_us,
+            "min_bursts": checked.min_bursts,
+            "min_sessions": checked.min_sessions,
+            "training_session_count": checked.training_session_count,
+            "max_cv_permille": checked.max_cv_permille,
+            "active_flags_require_promotion_report": True,
+        }, indent=2))
+        return 0
+    finally:
+        if temp is not None:
+            temp.cleanup()
 
 
 if __name__ == "__main__":
