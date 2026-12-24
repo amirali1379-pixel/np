@@ -69,13 +69,13 @@ Train و Test باید Sessionهای کاملاً جدا باشند. برای ه
 
     python tools/gbmem_replay.py --train .\traces\train-01.bin .\traces\train-02.bin --test .\traces\test-logic0.bin .\traces\test-logic1.bin --baseline-csv .\traces\test-logic0-baseline.csv .\traces\test-logic1-baseline.csv --report .\replay-report.json
 
-Replay فقط زمانی یک جهت/Logic را eligible می‌کند که:
+Replay ابتدا Gate کلی هر جهت/Logic را بررسی می‌کند و سپس هر Prefix Node را جداگانه ارزیابی می‌کند. هیچ Nodeای صرفاً به‌خاطر بهتر بودن میانگین کل جهت فعال نمی‌شود. برای هر Node باید:
 1. حداقل تعداد paired sample موجود باشد.
 2. P50 و P95 خطای مطلق حافظه هر دو از Baseline واقعی بهتر باشند.
 3. تعداد missها بیشتر نشود.
 4. تعداد false-armها بیشتر نشود.
 
-سپس دیتابیس را با همان Training Sessionها و گزارش Replay بسازید تا Active maskهای تأییدشده در فایل قرار گیرند:
+سپس دیتابیس را با دقیقاً همان Training Sessionها و با همان ترتیب ورودی Replay بسازید تا Active mask فقط روی Nodeهای تأییدشده قرار گیرد. اگر مجموعه یا ترتیب Training Sessionها تغییر کند، Replay را دوباره اجرا کنید:
 
     python tools/gbmem_rebuild.py .\traces\train-01.bin .\traces\train-02.bin --promotion-report .\replay-report.json --output "$env:LOCALAPPDATA\NP\GameBubble\traffic-memory.gbpm"
 
