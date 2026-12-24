@@ -26,6 +26,9 @@ jobs:
         with:
           fetch-depth: 0
       - uses: ilammy/msvc-dev-cmd@v1
+      - name: Build production WinDivert DLL with MSVC
+        shell: pwsh
+        run: msbuild .\\windivert.vcxproj /m /p:Configuration=Release /p:Platform=x64
       - name: Run production Logic 0/1/2/3 bit-identical golden probe
         shell: pwsh
         run: .\tests\run_gamebubble_logic2_isolation_golden.ps1
