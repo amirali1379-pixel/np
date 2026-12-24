@@ -38,6 +38,8 @@ def main() -> int:
                         help="Replay JSON report; only individually passing prefix nodes get Active flags")
     parser.add_argument("--require-eligible", action="store_true",
                         help="refuse to write/replace the output unless at least one node passes eligibility")
+    parser.add_argument("--require-complete-traces", action="store_true",
+                        help="reject traces without a clean footer; never train from recovered/incomplete sessions")
     args = parser.parse_args()
 
     if bool(args.traces) == bool(args.from_database):
@@ -95,6 +97,9 @@ def main() -> int:
                         pass
                 if trace_warnings:
                     recovered_sessions.append(trace_path.name)
+            if args.require_complete_traces and recovered_sessions:
+                parser.error("incomplete/recovered traces are not eligible for automatic training: " +
+                             ", ".join(recovered_sessions))
         db = build_database(traces, gap_split_us, min_bursts,
                             min_sessions, max_cv_permille)
         if expected_hashes is not None and expected_hashes != {

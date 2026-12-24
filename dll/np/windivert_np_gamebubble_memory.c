@@ -417,80 +417,265 @@ static BOOL gbm_ensure_parent_directory(const WCHAR *file_path)
            (attributes & FILE_ATTRIBUTE_DIRECTORY) != 0u;
 }
 
-/* Create a structurally valid, inert GBPM on first start. It deliberately
- * contains one empty sentinel node and no samples: it is not prediction data.
- * Offline Builder replaces it atomically once trace data is available. */
-static BOOL gbm_create_empty_database(WDNP_GB_MEMORY *m)
+/* A missing database is represented only by an in-memory, fail-closed
+ * snapshot. Never create a fake GBPM file with zero learned samples. */
+static BOOL gbm_init_empty_snapshot(WDNP_GB_MEMORY *m)
 {
-    WCHAR temporary[MAX_PATH];
-    HANDLE file = INVALID_HANDLE_VALUE;
-    DWORD written, error;
-    BOOL ok = FALSE;
-    UINT32 root_bytes = GBM_ROOT_COUNT * (UINT32)sizeof(UINT32);
-    UINT32 node_bytes = (UINT32)sizeof(GBM_NODE);
     if (!m || !m->Path[0]) { SetLastError(ERROR_INVALID_PARAMETER); return FALSE; }
-    if (!gbm_ensure_parent_directory(m->Path)) {
-        if (GetLastError() == ERROR_SUCCESS) SetLastError(ERROR_PATH_NOT_FOUND);
-        return FALSE;
-    }
     m->Roots = (UINT32 *)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY,
-        (SIZE_T)root_bytes);
+        (SIZE_T)GBM_ROOT_COUNT * sizeof(UINT32));
     m->Nodes = (GBM_NODE *)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY,
-        2u * sizeof(GBM_NODE));
+        sizeof(GBM_NODE));
     if (!m->Roots || !m->Nodes) {
+        gbm_free_database_parts(m->Roots, m->Nodes, NULL);
+        m->Roots = NULL;
+        m->Nodes = NULL;
         SetLastError(ERROR_NOT_ENOUGH_MEMORY);
         return FALSE;
     }
-
+    ZeroMemory(&m->Header, sizeof(m->Header));
     m->Header.Magic = GBM_MAGIC;
     m->Header.Version = GBM_VERSION;
     m->Header.HeaderBytes = sizeof(GBM_FILE_HEADER);
     m->Header.NodeBytes = sizeof(GBM_NODE);
-    m->Header.NodeCount = 1u;
+    m->Header.NodeCount = 0u;
     m->Header.GapSplitUs = m->ConfigGapSplitUs;
     m->Header.MinBursts = m->ConfigMinBursts;
     m->Header.MinSessions = m->ConfigMinSessions;
     m->Header.MaxCvPermille = m->ConfigMaxCvPermille;
     m->Header.RootCount = GBM_ROOT_COUNT;
-    m->Header.TrainingSessionCount = 1u;
+    m->Header.TrainingSessionCount = 0u;
     m->Header.RawRecordCount = 0u;
     m->Header.RawRecordBytes = 0u;
-    m->Header.Crc32 = gbm_crc32_three_parts(
-        (const BYTE *)m->Roots, root_bytes,
-        (const BYTE *)&m->Nodes[1], node_bytes, NULL, 0u);
-
-    if (_snwprintf_s(temporary, MAX_PATH, _TRUNCATE,
-            L"%s.init-%lu.tmp", m->Path, GetCurrentProcessId()) < 0) {
-        SetLastError(ERROR_BUFFER_OVERFLOW);
-        return FALSE;
-    }
-    file = CreateFileW(temporary, GENERIC_WRITE, 0, NULL, CREATE_NEW,
-                       FILE_ATTRIBUTE_NORMAL, NULL);
-    if (file == INVALID_HANDLE_VALUE) return FALSE;
-    ok = WriteFile(file, &m->Header, sizeof(m->Header), &written, NULL) &&
-         written == sizeof(m->Header) &&
-         WriteFile(file, m->Roots, root_bytes, &written, NULL) &&
-         written == root_bytes &&
-         WriteFile(file, &m->Nodes[1], node_bytes, &written, NULL) &&
-         written == node_bytes && FlushFileBuffers(file);
-    error = ok ? ERROR_SUCCESS : GetLastError();
-    CloseHandle(file);
-    if (ok) {
-        ok = MoveFileExW(temporary, m->Path, MOVEFILE_WRITE_THROUGH);
-        if (!ok) error = GetLastError();
-    }
-    if (!ok) {
-        DeleteFileW(temporary);
-        if (error == ERROR_ALREADY_EXISTS || error == ERROR_FILE_EXISTS) {
-            SetLastError(error);
-            return FALSE; /* another initializer won; caller can retry load */
-        }
-        SetLastError(error ? error : ERROR_WRITE_FAULT);
-        return FALSE;
-    }
-    m->DatabaseBytes = sizeof(m->Header) + root_bytes + node_bytes;
-    (void)gbm_get_write_time(m->Path, &m->LastWriteTime);
+    m->DatabaseBytes = 0u;
+    ZeroMemory(&m->LastWriteTime, sizeof(m->LastWriteTime));
     return TRUE;
+}
+
+static BOOL gbm_file_exists(const WCHAR *path)
+{
+    DWORD attributes = path ? GetFileAttributesW(path) : INVALID_FILE_ATTRIBUTES;
+    return attributes != INVALID_FILE_ATTRIBUTES &&
+           (attributes & FILE_ATTRIBUTE_DIRECTORY) == 0u;
+}
+
+static BOOL gbm_find_builder(WCHAR builder[MAX_PATH])
+{
+    WCHAR env[MAX_PATH], module_path[MAX_PATH], candidate[MAX_PATH];
+    WCHAR *slash;
+    DWORD n;
+    HMODULE module = NULL;
+    n = GetEnvironmentVariableW(L"NP_GBPM_BUILDER", env, MAX_PATH);
+    if (n > 0u && n < MAX_PATH && gbm_file_exists(env)) {
+        wcscpy_s(builder, MAX_PATH, env);
+        return TRUE;
+    }
+    if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
+            GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+            (LPCWSTR)(ULONG_PTR)&WdnpGbMemoryStart, &module))
+        return FALSE;
+    n = GetModuleFileNameW(module, module_path, MAX_PATH);
+    if (n == 0u || n >= MAX_PATH) return FALSE;
+    slash = wcsrchr(module_path, L'\\');
+    if (!slash) return FALSE;
+    *slash = L'\\0';
+    if (_snwprintf_s(candidate, MAX_PATH, _TRUNCATE,
+            L"%s\\tools\\gbmem_rebuild.py", module_path) >= 0 &&
+        gbm_file_exists(candidate)) {
+        wcscpy_s(builder, MAX_PATH, candidate); return TRUE;
+    }
+    if (_snwprintf_s(candidate, MAX_PATH, _TRUNCATE,
+            L"%s\\..\\tools\\gbmem_rebuild.py", module_path) >= 0 &&
+        gbm_file_exists(candidate)) {
+        wcscpy_s(builder, MAX_PATH, candidate); return TRUE;
+    }
+    if (_snwprintf_s(candidate, MAX_PATH, _TRUNCATE,
+            L"%s\\..\\..\\tools\\gbmem_rebuild.py", module_path) >= 0 &&
+        gbm_file_exists(candidate)) {
+        wcscpy_s(builder, MAX_PATH, candidate); return TRUE;
+    }
+    return FALSE;
+}
+
+static BOOL gbm_command_append_quoted(WCHAR *command, SIZE_T capacity,
+                                      SIZE_T *used, const WCHAR *value)
+{
+    SIZE_T length;
+    if (!command || !used || !value) return FALSE;
+    length = wcslen(value);
+    if (*used + length + 4u >= capacity) return FALSE;
+    command[(*used)++] = L' ';
+    command[(*used)++] = L'"';
+    CopyMemory(command + *used, value, length * sizeof(WCHAR));
+    *used += length;
+    command[(*used)++] = L'"';
+    command[*used] = L'\\0';
+    return TRUE;
+}
+
+/* Invoked only after WdnpGbTraceStop has flushed and closed the current GBTR.
+ * This is shutdown-time work, never packet-path work. */
+int WdnpGbMemoryTrainFromTraceDirectory(WDNP_GB_MEMORY *m,
+                                         const WCHAR *trace_directory)
+{
+    WCHAR python[MAX_PATH], builder[MAX_PATH], pattern[MAX_PATH];
+    WCHAR trace_path[MAX_PATH], command[32768];
+    WIN32_FIND_DATAW find_data;
+    HANDLE find = INVALID_HANDLE_VALUE;
+    STARTUPINFOW startup;
+    PROCESS_INFORMATION process;
+    SIZE_T used = 0u;
+    DWORD exit_code = ERROR_GEN_FAILURE;
+    UINT32 trace_count = 0u;
+    BOOL ok = FALSE;
+    if (!m || !trace_directory || !trace_directory[0]) return FALSE;
+    if (!gbm_find_builder(builder)) {
+        gbm_set_diagnostic(m, "training-unavailable", "resolve-builder-script",
+                           ERROR_FILE_NOT_FOUND);
+        WdxControlLogAt(CC_LOG_WARNING,
+            "[GameBubble Memory] automatic training skipped: gbmem_rebuild.py not found; set NP_GBPM_BUILDER to its full path.\n");
+        return FALSE;
+    }
+    if (!SearchPathW(NULL, L"python.exe", NULL, MAX_PATH, python, NULL)) {
+        gbm_set_diagnostic(m, "training-unavailable", "resolve-python",
+                           ERROR_FILE_NOT_FOUND);
+        WdxControlLogAt(CC_LOG_WARNING,
+            "[GameBubble Memory] automatic training skipped: python.exe not found in PATH.\n");
+        return FALSE;
+    }
+    if (_snwprintf_s(pattern, MAX_PATH, _TRUNCATE,
+            L"%s\\traffic-trace-*.bin", trace_directory) < 0) {
+        gbm_set_diagnostic(m, "training-failed", "trace-pattern-too-long",
+                           ERROR_BUFFER_OVERFLOW);
+        return FALSE;
+    }
+    find = FindFirstFileW(pattern, &find_data);
+    if (find == INVALID_HANDLE_VALUE) {
+        gbm_set_diagnostic(m, "waiting-for-traces", "no-trace-sessions",
+                           ERROR_FILE_NOT_FOUND);
+        return FALSE;
+    }
+    ZeroMemory(command, sizeof(command));
+    if (!gbm_command_append_quoted(command, _countof(command), &used, python) ||
+        !gbm_command_append_quoted(command, _countof(command), &used, builder)) {
+        FindClose(find);
+        gbm_set_diagnostic(m, "training-failed", "command-too-long",
+                           ERROR_BUFFER_OVERFLOW);
+        return FALSE;
+    }
+#define GBM_APPEND_TEXT(text) do { \
+    int _n = _snwprintf_s(command + used, _countof(command) - used, _TRUNCATE, L"%s", text); \
+    if (_n < 0) goto command_fail; used += (SIZE_T)_n; \
+} while (0)
+    GBM_APPEND_TEXT(L" --output");
+    if (!gbm_command_append_quoted(command, _countof(command), &used, m->Path))
+        goto command_fail;
+    {
+        WCHAR numeric[64];
+        const WCHAR *names[4] = {
+            L" --gap-split-us ", L" --min-bursts ",
+            L" --min-sessions ", L" --max-cv-permille "
+        };
+        UINT32 values[4] = { m->ConfigGapSplitUs, m->ConfigMinBursts,
+                             m->ConfigMinSessions, m->ConfigMaxCvPermille };
+        UINT32 i;
+        for (i = 0; i < 4u; ++i) {
+            int n = _snwprintf_s(numeric, _countof(numeric), _TRUNCATE,
+                                 L"%u", (unsigned)values[i]);
+            if (n < 0 || used + wcslen(names[i]) + (SIZE_T)n + 1u >= _countof(command))
+                goto command_fail;
+            wcscpy_s(command + used, _countof(command) - used, names[i]);
+            used += wcslen(names[i]);
+            wcscpy_s(command + used, _countof(command) - used, numeric);
+            used += (SIZE_T)n;
+        }
+    }
+    GBM_APPEND_TEXT(L" --require-eligible --require-complete-traces");
+    do {
+        if ((find_data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0u) {
+            if (_snwprintf_s(trace_path, MAX_PATH, _TRUNCATE,
+                    L"%s\\%s", trace_directory, find_data.cFileName) < 0 ||
+                !gbm_command_append_quoted(command, _countof(command),
+                                           &used, trace_path))
+                goto command_fail;
+            ++trace_count;
+        }
+    } while (FindNextFileW(find, &find_data));
+    FindClose(find);
+    find = INVALID_HANDLE_VALUE;
+    if (trace_count < m->ConfigMinSessions) {
+        gbm_set_diagnostic(m, "waiting-for-sessions", "insufficient-complete-traces",
+                           ERROR_INSUFFICIENT_BUFFER);
+        WdxControlLogAt(CC_LOG_INFO,
+            "[GameBubble Memory] training deferred: complete trace sessions=%u required=%u; existing database preserved.\n",
+            (unsigned)trace_count, (unsigned)m->ConfigMinSessions);
+        return FALSE;
+    }
+    ZeroMemory(&startup, sizeof(startup));
+    ZeroMemory(&process, sizeof(process));
+    startup.cb = sizeof(startup);
+    startup.dwFlags = STARTF_USESHOWWINDOW;
+    startup.wShowWindow = SW_HIDE;
+    if (!CreateProcessW(python, command, NULL, NULL, FALSE, CREATE_NO_WINDOW,
+                        NULL, NULL, &startup, &process)) {
+        DWORD error = GetLastError();
+        gbm_set_diagnostic(m, "training-failed", "launch-builder", error);
+        WdxControlLogAt(CC_LOG_ERROR,
+            "[GameBubble Memory] automatic trainer launch failed error=%lu.\n",
+            (unsigned long)error);
+        return FALSE;
+    }
+    WaitForSingleObject(process.hProcess, INFINITE);
+    if (!GetExitCodeProcess(process.hProcess, &exit_code)) exit_code = GetLastError();
+    CloseHandle(process.hThread);
+    CloseHandle(process.hProcess);
+    if (exit_code != 0u) {
+        gbm_set_diagnostic(m, "training-deferred", "builder-rejected-data", exit_code);
+        WdxControlLogAt(CC_LOG_WARNING,
+            "[GameBubble Memory] trainer rejected capture set exit=%lu; previous GBPM left intact.\n",
+            (unsigned long)exit_code);
+        return FALSE;
+    }
+    {
+        WDNP_GB_MEMORY candidate;
+        UINT32 i, eligible = 0u;
+        ZeroMemory(&candidate, sizeof(candidate));
+        wcscpy_s(candidate.Path, MAX_PATH, m->Path);
+        if (!gbm_load_database(&candidate) ||
+            candidate.Header.GapSplitUs != m->ConfigGapSplitUs ||
+            candidate.Header.MinBursts != m->ConfigMinBursts ||
+            candidate.Header.MinSessions != m->ConfigMinSessions ||
+            candidate.Header.MaxCvPermille != m->ConfigMaxCvPermille) {
+            gbm_free_database_parts(candidate.Roots, candidate.Nodes,
+                                    candidate.RawRecords);
+            gbm_set_diagnostic(m, "training-failed", "validate-trained-database",
+                               ERROR_INVALID_DATA);
+            return FALSE;
+        }
+        for (i = 1u; i <= candidate.Header.NodeCount; ++i)
+            if ((candidate.Nodes[i].Flags & GBM_FLAG_ELIGIBLE) != 0u) ++eligible;
+        gbm_free_database_parts(candidate.Roots, candidate.Nodes,
+                                candidate.RawRecords);
+        if (eligible == 0u) {
+            gbm_set_diagnostic(m, "training-deferred", "zero-eligible-nodes",
+                               ERROR_INVALID_DATA);
+            return FALSE;
+        }
+        gbm_set_diagnostic(m, "trained", "validated-and-atomically-published",
+                           ERROR_SUCCESS);
+        WdxControlLogAt(CC_LOG_INFO,
+            "[GameBubble Memory] automatic training completed: sessions=%u eligible_nodes=%u database=%ls\n",
+            (unsigned)trace_count, (unsigned)eligible, m->Path);
+        ok = TRUE;
+    }
+    return ok;
+
+command_fail:
+    if (find != INVALID_HANDLE_VALUE) FindClose(find);
+    gbm_set_diagnostic(m, "training-failed", "build-command",
+                       ERROR_BUFFER_OVERFLOW);
+    return FALSE;
+#undef GBM_APPEND_TEXT
 }
 
 WDNP_GB_MEMORY *WdnpGbMemoryStart(const char *database_path,
@@ -537,15 +722,16 @@ WDNP_GB_MEMORY *WdnpGbMemoryStart(const char *database_path,
             failure_stage = "inspect-database-error";
             goto fail;
         }
-        failure_stage = "create-empty-database";
-        if (!gbm_create_empty_database(m))
+        failure_stage = "initialize-empty-runtime-snapshot";
+        if (!gbm_init_empty_snapshot(m))
             goto fail;
-        gbm_set_diagnostic(m, "created-empty", failure_stage, ERROR_SUCCESS);
-        OutputDebugStringW(L"[GameBubble Memory] created empty fail-closed GBPM; waiting for trained database: ");
+        gbm_set_diagnostic(m, "waiting-for-training-data", failure_stage,
+                           ERROR_SUCCESS);
+        OutputDebugStringW(L"[GameBubble Memory] no trained GBPM exists; using an in-memory fail-closed snapshot until trace training succeeds: ");
         OutputDebugStringW(m->Path);
         OutputDebugStringW(L"\n");
         WdxControlLogAt(CC_LOG_INFO,
-            "[GameBubble Memory] created empty fail-closed database: %ls\n",
+            "[GameBubble Memory] no trained database yet; no empty GBPM file was created: %ls\n",
             m->Path);
     }
     if (loaded) {

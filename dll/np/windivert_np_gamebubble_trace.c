@@ -810,6 +810,16 @@ VOID WdnpGbTraceGetStartDiagnostic(char *stage, UINT stage_chars,
     }
 }
 
+BOOL WdnpGbTraceGetDirectory(const WDNP_GB_TRACE *t, WCHAR *directory, UINT directory_chars)
+{
+    size_t length;
+    if (!t || !directory || directory_chars == 0u || !t->Directory[0]) return FALSE;
+    length = wcslen(t->Directory);
+    if (length + 1u > directory_chars) return FALSE;
+    wcscpy_s(directory, directory_chars, t->Directory);
+    return TRUE;
+}
+
 DWORD WdnpGbTraceGetLastWriteError(const WDNP_GB_TRACE *t)
 {
     return t ? (DWORD)InterlockedCompareExchange(

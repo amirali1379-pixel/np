@@ -282,11 +282,20 @@ def save_database(db: Database, path: Path) -> None:
         db.training_session_count, len(db.raw_records), len(raw_bytes), crc,
     )
     tmp = path.with_suffix(path.suffix + ".tmp")
-    with tmp.open("wb") as stream:
-        stream.write(header)
-        stream.write(payload)
-        stream.flush()
-    tmp.replace(path)
+    try:
+        with tmp.open("wb") as stream:
+            stream.write(header)
+            stream.write(payload)
+            stream.flush()
+        # Validate the complete temporary artifact before replacing a known-good DB.
+        load_database(tmp)
+        tmp.replace(path)
+    except Exception:
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
 
 def load_database(path: Path) -> Database:
     raw = Path(path).read_bytes()

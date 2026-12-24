@@ -2241,14 +2241,24 @@ BOOL WdnpGameBubbleInit(WDNP_GAMEBUBBLE *gb, WDNP_CONFIG *cfg)
 
 VOID WdnpGameBubbleDestroy(WDNP_GAMEBUBBLE *gb)
 {
+    WCHAR completed_trace_directory[MAX_PATH];
+    completed_trace_directory[0] = L'\0';
     if (!gb) return;
+    /* Finalize GBTR first: the trainer must never read an open/incomplete trace. */
+    if (gb->TrafficTrace) {
+        (void)WdnpGbTraceGetDirectory(gb->TrafficTrace,
+            completed_trace_directory, MAX_PATH);
+        WdnpGbTraceStop(gb->TrafficTrace);
+        gb->TrafficTrace = NULL;
+    }
+    /* Train only from closed sessions, outside the packet path. Existing GBPM
+     * is preserved by the builder unless a validated eligible model is ready. */
+    if (gb->PatternMemory && completed_trace_directory[0])
+        (void)WdnpGbMemoryTrainFromTraceDirectory(
+            gb->PatternMemory, completed_trace_directory);
     if (gb->PatternMemory) {
         WdnpGbMemoryStop(gb->PatternMemory);
         gb->PatternMemory = NULL;
-    }
-    if (gb->TrafficTrace) {
-        WdnpGbTraceStop(gb->TrafficTrace);
-        gb->TrafficTrace = NULL;
     }
     if (gb->ExecutionStateActive) {
         SetThreadExecutionState(ES_CONTINUOUS);
