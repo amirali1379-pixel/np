@@ -98,20 +98,31 @@ def iter_trace(path: Path) -> Iterator[dict]:
         footer = None
         if size >= GBTR_HEADER.size + GBTR_FOOTER.size:
             stream.seek(size - GBTR_FOOTER.size)
-            candidate = GBTR_FOOTER.unpack(stream.read(GBTR_FOOTER.size))
-            if candidate[0] == GBTR_FOOTER_MAGIC and candidate[1] == GBTR_FOOTER.size:
+            tail = stream.read(GBTR_FOOTER.size)
+            candidate = GBTR_FOOTER.unpack(tail)
+            if candidate[0] == GBTR_FOOTER_MAGIC:
+                if candidate[1] != GBTR_FOOTER.size:
+                    raise ValueError(f"{path}: malformed GBTR footer")
                 footer = candidate
                 body_end -= GBTR_FOOTER.size
-        if footer is None:
-            raise ValueError(f"{path}: trace has no complete footer; exclude interrupted sessions from training")
         payload = body_end - GBTR_HEADER.size
         complete = payload - payload % GBTR_RECORD.size
-        if complete != payload:
-            raise ValueError(f"{path}: trace ends with a partial record")
-        if footer[3] != 0:
-            raise ValueError(f"{path}: trace reports {footer[3]} dropped records; exclude it from training")
-        if footer[2] != complete // GBTR_RECORD.size:
-            raise ValueError(f"{path}: footer record count does not match file contents")
+        partial_bytes = payload - complete
+        recovered = footer is None
+        if recovered:
+            import warnings
+            warnings.warn(
+                f"{path}: missing GBTR footer; recovering {complete // GBTR_RECORD.size} complete records"
+                + (f" and discarding {partial_bytes} trailing bytes" if partial_bytes else ""),
+                RuntimeWarning,
+            )
+        elif partial_bytes:
+            raise ValueError(f"{path}: footer exists but trace body ends with a partial record")
+        if footer is not None:
+            if footer[3] != 0:
+                raise ValueError(f"{path}: trace reports {footer[3]} dropped records; exclude it from training")
+            if footer[2] != complete // GBTR_RECORD.size:
+                raise ValueError(f"{path}: footer record count does not match file contents")
         stream.seek(GBTR_HEADER.size)
         remaining = complete
         while remaining:
@@ -128,6 +139,7 @@ def iter_trace(path: Path) -> Iterator[dict]:
                     "timestamp_us": ts, "flow_id": flow,
                     "packet_size": pkt_size, "direction": direction,
                     "protocol": proto, "session_id": path.name,
+                    "recovered": recovered,
                 }
 
 
