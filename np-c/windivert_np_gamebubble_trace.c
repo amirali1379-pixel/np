@@ -126,7 +126,12 @@ static BOOL gbtr_resolve_directory(const WDNP_CFG_GAME_BUBBLE *cfg,
                          L"%s\\NP\\GameBubble", local) < 0) return FALSE;
     }
     if (wcslen(expanded) >= MAX_PATH) return FALSE;
-    wcscpy_s(out, MAX_PATH, expanded);
+    {
+        WCHAR absolute[MAX_PATH];
+        DWORD full_length = GetFullPathNameW(expanded, MAX_PATH, absolute, NULL);
+        if (full_length == 0 || full_length >= MAX_PATH) return FALSE;
+        wcscpy_s(out, MAX_PATH, absolute);
+    }
     return gbtr_make_directory(out);
 }
 
@@ -242,6 +247,7 @@ static DWORD WINAPI gbtr_writer_thread(LPVOID context)
     header.RecordBytes = sizeof(GBTR_RECORD);
     header.SessionSalt = t->Salt;
     if (!gbtr_write_all(t->File, &header, sizeof(header))) {
+        InterlockedExchange(&t->Full, 1);
         InterlockedExchange(&t->Stop, 1);
         return 1;
     }
@@ -321,7 +327,10 @@ WDNP_GB_TRACE *WdnpGbTraceStart(const WDNP_CFG_GAME_BUBBLE *cfg)
     return t;
 fail:
     if (t->Thread) { InterlockedExchange(&t->Stop,1); SetEvent(t->WakeEvent); WaitForSingleObject(t->Thread,INFINITE); CloseHandle(t->Thread); }
-    if (t->File != INVALID_HANDLE_VALUE) CloseHandle(t->File);
+    if (t->File != INVALID_HANDLE_VALUE) {
+        CloseHandle(t->File);
+        if (t->FilePath[0]) DeleteFileW(t->FilePath);
+    }
     if (t->WakeEvent) CloseHandle(t->WakeEvent);
     if (t->Ring) HeapFree(GetProcessHeap(),0,t->Ring);
     HeapFree(GetProcessHeap(),0,t);
@@ -367,7 +376,7 @@ VOID WdnpGbTraceRecord(WDNP_GB_TRACE *t, const WDNP_FLOW_KEY *key,
     r->Reserved = 0;
     MemoryBarrier();
     InterlockedExchange64(&t->Head,head+1);
-    SetEvent(t->WakeEvent);
+    if (head == tail) SetEvent(t->WakeEvent);
 }
 
 VOID WdnpGbTraceStop(WDNP_GB_TRACE *t)
