@@ -106,15 +106,19 @@ def main() -> int:
         missing = sorted(test_ids - baseline_sessions)
         parser.error("missing baseline sidecars for test sessions: " + ", ".join(missing))
 
-    accum = {
-        (logic, direction): {
-            "memory_errors": [], "baseline_errors": [], "paired_memory_errors": [], "paired_baseline_errors": [],
+    def new_stats():
+        return {
+            "memory_errors": [], "baseline_errors": [],
+            "paired_memory_errors": [], "paired_baseline_errors": [],
             "memory_misses": 0, "baseline_misses": 0,
             "memory_false_arms": 0, "baseline_false_arms": 0,
             "compared": 0, "memory_predictions": 0, "baseline_predictions": 0,
         }
-        for logic in range(4) for direction in range(2)
-    }
+
+    accum = {(logic, direction): new_stats()
+             for logic in range(4) for direction in range(2)}
+    node_accum = defaultdict(new_stats)
+
     for path in test:
         rows = list(iter_trace(path))
         rows.sort(key=lambda r: (r["timestamp_us"], r["direction"], r["flow_id"]))
@@ -134,40 +138,56 @@ def main() -> int:
 
         predicted = list(predict_rows(db, rows))
         for row in predicted:
-            d = row["direction"]
-            next_ts = actual_next.get((row["session_id"], row["flow_id"], d,
+            direction = row["direction"]
+            next_ts = actual_next.get((row["session_id"], row["flow_id"], direction,
                                        row["protocol"], row["timestamp_us"]))
             mem_deadline = row["memory_deadline_us"]
+            node_index = row["node_index"]
             for logic in range(4):
-                key = (row["session_id"], row["flow_id"], d, logic, row["timestamp_us"])
+                key = (row["session_id"], row["flow_id"], direction,
+                       logic, row["timestamp_us"])
                 if key not in baseline:
                     continue
                 base_deadline = baseline[key]
-                stats = accum[(logic, d)]
-                stats["compared"] += 1
+                aggregate = accum[(logic, direction)]
+                aggregate["compared"] += 1
                 if mem_deadline is not None:
-                    stats["memory_predictions"] += 1
+                    aggregate["memory_predictions"] += 1
                 if base_deadline is not None:
-                    stats["baseline_predictions"] += 1
+                    aggregate["baseline_predictions"] += 1
+
+                node_stats = None
+                if mem_deadline is not None and node_index:
+                    node_stats = node_accum[(logic, direction, node_index)]
+                    if next_ts is None:
+                        node_stats["memory_false_arms"] += 1
+                        if base_deadline is not None:
+                            node_stats["baseline_false_arms"] += 1
+                    elif base_deadline is not None:
+                        mem_error = abs(mem_deadline - next_ts)
+                        base_error = abs(base_deadline - next_ts)
+                        node_stats["paired_memory_errors"].append(mem_error)
+                        node_stats["paired_baseline_errors"].append(base_error)
+                        node_stats["memory_misses"] += int(mem_error > args.tolerance_us)
+                        node_stats["baseline_misses"] += int(base_error > args.tolerance_us)
+
                 if next_ts is None:
                     if mem_deadline is not None:
-                        stats["memory_false_arms"] += 1
+                        aggregate["memory_false_arms"] += 1
                     if base_deadline is not None:
-                        stats["baseline_false_arms"] += 1
+                        aggregate["baseline_false_arms"] += 1
                     continue
-                mem_error = None
-                base_error = None
                 if mem_deadline is not None:
-                    mem_error = abs(mem_deadline - next_ts)
-                    stats["memory_errors"].append(mem_error)
+                    aggregate["memory_errors"].append(abs(mem_deadline - next_ts))
                 if base_deadline is not None:
+                    aggregate["baseline_errors"].append(abs(base_deadline - next_ts))
+                if mem_deadline is not None and base_deadline is not None:
+                    mem_error = abs(mem_deadline - next_ts)
                     base_error = abs(base_deadline - next_ts)
-                    stats["baseline_errors"].append(base_error)
-                if mem_error is not None and base_error is not None:
-                    stats["paired_memory_errors"].append(mem_error)
-                    stats["paired_baseline_errors"].append(base_error)
-                    stats["memory_misses"] += int(mem_error > args.tolerance_us)
-                    stats["baseline_misses"] += int(base_error > args.tolerance_us)
+                    aggregate["paired_memory_errors"].append(mem_error)
+                    aggregate["paired_baseline_errors"].append(base_error)
+                    aggregate["memory_misses"] += int(mem_error > args.tolerance_us)
+                    aggregate["baseline_misses"] += int(base_error > args.tolerance_us)
 
     report = {
         "format": "gbmem-replay-v1",
@@ -177,24 +197,28 @@ def main() -> int:
         "tolerance_us": args.tolerance_us,
         "min_samples": args.min_samples,
         "promotion_eligible": {},
+        "node_promotion_eligible": {},
         "results": {},
-        "promotion_policy": "memory p50 and p95 absolute error must both improve; misses and false arms must not increase; minimum paired samples required",
+        "node_results": {},
+        "promotion_policy": "each promoted prefix node must independently improve paired P50/P95 absolute error, without increasing misses or false arms; direction/logic aggregate gate must also pass",
     }
-    for (logic, direction), s in accum.items():
+    aggregate_pass = {}
+    for (logic, direction), stats in accum.items():
         key = f"{'out' if direction == 0 else 'in'}_logic{logic}"
-        paired = len(s["paired_memory_errors"])
-        mem_p50 = _quantile(s["paired_memory_errors"], .50)
-        mem_p95 = _quantile(s["paired_memory_errors"], .95)
-        base_p50 = _quantile(s["paired_baseline_errors"], .50)
-        base_p95 = _quantile(s["paired_baseline_errors"], .95)
+        paired = len(stats["paired_memory_errors"])
+        mem_p50 = _quantile(stats["paired_memory_errors"], .50)
+        mem_p95 = _quantile(stats["paired_memory_errors"], .95)
+        base_p50 = _quantile(stats["paired_baseline_errors"], .50)
+        base_p95 = _quantile(stats["paired_baseline_errors"], .95)
         passed = (
             paired >= args.min_samples and
             mem_p50 is not None and base_p50 is not None and
             mem_p95 is not None and base_p95 is not None and
             mem_p50 < base_p50 and mem_p95 < base_p95 and
-            s["memory_misses"] <= s["baseline_misses"] and
-            s["memory_false_arms"] <= s["baseline_false_arms"]
+            stats["memory_misses"] <= stats["baseline_misses"] and
+            stats["memory_false_arms"] <= stats["baseline_false_arms"]
         )
+        aggregate_pass[(logic, direction)] = bool(passed)
         report["promotion_eligible"][key] = bool(passed)
         report["results"][key] = {
             "paired_samples": paired,
@@ -202,12 +226,44 @@ def main() -> int:
             "baseline_p50_abs_error_us": base_p50,
             "memory_p95_abs_error_us": mem_p95,
             "baseline_p95_abs_error_us": base_p95,
-            "memory_misses": s["memory_misses"],
-            "baseline_misses": s["baseline_misses"],
-            "memory_false_arms": s["memory_false_arms"],
-            "baseline_false_arms": s["baseline_false_arms"],
-            "memory_predictions": s["memory_predictions"],
-            "baseline_predictions": s["baseline_predictions"],
+            "memory_misses": stats["memory_misses"],
+            "baseline_misses": stats["baseline_misses"],
+            "memory_false_arms": stats["memory_false_arms"],
+            "baseline_false_arms": stats["baseline_false_arms"],
+            "memory_predictions": stats["memory_predictions"],
+            "baseline_predictions": stats["baseline_predictions"],
+            "promotion_eligible": bool(passed),
+        }
+
+    for (logic, direction, node_index), stats in node_accum.items():
+        direction_name = "out" if direction == 0 else "in"
+        key = f"{direction_name}_logic{logic}_node{node_index}"
+        paired = len(stats["paired_memory_errors"])
+        mem_p50 = _quantile(stats["paired_memory_errors"], .50)
+        mem_p95 = _quantile(stats["paired_memory_errors"], .95)
+        base_p50 = _quantile(stats["paired_baseline_errors"], .50)
+        base_p95 = _quantile(stats["paired_baseline_errors"], .95)
+        passed = (
+            aggregate_pass.get((logic, direction), False) and
+            paired >= args.min_samples and
+            mem_p50 is not None and base_p50 is not None and
+            mem_p95 is not None and base_p95 is not None and
+            mem_p50 < base_p50 and mem_p95 < base_p95 and
+            stats["memory_misses"] <= stats["baseline_misses"] and
+            stats["memory_false_arms"] <= stats["baseline_false_arms"]
+        )
+        report["node_promotion_eligible"][key] = bool(passed)
+        report["node_results"][key] = {
+            "node_index": node_index,
+            "paired_samples": paired,
+            "memory_p50_abs_error_us": mem_p50,
+            "baseline_p50_abs_error_us": base_p50,
+            "memory_p95_abs_error_us": mem_p95,
+            "baseline_p95_abs_error_us": base_p95,
+            "memory_misses": stats["memory_misses"],
+            "baseline_misses": stats["baseline_misses"],
+            "memory_false_arms": stats["memory_false_arms"],
+            "baseline_false_arms": stats["baseline_false_arms"],
             "promotion_eligible": bool(passed),
         }
 
