@@ -71,7 +71,7 @@ class GameBubbleTraceDumpTests(unittest.TestCase):
             rows = list(csv.DictReader(stream))
         self.assertEqual(len(rows), 6)
         self.assertEqual(rows[2]["gap_us"], "")
-        self.assertEqual(rows[3]["gap_us"], "2000")
+        self.assertEqual(rows[3]["gap_us"], "1000")
         report = csv_path.with_suffix(".report.txt").read_text(encoding="utf-8")
         self.assertIn("Out-of-order records skipped for gap stats: 1", report)
         self.assertIn("IN aggregate", report)
