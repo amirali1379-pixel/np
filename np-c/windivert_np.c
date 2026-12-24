@@ -61,6 +61,52 @@ static HANDLE           g_np_active_zero_event = NULL;
 static volatile LONG    g_np_active_dequeue_calls = 0;
 static HANDLE           g_np_dequeue_zero_event = NULL;
 
+/* Best-effort startup status beside the loaded DLL. Diagnostic I/O must
+ * never alter NP initialization or packet-processing behavior. */
+static VOID NpWriteGbMemStatus(const char *config_path, const char *validation,
+                              BOOL np_init, BOOL gb_init, BOOL trace_enabled,
+                              DWORD error)
+{
+    HMODULE module = NULL;
+    char module_path[MAX_PATH], status_path[MAX_PATH], dll_dir[MAX_PATH];
+    char key[160] = "none";
+    FILE *fp = NULL;
+    const char *key_at;
+    if (validation && (key_at = strstr(validation, "key '")) != NULL) {
+        const char *end;
+        key_at += 5;
+        end = strchr(key_at, '\\'');
+        if (end && (size_t)(end - key_at) < sizeof(key)) {
+            memcpy(key, key_at, (size_t)(end - key_at));
+            key[end - key_at] = '\\0';
+        }
+    }
+    if (!GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
+            GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+            (LPCSTR)(ULONG_PTR)&NpWriteGbMemStatus, &module) || !module)
+        return;
+    if (!GetModuleFileNameA(module, module_path, MAX_PATH)) return;
+    module_path[MAX_PATH - 1] = '\\0';
+    {
+        char *slash = strrchr(module_path, '\\\\');
+        if (!slash) slash = strrchr(module_path, '/');
+        if (!slash) return;
+        *slash = '\\0';
+        if (snprintf(status_path, sizeof(status_path), "%s\\\\gbmem-status.txt",
+                     module_path) < 0) return;
+    }
+    if (fopen_s(&fp, status_path, "a") != 0 || !fp) return;
+    fprintf(fp, "config_path=%s\\n", config_path ? config_path : "<default>");
+    fprintf(fp, "validation=%s\\n", validation && validation[0] ? validation : "OK");
+    fprintf(fp, "validation_key=%s\\n", key);
+    fprintf(fp, "np_init=%s\\n", np_init ? "success" : "failed");
+    fprintf(fp, "gamebubble_init=%s\\n", gb_init ? "success" : "failed");
+    fprintf(fp, "TrafficTraceEnabled=%u\\n", trace_enabled ? 1u : 0u);
+    fprintf(fp, "GetLastError=%lu\\n---\\n", (unsigned long)error);
+    fflush(fp);
+    fclose(fp);
+}
+
 /* ============================================================ */
 /* Shared helpers (used by every windivert_np_*.c)               */
 /* ============================================================ */
@@ -345,7 +391,21 @@ BOOL WinDivertNpInit(const char *config_path)
          * WdnpCoreInit loads again, but this early gate must fail closed too.
          */
         if (!WinDivertNpConfigLoad(&cfg, config_path)) {
+            char dll_dir[MAX_PATH], resolved_config[MAX_PATH * 2];
+            char validation[512] = "configuration load/validation failed";
             load_error = GetLastError();
+            if (!config_path || !config_path[0]) {
+                if (WinDivertNpConfigGetDllDir(dll_dir, sizeof(dll_dir)))
+                    _snprintf_s(resolved_config, sizeof(resolved_config), _TRUNCATE,
+                                "%s\\\\PacketConfig\\\\np_config.ini", dll_dir);
+                else
+                    _snprintf_s(resolved_config, sizeof(resolved_config), _TRUNCATE,
+                                "<DLL directory unavailable>");
+            } else {
+                _snprintf_s(resolved_config, sizeof(resolved_config), _TRUNCATE,
+                            "%s", config_path);
+            }
+            NpWriteGbMemStatus(resolved_config, validation, FALSE, FALSE, FALSE, load_error);
             WdxControlLogAt(CC_LOG_ERROR,
                 "[NP INIT] WinDivertNpConfigLoad failed; refusing NP startup. "
                 "See [NP CONFIG] diagnostics for the validation error.\n");
@@ -367,7 +427,7 @@ BOOL WinDivertNpInit(const char *config_path)
                 char dll_dir[MAX_PATH];
                 if (WinDivertNpConfigGetDllDir(dll_dir, sizeof(dll_dir))) {
                     _snprintf_s(config_source, sizeof(config_source), _TRUNCATE,
-                                "%s\\PacketConfig\np_config.ini", dll_dir);
+                                "%s\\\\PacketConfig\\\\np_config.ini", dll_dir);
                 } else {
                     _snprintf_s(config_source, sizeof(config_source), _TRUNCATE,
                                 "<DLL directory unavailable>");
@@ -383,6 +443,8 @@ BOOL WinDivertNpInit(const char *config_path)
         }
 
         if (!cfg.Enabled) {
+            NpWriteGbMemStatus(config_path, "OK; NP Enabled=0", FALSE, FALSE,
+                               cfg.GameBubble.TrafficTraceEnabled, ERROR_SUCCESS);
             WdxControlLogAt(CC_LOG_ERROR,
                 "[NP INIT] loaded config has Enabled=0; NP/GameBubble startup skipped.\n");
             InterlockedDecrement(&g_np_refcount);
@@ -392,6 +454,9 @@ BOOL WinDivertNpInit(const char *config_path)
     }
 
     ok = NpStartCore(config_path);
+    NpWriteGbMemStatus(config_path, "OK", ok, ok,
+                       ok ? g_np_core.Cfg.GameBubble.TrafficTraceEnabled : FALSE,
+                       ok ? ERROR_SUCCESS : GetLastError());
     if (!ok) {
         InterlockedDecrement(&g_np_refcount);
     }
