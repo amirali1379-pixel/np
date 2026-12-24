@@ -1144,6 +1144,10 @@ typedef struct {
     UINT32 TailErrorLeadCapUs;
     UINT32 TailErrorLeadWindowSamples;
     UINT32 TailErrorLeadPercentilePermille;
+
+    /* Opt-in, metadata-only packet trace capture; disabled by default. */
+    BOOL   TrafficTraceEnabled;
+    CHAR   TrafficTraceDirectory[260];
 } WDNP_CFG_GAME_BUBBLE;
 
 /* ============================================================ */
