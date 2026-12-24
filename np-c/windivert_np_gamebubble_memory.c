@@ -278,7 +278,9 @@ WDNP_GB_MEMORY *WdnpGbMemoryStart(const char *database_path,
         HeapFree(GetProcessHeap(), 0, m);
         return NULL;
     }
-    OutputDebugStringW(L"[GameBubble Memory] validated Prefix Trie database loaded.\n");
+    OutputDebugStringW(L"[GameBubble Memory] validated Prefix Trie database loaded: ");
+    OutputDebugStringW(m->Path);
+    OutputDebugStringW(L"\n");
     return m;
 }
 
