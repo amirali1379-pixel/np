@@ -710,3 +710,10 @@ Persistent Database باید:
 - [ ] بررسی اختلاف ABI/Include و مسیر ورود Baseline باید با Diagnostic هم‌سطح داخل Translation Unit تکمیل شود؛ هیچ تغییر الگوریتمی یا Packet-path مجاز نیست.
 - [ ] Regression کامل در Run `51625829498` همچنان به‌علت Golden تو‌در‌توی Baseline Failed است؛ Syntax-only تعداد 110/118 واحد را Compile کرد و 8 واحد وابسته به فایل‌های Local-only قابل تأیید نبودند. Build کامل DLL اجرا نشد.
 
+### 16.18 Instrumentation داخل Translation Unit موقت (فقط Golden Harness)
+
+- [x] شمارنده‌های Probe بیرونی ثابت کردند آرگومان‌های قابل مشاهده در تست معتبرند، اما برای تفکیک قطعی guardهای داخلی کافی نیستند.
+- [x] Golden Harness اکنون هنگام ساخت هر Baseline/HEAD، یک کپی موقت از `windivert_np_gamebubble.c` در همان پوشه‌ی `np-c` می‌سازد؛ فقط به کپی موقت، نقاط Diagnostic مرحله‌ای 1 تا 6 اضافه می‌شود (ورود عمومی، guard اولیه، guard جهت، ورود Lock و قبل از Flow-create).
+- [x] کپی موقت پس از Compile در `finally` حذف می‌شود. فایل تولیدی اصلی، هدرها، منطق پیش‌بینی و مسیر Packet تغییر نمی‌کنند؛ Diagnosticها به stderr می‌روند تا CSV Golden آلوده نشود.
+- [ ] اجرای Run جدید برای تعیین دقیق اولین مرحله‌ای که Baseline از آن عبور نمی‌کند در انتظار است.
+
