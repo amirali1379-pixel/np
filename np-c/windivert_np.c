@@ -482,7 +482,8 @@ BOOL WinDivertNpInit(const char *config_path)
         }
 
         if (!cfg.Enabled) {
-            NpWriteGbMemStatus(config_path, "OK; NP Enabled=0", FALSE, FALSE,
+            NpWriteGbMemStatus(g_np_config_path[0] ? g_np_config_path : config_path,
+                               "OK; NP Enabled=0", FALSE, FALSE,
                                cfg.GameBubble.TrafficTraceEnabled, NULL, ERROR_SUCCESS);
             WdxControlLogAt(CC_LOG_ERROR,
                 "[NP INIT] loaded config has Enabled=0; NP/GameBubble startup skipped.\n");
