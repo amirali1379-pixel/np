@@ -68,17 +68,17 @@ static VOID NpWriteGbMemStatus(const char *config_path, const char *validation,
                               DWORD error)
 {
     HMODULE module = NULL;
-    char module_path[MAX_PATH], status_path[MAX_PATH], dll_dir[MAX_PATH];
+    char module_path[MAX_PATH], status_path[MAX_PATH];
     char key[160] = "none";
     FILE *fp = NULL;
     const char *key_at;
     if (validation && (key_at = strstr(validation, "key '")) != NULL) {
-        const char *end;
+        const char *key_end;
         key_at += 5;
-        end = strchr(key_at, '\'');
-        if (end && (size_t)(end - key_at) < sizeof(key)) {
-            memcpy(key, key_at, (size_t)(end - key_at));
-            key[end - key_at] = '\\0';
+        key_end = strchr(key_at, '\'');
+        if (key_end && (size_t)(key_end - key_at) < sizeof(key)) {
+            memcpy(key, key_at, (size_t)(key_end - key_at));
+            key[key_end - key_at] = '\0';
         }
     }
     if (!GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
@@ -86,27 +86,26 @@ static VOID NpWriteGbMemStatus(const char *config_path, const char *validation,
             (LPCSTR)(ULONG_PTR)&NpWriteGbMemStatus, &module) || !module)
         return;
     if (!GetModuleFileNameA(module, module_path, MAX_PATH)) return;
-    module_path[MAX_PATH - 1] = '\\0';
+    module_path[MAX_PATH - 1] = '\0';
     {
-        char *slash = strrchr(module_path, '\\\');
+        char *slash = strrchr(module_path, '\\');
         if (!slash) slash = strrchr(module_path, '/');
         if (!slash) return;
-        *slash = '\\0';
+        *slash = '\0';
         if (snprintf(status_path, sizeof(status_path), "%s\\gbmem-status.txt",
                      module_path) < 0) return;
     }
     if (fopen_s(&fp, status_path, "a") != 0 || !fp) return;
-    fprintf(fp, "config_path=%s\\n", config_path ? config_path : "<default>");
-    fprintf(fp, "validation=%s\\n", validation && validation[0] ? validation : "OK");
-    fprintf(fp, "validation_key=%s\\n", key);
-    fprintf(fp, "np_init=%s\\n", np_init ? "success" : "failed");
-    fprintf(fp, "gamebubble_init=%s\\n", gb_init ? "success" : "failed");
-    fprintf(fp, "TrafficTraceEnabled=%u\\n", trace_enabled ? 1u : 0u);
-    fprintf(fp, "GetLastError=%lu\\n---\\n", (unsigned long)error);
+    fprintf(fp, "config_path=%s\n", config_path ? config_path : "<default>");
+    fprintf(fp, "validation=%s\n", validation && validation[0] ? validation : "OK");
+    fprintf(fp, "validation_key=%s\n", key);
+    fprintf(fp, "np_init=%s\n", np_init ? "success" : "failed");
+    fprintf(fp, "gamebubble_init=%s\n", gb_init ? "success" : "failed");
+    fprintf(fp, "TrafficTraceEnabled=%u\n", trace_enabled ? 1u : 0u);
+    fprintf(fp, "GetLastError=%lu\n---\n", (unsigned long)error);
     fflush(fp);
     fclose(fp);
 }
-
 /* ============================================================ */
 /* Shared helpers (used by every windivert_np_*.c)               */
 /* ============================================================ */
