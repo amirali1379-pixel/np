@@ -24,6 +24,7 @@
 #include "windivert_np_flow_key.h"
 #include "windivert_np_config.h"
 #include "windivert_np_core.h"
+#include "windivert_np_gamebubble_trace.h"
 #include "config/windivert_control_center.h"
 
 /* ============================================================ */
@@ -65,10 +66,14 @@ static HANDLE           g_np_dequeue_zero_event = NULL;
  * never alter NP initialization or packet-processing behavior. */
 static VOID NpWriteGbMemStatus(const char *config_path, const char *validation,
                               BOOL np_init, BOOL gb_init, BOOL trace_enabled,
-                              DWORD error)
+                              WDNP_GB_TRACE *trace, DWORD error)
 {
     HMODULE module = NULL;
     char module_path[MAX_PATH], status_path[MAX_PATH];
+    WCHAR trace_path[MAX_PATH] = L"<not started>";
+    UINT64 written = 0, dropped = 0, bytes = 0;
+    BOOL trace_active = FALSE;
+    char trace_path_utf8[MAX_PATH * 3] = "<not started>";
     char key[160] = "none";
     FILE *fp = NULL;
     const char *key_at;
@@ -80,6 +85,11 @@ static VOID NpWriteGbMemStatus(const char *config_path, const char *validation,
             memcpy(key, key_at, (size_t)(key_end - key_at));
             key[key_end - key_at] = '\0';
         }
+    }
+    WdnpGbTraceGetStats(trace, &trace_active, &written, &dropped, &bytes);
+    if (trace && WdnpGbTraceGetPath(trace, trace_path, MAX_PATH)) {
+        WideCharToMultiByte(CP_UTF8, 0, trace_path, -1, trace_path_utf8,
+                            (int)sizeof(trace_path_utf8), NULL, NULL);
     }
     if (!GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
             GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
@@ -102,6 +112,11 @@ static VOID NpWriteGbMemStatus(const char *config_path, const char *validation,
     fprintf(fp, "np_init=%s\n", np_init ? "success" : "failed");
     fprintf(fp, "gamebubble_init=%s\n", gb_init ? "success" : "failed");
     fprintf(fp, "TrafficTraceEnabled=%u\n", trace_enabled ? 1u : 0u);
+    fprintf(fp, "trace_started=%u\n", trace_active ? 1u : 0u);
+    fprintf(fp, "trace_path=%s\n", trace_path_utf8);
+    fprintf(fp, "records_written=%llu\n", (unsigned long long)written);
+    fprintf(fp, "records_dropped=%llu\n", (unsigned long long)dropped);
+    fprintf(fp, "trace_bytes=%llu\n", (unsigned long long)bytes);
     fprintf(fp, "GetLastError=%lu\n---\n", (unsigned long)error);
     fflush(fp);
     fclose(fp);
@@ -404,7 +419,10 @@ BOOL WinDivertNpInit(const char *config_path)
                 _snprintf_s(resolved_config, sizeof(resolved_config), _TRUNCATE,
                             "%s", config_path);
             }
-            NpWriteGbMemStatus(resolved_config, validation, FALSE, FALSE, FALSE, load_error);
+            NpWriteGbMemStatus(resolved_config,
+                WinDivertNpConfigLastValidationError()[0] ?
+                    WinDivertNpConfigLastValidationError() : validation,
+                FALSE, FALSE, FALSE, NULL, load_error);
             WdxControlLogAt(CC_LOG_ERROR,
                 "[NP INIT] WinDivertNpConfigLoad failed; refusing NP startup. "
                 "See [NP CONFIG] diagnostics for the validation error.\n");
@@ -443,7 +461,7 @@ BOOL WinDivertNpInit(const char *config_path)
 
         if (!cfg.Enabled) {
             NpWriteGbMemStatus(config_path, "OK; NP Enabled=0", FALSE, FALSE,
-                               cfg.GameBubble.TrafficTraceEnabled, ERROR_SUCCESS);
+                               cfg.GameBubble.TrafficTraceEnabled, NULL, ERROR_SUCCESS);
             WdxControlLogAt(CC_LOG_ERROR,
                 "[NP INIT] loaded config has Enabled=0; NP/GameBubble startup skipped.\n");
             InterlockedDecrement(&g_np_refcount);
@@ -455,6 +473,7 @@ BOOL WinDivertNpInit(const char *config_path)
     ok = NpStartCore(config_path);
     NpWriteGbMemStatus(config_path, "OK", ok, ok,
                        ok ? g_np_core.Cfg.GameBubble.TrafficTraceEnabled : FALSE,
+                       ok ? g_np_core.GameBubble.TrafficTrace : NULL,
                        ok ? ERROR_SUCCESS : GetLastError());
     if (!ok) {
         InterlockedDecrement(&g_np_refcount);
