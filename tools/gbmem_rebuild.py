@@ -6,11 +6,12 @@ import argparse
 import hashlib
 import json
 import tempfile
+import warnings
 from collections import defaultdict
 from pathlib import Path
 
 try:
-    from .gbmem_format import (FLAG_DIRECTION_IN, GBPM_RAW_RECORD, GBTR_HEADER, GBTR_RECORD, GBTR_FOOTER, GBTR_MAGIC, GBTR_FOOTER_MAGIC, build_database, load_database, save_database, set_active_masks)
+    from .gbmem_format import (FLAG_DIRECTION_IN, GBPM_RAW_RECORD, GBTR_HEADER, GBTR_RECORD, GBTR_FOOTER, GBTR_MAGIC, GBTR_FOOTER_MAGIC, build_database, iter_trace, load_database, save_database, set_active_masks)
 except ImportError:  # direct script execution
     from gbmem_format import (FLAG_DIRECTION_IN, GBPM_RAW_RECORD, GBTR_HEADER, GBTR_RECORD, GBTR_FOOTER, GBTR_MAGIC, GBTR_FOOTER_MAGIC, build_database, load_database, save_database, set_active_masks)
 
@@ -83,6 +84,15 @@ def main() -> int:
 
         expected_hashes = ({p.name: _sha256_file(p) for p in traces}
                            if not args.from_database else None)
+        recovered_sessions = []
+        if not args.from_database:
+            for trace_path in traces:
+                with warnings.catch_warnings(record=True) as trace_warnings:
+                    warnings.simplefilter("always")
+                    for _ in iter_trace(trace_path):
+                        pass
+                if trace_warnings:
+                    recovered_sessions.append(trace_path.name)
         db = build_database(traces, gap_split_us, min_bursts,
                             min_sessions, max_cv_permille)
         if expected_hashes is not None and expected_hashes != {
@@ -99,6 +109,13 @@ def main() -> int:
                 parser.error("promotion report does not match the exact training trace contents")
             set_active_masks(db, report)
         save_database(db, args.output)
+        recovery_metadata = {
+            "recovered": bool(recovered_sessions),
+            "recovered_sessions": recovered_sessions,
+        }
+        recovery_path = args.output.with_suffix(args.output.suffix + ".recovered.json")
+        recovery_path.write_text(json.dumps(recovery_metadata, indent=2) + "\\n",
+                                 encoding="utf-8")
         checked = load_database(args.output)
         eligible = sum(bool(n.flags & 1) for n in checked.nodes[1:])
         burst_count = len(set().union(*(n.bursts for n in db.nodes[1:])))
@@ -113,6 +130,9 @@ def main() -> int:
             "source": str(args.from_database.resolve()) if args.from_database else "trace_files",
             "nodes": len(checked.nodes) - 1,
             "bursts": burst_count,
+            "recovered": bool(recovered_sessions),
+            "recovered_sessions": recovered_sessions,
+            "recovery_metadata": str(recovery_path),
             "raw_sample_count": len(checked.raw_records),
             "raw_sample_bytes": len(checked.raw_records) * GBPM_RAW_RECORD.size,
             "eligible_nodes": eligible,
