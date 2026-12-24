@@ -57,6 +57,7 @@ struct _WDNP_GB_TRACE {
     HANDLE WakeEvent;
     volatile LONG Stop;
     volatile LONG Full;
+    volatile LONG Producers;
     volatile LONG64 Head;
     volatile LONG64 Tail;
     volatile LONG64 Written;
@@ -267,16 +268,22 @@ static DWORD WINAPI gbtr_writer_thread(LPVOID context)
             UINT64 bytes = (UINT64)n * sizeof(GBTR_RECORD);
             UINT64 current = (UINT64)InterlockedCompareExchange64(&t->FileBytes,0,0);
             if (current + bytes + sizeof(GBTR_FOOTER) > GBTR_FILE_CAP) {
+                InterlockedExchange(&t->Full, 1);
+                while (InterlockedCompareExchange(&t->Producers, 0, 0) != 0)
+                    Sleep(0);
+                head = InterlockedCompareExchange64(&t->Head, 0, 0);
                 InterlockedExchangeAdd64(&t->Dropped, (LONG64)n + (LONG64)(head-tail));
                 InterlockedExchange64(&t->Tail, head);
-                InterlockedExchange(&t->Full, 1);
                 InterlockedExchange(&t->Stop, 1);
                 break;
             }
             if (!gbtr_write_all(t->File, batch, (DWORD)bytes)) {
+                InterlockedExchange(&t->Full, 1);
+                while (InterlockedCompareExchange(&t->Producers, 0, 0) != 0)
+                    Sleep(0);
+                head = InterlockedCompareExchange64(&t->Head, 0, 0);
                 InterlockedExchangeAdd64(&t->Dropped, (LONG64)n + (LONG64)(head-tail));
                 InterlockedExchange64(&t->Tail, head);
-                InterlockedExchange(&t->Full, 1);
                 InterlockedExchange(&t->Stop, 1);
                 break;
             }
@@ -358,15 +365,21 @@ VOID WdnpGbTraceRecord(WDNP_GB_TRACE *t, const WDNP_FLOW_KEY *key,
     LONG64 head, tail;
     GBTR_RECORD *r;
     if (!t || !key || direction > 1u || timestamp_us == 0) return;
+    InterlockedIncrement(&t->Producers);
     if (InterlockedCompareExchange(&t->Full,0,0) != 0) {
         InterlockedIncrement64(&t->Dropped);
+        InterlockedDecrement(&t->Producers);
         return;
     }
-    if (InterlockedCompareExchange(&t->Stop,0,0) != 0) return;
+    if (InterlockedCompareExchange(&t->Stop,0,0) != 0) {
+        InterlockedDecrement(&t->Producers);
+        return;
+    }
     head = InterlockedCompareExchange64(&t->Head,0,0);
     tail = InterlockedCompareExchange64(&t->Tail,0,0);
     if ((UINT64)(head-tail) >= t->RingCapacity) {
         InterlockedIncrement64(&t->Dropped);
+        InterlockedDecrement(&t->Producers);
         return;
     }
     r = &t->Ring[(UINT64)head % t->RingCapacity];
@@ -379,6 +392,7 @@ VOID WdnpGbTraceRecord(WDNP_GB_TRACE *t, const WDNP_FLOW_KEY *key,
     MemoryBarrier();
     InterlockedExchange64(&t->Head,head+1);
     if (head == tail) SetEvent(t->WakeEvent);
+    InterlockedDecrement(&t->Producers);
 }
 
 VOID WdnpGbTraceStop(WDNP_GB_TRACE *t)
