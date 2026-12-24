@@ -28,7 +28,7 @@ def _direction(value: str) -> int:
 
 def _flow_id(value: str) -> int:
     value = str(value).strip().lower()
-    return int(value, 16) if value.startswith("0x") or any(c in "abcdef" for c in value) else int(value)
+    return int(value, 16) if not value.startswith("0d") else int(value[2:], 10)
 
 
 def _quantile(values: list[int], q: float):
@@ -76,7 +76,7 @@ def main() -> int:
 
     accum = {
         (logic, direction): {
-            "memory_errors": [], "baseline_errors": [],
+            "memory_errors": [], "baseline_errors": [], "paired_memory_errors": [], "paired_baseline_errors": [],
             "memory_misses": 0, "baseline_misses": 0,
             "memory_false_arms": 0, "baseline_false_arms": 0,
             "compared": 0, "memory_predictions": 0, "baseline_predictions": 0,
@@ -123,14 +123,19 @@ def main() -> int:
                     if base_deadline is not None:
                         stats["baseline_false_arms"] += 1
                     continue
+                mem_error = None
+                base_error = None
                 if mem_deadline is not None:
-                    err = abs(mem_deadline - next_ts)
-                    stats["memory_errors"].append(err)
-                    stats["memory_misses"] += int(err > args.tolerance_us)
+                    mem_error = abs(mem_deadline - next_ts)
+                    stats["memory_errors"].append(mem_error)
                 if base_deadline is not None:
-                    err = abs(base_deadline - next_ts)
-                    stats["baseline_errors"].append(err)
-                    stats["baseline_misses"] += int(err > args.tolerance_us)
+                    base_error = abs(base_deadline - next_ts)
+                    stats["baseline_errors"].append(base_error)
+                if mem_error is not None and base_error is not None:
+                    stats["paired_memory_errors"].append(mem_error)
+                    stats["paired_baseline_errors"].append(base_error)
+                    stats["memory_misses"] += int(mem_error > args.tolerance_us)
+                    stats["baseline_misses"] += int(base_error > args.tolerance_us)
 
     report = {
         "format": "gbmem-replay-v1",
@@ -145,11 +150,11 @@ def main() -> int:
     }
     for (logic, direction), s in accum.items():
         key = f"{'out' if direction == 0 else 'in'}_logic{logic}"
-        paired = min(len(s["memory_errors"]), len(s["baseline_errors"]))
-        mem_p50 = _quantile(s["memory_errors"], .50)
-        mem_p95 = _quantile(s["memory_errors"], .95)
-        base_p50 = _quantile(s["baseline_errors"], .50)
-        base_p95 = _quantile(s["baseline_errors"], .95)
+        paired = len(s["paired_memory_errors"])
+        mem_p50 = _quantile(s["paired_memory_errors"], .50)
+        mem_p95 = _quantile(s["paired_memory_errors"], .95)
+        base_p50 = _quantile(s["paired_baseline_errors"], .50)
+        base_p95 = _quantile(s["paired_baseline_errors"], .95)
         passed = (
             paired >= args.min_samples and
             mem_p50 is not None and base_p50 is not None and
