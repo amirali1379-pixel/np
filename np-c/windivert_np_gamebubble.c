@@ -9,6 +9,7 @@
 #include <float.h>
 
 #include "windivert_np_gamebubble.h"
+#include "windivert_np_gamebubble_trace.h"
 #include "windivert_np_gamebubble_math.h"
 #include "windivert_np_core.h"
 #include "config/windivert_control_center.h"
@@ -2186,6 +2187,13 @@ BOOL WdnpGameBubbleInit(WDNP_GAMEBUBBLE *gb, WDNP_CONFIG *cfg)
 
     npgb_resolve_nt_timer();
 
+    if (cfg->GameBubble.TrafficTraceEnabled) {
+        gb->TrafficTrace = WdnpGbTraceStart(&cfg->GameBubble);
+        if (!gb->TrafficTrace)
+            WdxControlLogAt(CC_LOG_ERROR,
+                "GameBubble trace requested but could not be started; prediction remains unchanged.\\n");
+    }
+
     WdxControlLogAt(CC_LOG_INFO,
         "GB init: predictive timer "
         "(window=%uus grace=%ums conf>=%u%% | "
@@ -2203,6 +2211,10 @@ BOOL WdnpGameBubbleInit(WDNP_GAMEBUBBLE *gb, WDNP_CONFIG *cfg)
 VOID WdnpGameBubbleDestroy(WDNP_GAMEBUBBLE *gb)
 {
     if (!gb) return;
+    if (gb->TrafficTrace) {
+        WdnpGbTraceStop(gb->TrafficTrace);
+        gb->TrafficTrace = NULL;
+    }
     if (gb->ExecutionStateActive) {
         SetThreadExecutionState(ES_CONTINUOUS);
         gb->ExecutionStateActive = FALSE;
@@ -6017,11 +6029,13 @@ VOID WdnpGameBubbleOnCapturePacket(WDNP_GAMEBUBBLE *gb, WDNP_CORE *core,
             LeaveCriticalSection(&gb->Lock);
             return;
         }
+        WdnpGbTraceRecord(gb->TrafficTrace, key, dir, pkt_len, now_us);
         npgb_observe_tcp_rtt(gb, core, key, rtt_key, dir, raw, l4_off, pkt_len, now_us);
         WdnpGameBubbleOnPacket(gb, core, key, rtt_key, dir, pkt_len, now_us);
         LeaveCriticalSection(&gb->Lock);
         return;
     }
+    WdnpGbTraceRecord(gb->TrafficTrace, key, dir, pkt_len, now_us);
     npgb_observe_tcp_rtt(gb, core, key, rtt_key, dir, raw, l4_off, pkt_len, now_us);
     WdnpGameBubbleOnPacket(gb, core, key, rtt_key, dir, pkt_len, now_us);
 }
