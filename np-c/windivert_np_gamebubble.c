@@ -6652,7 +6652,7 @@ VOID WdnpGameBubbleTick(WDNP_GAMEBUBBLE *gb, UINT64 now_ms)
 char *WdnpGameBubbleStatsJson(WDNP_GAMEBUBBLE *gb)
 {
     char *buf;
-    SIZE_T cap = 14000;
+    SIZE_T cap = 16000;
     int n;
     UINT32 armed = 0, flows = 0, i;
     double red = 0.0;
