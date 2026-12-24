@@ -789,3 +789,11 @@ Persistent Database باید:
 - [x] Syntax-only MSVC روی Staging در Job `159585175445`: تعداد 110/118 واحد Compile شدند؛ 8 واحد وابسته به فایل‌های Local-only قابل تأیید نبودند. گیت Include/Syntax با همین محدودیت PASS شد.
 - [x] Build کامل DLL در همان Job به‌درستی SKIP شد، چون Inventory کامل نیست؛ هیچ ادعای Build کامل DLL ثبت نمی‌شود.
 
+### 16.28 اضافه‌کردن C Runtime Test برای Pattern Memory
+
+- [x] تست C مستقل `tests/gamebubble_memory_runtime_test.c` اضافه شد؛ فقط Memory module را لینک می‌کند و به مسیر Packet یا منطق پیش‌بینی دست نمی‌زند.
+- [x] تست شامل default-off، فایل خراب در Startup، دیتابیس خالی fail-closed، Override فعال Logic 0، رد Logicهای غیرفعال 1/2/3، mode-1 observe-only، غیرفعال‌بودن predictive/direction، cold-arm opt-in و inbound/outbound isolation است.
+- [x] تست hot reload معتبر و افزایش Generation، رد reload خراب و حفظ Snapshot قبلی، و اجرای هم‌زمان 4 Worker با Flow state مستقل را پوشش می‌دهد.
+- [x] Harness پایتون `tools/tests/test_gbmem_c_runtime.py` دیتابیس‌های واقعی GBPM را با Builder پروژه می‌سازد، روی Windows/MSVC تست C را Compile/Run می‌کند و در محیط‌های بدون MSVC به‌صورت Skip باقی می‌ماند.
+- [ ] اولین اجرای Windows/MSVC این C Runtime Test برای بررسی compile/runtime و اصلاح احتمالی فقط بر اساس لاگ واقعی در انتظار است.
+
