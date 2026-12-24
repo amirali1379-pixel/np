@@ -5,6 +5,7 @@
 #include "windivert_np_config.h"
 #include "windivert_np_gamebubble_math.h"
 #include "windivert_np_tcp_rtt.h"
+#include "windivert_np_gamebubble_memory.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -222,6 +223,9 @@ typedef struct {
     UINT64        RxLastBurstEndUs;
 
     UINT64        LastSeenMs;
+
+    /* Shared Pattern Memory state; isolated from all predictor model state. */
+    WDNP_GB_MEMORY_FLOW PatternMemory;
 
     /* Additive adaptive ensemble: independent Holt and fast-EWMA forecasts. */
     double        TxFastLevelUs, RxFastLevelUs;
@@ -469,6 +473,7 @@ typedef struct _WDNP_GB_AB_COUNTERS {
 typedef struct WDNP_GAMEBUBBLE {
     WDNP_CONFIG  *Cfg;
     WDNP_GB_TRACE *TrafficTrace; /* NULL unless explicit trace capture is enabled. */
+    WDNP_GB_MEMORY *PatternMemory; /* immutable validated trie; NULL means fail-closed. */
     /* Tracks runtime gate transitions so legacy aggregate counters can drop
      * old RX contributions once without disturbing TX history. */
     BOOL          InboundRuntimeEnabled;
