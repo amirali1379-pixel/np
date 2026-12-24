@@ -491,7 +491,7 @@ Persistent Database باید:
 **جایگزین بخش‌های B و D:** هیچ تحلیل، مرتب‌سازی، میانه‌گیری یا جست‌وجوی خطی در مسیر Packet انجام نشود.
 
 - ساختار: **Prefix Trie** از پیش ساخته‌شده، جدا برای هر Direction و Protocol.
-- ریشه: سطل اندازه Packet اول. هر یال: سطل لگاریتمی فاصله بعدی (۲۴ سطل، مرزها ثابت در کد). عمق حداکثر 8 و حداکثر 4096 Node در هر جهت.
+- ریشه: ترکیب Direction، Protocol و سطل اندازه Packet اول. هر Child: ترکیب سطل لگاریتمی فاصله‌ی زمانی (۲۴ سطل ثابت) و سطل اندازه‌ی همان Packet بعدی (۱۶ سطل). عمق حداکثر 8 و حداکثر 4096 Node در هر جهت.
 - هر Node از قبل دارد: `p10/p50/p90` فاصله بعدی، تعداد Burst مستقل، تعداد Session و پرچم `Eligible`.
 - `Eligible` هنگام ساخت محاسبه می‌شود: حداقل 5 Burst، حداقل 2 Session، و `(p90-p10)/p50` زیر آستانه قابل تنظیم.
 - هزینه هر Packet: یک تبدیل به سطل، یک اندیس آرایه و `Deadline = LastArrival + p50`.
@@ -529,80 +529,91 @@ Persistent Database باید:
 
 ## 16. گزارش پیشرفت اجرایی و وضعیت واقعی کار
 
-**وضعیت کل دستور کار: ناقص؛ فقط زیرساخت اولیه‌ی مرحله‌ی صفر (Trace Capture) به شاخه اضافه شده است. هیچ‌یک از مراحل Pattern Memory، Trie، Database، Replay، Shadow یا Active اجرا نشده‌اند.**
+**وضعیت کلی: بخش عمده‌ی زیرساخت Trace، Trie، Database، Replay و اتصال Shadow/Active پیاده‌سازی شده است؛ اما پذیرش نهایی هنوز انجام نشده و دو بخش طراحی اصلی (Session Memory/ساخت خودکار Trie در Runtime و نگهداری Raw Sample در خود دیتابیس) باقی مانده‌اند. Build ویندوز و تست واقعی هنوز اجرا نشده‌اند.**
 
-### 16.1 کارهای پیاده‌سازی‌شده در شاخه
+### 16.1 پیاده‌سازی‌های موجود
 
-- [x] رابط Trace مستقل:
-  - `np-c/windivert_np_gamebubble_trace.h`
-  - `include/np/windivert_np_gamebubble_trace.h`
-- [x] Recorder مستقل:
-  - `np-c/windivert_np_gamebubble_trace.c`
-  - Ring Buffer از پیش تخصیص‌یافته با ظرفیت 65536 رکورد.
-  - Writer جداگانه با اولویت پایین‌تر از Thread عادی.
-  - قالب باینری نسخه 1 با Header، رکوردهای ثابت و Footer.
-  - Footer برای شمارش رکوردهای نوشته‌شده و Dropها.
-  - مسیر یکتا برای فایل‌ها و جلوگیری از overwrite.
-  - محدودیت 64 MiB برای هر فایل و 256 MiB برای کل پوشه؛ حذف Traceهای قدیمی‌تر برای آزادسازی فضا.
-  - انتظار برای آماده‌شدن Writer پیش از اعلام فعال‌شدن Capture و Drain کردن Producerهای در حال اجرا هنگام توقف.
-- [x] اتصال Capture در GameBubble:
-  - ثبت در مسیر timestampدار `WdnpGameBubbleOnCapturePacket` پس از کنترل duplicate.
-  - مسیر fallback بدون timestamp منبع دوم Trace نیست.
-  - هیچ منطق Prediction یا Deadline در این مرحله تغییر داده نشده است.
-- [x] Config:
-  - `TrafficTraceEnabled` با پیش‌فرض خاموش.
-  - `TrafficTraceDirectory` برای مسیر سفارشی؛ مقدار خالی از مسیر پیش‌فرض استفاده می‌کند.
-  - Parser و Validation برای کلید فعال‌سازی اضافه شده‌اند.
-- [x] مسیر پیش‌فرض بر پایه‌ی `%LOCALAPPDATA%\NP\GameBubble` و ثبت مسیر نهایی در Log.
-- [x] رکوردها شامل timestamp monotonic، Flow ID هش‌شده با salt مختص همان Session، Packet Size، Direction و Protocol هستند؛ IP خام و Payload در فایل نوشته نمی‌شوند.
-- [x] شمارنده‌های Trace در JSON Stats اضافه شده‌اند.
-- [x] ورودی‌های فایل C و Header به `windivert.vcxproj` اضافه شده‌اند؛ مسیرهای موجود Compile و Include تغییر داده نشده‌اند.
-- [x] ابزار `tools/gbmem_dump.py` برای تبدیل streaming به CSV و گزارش Gapهای بیش از 20/50/200ms، تفکیک IN/OUT و Flow، آمار توزیعی و شمارش timestampهای خارج از ترتیب.
-- [x] چهار تست Decoder در `tools/tests/test_gbmem_dump.py` نوشته شده‌اند:
-  1. Decode فایل معتبر و Gapهای تفکیک‌شده بر اساس Direction.
-  2. Decode فایل ناقص بدون Footer.
-  3. ردکردن Header با Magic نامعتبر.
-  4. تولید CSV و مدیریت timestamp خارج از ترتیب.
-- [x] در بازبینی بعدی، Importهای مفقود `csv` و `unittest.mock.patch` در فایل تست اصلاح شدند.
+#### A. Trace و Observation
 
-### 16.2 اعتبارسنجی انجام‌شده و انجام‌نشده
+- [x] Trace باینری نسخه 1 با Header برابر 32 بایت، Record برابر 20 بایت و Footer برابر 24 بایت.
+- [x] Ring Buffer از پیش تخصیص‌یافته با ظرفیت 65536 رکورد و Writer کم‌اولویت مستقل.
+- [x] ثبت monotonic QPC timestamp، Packet Size، Direction، Protocol و Flow ID هش‌شده با Salt مختص Session.
+- [x] IP خام و Payload در Trace ذخیره نمی‌شوند؛ Salt داخل فایل صفر است و فقط در حافظه می‌ماند.
+- [x] مسیر پیش‌فرض %LOCALAPPDATA%\NP\GameBubble، مسیر سفارشی و جلوگیری از overwrite.
+- [x] سقف 64 MiB برای هر فایل و رزرو ظرفیت تا 128 MiB برای Trace و Baseline sidecar در سقف پوشه‌ی 256 MiB؛ فایل‌های قدیمی‌تر پاک می‌شوند.
+- [x] کنترل duplicate/قدیمی‌بودن timestamp قبل از ثبت و جلوگیری از ثبت دوم از مسیر fallback بدون Timestamp.
+- [x] Baseline sidecar با پسوند -baseline.csv اضافه شد. Writer مستقل و کم‌اولویت، Deadline واقعی Logic انتخاب‌شده را پس از پردازش Packet ثبت می‌کند؛ Flow ID همان Hash موجود در Trace است.
+- [x] Ring، سقف فایل، Footer، شمارنده‌ی Written/Dropped و Stats برای Baseline sidecar جداگانه وجود دارد.
+- [x] Replay، Trace ناقص، Footer ناقص یا هر Trace دارای dropped record را برای آموزش/آزمون رد می‌کند.
 
-- [x] اندازه‌های مورد انتظار قالب در کد ابزار تعریف شده‌اند: Header برابر 32 بایت، Record برابر 20 بایت و Footer برابر 24 بایت.
-- [ ] اجرای قابل‌تأیید چهار تست پس از اصلاح Importها: هنوز در این مرحله اجرا و تأیید نشده است. ادعای قبلی مبنی بر موفقیت چهار تست، تا اجرای مجدد قابل اتکا نیست.
-- [ ] Build واقعی با MSVC روی محیط Windows: انجام نشده.
-- [ ] بررسی Warning/Errorهای Compiler و Linker: انجام نشده.
-- [ ] تولید Trace واقعی از CS2 یا Valorant: انجام نشده.
-- [ ] بررسی واقعی Drop، سقف فایل/پوشه، رفتار هنگام پرشدن دیسک و توقف ناگهانی Process: انجام نشده.
-- [ ] سنجش هزینه‌ی Capture روی مسیر Packet و تأیید عدم اثر محسوس بر Latency/Jitter: انجام نشده.
+#### B. Trie و Runtime API
 
-### 16.2.1 ممیزی تکمیلی مسیر Timestamp و محدوده‌ی Capture
+- [x] ماژول مستقل np-c/windivert_np_gamebubble_memory.c/.h و Header مشترک در include/np/.
+- [x] هر چهار Logic از همان دیتابیس immutable استفاده می‌کنند؛ state زنده‌ی Pattern Memory برای هر Flow و هر جهت جداست.
+- [x] Root با Direction، Protocol و Packet Size اول مشخص می‌شود.
+- [x] هر Child با ترکیب Gap bucket و Packet Size همان Packet بعدی مشخص می‌شود؛ 24 Gap bucket × 16 Size bucket.
+- [x] عمق حداکثر 8 Packet و حداکثر 4096 Node برای هر جهت.
+- [x] P10/P50/P90، BurstCount، SessionCount، SampleCount و Eligibility در زمان Build محاسبه می‌شوند.
+- [x] lookup در Runtime فقط index و چند دسترسی آرایه‌ای دارد؛ در صورت نبود Child فقط Gap bucket مجاور ±1 بررسی می‌شود.
+- [x] اعتبارسنجی دیتابیس شامل Magic، Version، Header/Node size، CRC32، اندازه‌ی فایل، Root/Child bounds، جداسازی جهت‌ها، شمارنده‌ها و Flagهاست.
+- [x] دیتابیس با Header شامل Thresholdهای آموزش ساخته می‌شود؛ Runtime در صورت اختلاف Thresholdهای Config و Header آن را Fail-Closed رد می‌کند.
+- [x] مسیر C فقط Deadline واجد شرایط را در انتهای Schedule اعمال می‌کند؛ Level/Trend/Variance/Samples/NextArrival و state داخلی مدل‌ها توسط Memory نوشته نمی‌شوند.
+- [x] Logic 2 از Schedule مستقل خودش استفاده می‌کند و ColdArm آن Gate مربوط به Gate-Bypass/Confidence را رعایت می‌کند.
+- [x] state و overrideهای IN/OUT کاملاً جدا هستند.
+- [x] دو Miss متوالی، استفاده از Memory را تا پایان همان Burst غیرفعال می‌کند.
+- [x] Stable-Tick Anchor در جهتی که Memory واقعاً Deadline را Override کرده، آن Deadline را بازنویسی نمی‌کند.
+- [x] Modeهای مستقل IN/OUT: Off=0، Shadow=1، Active=2؛ پیش‌فرض Off.
+- [x] ColdArm پیش‌فرض خاموش است؛ فقط Logic 0/1/2 می‌توانند با مجوز Config و Gateهای لازم از آن استفاده کنند؛ Logic 3 هرگز ColdArm نمی‌شود.
+- [x] Stats JSON شامل Lookup/Match/Override/Miss/Fallback/Disabled Burst، اندازه دیتابیس، Thresholdها و شمارنده‌های Trace/Baseline است.
 
-- [x] منشأ Timestamp بررسی شد: Relay مقدار `WINDIVERT_ADDRESS.Timestamp` را که tickهای QueryPerformanceCounter است به observer می‌دهد؛ `WdnpQpcTicksToUs` آن را با همان QPC frequency به میکروثانیه تبدیل می‌کند. بنابراین Timestamp ثبت‌شده از ساعت monotonic/QPC می‌آید، نه ساعت دیواری.
-- [x] محل ثبت بررسی شد: observer قبل از QoS اجرا می‌شود و Trace فقط پس از شناسایی Flow مربوط به GameBubble و عبور از کنترل Timestamp تکراری/قدیمی ثبت می‌کند. مسیر fallback بدون Timestamp منبع دوم Trace نیست.
-- [x] حریم داده بررسی شد: Header مقدار Salt را صفر نگه می‌دارد؛ Salt فقط در حافظه برای Hash کردن Flow ID استفاده می‌شود. رکوردها IP خام یا Payload ندارند.
-- [ ] این بررسی کدی جایگزین تست Runtime نیست؛ صحت واقعی Capture، عدم افت Packet و سربار زمانی همچنان اثبات نشده است.
+#### C. ابزارهای Offline و Persistence
 
-### 16.2.2 وضعیت CI و محدودیت Build
+- [x] tools/gbmem_format.py: فرمت GBPM نسخه 1، Trie Builder، CRC32، ذخیره اتمیک و اعتبارسنجی کامل.
+- [x] tools/gbmem_rebuild.py: ساخت دیتابیس از چند Trace مستقل و اعمال Active mask از گزارش Replay.
+- [x] tools/gbmem_replay.py: جداسازی Train/Test، دریافت Baseline CSV واقعی از sidecar، محاسبه‌ی خطای paired، Miss و False Arm.
+- [x] Promotion در دو سطح Gate می‌شود: ابتدا جهت/Logic و سپس هر Prefix Node به‌صورت مستقل؛ بهتر بودن میانگین یک جهت باعث Active شدن خودکار همه‌ی Nodeها نمی‌شود.
+- [x] Active mask فقط روی Nodeهایی ذخیره می‌شود که Replay همان Node را تأیید کرده باشد.
+- [x] Sessionهای Train و Test باید نام یکتا و کاملاً جدا داشته باشند؛ sidecar هر Test نیز باید کامل و بدون Drop باشد.
+- [x] تست‌های Python برای Decode، CRC، Trace ناقص/Drop، جداسازی جهت، چند Session، eligibility، اندازه‌ی Packet در هر عمق Trie و Replay نوشته شده‌اند.
+- [x] Workflow مستقل GitHub Actions برای اجرای تست‌های Python اضافه شد.
 
-- [ ] برای Commitهای `546fd931a4b395646e99b9134c7f7a040fc39d54`، `9601018f80786ab5a98da8fc032e645bc49bbcf6` و `aa66fdde90062c2ab138eb6c68ffbdc77b6fec16`، جست‌وجوی GitHub Actions با رویداد `push` هیچ Workflow Run برنگرداند؛ بنابراین نتیجه‌ی CI در دسترس نیست و PASS محسوب نمی‌شود.
-- [ ] در نمای GitHub، فایل پروژه ورودی‌هایی با مسیر `np\\...` دارد، درحالی‌که سورس‌های Trace در درخت شاخه با مسیر `np-c/...` دیده می‌شوند. این اختلاف به‌تنهایی مجوز تغییر مسیرهای پروژه نیست؛ طبق محدودیت کار، هیچ Compile/Include path تغییر داده نشد. Build باید با چیدمان واقعی Windows کاربر انجام و از همان‌جا گزارش شود.
+### 16.2 نتیجه‌ی اعتبارسنجی موجود
 
-### 16.3 مراحل بعدیِ قفل‌شده
+- [x] GitHub Actions برای Commit 5da4adf914692dd08328cd117e428310307baebc با موفقیت تمام شد؛ Run ID: 51613837146. این نتیجه فقط تست‌های Python ابزارهای Pattern Memory را پوشش می‌دهد.
+- [ ] Build واقعی MSVC در Windows هنوز انجام نشده است.
+- [ ] تست Compile/Link فایل‌های C و بررسی Warningها هنوز انجام نشده است.
+- [ ] Golden Bit-Identical برای تمام فیلدهای Logic 0/1/2/3 در Mode 0 و Shadow هنوز اجرا نشده است.
+- [ ] تست C هم‌زمانی چند Worker، Ring پر، توقف ناگهانی و تعویض دیتابیس هنوز اجرا نشده است.
+- [ ] Capture واقعی CS2/Valorant، سنجش Drop و اندازه‌گیری هزینه‌ی CPU/Latency/Jitter هنوز انجام نشده است.
+- [ ] اثر واقعی بر Hit Registration اثبات نشده است؛ هیچ ادعای In-Game ثبت نشده است.
 
-تا وقتی Build ویندوز و تست Trace واقعی موفق نشده‌اند، مرحله‌ی صفر تأیید نمی‌شود. پس از آن، ادامه باید دقیقاً با ترتیب بخش 15 باشد:
+### 16.3 فاصله‌های باقی‌مانده نسبت به طراحی کامل بخش 15
 
-1. تکمیل و تأیید اندازه‌گیری Trace واقعی؛
-2. طراحی و پیاده‌سازی Prefix Trie مستقل و Database؛
-3. تست واحد، Persistence و بازیابی امن؛
-4. Offline Replay با جداسازی Sessionهای Training و Test؛
-5. Shadow Mode روی ترافیک واقعی، بدون دخالت در خروجی Logicها؛
-6. Active فقط برای مسیرهایی که بهبودشان با داده‌ی مستقل اثبات شده است.
+- [ ] Session Memory و Trie Builder درون Runtime: در حال حاضر Runtime دیتابیس immutable را می‌خواند؛ ساخت Trie با ابزار Offline انجام می‌شود. Thread کم‌اولویت داخل Runtime که از Ring نمونه‌ها Trie جدید بسازد و با Pointer Swap جایگزین کند، هنوز اضافه نشده است.
+- [ ] Raw Sample داخل GBPM: نمونه‌های خام در فایل‌های Trace مستقل باقی می‌مانند و GBPM فقط Trie کامپایل‌شده را نگه می‌دارد. قالب دو‌بخشی Raw Sample محدود + Compiled Trie هنوز پیاده‌سازی نشده است.
+- [ ] سیاست بازسازی/ادغام/حذف Patternهای قدیمی: ظرفیت Trie محدود است، اما سیاست بلندمدت ادغام یا حذف Pattern بر اساس Last Usage و Success/Failure هنوز وجود ندارد.
+- [ ] تست کامل C و Runtime: تا Build و تست Windows اجرا نشود، این قسمت‌ها تأییدشده محسوب نمی‌شوند.
 
-**ممنوع تا زمان عبور از Gateهای بالا:** تغییر Prediction، Deadline، رفتار Logic 0/1/2/3، Packet Forwarding، QoS یا فعال‌کردن Prior از Patternهای ذخیره‌شده.
+### 16.4 محدودیت‌های حفظ‌شده
 
-### 16.4 کامیت‌های مرتبط
+- هیچ مسیر Compile/Include موجود در windivert.vcxproj تغییر داده نشده است؛ فقط ورودی C و Header جدید افزوده شده‌اند.
+- هیچ تغییر عمدی در QoS، مسیر Forwarding، NP packet ownership، یا ریاضی پیش‌بینی Logic 0/1/2/3 انجام نشده است.
+- Trace و Baseline فقط با Config صریح فعال می‌شوند؛ Pattern Memory در حالت پیش‌فرض Off است.
+- Active بدون Active mask تولیدشده از Replay مستقل، Deadline را Override نمی‌کند.
 
-- Recorder و تغییرات اولیه‌ی Trace در زنجیره‌ی کامیت‌های همین Branch ثبت شده‌اند.
-- آخرین اصلاح Drain کردن Producerهای در حال اجرا: `546fd931a4b395646e99b9134c7f7a040fc39d54`.
-- اصلاح Importهای فایل تست: `9601018f80786ab5a98da8fc032e645bc49bbcf6`.
+### 16.5 ترتیب ادامه
 
+1. تکمیل Session Memory و Trie Builder کم‌اولویت در Runtime و قالب دو‌بخشی Raw Sample + Trie؛
+2. تکمیل تست‌های C و Golden Bit-Identical؛
+3. Build واقعی MSVC در چیدمان Windows کاربر؛
+4. Trace واقعی CS2/Valorant و بررسی Drop/Overhead؛
+5. Shadow روی داده‌ی واقعی؛
+6. Active فقط برای Prefix Nodeهایی که Replay مستقل تأیید کرده است.
+
+**تا زمان عبور از این Gateها، نتیجه‌ی این کار «پیاده‌سازی کد و ابزارهای اصلی با اعتبارسنجی Python» است، نه تأیید نهایی عملکرد شبکه یا Hit Registration.**
+
+### 16.6 کامیت‌ها
+
+- آخرین وضعیت تأییدشده‌ی تست‌های Python در Commit: 5da4adf914692dd08328cd117e428310307baebc.
+- Workflow موفق: 51613837146.
+- هر تغییر بعدی در همین شاخه ثبت و در همین گزارش به‌روزرسانی می‌شود.
