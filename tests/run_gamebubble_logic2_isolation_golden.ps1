@@ -33,8 +33,70 @@ try {
         $probeObj = Join-Path $outDir "gamebubble_logic2_isolation_golden_probe.obj"
         $exe = Join-Path $outDir "gamebubble_logic2_isolation_golden_probe.exe"
         $output = Join-Path $outDir "golden.txt"
-        & cl.exe /nologo /W4 /TC /c "/I$shimRoot" "/I$Root\np-c" "/I$Root\include" "/I$Root\include\np" "$Root\np-c\windivert_np_gamebubble.c" "/Fo$productionObj" | Out-Host
-        if ($LASTEXITCODE -ne 0) { throw "$Tag production GameBubble compilation failed: $LASTEXITCODE" }
+        $productionSource = Join-Path $Root "np-c\windivert_np_gamebubble.c"
+        $instrumentedSource = Join-Path $Root "np-c\windivert_np_gamebubble_golden_diag.c"
+        if (Test-Path -LiteralPath $instrumentedSource) {
+            throw "Refusing to overwrite stale diagnostic source $instrumentedSource"
+        }
+        $instrumentedText = [System.IO.File]::ReadAllText($productionSource)
+        $nl = [Environment]::NewLine
+        $diagDeclaration = $nl + "extern VOID WdnpGbGoldenDiag(UINT32 stage, UINT32 model_logic, UINT32 dir, UINT32 protocol, UINT32 flags, UINT64 now_us);" + $nl
+        $includeAnchor = '#include "config/windivert_control_center.h"'
+        if (-not $instrumentedText.Contains($includeAnchor)) {
+            throw "$Tag production source diagnostic include anchor missing"
+        }
+        $instrumentedText = $instrumentedText.Replace($includeAnchor, $includeAnchor + $diagDeclaration)
+
+        $flagsExpr = '((gb != NULL) ? 1u : 0u) | ((gb && gb->Cfg) ? 2u : 0u) | ((gb && gb->Cfg && gb->Cfg->GameBubble.Enabled) ? 4u : 0u) | ((key != NULL) ? 8u : 0u) | ((rtt_key != NULL) ? 16u : 0u)'
+        $selectorPattern = '(?s)(model_logic\s*=\s*\(dir\s*==\s*0\)\s*\?\s*gc->OutboundUseResetBasedModelLogic\s*:\s*gc->InboundUseResetBasedModelLogic;\s*)'
+        if ([regex]::Matches($instrumentedText, $selectorPattern).Count -ne 1) {
+            throw "$Tag production selector diagnostic anchor count mismatch"
+        }
+        $instrumentedText = [regex]::Replace($instrumentedText, $selectorPattern,
+            ('$1' + "    WdnpGbGoldenDiag(1u, model_logic, dir, (key ? key->Protocol : 0u), $flagsExpr, now_us);" + $nl), 1)
+
+        $preStart = $instrumentedText.IndexOf("static VOID WdnpGameBubbleOnPacketPre64641ad")
+        if ($preStart -lt 0) { throw "$Tag production Pre64641ad function not found" }
+        $guard = '    if (!gb || !key || !rtt_key || !gb->Cfg || !gb->Cfg->GameBubble.Enabled || now_us == 0) return;'
+        $guardAt = $instrumentedText.IndexOf($guard, $preStart)
+        if ($guardAt -lt 0) { throw "$Tag production Pre64641ad guard not found" }
+        $stage2 = "    WdnpGbGoldenDiag(2u, 0u, dir, (key ? key->Protocol : 0u), $flagsExpr, now_us);" + $nl
+        $instrumentedText = $instrumentedText.Insert($guardAt, $stage2)
+        $preStart = $instrumentedText.IndexOf("static VOID WdnpGameBubbleOnPacketPre64641ad")
+        $guardAt = $instrumentedText.IndexOf($guard, $preStart)
+        $afterGuard = $guardAt + $guard.Length
+        $instrumentedText = $instrumentedText.Insert($afterGuard,
+            $nl + "    WdnpGbGoldenDiag(3u, 0u, dir, (key ? key->Protocol : 0u), $flagsExpr, now_us);")
+
+        $directionGuard = "    if ((dir == 0 && !gc->EnableOutbound) ||" + $nl + "        (dir != 0 && !gc->EnableInbound))" + $nl + "        return;"
+        $directionAt = $instrumentedText.IndexOf($directionGuard, $preStart)
+        if ($directionAt -lt 0) { throw "$Tag production direction guard not found" }
+        $directionEnd = $directionAt + $directionGuard.Length
+        $instrumentedText = $instrumentedText.Insert($directionEnd,
+            $nl + "    WdnpGbGoldenDiag(4u, 0u, dir, (key ? key->Protocol : 0u), $flagsExpr, now_us);")
+
+        $preStart = $instrumentedText.IndexOf("static VOID WdnpGameBubbleOnPacketPre64641ad")
+        $lockAt = $instrumentedText.IndexOf("    EnterCriticalSection(&gb->Lock);", $preStart)
+        if ($lockAt -lt 0) { throw "$Tag production lock entry not found" }
+        $instrumentedText = $instrumentedText.Insert($lockAt,
+            "    WdnpGbGoldenDiag(5u, 0u, dir, (key ? key->Protocol : 0u), $flagsExpr, now_us);" + $nl)
+
+        $preStart = $instrumentedText.IndexOf("static VOID WdnpGameBubbleOnPacketPre64641ad")
+        $findAt = $instrumentedText.IndexOf("    f = npgb_find(gb, key, TRUE);", $preStart)
+        if ($findAt -lt 0) { throw "$Tag production flow-create call not found" }
+        $instrumentedText = $instrumentedText.Insert($findAt,
+            "    WdnpGbGoldenDiag(6u, 0u, dir, (key ? key->Protocol : 0u), $flagsExpr, now_us);" + $nl)
+
+        [System.IO.File]::WriteAllText($instrumentedSource, $instrumentedText, [System.Text.Encoding]::UTF8)
+        $productionCompileExit = 0
+        try {
+            & cl.exe /nologo /W4 /TC /c "/I$shimRoot" "/I$Root\np-c" "/I$Root\include" "/I$Root\include\np" "$instrumentedSource" "/Fo$productionObj" | Out-Host
+            $productionCompileExit = $LASTEXITCODE
+        }
+        finally {
+            Remove-Item -LiteralPath $instrumentedSource -Force -ErrorAction SilentlyContinue
+        }
+        if ($productionCompileExit -ne 0) { throw "$Tag production GameBubble compilation failed: $productionCompileExit" }
         & cl.exe /nologo /W4 /WX /TC /c "/I$Root\np-c" "/I$Root\include" "/I$Root\include\np" "$Root\tests\$probeName" "/Fo$probeObj" | Out-Host
         if ($LASTEXITCODE -ne 0) { throw "$Tag golden probe compilation failed: $LASTEXITCODE" }
 
