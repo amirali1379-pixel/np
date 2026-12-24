@@ -59,22 +59,22 @@ class PatternMemoryFormatTests(unittest.TestCase):
             self.assertEqual(load_database(output).nodes[1].flags,
                              loaded.nodes[1].flags)
 
-    def test_gbpm_persists_bounded_raw_samples_with_trie(self):
+    def test_gbpm_persists_compact_patterns_without_packet_records(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
             traces = [root / "raw-a.bin", root / "raw-b.bin"]
             for index, path in enumerate(traces):
                 write_trace(path, index)
             db = build_database(traces)
-            self.assertEqual(len(db.raw_records), 18)
+            self.assertEqual(db.raw_records, [])
             self.assertEqual(db.training_session_count, 2)
-            self.assertEqual({record[3] for record in db.raw_records}, {0, 1})
-            output = root / "raw.gbpm"
+            self.assertGreater(sum(node.sample_count for node in db.nodes), 0)
+            output = root / "compact.gbpm"
             save_database(db, output)
             loaded = load_database(output)
-            self.assertEqual(loaded.raw_records, db.raw_records)
+            self.assertEqual(loaded.raw_records, [])
             self.assertEqual(loaded.training_session_count, 2)
-            self.assertLessEqual(output.stat().st_size, 8 * 1024 * 1024 + 14 * 1024 * 1024)
+            self.assertLess(output.stat().st_size, 1024 * 1024)
 
     def test_crc_and_truncation_rejected(self):
         with tempfile.TemporaryDirectory() as td:
@@ -239,25 +239,20 @@ class PatternMemoryFormatTests(unittest.TestCase):
             self.assertEqual(replay[1]["memory_deadline_us"], 13_000)
 
 
-    def test_raw_samples_are_not_truncated_by_a_fixed_cap(self):
-        import tools.gbmem_format as gbmem_format
-
+    def test_repeated_packet_observations_are_aggregated_into_pattern_counts(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
             traces = [root / "session-a.bin", root / "session-b.bin"]
             for index, path in enumerate(traces):
                 write_trace(path, index)
-            # A legacy 8 MiB setting must not control persistence any more.
-            gbmem_format.RAW_SAMPLE_CAP_BYTES = gbmem_format.GBPM_RAW_RECORD.size
             db = build_database(traces, min_bursts=5, min_sessions=2)
-            self.assertEqual(len(db.raw_records), 18)
-            output = root / "uncapped.gbpm"
-            save_database(db, output)
-            loaded = load_database(output)
-            self.assertEqual(len(loaded.raw_records), 18)
-            self.assertEqual(loaded.raw_records, db.raw_records)
+            self.assertEqual(db.raw_records, [])
+            self.assertEqual(db.training_session_count, 2)
+            root_index = ((0 * 256 + 17) * 16) + 6
+            root_node = db.nodes[db.roots[root_index]]
+            self.assertEqual(root_node.sample_count, 12)
 
-    def test_exact_duplicate_packet_metadata_is_stored_once(self):
+    def test_identical_capture_content_does_not_create_packet_record_copies(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
             first = root / "session-a.bin"
@@ -265,8 +260,10 @@ class PatternMemoryFormatTests(unittest.TestCase):
             write_trace(first, 0)
             duplicate.write_bytes(first.read_bytes())
             db = build_database([first, duplicate], min_bursts=5, min_sessions=2)
-            self.assertEqual(len(db.raw_records), 9)
+            self.assertEqual(db.raw_records, [])
             self.assertEqual(db.training_session_count, 2)
+            root_index = ((0 * 256 + 17) * 16) + 6
+            self.assertEqual(db.nodes[db.roots[root_index]].sample_count, 12)
 
 if __name__ == "__main__":
     unittest.main()

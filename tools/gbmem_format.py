@@ -46,7 +46,8 @@ GAP_EDGES_US = (
 @dataclass
 class Node:
     children: list[int] = field(default_factory=lambda: [0] * CHILD_BUCKETS)
-    gaps: list[int] = field(default_factory=list)
+    gaps: dict[int, int] = field(default_factory=dict)
+    sample_count: int = 0
     bursts: set[int] = field(default_factory=set)
     sessions: set[int] = field(default_factory=set)
     p10: int = 0
@@ -78,9 +79,16 @@ def gap_bucket(gap: int) -> int:
     return GAP_BUCKETS - 1
 
 
-def _quantile(values: list[int], fraction: float) -> int:
-    ordered = sorted(values)
-    return ordered[max(0, math.ceil(fraction * len(ordered)) - 1)]
+def _quantile(counts: dict[int, int], fraction: float) -> int:
+    """Exact integer quantile from a frequency map, without retaining repeats."""
+    total = sum(counts.values())
+    target = max(1, math.ceil(fraction * total))
+    cumulative = 0
+    for value, count in sorted(counts.items()):
+        cumulative += count
+        if cumulative >= target:
+            return value
+    raise ValueError("cannot calculate a quantile from an empty pattern")
 
 
 def iter_trace(path: Path) -> Iterator[dict]:
@@ -207,7 +215,8 @@ def build_database(paths: Iterable[Path], gap_split_us: int = 200_000,
             if gap <= 0 or gap > gap_split_us:
                 break
             node = nodes[node_index]
-            node.gaps.append(gap)
+            node.gaps[gap] = node.gaps.get(gap, 0) + 1
+            node.sample_count += 1
             node.bursts.add(burst_id)
             node.sessions.add(session_id)
             if depth >= MAX_DEPTH:
@@ -223,7 +232,7 @@ def build_database(paths: Iterable[Path], gap_split_us: int = 200_000,
             depth += 1
 
     for node in nodes[1:]:
-        if not node.gaps:
+        if not node.sample_count:
             continue
         node.p10 = _quantile(node.gaps, .10)
         node.p50 = _quantile(node.gaps, .50)
@@ -237,36 +246,18 @@ def build_database(paths: Iterable[Path], gap_split_us: int = 200_000,
         nodes.append(Node())
     if len(paths) > 0xFFFFFFFF:
         raise ValueError("GBPM training session count exceeds its 32-bit format field")
-    # Keep every unique packet-metadata record. Exact duplicates can arise when
-    # overlapping/copied captures are included in the same training run.
-    # Never evict older samples to satisfy an arbitrary memory-size quota.
-    raw_records = []
-    seen_records = set()
-    for session_index, path in enumerate(paths):
-        for row in iter_trace(path):
-            key = (
-                int(row["timestamp_us"]), int(row["flow_id"]),
-                int(row["packet_size"]), int(row["direction"]),
-                int(row["protocol"]),
-            )
-            if key in seen_records:
-                continue
-            seen_records.add(key)
-            raw_records.append((
-                key[0], key[1], key[2], session_index, key[3], key[4], 0,
-            ))
-            if len(raw_records) > GBPM_MAX_SECTION_BYTES // GBPM_RAW_RECORD.size:
-                raise ValueError(
-                    "GBPM raw sample section exceeds its 32-bit on-disk format limit"
-                )
+    # Persist the learned pattern model, not packet-by-packet observations.
+    # Repeated occurrences are folded into each trie node's quantiles and
+    # BurstCount/SessionCount/SampleCount fields. The raw-record section remains
+    # readable for legacy GBPM v4 files, but new training runs leave it empty.
     return Database(gap_split_us, min_bursts, min_sessions, max_cv_permille,
-                    len(paths), roots, nodes, raw_records)
+                    len(paths), roots, nodes, [])
 
 
 def _node_to_bytes(node: Node) -> bytes:
     return GBPM_NODE.pack(
         *node.children, node.p10, node.p50, node.p90,
-        len(node.bursts), len(node.sessions), len(node.gaps), node.flags,
+        len(node.bursts), len(node.sessions), node.sample_count, node.flags,
     )
 
 
@@ -329,7 +320,8 @@ def load_database(path: Path) -> Database:
             p90=values[CHILD_BUCKETS + 2],
             bursts=set(range(values[CHILD_BUCKETS + 3])),
             sessions=set(range(values[CHILD_BUCKETS + 4])),
-            gaps=[0] * values[CHILD_BUCKETS + 5],
+            gaps={},
+            sample_count=values[CHILD_BUCKETS + 5],
             flags=values[CHILD_BUCKETS + 6],
         ))
     for slot, index in enumerate(roots):
@@ -343,7 +335,7 @@ def load_database(path: Path) -> Database:
     for node_index, node in enumerate(nodes[1:], start=1):
         if node.p10 > node.p50 or node.p50 > node.p90 or node.p90 > gap_split:
             raise ValueError("GBPM invalid quantile range")
-        if len(node.sessions) > len(node.bursts) or len(node.bursts) > len(node.gaps):
+        if len(node.sessions) > len(node.bursts) or len(node.bursts) > node.sample_count:
             raise ValueError("GBPM inconsistent node sample counts")
         if node.flags & ~(FLAG_ELIGIBLE | FLAG_DIRECTION_IN | (0xF << ACTIVE_SHIFT)):
             raise ValueError("GBPM contains unknown node flags")

@@ -724,7 +724,7 @@ int WdnpGbMemoryTrainFromTraceDirectory(WDNP_GB_MEMORY *m,
     }
     {
         WDNP_GB_MEMORY candidate;
-        UINT32 i, eligible = 0u;
+        UINT32 i, eligible = 0u, pattern_observations = 0u;
         ZeroMemory(&candidate, sizeof(candidate));
         wcscpy_s(candidate.Path, MAX_PATH, m->Path);
         if (!gbm_load_database(&candidate) ||
@@ -738,12 +738,17 @@ int WdnpGbMemoryTrainFromTraceDirectory(WDNP_GB_MEMORY *m,
                                ERROR_INVALID_DATA);
             return FALSE;
         }
-        for (i = 1u; i <= candidate.Header.NodeCount; ++i)
+        for (i = 1u; i <= candidate.Header.NodeCount; ++i) {
             if ((candidate.Nodes[i].Flags & GBM_FLAG_ELIGIBLE) != 0u) ++eligible;
-        if (candidate.RawRecordCount == 0u) {
+            if (UINT32_MAX - pattern_observations < candidate.Nodes[i].SampleCount)
+                pattern_observations = UINT32_MAX;
+            else
+                pattern_observations += candidate.Nodes[i].SampleCount;
+        }
+        if (pattern_observations == 0u) {
             gbm_free_database_parts(candidate.Roots, candidate.Nodes,
                                     candidate.RawRecords);
-            gbm_set_diagnostic(m, "training-deferred", "zero-persisted-packet-samples",
+            gbm_set_diagnostic(m, "training-deferred", "zero-learned-pattern-observations",
                                ERROR_INVALID_DATA);
             return FALSE;
         }
@@ -752,7 +757,7 @@ int WdnpGbMemoryTrainFromTraceDirectory(WDNP_GB_MEMORY *m,
             GBM_NODE *old_nodes;
             GBM_RAW_RECORD *old_raw;
             UINT32 trained_sessions = candidate.Header.TrainingSessionCount;
-            UINT32 trained_samples = candidate.RawRecordCount;
+            UINT32 trained_samples = pattern_observations;
             AcquireSRWLockExclusive(&m->DatabaseLock);
             old_roots = m->Roots;
             old_nodes = m->Nodes;
@@ -773,7 +778,7 @@ int WdnpGbMemoryTrainFromTraceDirectory(WDNP_GB_MEMORY *m,
             ReleaseSRWLockExclusive(&m->DatabaseLock);
             gbm_free_database_parts(old_roots, old_nodes, old_raw);
             WdxControlLogAt(CC_LOG_INFO,
-                "[GameBubble Memory] automatic training completed: sessions=%u raw_samples=%u eligible_nodes=%u database=%ls\n",
+                "[GameBubble Memory] automatic training completed: sessions=%u pattern_observations=%u eligible_nodes=%u database=%ls\n",
                 (unsigned)trained_sessions, (unsigned)trained_samples,
                 (unsigned)eligible, m->Path);
         }
@@ -1109,20 +1114,27 @@ char *WdnpGbMemoryStatsJson(const WDNP_GB_MEMORY *m)
     char *buf;
     SIZE_T cap = 4096u;
     int n, pos = 0;
-    UINT32 logic, direction;
+    UINT32 logic, direction, node_index;
+    UINT64 pattern_observations = 0u;
     if (!m) return NULL;
     buf = (char *)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, cap);
     if (!buf) return NULL;
     AcquireSRWLockShared((PSRWLOCK)&m->DatabaseLock);
+    if (m->Nodes) {
+        for (node_index = 1u; node_index <= m->Header.NodeCount; ++node_index)
+            pattern_observations += m->Nodes[node_index].SampleCount;
+    }
     n = _snprintf_s(buf, cap, _TRUNCATE,
         "{\"database_loaded\":%s,\"node_count\":%u,\"database_bytes\":%llu,"
-        "\"training_session_count\":%u,\"raw_sample_count\":%u,\"raw_sample_bytes\":%u,"
+        "\"training_session_count\":%u,\"pattern_observation_count\":%llu,"
+        "\"raw_sample_count\":%u,\"raw_sample_bytes\":%u,"
         "\"gap_split_us\":%u,\"min_bursts\":%u,\"min_sessions\":%u,"
         "\"max_cv_permille\":%u,\"drops\":0,\"directions\":{",
         m->Header.NodeCount != 0u ? "true" : "false",
         (unsigned)m->Header.NodeCount,
         (unsigned long long)m->DatabaseBytes,
         (unsigned)m->Header.TrainingSessionCount,
+        (unsigned long long)pattern_observations,
         (unsigned)m->RawRecordCount,
         (unsigned)m->Header.RawRecordBytes,
         (unsigned)m->Header.GapSplitUs,

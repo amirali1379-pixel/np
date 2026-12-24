@@ -13,7 +13,7 @@ from tools.tests.test_gbmem_format import write_trace
 
 
 class PatternMemoryRebuildTests(unittest.TestCase):
-    def test_rebuild_can_retrain_from_persisted_raw_samples(self):
+    def test_compact_database_does_not_claim_to_contain_raw_retraining_samples(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
             traces = [root / "session-a.bin", root / "session-b.bin"]
@@ -27,12 +27,9 @@ class PatternMemoryRebuildTests(unittest.TestCase):
                 "gbmem_rebuild.py", "--from-database", str(source_path),
                 "--output", str(output),
             ]
-            with patch("sys.argv", argv):
-                self.assertEqual(main(), 0)
-            rebuilt = load_database(output)
-            self.assertGreater(len(rebuilt.raw_records), 0)
-            self.assertGreater(len(rebuilt.nodes), 1)
-            self.assertEqual(rebuilt.training_session_count, 2)
+            with patch("sys.argv", argv), self.assertRaises(SystemExit):
+                main()
+            self.assertFalse(output.exists())
 
     def test_rebuild_writes_valid_empty_database_when_no_burst_is_eligible(self):
         from tools.gbmem_format import (
@@ -54,7 +51,7 @@ class PatternMemoryRebuildTests(unittest.TestCase):
                 self.assertEqual(main(), 0)
             database = load_database(output)
             self.assertEqual(len(database.nodes), 2)  # reserved node + inert sentinel
-            self.assertEqual(database.raw_records[0][2], 64)
+            self.assertEqual(database.raw_records, [])
             self.assertFalse(any(node.flags & 1 for node in database.nodes[1:]))
 
     def test_require_eligible_preserves_existing_database_when_training_is_empty(self):

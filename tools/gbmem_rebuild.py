@@ -28,7 +28,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("traces", nargs="*", type=Path, help="training GBTR trace files")
     parser.add_argument("--from-database", type=Path,
-                        help="rebuild from the bounded raw samples stored in an existing GBPM")
+                        help="rebuild from legacy GBPM files that still contain raw samples")
     parser.add_argument("-o", "--output", type=Path, required=True, help="output .gbpm database")
     parser.add_argument("--gap-split-us", type=int)
     parser.add_argument("--min-bursts", type=int)
@@ -41,7 +41,7 @@ def main() -> int:
     parser.add_argument("--require-complete-traces", action="store_true",
                         help="reject traces without a clean footer; never train from recovered/incomplete sessions")
     parser.add_argument("--require-training-data", action="store_true",
-                        help="refuse to publish a database unless at least one packet sample is persisted")
+                        help="refuse to publish a database unless at least one learned pattern observation exists")
     args = parser.parse_args()
 
     if bool(args.traces) == bool(args.from_database):
@@ -128,8 +128,9 @@ def main() -> int:
                 p.name: _sha256_file(p) for p in traces}:
             parser.error("a training trace changed while the GBPM database was being built")
         eligible_before_save = sum(bool(node.flags & 1) for node in db.nodes[1:])
-        if args.require_training_data and len(db.raw_records) == 0:
-            parser.error("training produced zero persisted packet samples; output was left untouched")
+        learned_observations = sum(node.sample_count for node in db.nodes[1:])
+        if args.require_training_data and learned_observations == 0:
+            parser.error("training produced zero learned pattern observations; output was left untouched")
         if args.require_eligible and eligible_before_save == 0:
             parser.error(
                 "training produced zero eligible nodes; output was left untouched. "
@@ -184,8 +185,10 @@ def main() -> int:
             "recovered": bool(recovered_sessions),
             "recovered_sessions": recovered_sessions,
             "recovery_metadata": str(recovery_path),
-            "raw_sample_count": len(checked.raw_records),
-            "raw_sample_bytes": len(checked.raw_records) * GBPM_RAW_RECORD.size,
+            "raw_sample_count": 0,
+            "raw_sample_bytes": 0,
+            "pattern_observations": learned_observations,
+            "persisted_packet_records": len(checked.raw_records),
             "eligible_nodes": eligible,
             "active_nodes_by_direction_logic": active,
             "gap_split_us": checked.gap_split_us,
