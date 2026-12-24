@@ -245,6 +245,7 @@ static BOOL gbm_load_database(WDNP_GB_MEMORY *m)
         for (j = 0; j < GBM_CHILD_BUCKETS; ++j) {
             UINT32 child = nodes[i].Child[j];
             if (child > h.NodeCount) goto fail;
+            if (child != 0u && child <= i) goto fail;
             if (child != 0u &&
                 (((nodes[child].Flags & GBM_FLAG_DIRECTION_IN) != 0u) !=
                  ((nodes[i].Flags & GBM_FLAG_DIRECTION_IN) != 0u)))
