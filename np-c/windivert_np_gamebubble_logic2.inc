@@ -1258,7 +1258,7 @@ static VOID npgb_update_flow_schedule_l2_locked(WDNP_GAMEBUBBLE *gb,
     if (gb->PatternMemory &&
         (outbound ? gc->PatternMemoryOutboundMode : gc->PatternMemoryInboundMode) != 0u) {
         new_deadline = WdnpGbMemoryApplyDeadline(
-            gb->PatternMemory, &f->PatternMemory,
+            gb->PatternMemory, &f->PatternMemory[outbound ? 0u : 1u],
             outbound ? 0u : 1u, model_logic,
             outbound ? gc->PatternMemoryOutboundMode : gc->PatternMemoryInboundMode,
             gc->EnablePredictiveTimer,
