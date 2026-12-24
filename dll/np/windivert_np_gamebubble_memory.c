@@ -651,19 +651,43 @@ int WdnpGbMemoryTrainFromTraceDirectory(WDNP_GB_MEMORY *m,
         }
         for (i = 1u; i <= candidate.Header.NodeCount; ++i)
             if ((candidate.Nodes[i].Flags & GBM_FLAG_ELIGIBLE) != 0u) ++eligible;
-        gbm_free_database_parts(candidate.Roots, candidate.Nodes,
-                                candidate.RawRecords);
         if (candidate.RawRecordCount == 0u) {
+            gbm_free_database_parts(candidate.Roots, candidate.Nodes,
+                                    candidate.RawRecords);
             gbm_set_diagnostic(m, "training-deferred", "zero-persisted-packet-samples",
                                ERROR_INVALID_DATA);
             return FALSE;
         }
-        gbm_set_diagnostic(m, "trained", "validated-and-atomically-published",
-                           ERROR_SUCCESS);
-        WdxControlLogAt(CC_LOG_INFO,
-            "[GameBubble Memory] automatic training completed: sessions=%u raw_samples=%u eligible_nodes=%u database=%ls\n",
-            (unsigned)trace_count, (unsigned)candidate.RawRecordCount,
-            (unsigned)eligible, m->Path);
+        {
+            UINT32 *old_roots;
+            GBM_NODE *old_nodes;
+            GBM_RAW_RECORD *old_raw;
+            UINT32 trained_sessions = candidate.Header.TrainingSessionCount;
+            UINT32 trained_samples = candidate.RawRecordCount;
+            AcquireSRWLockExclusive(&m->DatabaseLock);
+            old_roots = m->Roots;
+            old_nodes = m->Nodes;
+            old_raw = m->RawRecords;
+            m->Roots = candidate.Roots;
+            m->Nodes = candidate.Nodes;
+            m->RawRecords = candidate.RawRecords;
+            m->RawRecordCount = candidate.RawRecordCount;
+            m->Header = candidate.Header;
+            m->DatabaseBytes = candidate.DatabaseBytes;
+            candidate.Roots = NULL;
+            candidate.Nodes = NULL;
+            candidate.RawRecords = NULL;
+            if (++m->Generation == 0u) m->Generation = 1u;
+            ReleaseSRWLockExclusive(&m->DatabaseLock);
+            gbm_free_database_parts(old_roots, old_nodes, old_raw);
+            (void)gbm_get_write_time(m->Path, &m->LastWriteTime);
+            gbm_set_diagnostic(m, "trained", "validated-and-atomically-published",
+                               ERROR_SUCCESS);
+            WdxControlLogAt(CC_LOG_INFO,
+                "[GameBubble Memory] automatic training completed: sessions=%u raw_samples=%u eligible_nodes=%u database=%ls\n",
+                (unsigned)trained_sessions, (unsigned)trained_samples,
+                (unsigned)eligible, m->Path);
+        }
         ok = TRUE;
     }
     return ok;
