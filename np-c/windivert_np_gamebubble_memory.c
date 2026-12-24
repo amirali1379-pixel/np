@@ -238,10 +238,13 @@ static BOOL gbm_load_database(WDNP_GB_MEMORY *m)
     m->Header = h;
     m->Roots = roots;
     m->Nodes = nodes;
+    m->RawRecords = raw_records;
+    m->RawRecordCount = h.RawRecordCount;
     fclose(fp);
     return TRUE;
 fail:
     if (fp) fclose(fp);
+    if (raw_records) HeapFree(GetProcessHeap(), 0, raw_records);
     if (roots) HeapFree(GetProcessHeap(), 0, roots);
     if (nodes) HeapFree(GetProcessHeap(), 0, nodes);
     return FALSE;
