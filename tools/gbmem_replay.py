@@ -31,7 +31,7 @@ def _direction(value: str) -> int:
 
 def _flow_id(value: str) -> int:
     value = str(value).strip().lower()
-    return int(value, 16) if not value.startswith("0d") else int(value[2:], 10)
+    return int(value, 16)
 
 
 def _quantile(values: list[int], q: float):
@@ -57,6 +57,8 @@ def main() -> int:
     test = [p.resolve() for p in args.test]
     train_ids = {p.name for p in train}
     test_ids = {p.name for p in test}
+    if len(train_ids) != len(train) or len(test_ids) != len(test):
+        parser.error("trace basenames must be unique within train and test sessions")
     if train_ids & test_ids:
         parser.error("training and test sessions must be disjoint")
     db = build_database(train, gap_split_us=args.gap_split_us)
