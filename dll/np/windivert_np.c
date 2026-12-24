@@ -19,6 +19,7 @@
 #include <winsock2.h>
 #include <windows.h>
 #include <stdio.h>
+#include <string.h>
 
 #include "windivert_np.h"
 #include "windivert_np_flow_key.h"

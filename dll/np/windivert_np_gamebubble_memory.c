@@ -507,7 +507,13 @@ WDNP_GB_MEMORY *WdnpGbMemoryStart(const char *database_path,
      * DLL owns first-run database creation. Packet prediction remains gated
      * by the per-direction modes at every call site. */
     m = (WDNP_GB_MEMORY *)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*m));
-    if (!m) return NULL;
+    if (!m) {
+        DWORD error = GetLastError();
+        if (error == ERROR_SUCCESS) error = ERROR_NOT_ENOUGH_MEMORY;
+        gbm_set_diagnostic(NULL, "failed", failure_stage, error);
+        SetLastError(error);
+        return NULL;
+    }
     InitializeSRWLock(&m->DatabaseLock);
     m->ConfigGapSplitUs = gap_split_us;
     m->ConfigMinBursts = min_bursts;
