@@ -160,6 +160,8 @@ def build_database(paths: Iterable[Path], gap_split_us: int = 200_000,
         raise ValueError("at least one training trace is required")
     if not 1_000 <= gap_split_us <= 20_000_000:
         raise ValueError("gap_split_us must be in 1000..20000000")
+    if min_bursts < 1 or min_sessions < 1 or not 1 <= max_cv_permille <= 1000:
+        raise ValueError("invalid training eligibility thresholds")
     roots = [0] * ROOT_COUNT
     nodes = [Node()]
     per_direction = [0, 0]
@@ -213,6 +215,8 @@ def build_database(paths: Iterable[Path], gap_split_us: int = 200_000,
         stable = node.p50 > 0 and (node.p90 - node.p10) * 1000 <= max_cv_permille * node.p50
         if (len(node.bursts) >= min_bursts and len(node.sessions) >= min_sessions and stable):
             node.flags |= FLAG_ELIGIBLE
+    if len(nodes) == 1:
+        raise ValueError("training traces contain no usable multi-packet Burst")
     raw_records = deque(maxlen=RAW_SAMPLE_CAP_BYTES // GBTR_RECORD.size)
     for path in paths:
         for row in iter_trace(path):
