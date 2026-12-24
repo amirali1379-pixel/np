@@ -594,6 +594,16 @@ done:
     return result;
 }
 
+UINT32 WdnpGbMemoryGeneration(const WDNP_GB_MEMORY *m)
+{
+    UINT32 generation;
+    if (!m) return 0u;
+    AcquireSRWLockShared((PSRWLOCK)&m->DatabaseLock);
+    generation = m->Generation;
+    ReleaseSRWLockShared((PSRWLOCK)&m->DatabaseLock);
+    return generation;
+}
+
 char *WdnpGbMemoryStatsJson(const WDNP_GB_MEMORY *m)
 {
     char *buf;
