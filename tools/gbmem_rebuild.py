@@ -68,10 +68,10 @@ def main() -> int:
                     stream.write(GBTR_FOOTER.pack(
                         GBTR_FOOTER_MAGIC, GBTR_FOOTER.size, len(rows), 0))
                 traces.append(trace_path)
-            gap_split_us = args.gap_split_us or source.gap_split_us
-            min_bursts = args.min_bursts or source.min_bursts
-            min_sessions = args.min_sessions or source.min_sessions
-            max_cv_permille = args.max_cv_permille or source.max_cv_permille
+            gap_split_us = args.gap_split_us if args.gap_split_us is not None else source.gap_split_us
+            min_bursts = args.min_bursts if args.min_bursts is not None else source.min_bursts
+            min_sessions = args.min_sessions if args.min_sessions is not None else source.min_sessions
+            max_cv_permille = args.max_cv_permille if args.max_cv_permille is not None else source.max_cv_permille
         else:
             traces = [p.resolve() for p in args.traces]
             if len({p.name for p in traces}) != len(traces):
