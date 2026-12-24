@@ -2204,7 +2204,7 @@ BOOL WdnpGameBubbleInit(WDNP_GAMEBUBBLE *gb, WDNP_CONFIG *cfg)
         gb->PatternMemory = WdnpGbMemoryStart(&cfg->GameBubble);
         if (!gb->PatternMemory)
             WdxControlLogAt(CC_LOG_INFO,
-                "GameBubble Pattern Memory requested but no validated database is available; fail-closed.\\n");
+                "GameBubble Pattern Memory requested but no validated database is available; fail-closed.\n");
     }
 
     WdxControlLogAt(CC_LOG_INFO,
@@ -6077,7 +6077,7 @@ VOID WdnpGameBubbleOnCapturePacket(WDNP_GAMEBUBBLE *gb, WDNP_CORE *core,
         npgb_observe_tcp_rtt(gb, core, key, rtt_key, dir, raw, l4_off, pkt_len, now_us);
         WdnpGameBubbleOnPacket(gb, core, key, rtt_key, dir, pkt_len, now_us);
         if (memory_flow && gb->PatternMemory &&
-            memory_flow->PatternMemory.PacketIndex == 1u &&
+            memory_flow->PatternMemory[dir].PacketIndex == 1u &&
             gb->Cfg->GameBubble.PatternMemoryColdArm &&
             memory_logic < 3u &&
             ((dir == 0u && gb->Cfg->GameBubble.PatternMemoryOutboundMode == 2u) ||
@@ -6527,7 +6527,7 @@ VOID WdnpGameBubbleTick(WDNP_GAMEBUBBLE *gb, UINT64 now_ms)
                 }
                 f->TxArmed = FALSE;
                 f->TxEligibleDeadlineUs = 0;
-                f->PatternMemory.MemoryOverrideActive &= (UINT8)~1u;
+                f->PatternMemory[0].MemoryOverrideActive = 0u;
                 tx_deadline = 0;
             }
             if (rx_deadline != 0 && now_us > rx_deadline &&
@@ -6539,7 +6539,7 @@ VOID WdnpGameBubbleTick(WDNP_GAMEBUBBLE *gb, UINT64 now_ms)
                 }
                 f->RxArmed = FALSE;
                 f->RxEligibleDeadlineUs = 0;
-                f->PatternMemory.MemoryOverrideActive &= (UINT8)~2u;
+                f->PatternMemory[1].MemoryOverrideActive = 0u;
                 rx_deadline = 0;
                 if (gb->RxLeadErrorFlowIdx == flow_idx) {
                     gb->RxLeadErrorFlowIdx = 0xFFFFFFFFu;
