@@ -33,6 +33,9 @@ VOID WdnpGbTraceGetStats(const WDNP_GB_TRACE *trace,
                          UINT64 *records_dropped, UINT64 *file_bytes);
 BOOL WdnpGbTraceGetPath(const WDNP_GB_TRACE *trace, WCHAR *path, UINT path_chars);
 DWORD WdnpGbTraceGetLastWriteError(const WDNP_GB_TRACE *trace);
+DWORD WdnpGbTraceGetStartError(VOID);
+VOID WdnpGbTraceGetStartDiagnostic(char *stage, UINT stage_chars,
+                                   WCHAR *directory, UINT directory_chars);
 
 #ifdef __cplusplus
 }
