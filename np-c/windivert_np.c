@@ -299,7 +299,7 @@ static BOOL NpStartCore(const char *config_path)
     if (!WdnpCoreInit(&g_np_core, config_path)) {
         DWORD error = GetLastError();
         WdxControlLogAt(CC_LOG_ERROR,
-            "[NP INIT] WdnpCoreInit failed; GameBubble initialization was not reached (err=%lu).\\n",
+            "[NP INIT] WdnpCoreInit failed; GameBubble initialization was not reached (err=%lu).\n",
             (unsigned long)error);
         SetLastError(error);
         return FALSE;
@@ -367,14 +367,14 @@ BOOL WinDivertNpInit(const char *config_path)
                 char dll_dir[MAX_PATH];
                 if (WinDivertNpConfigGetDllDir(dll_dir, sizeof(dll_dir))) {
                     _snprintf_s(config_source, sizeof(config_source), _TRUNCATE,
-                                "%s\\PacketConfig\\np_config.ini", dll_dir);
+                                "%s\\PacketConfig\np_config.ini", dll_dir);
                 } else {
                     _snprintf_s(config_source, sizeof(config_source), _TRUNCATE,
                                 "<DLL directory unavailable>");
                 }
             }
             WdxControlLogAt(CC_LOG_INFO,
-                "[NP INIT] config='%s' enabled=%u trace=%u memory_in=%u memory_out=%u database='%s'\\n",
+                "[NP INIT] config='%s' enabled=%u trace=%u memory_in=%u memory_out=%u database='%s'\n",
                 config_source, (unsigned)cfg.Enabled,
                 (unsigned)cfg.GameBubble.TrafficTraceEnabled,
                 (unsigned)cfg.GameBubble.PatternMemoryInboundMode,
@@ -384,7 +384,7 @@ BOOL WinDivertNpInit(const char *config_path)
 
         if (!cfg.Enabled) {
             WdxControlLogAt(CC_LOG_ERROR,
-                "[NP INIT] loaded config has Enabled=0; NP/GameBubble startup skipped.\\n");
+                "[NP INIT] loaded config has Enabled=0; NP/GameBubble startup skipped.\n");
             InterlockedDecrement(&g_np_refcount);
             LeaveCriticalSection(&g_np_init_lock);
             return FALSE;
@@ -600,9 +600,9 @@ WDNP_PACKET_ACTION WinDivertNpProcessL2(UINT8 *raw, UINT len)
     if (!NpEnterCoreCall()) return WDNP_ACTION_FORWARD;
     np_act = WdnpCoreProcessL2(&g_np_core, raw, len);
     if (np_act == WDNP_ACTION_DROP)
-        WdxControlLog("NP L2 DROP len=%u\\n", len);
+        WdxControlLog("NP L2 DROP len=%u\n", len);
     else if (np_act == WDNP_ACTION_MODIFY)
-        WdxControlLog("NP L2 MODIFY len=%u\\n", len);
+        WdxControlLog("NP L2 MODIFY len=%u\n", len);
     NpLeaveCoreCall();
     return np_act;
 }
