@@ -113,20 +113,36 @@ static BOOL gbtr_make_directory(const WCHAR *path)
 {
     WCHAR tmp[MAX_PATH];
     SIZE_T i, n;
+    DWORD attributes;
     if (!path || !path[0]) return FALSE;
     n = wcslen(path);
     if (n >= MAX_PATH) return FALSE;
     wcscpy_s(tmp, MAX_PATH, path);
     for (i = 3; i < n; ++i) {
         if (tmp[i] == L'\\' || tmp[i] == L'/') {
-            WCHAR c = tmp[i]; tmp[i] = L'\0';
+            WCHAR c = tmp[i];
+            tmp[i] = L'\0';
             if (tmp[0] && !CreateDirectoryW(tmp, NULL) &&
                 GetLastError() != ERROR_ALREADY_EXISTS) return FALSE;
+            if (tmp[0]) {
+                attributes = GetFileAttributesW(tmp);
+                if (attributes == INVALID_FILE_ATTRIBUTES ||
+                    (attributes & FILE_ATTRIBUTE_DIRECTORY) == 0u) {
+                    SetLastError(ERROR_DIRECTORY);
+                    return FALSE;
+                }
+            }
             tmp[i] = c;
         }
     }
-    if (!CreateDirectoryW(tmp, NULL) && GetLastError() != ERROR_ALREADY_EXISTS)
+    if (!CreateDirectoryW(tmp, NULL) &&
+        GetLastError() != ERROR_ALREADY_EXISTS) return FALSE;
+    attributes = GetFileAttributesW(tmp);
+    if (attributes == INVALID_FILE_ATTRIBUTES ||
+        (attributes & FILE_ATTRIBUTE_DIRECTORY) == 0u) {
+        SetLastError(ERROR_DIRECTORY);
         return FALSE;
+    }
     return TRUE;
 }
 
@@ -145,10 +161,33 @@ static BOOL gbtr_resolve_directory(const WDNP_CFG_GAME_BUBBLE *cfg,
             if (MultiByteToWideChar(CP_ACP, 0, ansi, -1, expanded,
                                     MAX_PATH) == 0) return FALSE;
         }
+    } else if (cfg && cfg->PatternMemoryDatabasePath[0]) {
+        /* When the caller explicitly chooses the GBPM location but leaves
+         * TrafficTraceDirectory blank, keep raw captures beside that DB.
+         * This avoids depending on LOCALAPPDATA in Gateway/service contexts. */
+        char ansi[MAX_PATH];
+        WCHAR *last;
+        n = ExpandEnvironmentStringsA(cfg->PatternMemoryDatabasePath, NULL, 0);
+        if (n == 0 || n > MAX_PATH) return FALSE;
+        if (ExpandEnvironmentStringsA(cfg->PatternMemoryDatabasePath, ansi,
+                                      MAX_PATH) == 0) return FALSE;
+        if (MultiByteToWideChar(CP_ACP, 0, ansi, -1, expanded,
+                                MAX_PATH) == 0) return FALSE;
+        n = GetFullPathNameW(expanded, MAX_PATH, out, NULL);
+        if (n == 0 || n >= MAX_PATH) return FALSE;
+        last = wcsrchr(out, L'\\');
+        if (!last) last = wcsrchr(out, L'/');
+        if (!last) return FALSE;
+        *last = L'\0';
+        if (!out[0]) return FALSE;
+        return gbtr_make_directory(out);
     } else {
         WCHAR local[MAX_PATH];
         n = GetEnvironmentVariableW(L"LOCALAPPDATA", local, MAX_PATH);
-        if (n == 0 || n >= MAX_PATH) return FALSE;
+        if (n == 0 || n >= MAX_PATH) {
+            SetLastError(ERROR_ENVVAR_NOT_FOUND);
+            return FALSE;
+        }
         if (_snwprintf_s(expanded, MAX_PATH, _TRUNCATE,
                          L"%s\\NP\\GameBubble", local) < 0) return FALSE;
     }
