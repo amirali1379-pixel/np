@@ -42,6 +42,14 @@ typedef struct _GBTR_FOOTER {
     UINT64 RecordsWritten;
     UINT64 RecordsDropped;
 } GBTR_FOOTER;
+typedef struct _GBTR_BASELINE_RECORD {
+    UINT64 TimestampUs;
+    UINT32 FlowId;
+    UINT64 DeadlineUs;
+    UINT8 Direction;
+    UINT8 Logic;
+    UINT16 Reserved;
+} GBTR_BASELINE_RECORD;
 #pragma pack(pop)
 
 typedef struct _GBTR_FILE_INFO {
@@ -55,6 +63,18 @@ struct _WDNP_GB_TRACE {
     HANDLE Thread;
     HANDLE WakeEvent;
     HANDLE ReadyEvent;
+    HANDLE BaselineFile;
+    HANDLE BaselineThread;
+    HANDLE BaselineWakeEvent;
+    HANDLE BaselineReadyEvent;
+    volatile LONG BaselineStartStatus;
+    volatile LONG BaselineFull;
+    volatile LONG BaselineProducers;
+    volatile LONG64 BaselineHead;
+    volatile LONG64 BaselineTail;
+    volatile LONG64 BaselineWritten;
+    volatile LONG64 BaselineDropped;
+    volatile LONG64 BaselineFileBytes;
     volatile LONG StartStatus;
     volatile LONG Stop;
     volatile LONG Full;
@@ -67,8 +87,11 @@ struct _WDNP_GB_TRACE {
     UINT64 Salt;
     UINT32 RingCapacity;
     GBTR_RECORD *Ring;
+    GBTR_BASELINE_RECORD *BaselineRing;
+    char SessionId[MAX_PATH];
     WCHAR Directory[MAX_PATH];
     WCHAR FilePath[MAX_PATH];
+    WCHAR BaselinePath[MAX_PATH];
 };
 
 static UINT64 gbtr_now_salt(void)
@@ -154,7 +177,7 @@ static UINT64 gbtr_prune_folder(const WCHAR *directory, UINT64 required)
     GBTR_FILE_INFO *items = NULL;
     UINT32 count = 0, cap = 0, i;
     UINT64 total = 0, freed = 0;
-    if (_snwprintf_s(pattern, MAX_PATH, _TRUNCATE, L"%s\\traffic-trace-*.bin",
+    if (_snwprintf_s(pattern, MAX_PATH, _TRUNCATE, L"%s\\traffic-trace-*.*",
                      directory) < 0) return 0;
     find = FindFirstFileW(pattern, &fd);
     if (find == INVALID_HANDLE_VALUE)
@@ -253,6 +276,121 @@ static BOOL gbtr_write_all(HANDLE file, const void *data, DWORD bytes)
     }
     return TRUE;
 }
+static BOOL gbtr_create_baseline_file(WDNP_GB_TRACE *t)
+{
+    WCHAR *dot;
+    const WCHAR *base;
+    if (!t || !t->FilePath[0]) return FALSE;
+    wcscpy_s(t->BaselinePath, MAX_PATH, t->FilePath);
+    dot = wcsrchr(t->BaselinePath, L'.');
+    if (!dot) return FALSE;
+    *dot = L'\\0';
+    if (_snwprintf_s(t->BaselinePath + wcslen(t->BaselinePath),
+            MAX_PATH - wcslen(t->BaselinePath), _TRUNCATE,
+            L"-baseline.csv") < 0)
+        return FALSE;
+    t->BaselineFile = CreateFileW(t->BaselinePath, GENERIC_WRITE,
+        FILE_SHARE_READ, NULL, CREATE_NEW,
+        FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN, NULL);
+    if (t->BaselineFile == INVALID_HANDLE_VALUE) return FALSE;
+    base = wcsrchr(t->FilePath, L'\\');
+    base = base ? base + 1 : t->FilePath;
+    if (WideCharToMultiByte(CP_UTF8, 0, base, -1, t->SessionId,
+            MAX_PATH, NULL, NULL) == 0) {
+        CloseHandle(t->BaselineFile);
+        t->BaselineFile = INVALID_HANDLE_VALUE;
+        DeleteFileW(t->BaselinePath);
+        return FALSE;
+    }
+    return TRUE;
+}
+
+static DWORD WINAPI gbtr_baseline_writer_thread(LPVOID context)
+{
+    WDNP_GB_TRACE *t = (WDNP_GB_TRACE *)context;
+    GBTR_BASELINE_RECORD batch[256];
+    char output[256 * 384];
+    static const char csv_header[] =
+        "session_id,flow_id,direction,logic,timestamp_us,baseline_deadline_us\\r\\n";
+    if (!gbtr_write_all(t->BaselineFile, csv_header,
+                        (DWORD)(sizeof(csv_header) - 1u))) {
+        InterlockedExchange(&t->BaselineStartStatus, -1);
+        SetEvent(t->BaselineReadyEvent);
+        return 1;
+    }
+    InterlockedExchange64(&t->BaselineFileBytes, sizeof(csv_header) - 1u);
+    InterlockedExchange(&t->BaselineStartStatus, 1);
+    SetEvent(t->BaselineReadyEvent);
+
+    for (;;) {
+        LONG64 tail = InterlockedCompareExchange64(&t->BaselineTail, 0, 0);
+        LONG64 head = InterlockedCompareExchange64(&t->BaselineHead, 0, 0);
+        UINT32 n = 0, i;
+        SIZE_T used = 0;
+        while (tail < head && n < (UINT32)(sizeof(batch) / sizeof(batch[0]))) {
+            batch[n++] = t->BaselineRing[(UINT64)tail % GBTR_RING_CAP];
+            ++tail;
+        }
+        if (n) {
+            if (InterlockedCompareExchange(&t->BaselineFull, 0, 0) == 0) {
+                for (i = 0; i < n; ++i) {
+                    int k = _snprintf_s(output + used, sizeof(output) - used,
+                        _TRUNCATE, "%s,%08x,%s,%u,%llu,",
+                        t->SessionId, batch[i].FlowId,
+                        batch[i].Direction ? "IN" : "OUT",
+                        (unsigned)batch[i].Logic,
+                        (unsigned long long)batch[i].TimestampUs);
+                    if (k < 0) { used = 0; break; }
+                    used += (SIZE_T)k;
+                    if (batch[i].DeadlineUs != 0u) {
+                        k = _snprintf_s(output + used, sizeof(output) - used,
+                            _TRUNCATE, "%llu",
+                            (unsigned long long)batch[i].DeadlineUs);
+                        if (k < 0) { used = 0; break; }
+                        used += (SIZE_T)k;
+                    }
+                    if (used + 2u >= sizeof(output)) { used = 0; break; }
+                    output[used++] = '\\r';
+                    output[used++] = '\\n';
+                }
+                if (used != 0u) {
+                    UINT64 current = (UINT64)InterlockedCompareExchange64(
+                        &t->BaselineFileBytes, 0, 0);
+                    if (current + used > GBTR_FILE_CAP ||
+                        !gbtr_write_all(t->BaselineFile, output, (DWORD)used)) {
+                        InterlockedExchange(&t->BaselineFull, 1);
+                        InterlockedExchangeAdd64(&t->BaselineDropped, (LONG64)n);
+                    } else {
+                        InterlockedExchangeAdd64(&t->BaselineWritten, n);
+                        InterlockedExchangeAdd64(&t->BaselineFileBytes, (LONG64)used);
+                    }
+                } else {
+                    InterlockedExchange(&t->BaselineFull, 1);
+                    InterlockedExchangeAdd64(&t->BaselineDropped, (LONG64)n);
+                }
+            } else {
+                InterlockedExchangeAdd64(&t->BaselineDropped, (LONG64)n);
+            }
+            InterlockedExchange64(&t->BaselineTail, tail);
+            continue;
+        }
+        if (InterlockedCompareExchange(&t->Stop, 0, 0) != 0) {
+            if (InterlockedCompareExchange(&t->BaselineProducers, 0, 0) != 0) {
+                Sleep(0);
+                continue;
+            }
+            head = InterlockedCompareExchange64(&t->BaselineHead, 0, 0);
+            tail = InterlockedCompareExchange64(&t->BaselineTail, 0, 0);
+            if (tail < head) continue;
+            break;
+        }
+        WaitForSingleObject(t->BaselineWakeEvent, 250);
+        ResetEvent(t->BaselineWakeEvent);
+    }
+    FlushFileBuffers(t->BaselineFile);
+    return 0;
+}
+
 
 static DWORD WINAPI gbtr_writer_thread(LPVOID context)
 {
