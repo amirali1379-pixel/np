@@ -812,3 +812,6 @@ Persistent Database باید:
 - [x] Harness ویندوز/MSVC در `tools/tests/test_gbtrace_c_runtime.py` با Shim محدود Control Center اضافه شد؛ این Shim فقط برای تست مستقل است و جایگزین فایل‌های Local-only Build اصلی نیست.
 - [ ] اولین اجرای Windows/MSVC تست Ring Full/Resume/Shutdown در انتظار است.
 
+- [x] اولین اجرای Harness در Run `51631241171` پیش از اجرای تست به‌دلیل ترتیب Include در فایل تست (Windows قبل از Winsock2) در Compile شکست خورد؛ Header order در فایل تست اصلاح شد و Winsock2 اکنون پیش از Windows وارد می‌شود.
+- [ ] اجرای مجدد MSVC پس از اصلاح Include order در انتظار است.
+
