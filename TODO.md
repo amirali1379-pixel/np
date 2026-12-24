@@ -654,13 +654,22 @@ Persistent Database باید:
 - [x] تست‌های Python روی Windows در Run قبلی موفق شدند؛ تست‌های Python روی Linux نیز در اجرای قبلی 22/22 موفق گزارش شده بودند.
 - [x] Golden روی Windows/MSVC موفق شد: Run `51623187559`، Job `159563848474`؛ مقایسه‌ی تولیدی Logicهای 0/1/3 در TX/RX و چهار Trace با Baseline بیت‌به‌بیت یکسان بود.
 - [x] همان Job تست‌های Python ویندوز را با نتیجه‌ی `24/24` موفق اجرا کرد.
-- [ ] Workflow کامل Regression و Syntax-only پس از اصلاح ترتیب Include و Harness لینک هنوز باید روی آخرین Commit دوباره اجرا شود؛ Build کامل DLL همچنان به فایل‌های Local-only نیاز دارد.
+- [x] Syntax-only روی Run `51623480909` / Job `159564847507` موفق شد: `110/118` واحد Compile شدند و ۸ واحد وابسته به Headerهای Local-only فقط گزارش شدند؛ Trace نیز PASS شد.
+- [x] در همان Run، GCC Logic 3 و DNS cache bridge compile موفق شدند.
+- [ ] Job کامل Regression هنوز به‌علت اجرای تو‌در‌توی Golden در Baseline با Exit Code 1 شکست می‌خورد؛ Job مستقل Golden موفق است و باید اختلاف محیط/اجرای تو‌در‌تو روشن شود. Build کامل DLL همچنان به فایل‌های Local-only نیاز دارد.
 - [ ] Golden فعلی فقط Logic 0/1/3 را با baseline مقایسه می‌کند؛ پوشش مستقل Logic 2، Build کامل DLL با فایل‌های Local-only کاربر، تست چند Worker/Ring-full و تست واقعی CS2/Valorant همچنان باز هستند.
 
 ### 16.11 اصلاح Probe لینک تولیدی در Idle/Reseed
 
 - [x] لاگ Run `51623179258` نشان داد Probe مستقل داخل `run_gamebubble_idle_reseed_tests.ps1` فقط `windivert_np_gamebubble.c` و Probe را Link می‌کرد؛ ۱۲ نماد تعریف‌شده در فایل‌های مستقل Memory و Trace به همین دلیل unresolved می‌ماندند.
 - [x] اسکریپت اکنون فایل‌های `windivert_np_gamebubble_memory.c` و `windivert_np_gamebubble_trace.c` را در صورت وجود Compile و به Link اضافه می‌کند؛ مسیر `include/np` نیز به فرمان‌های Compile افزوده شد. این تغییر فقط Harness تست است و هیچ Stub برای توابع تولیدی اضافه نمی‌کند.
-- [ ] اجرای مجدد تست Idle/Reseed و Logic 3 پس از این اصلاح در انتظار است.
+- [x] در Run `51623480909`، تست‌های Idle/Reseed، Logic 3 replay/quality، Config Loader و Probe لینک تولیدی GameBubble از مراحل اولیه عبور کردند؛ شکست فقط هنگام اجرای Golden تو‌در‌تو در Baseline رخ داد.
 - [ ] در Run قبلی Syntax-only، تنها واحد واقعی Failed، Trace بود که ترتیب Winsock آن در Commit `bb0c5a6989a7ed32ec4c8fb7ab07fcec35207d2b` اصلاح شد؛ اجرای مجدد گیت روی آخرین Commit لازم است.
+
+### 16.12 بررسی اختلاف Golden مستقل و Golden تو‌در‌تو
+
+- [x] Job مستقل Golden روی همان نسخه‌ی کد موفق است (Run `51623480886`، Job `159564846817`): Logicهای 0/1/3 بیت‌به‌بیت برابر و Python ویندوز 24/24.
+- [x] در Workflow کامل Regression، تست‌های قبلی Idle/Reseed، Config Loader و Logic 3 replay/quality موفق شدند؛ اجرای Golden داخل همان PowerShell step در Baseline با Exit Code 1 شکست خورد. بنابراین این شکست را Regression ریاضی تلقی نمی‌کنیم؛ علت هنوز مشخص نیست.
+- [x] اسکریپت Golden اکنون هنگام Runtime failure، خروجی stdout Probe را هم در CI چاپ می‌کند تا علت دقیق `baseline golden probe runtime failed: 1` قابل مشاهده شود. این فقط Diagnostic در Harness است.
+- [ ] اجرای مجدد کامل Regression پس از Diagnostic و تعیین علت اختلاف مستقل/تو‌در‌تو در انتظار است.
 
