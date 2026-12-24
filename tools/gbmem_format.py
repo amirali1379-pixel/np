@@ -315,7 +315,7 @@ def load_database(path: Path) -> Database:
             actual_direction = 1 if (nodes[index].flags & FLAG_DIRECTION_IN) else 0
             if actual_direction != expected_direction:
                 raise ValueError("GBPM root crosses direction boundary")
-    for node in nodes[1:]:
+    for node_index, node in enumerate(nodes[1:], start=1):
         if node.p10 > node.p50 or node.p50 > node.p90 or node.p90 > gap_split:
             raise ValueError("GBPM invalid quantile range")
         if len(node.sessions) > len(node.bursts) or len(node.bursts) > len(node.gaps):
@@ -329,6 +329,8 @@ def load_database(path: Path) -> Database:
             if child > node_count:
                 raise ValueError("GBPM child index out of range")
             if child:
+                if child <= node_index:
+                    raise ValueError("GBPM child graph is not parent-before-child")
                 child_direction = 1 if (nodes[child].flags & FLAG_DIRECTION_IN) else 0
                 if child_direction != node_direction:
                     raise ValueError("GBPM child crosses direction boundary")
