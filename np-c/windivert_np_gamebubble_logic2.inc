@@ -1088,6 +1088,7 @@ static VOID npgb_update_flow_schedule_l2_locked(WDNP_GAMEBUBBLE *gb,
     UINT32 confidence = 0, min_confidence, base_window, window, ceiling_us;
     UINT64 scaled, multiplier;
     UINT64 old_deadline, new_deadline;
+    BOOL memory_prediction_allowed = FALSE;
 
     if (!gb || !f || !gb->Cfg) return;
     old_deadline = outbound ? f->TxEligibleDeadlineUs :
@@ -1126,6 +1127,10 @@ static VOID npgb_update_flow_schedule_l2_locked(WDNP_GAMEBUBBLE *gb,
                  min_confidence > NPGB_CONF_MED_ERROR_MIN_PCT)
             min_confidence = NPGB_CONF_MED_ERROR_MIN_PCT;
 
+        memory_prediction_allowed =
+            gc->EnablePredictiveTimer && gc->EnableOutbound &&
+            (((gc->L2TechniqueDisableMask & WDNP_GB_L2_DISABLE_GATE_BYPASS) == 0u) ||
+             (confidence != 0u && confidence >= min_confidence));
         f->TxConfidencePct = confidence;
         f->TxEligibleDeadlineUs =
             (gc->EnableOutbound && f->TxNextArrivalUs != 0u &&
@@ -1200,6 +1205,10 @@ static VOID npgb_update_flow_schedule_l2_locked(WDNP_GAMEBUBBLE *gb,
                  min_confidence > NPGB_CONF_MED_ERROR_MIN_PCT)
             min_confidence = NPGB_CONF_MED_ERROR_MIN_PCT;
 
+        memory_prediction_allowed =
+            gc->EnablePredictiveTimer && gc->EnableInbound &&
+            (((gc->L2TechniqueDisableMask & WDNP_GB_L2_DISABLE_GATE_BYPASS) == 0u) ||
+             (confidence != 0u && confidence >= min_confidence));
         f->RxConfidencePct = confidence;
         f->RxEligibleDeadlineUs =
             (gc->EnableInbound && f->RxNextArrivalUs != 0u &&
@@ -1263,7 +1272,7 @@ static VOID npgb_update_flow_schedule_l2_locked(WDNP_GAMEBUBBLE *gb,
             outbound ? gc->PatternMemoryOutboundMode : gc->PatternMemoryInboundMode,
             gc->EnablePredictiveTimer,
             outbound ? gc->EnableOutbound : gc->EnableInbound,
-            TRUE, gc->PatternMemoryColdArm,
+            memory_prediction_allowed, gc->PatternMemoryColdArm,
             gc->PatternMemoryColdPackets, WdnpNowUs(), new_deadline);
         if (outbound) f->TxEligibleDeadlineUs = new_deadline;
         else f->RxEligibleDeadlineUs = new_deadline;
