@@ -785,7 +785,7 @@ Persistent Database باید:
 - [x] همان Job: IPv6 parser integration موفق.
 - [x] همان Job: Logic 2 production-path isolation guard موفق؛ بلوک مستقل Pattern Memory با بررسی دقیق مجاز شد و تمام بخش‌های protected غیر از آن با Baseline یکسان ماندند.
 - [x] همان Run: GCC Logic 3، DNS Cache Bridge و Local-layout staging validation همگی موفق.
-- [x] Run `51629566354`: Golden مستقل ویندوز موفق و تست‌های Pattern Memory Python موفق.
+- [x] Run `51629566354` و تأیید مجدد روی آخرین HEAD در Run `51629957977`: Golden مستقل ویندوز و تست‌های Pattern Memory Python هر دو موفق.
 - [x] Syntax-only MSVC روی Staging در Job `159585175445`: تعداد 110/118 واحد Compile شدند؛ 8 واحد وابسته به فایل‌های Local-only قابل تأیید نبودند. گیت Include/Syntax با همین محدودیت PASS شد.
 - [x] Build کامل DLL در همان Job به‌درستی SKIP شد، چون Inventory کامل نیست؛ هیچ ادعای Build کامل DLL ثبت نمی‌شود.
 
