@@ -804,3 +804,11 @@ Persistent Database باید:
 - [x] GameBubble idle-reseed و Logic 2 production-path isolation هر دو PASS شدند؛ Syntax-only تعداد `110/118` واحد را Compile کرد و 8 واحد Local-only را نتوانست تأیید کند.
 - [x] Build کامل DLL به‌علت Inventory ناقص به‌درستی SKIP شد؛ این مرحله هنوز فقط با فایل‌های واقعی Local-only قابل تکمیل است.
 
+### 16.30 تست مستقل Trace Ring Full و Shutdown
+
+- [x] Hookهای تست فقط با `WDNP_GB_TRACE_TEST_HOOKS` کامپایل می‌شوند؛ در Build عادی هیچ symbol یا branch اضافه نمی‌شود.
+- [x] تست C با Pause کنترل‌شده‌ی Writer، Ring اصلی و Baseline را دقیقاً Full می‌کند، یک Record را از هر کدام Drop می‌کند، Cursorها را بدون Reset کردن شمارنده‌ها به حالت خالی برمی‌گرداند و Writerها را Resume می‌کند.
+- [x] تست بعد از Resume دوباره Record عادی می‌نویسد، سپس Stop/Flush را اجرا و Header/Record/Footer فایل GBTR و Footer فایل CSV Baseline را از روی دیسک اعتبارسنجی می‌کند.
+- [x] Harness ویندوز/MSVC در `tools/tests/test_gbtrace_c_runtime.py` با Shim محدود Control Center اضافه شد؛ این Shim فقط برای تست مستقل است و جایگزین فایل‌های Local-only Build اصلی نیست.
+- [ ] اولین اجرای Windows/MSVC تست Ring Full/Resume/Shutdown در انتظار است.
+
