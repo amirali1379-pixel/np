@@ -169,7 +169,7 @@ static UINT64 gbtr_prune_folder(const WCHAR *directory, UINT64 required)
             if (items) HeapFree(GetProcessHeap(), 0, items);
             return ~(UINT64)0;
         }
-        item.WriteTime = fd.ftLastWriteTime;
+        item.WriteTime = fd.ftCreationTime;
         item.Bytes = ((UINT64)fd.nFileSizeHigh << 32) | fd.nFileSizeLow;
         total += item.Bytes;
         if (count == cap) {
