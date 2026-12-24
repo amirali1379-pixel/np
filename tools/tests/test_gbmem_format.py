@@ -92,6 +92,20 @@ class PatternMemoryFormatTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "length or CRC"):
                 load_database(output)
 
+    def test_rejects_cyclic_prefix_trie_child_graph(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            traces = [root / "one.bin", root / "two.bin"]
+            for index, path in enumerate(traces):
+                write_trace(path, index)
+            db = build_database(traces, min_bursts=5, min_sessions=2)
+            self.assertGreater(len(db.nodes), 1)
+            db.nodes[1].children[0] = 1
+            output = root / "cyclic.gbpm"
+            save_database(db, output)
+            with self.assertRaisesRegex(ValueError, "parent-before-child"):
+                load_database(output)
+
     def test_direction_isolation(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
