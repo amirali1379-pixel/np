@@ -208,7 +208,7 @@ rtt_observer_start = gb.index("static VOID npgb_observe_tcp_rtt(")
 rtt_observer_end = gb.index("/* Capture-time Relay wrapper.", rtt_observer_start)
 rtt_observer = gb[rtt_observer_start:rtt_observer_end]
 require("WDNP_TCP_RTT_PENDING TcpRttPending[2]" in gb_header and
-        "../include/np/windivert_np_tcp_rtt.h" in gb_header and
+        "windivert_np_tcp_rtt.h" in gb_header and
         "WdnpTcpRttProcessAck(" in gb_rtt_header and
         "WdnpTcpRttTrackSegment(" in gb_rtt_header,
         "GameBubble must retain bounded per-flow, per-direction TCP RTT correlation state")
