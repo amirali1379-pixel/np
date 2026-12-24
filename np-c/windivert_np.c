@@ -296,8 +296,14 @@ static BOOL NpStartCore(const char *config_path)
     if (g_np_inited)
         return TRUE;
 
-    if (!WdnpCoreInit(&g_np_core, config_path))
+    if (!WdnpCoreInit(&g_np_core, config_path)) {
+        DWORD error = GetLastError();
+        WdxControlLogAt(CC_LOG_ERROR,
+            "[NP INIT] WdnpCoreInit failed; GameBubble initialization was not reached (err=%lu).\\n",
+            (unsigned long)error);
+        SetLastError(error);
         return FALSE;
+    }
 
     InterlockedExchange(&g_np_inited, 1);
     return TRUE;
