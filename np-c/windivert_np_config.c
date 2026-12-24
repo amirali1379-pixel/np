@@ -532,7 +532,7 @@ VOID WinDivertNpConfigDefaults(WDNP_CONFIG *out)
     out->GameBubble.PatternMemoryMinBursts = 5u;
     out->GameBubble.PatternMemoryMinSessions = 2u;
     out->GameBubble.PatternMemoryMaxCvPermille = 500u;
-    out->GameBubble.PatternMemoryDatabasePath[0] = '\\0';
+    out->GameBubble.PatternMemoryDatabasePath[0] = '\0';
     out->GameBubble.EnableSpinPollCpuBudget = 0;
     out->GameBubble.SpinPollCpuBudgetUsPerWindow = 50000u;
     out->GameBubble.SpinPollCpuBudgetWindowMs = 1000u;
