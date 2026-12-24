@@ -162,5 +162,8 @@ The GitHub snapshot intentionally omits the user's local-only WinDivert source
 and header bodies. Windows CI therefore runs the project inventory gate and
 expects exit code 2 rather than linking a DLL against empty placeholders.
 That result is an inventory limitation, not a successful production DLL build.
-The complete MSVC build and real normal-close / forced-process-termination
-capture tests must be run against the user's complete Windows checkout.
+Windows CI runs the production trace-writer component under MSVC for both
+orderly shutdown (footer present) and forced process termination (footer
+absent, complete records recovered). The complete WinDivert DLL build and
+Gateway end-to-end close-path test still require the user's complete Windows
+checkout, because this GitHub snapshot does not contain the local-only bodies.
