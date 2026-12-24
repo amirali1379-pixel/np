@@ -568,7 +568,7 @@ Persistent Database باید:
 
 #### C. ابزارهای Offline و Persistence
 
-- [x] tools/gbmem_format.py: فرمت GBPM نسخه 2، Trie Builder، CRC32، ذخیره اتمیک و اعتبارسنجی کامل.
+- [x] tools/gbmem_format.py: فرمت GBPM نسخه 3، Trie Builder، CRC32، ذخیره اتمیک و اعتبارسنجی کامل.
 - [x] tools/gbmem_rebuild.py: ساخت دیتابیس از چند Trace مستقل و اعمال Active mask از گزارش Replay.
 - [x] tools/gbmem_replay.py: جداسازی Train/Test، دریافت Baseline CSV واقعی از sidecar، محاسبه‌ی خطای paired، Miss و False Arm.
 - [x] Promotion در دو سطح Gate می‌شود: ابتدا جهت/Logic و سپس هر Prefix Node به‌صورت مستقل؛ بهتر بودن میانگین یک جهت باعث Active شدن خودکار همه‌ی Nodeها نمی‌شود.
@@ -590,7 +590,7 @@ Persistent Database باید:
 ### 16.3 فاصله‌های باقی‌مانده نسبت به طراحی کامل بخش 15
 
 - [ ] Session Memory و Trie Builder درون Runtime: در حال حاضر Runtime دیتابیس immutable را می‌خواند؛ ساخت Trie با ابزار Offline انجام می‌شود. Thread کم‌اولویت داخل Runtime که از Ring نمونه‌ها Trie جدید بسازد و با Pointer Swap جایگزین کند، هنوز اضافه نشده است.
-- [ ] Raw Sample داخل GBPM: نمونه‌های خام در فایل‌های Trace مستقل باقی می‌مانند و GBPM فقط Trie کامپایل‌شده را نگه می‌دارد. قالب دو‌بخشی Raw Sample محدود + Compiled Trie هنوز پیاده‌سازی نشده است.
+- [x] Raw Sample داخل GBPM: بخش Raw Sample با سقف 8 MiB کنار Compiled Trie ذخیره می‌شود؛ Header، تعداد/اندازه‌ی Raw Recordها و CRC32 کل Payload اعتبارسنجی می‌شوند. Traceهای مستقل نیز برای Replay و بازسازی حفظ می‌شوند.
 - [ ] سیاست بازسازی/ادغام/حذف Patternهای قدیمی: ظرفیت Trie محدود است، اما سیاست بلندمدت ادغام یا حذف Pattern بر اساس Last Usage و Success/Failure هنوز وجود ندارد.
 - [ ] تست کامل C و Runtime: تا Build و تست Windows اجرا نشود، این قسمت‌ها تأییدشده محسوب نمی‌شوند.
 
