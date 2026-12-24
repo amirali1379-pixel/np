@@ -558,13 +558,13 @@ WDNP_GB_TRACE *WdnpGbTraceStart(const WDNP_CFG_GAME_BUBBLE *cfg)
     const char *failure_stage = "allocate";
     InterlockedExchange(&g_gbtr_start_error, ERROR_SUCCESS);
     strcpy_s(g_gbtr_start_stage, sizeof(g_gbtr_start_stage), "not-attempted");
-    g_gbtr_start_directory[0] = L'\\0';
+    g_gbtr_start_directory[0] = L'\0';
     InterlockedExchange(&g_gbtr_last_enabled, 0);
     InterlockedExchange64(&g_gbtr_last_written, 0);
     InterlockedExchange64(&g_gbtr_last_dropped, 0);
     InterlockedExchange64(&g_gbtr_last_bytes, 0);
     InterlockedExchange(&g_gbtr_last_write_error, ERROR_SUCCESS);
-    g_gbtr_last_path[0] = L'\\0';
+    g_gbtr_last_path[0] = L'\0';
     if (!cfg || !cfg->TrafficTraceEnabled) return NULL;
     t = (WDNP_GB_TRACE *)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*t));
     if (!t) return NULL;
@@ -797,7 +797,7 @@ VOID WdnpGbTraceGetStartDiagnostic(char *stage, UINT stage_chars,
         if (g_gbtr_start_directory[0])
             wcscpy_s(directory, directory_chars, g_gbtr_start_directory);
         else
-            directory[0] = L'\\0';
+            directory[0] = L'\0';
     }
 }
 
