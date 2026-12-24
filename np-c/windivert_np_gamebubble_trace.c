@@ -164,7 +164,11 @@ static UINT64 gbtr_prune_folder(const WCHAR *directory, UINT64 required)
         if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
         ZeroMemory(&item, sizeof(item));
         if (_snwprintf_s(item.Path, MAX_PATH, _TRUNCATE, L"%s\\%s",
-                         directory, fd.cFileName) < 0) continue;
+                         directory, fd.cFileName) < 0) {
+            FindClose(find);
+            if (items) HeapFree(GetProcessHeap(), 0, items);
+            return ~(UINT64)0;
+        }
         item.WriteTime = fd.ftLastWriteTime;
         item.Bytes = ((UINT64)fd.nFileSizeHigh << 32) | fd.nFileSizeLow;
         total += item.Bytes;
