@@ -6,8 +6,28 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from tools.gbmem_format import build_database, save_database
-from tools.tests.test_gbmem_format import write_trace
+from tools.gbmem_format import (
+    GBTR_HEADER, GBTR_RECORD, GBTR_FOOTER,
+    GBTR_MAGIC, GBTR_FOOTER_MAGIC, build_database, save_database,
+)
+
+
+def write_stable_runtime_trace(path: Path) -> None:
+    records = []
+    for flow in range(1, 4):
+        base = 1_000_000 + flow * 100_000
+        for timestamp in (base, base + 1_000, base + 2_000):
+            records.append((timestamp, flow, 100, 0, 17, 0))
+    records.sort()
+    with path.open("wb") as stream:
+        stream.write(GBTR_HEADER.pack(
+            GBTR_MAGIC, 1, GBTR_HEADER.size, GBTR_RECORD.size, 0, 0, 0
+        ))
+        for record in records:
+            stream.write(GBTR_RECORD.pack(*record))
+        stream.write(GBTR_FOOTER.pack(
+            GBTR_FOOTER_MAGIC, GBTR_FOOTER.size, len(records), 0
+        ))
 
 
 class PatternMemoryNativeRuntimeTests(unittest.TestCase):
@@ -24,7 +44,7 @@ class PatternMemoryNativeRuntimeTests(unittest.TestCase):
             work = Path(td)
             traces = [work / "train-a.bin", work / "train-b.bin"]
             for index, trace in enumerate(traces):
-                write_trace(trace, index)
+                write_stable_runtime_trace(trace)
             valid_db = work / "valid.gbpm"
             save_database(
                 build_database(
