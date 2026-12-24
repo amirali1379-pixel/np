@@ -139,6 +139,7 @@ def main() -> int:
     grouped_gaps = defaultdict(list)
     by_direction = {"OUT": [], "IN": []}
     record_count = 0
+    out_of_order = 0
     columns = ("timestamp_us", "flow_id", "packet_size", "direction", "protocol", "gap_us")
     with csv_path.open("w", newline="", encoding="utf-8") as stream:
         writer = csv.DictWriter(stream, fieldnames=columns)
@@ -148,8 +149,12 @@ def main() -> int:
             key = (row["flow_id"], row["direction"])
             previous = last_timestamp.get(key)
             gap = "" if previous is None else row["timestamp_us"] - previous
+            if gap != "" and gap < 0:
+                out_of_order += 1
+                gap = ""
+            else:
+                last_timestamp[key] = row["timestamp_us"]
             row["gap_us"] = gap
-            last_timestamp[key] = row["timestamp_us"]
             if gap != "":
                 grouped_gaps[key].append(gap)
                 by_direction[row["direction"]].append(gap)
@@ -161,6 +166,7 @@ def main() -> int:
         f"Trace: {args.trace}",
         f"Records decoded: {record_count}",
         f"Unique anonymous flows: {unique_flows}",
+        f"Out-of-order records skipped for gap stats: {out_of_order}",
         f"Trailing incomplete bytes: {metadata['truncated_bytes']}",
     ]
     if footer:
