@@ -3,6 +3,7 @@
  * The producer is serialized by WDNP_GAMEBUBBLE.Lock. It only copies a
  * fixed-size metadata record into a preallocated ring; file I/O is worker-only.
  */
+#include <winsock2.h>
 #include <windows.h>
 #include <stdio.h>
 #include <stdlib.h>
