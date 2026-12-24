@@ -542,7 +542,7 @@ Persistent Database باید:
 - [x] مسیر پیش‌فرض %LOCALAPPDATA%\NP\GameBubble، مسیر سفارشی و جلوگیری از overwrite.
 - [x] سقف 64 MiB برای هر فایل و رزرو ظرفیت تا 128 MiB برای Trace و Baseline sidecar در سقف پوشه‌ی 256 MiB؛ فایل‌های قدیمی‌تر پاک می‌شوند.
 - [x] کنترل duplicate/قدیمی‌بودن timestamp قبل از ثبت و جلوگیری از ثبت دوم از مسیر fallback بدون Timestamp.
-- [x] Baseline sidecar با پسوند -baseline.csv اضافه شد. Writer مستقل و کم‌اولویت، Deadline واقعی Logic انتخاب‌شده را پس از پردازش Packet ثبت می‌کند؛ Flow ID همان Hash موجود در Trace است.
+- [x] Baseline sidecar با پسوند -baseline.csv اضافه شد. Writer مستقل و کم‌اولویت، Deadline واقعی Logic انتخاب‌شده را پس از پردازش Packet ثبت می‌کند؛ Flow ID همان Hash موجود در Trace است. اگر Scheduler برای آن Packet اجرا نشده باشد، Deadline فعلی Flow به‌عنوان Baseline ثبت می‌شود؛ اگر Memory Override فعال بوده، مقدار incumbent اصلی (حتی صفر) حفظ می‌شود.
 - [x] Ring، سقف فایل، Footer، شمارنده‌ی Written/Dropped و Stats برای Baseline sidecar جداگانه وجود دارد.
 - [x] Replay، Trace ناقص، Footer ناقص یا هر Trace دارای dropped record را برای آموزش/آزمون رد می‌کند.
 
