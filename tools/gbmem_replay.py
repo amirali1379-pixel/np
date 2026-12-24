@@ -122,7 +122,7 @@ def main() -> int:
         for row in rows:
             by_flow[(row["flow_id"], row["direction"], row["protocol"])].append(row)
         actual_next = {}
-        for (_flow, _direction, _protocol), group in by_flow.items():
+        for (_flow, flow_direction, _protocol), group in by_flow.items():
             group.sort(key=lambda r: r["timestamp_us"])
             for i, row in enumerate(group):
                 nxt = group[i + 1]["timestamp_us"] if i + 1 < len(group) else None
