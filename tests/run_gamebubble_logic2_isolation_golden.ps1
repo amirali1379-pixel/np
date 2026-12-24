@@ -73,10 +73,11 @@ try {
         $instrumentedText = $instrumentedText.Insert($afterGuard,
             $nl + "    WdnpGbGoldenDiag(3u, 0u, dir, (key ? key->Protocol : 0u), $flagsExpr, now_us);")
 
-        $directionGuard = "    if ((dir == 0 && !gc->EnableOutbound) ||" + $nl + "        (dir != 0 && !gc->EnableInbound))" + $nl + "        return;"
-        $directionAt = $instrumentedText.IndexOf($directionGuard, $preStart)
-        if ($directionAt -lt 0) { throw "$Tag production direction guard not found" }
-        $directionEnd = $directionAt + $directionGuard.Length
+        $directionPattern = 'if \(\(dir == 0 && !gc->EnableOutbound\) \|\|\s*\(dir != 0 && !gc->EnableInbound\)\)\s*return;'
+        $preText = $instrumentedText.Substring($preStart)
+        $directionMatch = [regex]::Match($preText, $directionPattern)
+        if (-not $directionMatch.Success) { throw "$Tag production direction guard not found" }
+        $directionEnd = $preStart + $directionMatch.Index + $directionMatch.Length
         $instrumentedText = $instrumentedText.Insert($directionEnd,
             $nl + "    WdnpGbGoldenDiag(4u, 0u, dir, (key ? key->Protocol : 0u), $flagsExpr, now_us);")
 
