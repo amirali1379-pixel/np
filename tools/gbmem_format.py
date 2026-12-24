@@ -57,6 +57,7 @@ class Database:
     gap_split_us: int
     min_bursts: int
     min_sessions: int
+    max_cv_permille: int
     roots: list[int]
     nodes: list[Node]  # index 0 is reserved
 
