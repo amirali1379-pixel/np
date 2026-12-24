@@ -34,6 +34,29 @@ class PatternMemoryRebuildTests(unittest.TestCase):
             self.assertGreater(len(rebuilt.nodes), 1)
             self.assertEqual(rebuilt.training_session_count, 2)
 
+    def test_rebuild_writes_valid_empty_database_when_no_burst_is_eligible(self):
+        from tools.gbmem_format import (
+            GBTR_HEADER, GBTR_RECORD, GBTR_FOOTER,
+            GBTR_MAGIC, GBTR_FOOTER_MAGIC,
+        )
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            trace = root / "single-packet-session.bin"
+            with trace.open("wb") as stream:
+                stream.write(GBTR_HEADER.pack(
+                    GBTR_MAGIC, 1, GBTR_HEADER.size, GBTR_RECORD.size, 0, 0, 0))
+                stream.write(GBTR_RECORD.pack(1000000, 123, 64, 0, 17, 0))
+                stream.write(GBTR_FOOTER.pack(
+                    GBTR_FOOTER_MAGIC, GBTR_FOOTER.size, 1, 0))
+            output = root / "empty.gbpm"
+            argv = ["gbmem_rebuild.py", str(trace), "--output", str(output)]
+            with patch("sys.argv", argv):
+                self.assertEqual(main(), 0)
+            database = load_database(output)
+            self.assertEqual(len(database.nodes), 2)  # reserved node + inert sentinel
+            self.assertEqual(database.raw_records[0][2], 64)
+            self.assertFalse(any(node.flags & 1 for node in database.nodes[1:]))
+
     def test_promotion_rejects_changed_training_trace_content(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
