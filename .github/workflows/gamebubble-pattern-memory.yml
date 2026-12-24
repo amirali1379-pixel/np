@@ -46,4 +46,24 @@ jobs:
       - name: Run Pattern Memory Python tests on Windows
         shell: pwsh
         run: python -m unittest discover -s tools/tests -p "test_*.py" -v
+      - name: Exercise offline GBPM build wrapper and invalid-trace filtering
+        shell: pwsh
+        run: |
+          $traceDir = Join-Path $env:TEMP "gbmem-build-wrapper-test"
+          New-Item -ItemType Directory -Force -Path $traceDir | Out-Null
+          $fixtureCode = 'from pathlib import Path; import sys; from tools.tests.test_gbmem_format import write_trace; d=Path(sys.argv[1]); write_trace(d/"traffic-trace-a.bin",0); write_trace(d/"traffic-trace-b.bin",1); (d/"traffic-trace-invalid.bin").write_bytes(b"invalid")'
+          & python -c $fixtureCode $traceDir
+          if ($LASTEXITCODE -ne 0) { throw "Could not create GBTR wrapper fixtures" }
+          $config = Join-Path $traceDir "np_config.ini"
+          @"
+          [GameBubble]
+          PatternMemoryGapSplitUs=200000
+          PatternMemoryMinBursts=5
+          PatternMemoryMinSessions=2
+          PatternMemoryMaxCvPermille=500
+          "@ | Set-Content -LiteralPath $config -Encoding ASCII
+          $output = Join-Path $traceDir "traffic-memory.gbpm"
+          & .\tools\gbmem_build.ps1 -TraceDirectory $traceDir -ConfigPath $config -OutputPath $output
+          if (-not (Test-Path -LiteralPath $output -PathType Leaf)) { throw "Offline GBPM output was not created" }
+          if (-not (Test-Path -LiteralPath ($output + ".recovered.json") -PathType Leaf)) { throw "Recovery metadata sidecar was not created" }
 
