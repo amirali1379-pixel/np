@@ -2884,16 +2884,19 @@ static VOID npgb_update_flow_schedule_locked(WDNP_GAMEBUBBLE *gb,
 
     new_deadline = outbound ? f->TxEligibleDeadlineUs :
                               f->RxEligibleDeadlineUs;
-    new_deadline = WdnpGbMemoryApplyDeadline(
-        gb->PatternMemory, &f->PatternMemory,
-        outbound ? 0u : 1u, model_logic,
-        outbound ? gc->PatternMemoryOutboundMode : gc->PatternMemoryInboundMode,
-        gc->EnablePredictiveTimer,
-        outbound ? gc->EnableOutbound : gc->EnableInbound,
-        prediction_allowed, gc->PatternMemoryColdArm,
-        gc->PatternMemoryColdPackets, WdnpNowUs(), new_deadline);
-    if (outbound) f->TxEligibleDeadlineUs = new_deadline;
-    else f->RxEligibleDeadlineUs = new_deadline;
+    if (gb->PatternMemory &&
+        (outbound ? gc->PatternMemoryOutboundMode : gc->PatternMemoryInboundMode) != 0u) {
+        new_deadline = WdnpGbMemoryApplyDeadline(
+            gb->PatternMemory, &f->PatternMemory,
+            outbound ? 0u : 1u, model_logic,
+            outbound ? gc->PatternMemoryOutboundMode : gc->PatternMemoryInboundMode,
+            gc->EnablePredictiveTimer,
+            outbound ? gc->EnableOutbound : gc->EnableInbound,
+            prediction_allowed, gc->PatternMemoryColdArm,
+            gc->PatternMemoryColdPackets, WdnpNowUs(), new_deadline);
+        if (outbound) f->TxEligibleDeadlineUs = new_deadline;
+        else f->RxEligibleDeadlineUs = new_deadline;
+    }
     npgb_publish_flow_deadline_locked(gb, f, outbound,
                                       old_deadline, new_deadline);
 }
@@ -6059,15 +6062,18 @@ VOID WdnpGameBubbleOnCapturePacket(WDNP_GAMEBUBBLE *gb, WDNP_CORE *core,
             return;
         }
         WdnpGbTraceRecord(gb->TrafficTrace, key, dir, pkt_len, now_us);
-        memory_flow = npgb_find(gb, key, TRUE);
+        memory_flow = NULL;
         memory_logic = (dir == 0u) ?
             gb->Cfg->GameBubble.OutboundUseResetBasedModelLogic :
             gb->Cfg->GameBubble.InboundUseResetBasedModelLogic;
-        if (memory_flow && gb->PatternMemory &&
+        if (gb->PatternMemory &&
             ((dir == 0u && gb->Cfg->GameBubble.PatternMemoryOutboundMode != 0u) ||
-             (dir != 0u && gb->Cfg->GameBubble.PatternMemoryInboundMode != 0u)))
-            WdnpGbMemoryObserve(gb->PatternMemory, &memory_flow->PatternMemory,
-                dir, key->Protocol, pkt_len, now_us, memory_logic);
+             (dir != 0u && gb->Cfg->GameBubble.PatternMemoryInboundMode != 0u))) {
+            memory_flow = npgb_find(gb, key, TRUE);
+            if (memory_flow)
+                WdnpGbMemoryObserve(gb->PatternMemory, &memory_flow->PatternMemory,
+                    dir, key->Protocol, pkt_len, now_us, memory_logic);
+        }
         npgb_observe_tcp_rtt(gb, core, key, rtt_key, dir, raw, l4_off, pkt_len, now_us);
         WdnpGameBubbleOnPacket(gb, core, key, rtt_key, dir, pkt_len, now_us);
         if (memory_flow && gb->PatternMemory &&
