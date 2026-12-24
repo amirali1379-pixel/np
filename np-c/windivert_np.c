@@ -72,6 +72,10 @@ static VOID NpWriteGbMemStatus(const char *config_path, const char *validation,
     HMODULE module = NULL;
     char module_path[MAX_PATH], status_path[MAX_PATH];
     WCHAR trace_path[MAX_PATH] = L"<not started>";
+    WCHAR trace_directory[MAX_PATH] = L"";
+    char trace_stage[96] = "not-attempted";
+    char trace_directory_utf8[MAX_PATH * 3] = "";
+    DWORD trace_start_error = WdnpGbTraceGetStartError();
     UINT64 written = 0, dropped = 0, bytes = 0;
     BOOL trace_active = FALSE;
     DWORD writer_error = WdnpGbTraceGetLastWriteError(trace);
@@ -88,6 +92,12 @@ static VOID NpWriteGbMemStatus(const char *config_path, const char *validation,
             key[key_end - key_at] = '\0';
         }
     }
+    WdnpGbTraceGetStartDiagnostic(trace_stage, sizeof(trace_stage),
+                                   trace_directory, MAX_PATH);
+    if (trace_directory[0])
+        WideCharToMultiByte(CP_UTF8, 0, trace_directory, -1,
+                            trace_directory_utf8,
+                            (int)sizeof(trace_directory_utf8), NULL, NULL);
     WdnpGbTraceGetStats(trace, &trace_active, &written, &dropped, &bytes);
     if (trace && WdnpGbTraceGetPath(trace, trace_path, MAX_PATH)) {
         WideCharToMultiByte(CP_UTF8, 0, trace_path, -1, trace_path_utf8,
@@ -115,6 +125,9 @@ static VOID NpWriteGbMemStatus(const char *config_path, const char *validation,
     fprintf(fp, "gamebubble_init=%s\n", gb_init ? "success" : "failed");
     fprintf(fp, "TrafficTraceEnabled=%u\n", trace_enabled ? 1u : 0u);
     fprintf(fp, "trace_started=%u\n", trace_active ? 1u : 0u);
+    fprintf(fp, "trace_start_stage=%s\n", trace_stage);
+    fprintf(fp, "trace_start_error=%lu\n", (unsigned long)trace_start_error);
+    fprintf(fp, "trace_directory=%s\n", trace_directory_utf8);
     fprintf(fp, "trace_path=%s\n", trace_path_utf8);
     fprintf(fp, "records_written=%llu\n", (unsigned long long)written);
     fprintf(fp, "records_dropped=%llu\n", (unsigned long long)dropped);
