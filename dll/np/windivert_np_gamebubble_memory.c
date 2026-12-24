@@ -590,7 +590,8 @@ int WdnpGbMemoryTrainFromTraceDirectory(WDNP_GB_MEMORY *m,
             used += (SIZE_T)n;
         }
     }
-    GBM_APPEND_TEXT(L" --require-training-data --require-complete-traces");
+    /* A sentinel-only, fail-closed GBPM is valid before samples accrue. */
+    GBM_APPEND_TEXT(L" --require-complete-traces");
     do {
         if ((find_data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0u) {
             if (_snwprintf_s(trace_path, MAX_PATH, _TRUNCATE,

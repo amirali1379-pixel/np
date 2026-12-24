@@ -671,7 +671,7 @@ fail:
         if (t->Directory[0])
             wcscpy_s(g_gbtr_start_directory, MAX_PATH, t->Directory);
         WdxControlLogAt(CC_LOG_ERROR,
-            "[GameBubble Trace] startup failed stage=%s error=%lu directory='%ls' file='%ls'; partial file will be removed.\n",
+            "[GameBubble Trace] startup failed stage=%s error=%lu directory='%ls' file='%ls'; partial trace is retained for diagnosis/recovery.\n",
             failure_stage, (unsigned long)error, t->Directory, t->FilePath);
         SetLastError(error);
     }
@@ -682,8 +682,10 @@ fail:
     if (t->Thread) { WaitForSingleObject(t->Thread,INFINITE); CloseHandle(t->Thread); }
     if (t->BaselineThread) { WaitForSingleObject(t->BaselineThread,INFINITE); CloseHandle(t->BaselineThread); }
     if (t->File != INVALID_HANDLE_VALUE) {
+        /* Keep partial GBTR output: deleting it hid startup failures and
+         * destroyed any header/records already written. */
         CloseHandle(t->File);
-        if (t->FilePath[0]) DeleteFileW(t->FilePath);
+        t->File = INVALID_HANDLE_VALUE;
     }
     if (t->BaselineFile != INVALID_HANDLE_VALUE) {
         CloseHandle(t->BaselineFile);
