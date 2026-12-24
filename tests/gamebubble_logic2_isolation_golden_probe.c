@@ -306,7 +306,8 @@ static BOOL run_case(UINT32 selector, UINT8 direction, const TRACE *trace)
     }
     for (i = 0; i < trace->count; ++i) {
         WDNP_GB_FLOW *flow;
-        WDNP_GB_AB_COUNTERS *ab;
+        WDNP_GB_AB_COUNTERS *ab0, *ab1;
+        WDNP_GB_AB_COUNTERS zero_ab;
         double forecast;
         UINT64 next, deadline;
         UINT32 confidence;
@@ -357,39 +358,42 @@ static BOOL run_case(UINT32 selector, UINT8 direction, const TRACE *trace)
             HeapFree(GetProcessHeap(), 0, gb);
             return FALSE;
         }
+        memset(&zero_ab, 0, sizeof(zero_ab));
         if (direction == 0u) {
             forecast = flow->TxEnsemblePredIntervalUs;
             next = flow->TxNextArrivalUs;
             deadline = flow->TxEligibleDeadlineUs;
             confidence = flow->TxConfidencePct;
-            ab = gb->TxAB;
+            if (selector == 2u) { ab0 = &gb->TxL2AB; ab1 = &zero_ab; }
+            else { ab0 = &gb->TxAB[0]; ab1 = &gb->TxAB[1]; }
         } else {
             forecast = flow->RxEnsemblePredIntervalUs;
             next = flow->RxNextArrivalUs;
             deadline = flow->RxEligibleDeadlineUs;
             confidence = flow->RxConfidencePct;
-            ab = gb->RxAB;
+            if (selector == 2u) { ab0 = &gb->RxL2AB; ab1 = &zero_ab; }
+            else { ab0 = &gb->RxAB[0]; ab1 = &gb->RxAB[1]; }
         }
-        mae0 = double_bits(ab[0].FinalForecastMaeEwmaUs);
-        mae1 = double_bits(ab[1].FinalForecastMaeEwmaUs);
+        mae0 = double_bits(ab0->FinalForecastMaeEwmaUs);
+        mae1 = double_bits(ab1->FinalForecastMaeEwmaUs);
         printf("%u,%u,%s,%u,%016llx,%016llx,%016llx,%u,"
                "%llu,%llu,%llu,%llu,%016llx,%llu,"
                "%llu,%llu,%llu,%llu,%016llx,%llu\n",
             selector, direction, trace->name, i,
             (unsigned long long)double_bits(forecast),
             (unsigned long long)next, (unsigned long long)deadline, confidence,
-            (unsigned long long)read_counter(&ab[0].PacketsSeen),
-            (unsigned long long)read_counter(&ab[0].EligibleAtArrival),
-            (unsigned long long)read_counter(&ab[0].InsideSpinWindow),
-            (unsigned long long)read_counter(&ab[0].L3FallbackToIncumbent),
+            (unsigned long long)read_counter(&ab0->PacketsSeen),
+            (unsigned long long)read_counter(&ab0->EligibleAtArrival),
+            (unsigned long long)read_counter(&ab0->InsideSpinWindow),
+            (unsigned long long)read_counter(&ab0->L3FallbackToIncumbent),
             (unsigned long long)mae0,
-            (unsigned long long)ab[0].FinalForecastMaeSamples,
-            (unsigned long long)read_counter(&ab[1].PacketsSeen),
-            (unsigned long long)read_counter(&ab[1].EligibleAtArrival),
-            (unsigned long long)read_counter(&ab[1].InsideSpinWindow),
-            (unsigned long long)read_counter(&ab[1].L3FallbackToIncumbent),
+            (unsigned long long)ab0->FinalForecastMaeSamples,
+            (unsigned long long)read_counter(&ab1->PacketsSeen),
+            (unsigned long long)read_counter(&ab1->EligibleAtArrival),
+            (unsigned long long)read_counter(&ab1->InsideSpinWindow),
+            (unsigned long long)read_counter(&ab1->L3FallbackToIncumbent),
             (unsigned long long)mae1,
-            (unsigned long long)ab[1].FinalForecastMaeSamples);
+            (unsigned long long)ab1->FinalForecastMaeSamples);
     }
     WdnpGameBubbleDestroy(gb);
     HeapFree(GetProcessHeap(), 0, gb);
@@ -401,7 +405,6 @@ int main(void)
     UINT32 selector, direction, trace;
     UINT64 packets = 0u;
     for (selector = 0u; selector <= 3u; ++selector) {
-        if (selector == 2u) continue;
         for (direction = 0u; direction < 2u; ++direction) {
             for (trace = 0u; trace < (UINT32)(sizeof(traces)/sizeof(traces[0])); ++trace) {
                 if (!run_case(selector, (UINT8)direction, &traces[trace])) return 1;
@@ -409,7 +412,7 @@ int main(void)
             }
         }
     }
-    printf("PASS production golden trace packets=%llu selectors=0,1,3 directions=TX,RX traces=4\n",
+    printf("PASS production golden trace packets=%llu selectors=0,1,2,3 directions=TX,RX traces=4\n",
            (unsigned long long)packets);
     return 0;
 }
