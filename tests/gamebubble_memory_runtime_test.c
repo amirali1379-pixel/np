@@ -120,10 +120,19 @@ int main(int argc, char **argv)
 
     CHECK(argc == 4, "expected valid-a.gbpm valid-b.gbpm corrupt.gbpm");
 
-    CHECK(WdnpGbMemoryStart(argv[1], 0u, 0u, GBM_TEST_GAP_SPLIT_US,
-        GBM_TEST_MIN_BURSTS, GBM_TEST_MIN_SESSIONS,
-        GBM_TEST_MAX_CV_PERMILLE) == NULL,
-        "mode zero must leave Pattern Memory disabled");
+    CHECK(sprintf_s(missing_path, MAX_PATH, "%s.disabled", argv[1]) >= 0,
+        "disabled-mode database path construction failed");
+    DeleteFileA(missing_path);
+    empty_memory = WdnpGbMemoryStart(missing_path, 0u, 0u,
+        GBM_TEST_GAP_SPLIT_US, GBM_TEST_MIN_BURSTS,
+        GBM_TEST_MIN_SESSIONS, GBM_TEST_MAX_CV_PERMILLE);
+    CHECK(empty_memory != NULL,
+        "disabled prediction modes must still initialize the DLL-owned database");
+    CHECK(GetFileAttributesA(missing_path) != INVALID_FILE_ATTRIBUTES,
+        "DLL must create the GBPM file even when both prediction modes are zero");
+    WdnpGbMemoryStop(empty_memory);
+    empty_memory = NULL;
+    DeleteFileA(missing_path);
 
     CHECK(WdnpGbMemoryStart(argv[3], 1u, 2u, GBM_TEST_GAP_SPLIT_US,
         GBM_TEST_MIN_BURSTS, GBM_TEST_MIN_SESSIONS,
