@@ -822,7 +822,10 @@ Persistent Database باید:
 - [x] همان Run: چهار Job Regression موفق شدند؛ GCC Logic 3، GameBubble MSVC regressions، Local-layout staging MSVC و DNS Cache Bridge MSVC.
 - [x] Logic 2 production-path isolation، Golden تو‌در‌تو، Idle/Reseed، Compile واحد تولیدی GameBubble و IPv6 parser integration در Regression موفق شدند.
 - [x] Syntax-only Staging PASS با محدودیت 110/118؛ 8 واحد وابسته به فایل‌های Local-only هنوز قابل تأیید نیستند. Build کامل DLL به‌دلیل Inventory ناقص SKIP شد.
-- [ ] باقی‌مانده‌ی مهم: Build کامل DLL روی چیدمان واقعی Local-only کاربر، سنجش overhead حافظه/CPU در چند Worker، Golden مستقل bit-identical برای Logic 2 و تست Runtime واقعی CS2/Valorant.
+- [ ] Build کامل DLL روی چیدمان واقعی Local-only کاربر؛ 8 واحد وابسته به فایل‌های Local-only هنوز در CI قابل Compile نیستند.
+- [x] Golden مستقل bit-identical برای Logic 2 در بخش 16.32 تکمیل و در CI تأیید شد.
+- [ ] تست Runtime واقعی CS2/Valorant همچنان نیازمند اجرای بازی و داده‌ی واقعی کاربر است.
+- [~] سنجش overhead حافظه/CPU طبق درخواست کاربر از محدوده‌ی این مرحله خارج شد و کار معوق محسوب نمی‌شود.
 
 ### 16.28 تست Native برای Runtime دیتابیس Pattern Memory
 
@@ -846,3 +849,16 @@ Persistent Database باید:
 - [x] هیچ فایل Production Logic 0/1/2/3 برای افزودن این تست‌ها تغییر نکرده است.
 - [ ] 8 واحد Local-only و Build کامل DLL همچنان نیازمند Inventory واقعی سیستم ویندوز کاربر هستند؛ از CI فعلی نمی‌توان Build کامل DLL را نتیجه گرفت.
 
+
+
+### 16.32 تکمیل Golden مستقل Logic 2 و جمع‌بندی محدوده‌ی Pattern Memory
+
+- [x] Golden probe اکنون selectorهای 0، 1، 2 و 3 را برای هر دو جهت TX/RX و چهار Trace شامل idle-gaps، timestamp-rollback، bursts و change-points اجرا می‌کند.
+- [x] برای Logic 2، baseline به Commit `c6ca4a996e11a9018f466ce24a2cb43a9c32d3d6` منتقل شد؛ این baseline دارای مسیر مستقل Scheduler Logic 2 است و برای مقایسه‌ی رفتار همان مسیر مناسب است.
+- [x] در مقایسه‌ی Logic 2، ستون‌های A/B telemetry خنثی نگه داشته می‌شوند، چون baseline انتخاب‌شده پیش از اضافه‌شدن counterهای مستقل Logic 2 است؛ پیش‌بینی، deadline و confidence به‌صورت bit-identical مقایسه می‌شوند. A/B counters برای selectorهای 0/1/3 همچنان مقایسه می‌شوند.
+- [x] Run `51635021234` روی Commit `260f7bca`: Golden چهار Logic با نتیجه‌ی PASS و Python ویندوز `27/27` با نتیجه‌ی PASS؛ Runtime testهای Pattern Memory و Trace Ring نیز اجرا شدند.
+- [x] Run `51635021267` روی همان Commit: هر چهار Job Regression موفق شدند (GameBubble MSVC، Local-layout staging، DNS Cache Bridge MSVC و GCC Logic 3). Syntax-only تعداد `110/118` واحد را Compile کرد؛ 8 واحد Local-only باقی ماندند و Build کامل DLL به‌درستی SKIP شد.
+- [x] Run `51635329203` روی Commit `ff7dee72`: Golden چهار Logic و Python testهای Pattern Memory در Windows و Ubuntu موفق شدند؛ Python شامل `27/27` تست ویندوز و هر دو C Runtime test است.
+- [x] هیچ کد تولیدی Logic 0/1/2/3 برای گسترش Golden تغییر نکرد؛ تغییرات این مرحله محدود به probe، اسکریپت Golden و نام مرحله‌ی CI بود.
+- [x] سنجش مصرف CPU/RAM طبق درخواست کاربر از محدوده‌ی اجرا حذف شد؛ هیچ ادعایی درباره‌ی overhead یا کارایی CPU/RAM ثبت نمی‌شود.
+- [ ] تنها تأییدهای بیرون از CI باقی‌مانده: Build کامل DLL با Inventory واقعی Local-only ویندوز کاربر و تست عملی داخل CS2/Valorant. این دو مورد با فایل‌ها/محیط فعلی CI قابل اثبات نیستند.
