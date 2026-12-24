@@ -311,12 +311,12 @@ static BOOL gbtr_create_unique_file(WDNP_GB_TRACE *t)
         int path_length;
         if (suffix == 0) {
             path_length = _snwprintf_s(candidate, MAX_PATH, _TRUNCATE,
-                L"%s\\traffic-trace-%04u%02u%02u-%02u%02u%02u.bin",
+                L"%ls\\traffic-trace-%04u%02u%02u-%02u%02u%02u.bin",
                 t->Directory, st.wYear, st.wMonth, st.wDay,
                 st.wHour, st.wMinute, st.wSecond);
         } else {
             path_length = _snwprintf_s(candidate, MAX_PATH, _TRUNCATE,
-                L"%s\\traffic-trace-%04u%02u%02u-%02u%02u%02u-%u.bin",
+                L"%ls\\traffic-trace-%04u%02u%02u-%02u%02u%02u-%u.bin",
                 t->Directory, st.wYear, st.wMonth, st.wDay,
                 st.wHour, st.wMinute, st.wSecond, suffix);
         }
