@@ -80,6 +80,7 @@ def main() -> int:
 
     baseline = {}
     baseline_sessions = set()
+    baseline_packet_keys = set()
     for baseline_path in args.baseline_csv:
         suffix = "-baseline.csv"
         if not baseline_path.name.endswith(suffix):
@@ -108,9 +109,15 @@ def main() -> int:
                     parser.error(f"{baseline_path}: row session_id does not match sidecar filename")
                 logic = int(row["logic"])
                 if logic not in range(4):
-                    continue
-                key = (session, _flow_id(row["flow_id"]),
-                       _direction(row["direction"]), logic, int(row["timestamp_us"]))
+                    parser.error(f"{baseline_path}: logic must be in 0..3")
+                flow_id = _flow_id(row["flow_id"])
+                direction = _direction(row["direction"])
+                timestamp_us = int(row["timestamp_us"])
+                packet_key = (session, flow_id, direction, timestamp_us)
+                if packet_key in baseline_packet_keys:
+                    parser.error(f"{baseline_path}: duplicate baseline row for one trace packet")
+                baseline_packet_keys.add(packet_key)
+                key = (session, flow_id, direction, logic, timestamp_us)
                 raw_deadline = (row.get("baseline_deadline_us") or "").strip()
                 baseline[key] = int(raw_deadline) if raw_deadline else None
                 rows_in_file += 1
@@ -120,6 +127,18 @@ def main() -> int:
     if baseline_sessions != test_ids:
         missing = sorted(test_ids - baseline_sessions)
         parser.error("missing baseline sidecars for test sessions: " + ", ".join(missing))
+
+    expected_packet_keys = set()
+    for path in test:
+        for row in iter_trace(path):
+            expected_packet_keys.add((
+                path.name, row["flow_id"], row["direction"], row["timestamp_us"]))
+    if baseline_packet_keys != expected_packet_keys:
+        missing_count = len(expected_packet_keys - baseline_packet_keys)
+        extra_count = len(baseline_packet_keys - expected_packet_keys)
+        parser.error(
+            "baseline sidecars must contain exactly one row for every test trace packet "
+            f"(missing={missing_count}, extra={extra_count})")
 
     def new_stats():
         return {
