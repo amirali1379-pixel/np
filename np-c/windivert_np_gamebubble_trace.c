@@ -522,7 +522,6 @@ WDNP_GB_TRACE *WdnpGbTraceStart(const WDNP_CFG_GAME_BUBBLE *cfg)
                 WaitForSingleObject(t->BaselineThread, INFINITE);
                 CloseHandle(t->BaselineThread);
                 t->BaselineThread = NULL;
-                t->Stop = 0;
                 CloseHandle(t->BaselineFile);
                 t->BaselineFile = INVALID_HANDLE_VALUE;
                 DeleteFileW(t->BaselinePath);
