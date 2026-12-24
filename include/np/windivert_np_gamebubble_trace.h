@@ -17,6 +17,17 @@ VOID WdnpGbTraceRecord(WDNP_GB_TRACE *trace,
                        const WDNP_FLOW_KEY *key,
                        UINT8 direction, UINT32 packet_size,
                        UINT64 monotonic_timestamp_us);
+/* Async sidecar row: baseline deadline produced by the real selected Logic
+ * after processing this packet. Flow ID uses the same per-session anonymizer. */
+VOID WdnpGbTraceRecordBaseline(WDNP_GB_TRACE *trace,
+                               const WDNP_FLOW_KEY *key,
+                               UINT8 direction, UINT32 logic,
+                               UINT64 monotonic_timestamp_us,
+                               UINT64 baseline_deadline_us);
+VOID WdnpGbTraceGetBaselineStats(const WDNP_GB_TRACE *trace,
+                                 UINT64 *records_written,
+                                 UINT64 *records_dropped,
+                                 UINT64 *file_bytes);
 VOID WdnpGbTraceGetStats(const WDNP_GB_TRACE *trace,
                          BOOL *enabled, UINT64 *records_written,
                          UINT64 *records_dropped, UINT64 *file_bytes);
