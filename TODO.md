@@ -618,6 +618,6 @@ Persistent Database باید:
 
 ### 16.6 کامیت‌ها
 
-- آخرین وضعیت تأییدشده‌ی تست‌های Python: Commit `9badd698c8c021aa8730d7738eae57670d8f1cc1`؛ 17/17 PASS؛ Run `51617712766`.
-- این Run پس از اصلاحات Replay، fingerprintهای Train/Test، ColdArm duplicate guard و اضافه‌شدن Hot-Reload worker ثبت شده است؛ فقط تست‌های Python را پوشش می‌دهد و C/MSVC را کامپایل نمی‌کند.
+- آخرین وضعیت تأییدشده‌ی تست‌های Python: Commit `183f7a4e4920d591957b9d7db269f09923e3b45e`؛ 18/18 PASS؛ Run `51618132813`.
+- این Run شامل تست Rebuild از Raw Sample ذخیره‌شده نیز هست. همچنان فقط Python را پوشش می‌دهد و C/MSVC را کامپایل نمی‌کند.
 - هر تغییر بعدی در همین شاخه ثبت و در همین گزارش به‌روزرسانی می‌شود.
