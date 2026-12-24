@@ -538,7 +538,7 @@ Persistent Database باید:
 - [x] Trace باینری نسخه 1 با Header برابر 32 بایت، Record برابر 20 بایت و Footer برابر 24 بایت.
 - [x] Ring Buffer از پیش تخصیص‌یافته با ظرفیت 65536 رکورد و Writer کم‌اولویت مستقل.
 - [x] ثبت monotonic QPC timestamp، Packet Size، Direction، Protocol و Flow ID هش‌شده با Salt مختص Session.
-- [x] IP خام و Payload در Trace ذخیره نمی‌شوند؛ Salt داخل فایل صفر است و فقط در حافظه می‌ماند.
+- [x] IP خام و Payload در Trace ذخیره نمی‌شوند؛ Salt داخل فایل صفر است و فقط در حافظه می‌ماند. Decoder و Builder نیز Header دارای Salt/Flags/Reserved غیرصفر یا Record دارای Reserved/فیلد نامعتبر را رد می‌کنند.
 - [x] مسیر پیش‌فرض %LOCALAPPDATA%\NP\GameBubble، مسیر سفارشی و جلوگیری از overwrite.
 - [x] سقف 64 MiB برای هر فایل و رزرو ظرفیت تا 128 MiB برای Trace و Baseline sidecar در سقف پوشه‌ی 256 MiB؛ فایل‌های قدیمی‌تر پاک می‌شوند.
 - [x] کنترل duplicate/قدیمی‌بودن timestamp قبل از ثبت و جلوگیری از ثبت دوم از مسیر fallback بدون Timestamp.
