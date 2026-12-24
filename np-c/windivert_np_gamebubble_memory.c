@@ -201,7 +201,7 @@ static BOOL gbm_resolve_path(const char *database_path,
         n = GetEnvironmentVariableW(L"LOCALAPPDATA", local, MAX_PATH);
         if (n == 0u || n >= MAX_PATH) return FALSE;
         if (_snwprintf_s(expanded, MAX_PATH, _TRUNCATE,
-            L"%s\\NP\\GameBubble\\traffic-memory.gbpm", local) < 0)
+            L"%ls\\NP\\GameBubble\\traffic-memory.gbpm", local) < 0)
             return FALSE;
     }
     n = GetFullPathNameW(expanded, MAX_PATH, absolute, NULL);
@@ -460,7 +460,7 @@ static BOOL gbm_create_empty_database(WDNP_GB_MEMORY *m)
         (const BYTE *)&m->Nodes[1], node_bytes, NULL, 0u);
 
     if (_snwprintf_s(temporary, MAX_PATH, _TRUNCATE,
-            L"%s.init-%lu.tmp", m->Path, GetCurrentProcessId()) < 0) {
+            L"%ls.init-%lu.tmp", m->Path, GetCurrentProcessId()) < 0) {
         SetLastError(ERROR_BUFFER_OVERFLOW);
         return FALSE;
     }
@@ -847,3 +847,4 @@ char *WdnpGbMemoryStatsJson(const WDNP_GB_MEMORY *m)
     ReleaseSRWLockShared((PSRWLOCK)&m->DatabaseLock);
     return buf;
 }
+
