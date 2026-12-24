@@ -7,7 +7,7 @@ from pathlib import Path
 
 from tools.gbmem_format import (
     GBTR_HEADER, GBTR_RECORD, GBTR_FOOTER, GBTR_MAGIC, GBTR_FOOTER_MAGIC,
-    FLAG_ELIGIBLE, build_database, load_database, predict_rows, save_database,
+    FLAG_ELIGIBLE, build_database, iter_trace, load_database, predict_rows, save_database,
     set_active_masks,
 )
 
@@ -88,6 +88,32 @@ class PatternMemoryFormatTests(unittest.TestCase):
             self.assertNotEqual(db.roots[out_root], 0)
             self.assertNotEqual(db.roots[in_root], 0)
             self.assertNotEqual(db.roots[out_root], db.roots[in_root])
+
+    def test_single_session_cannot_create_eligible_pattern(self):
+        with tempfile.TemporaryDirectory() as td:
+            trace = Path(td) / "only-session.bin"
+            write_trace(trace, 0)
+            db = build_database([trace], min_bursts=1, min_sessions=2)
+            self.assertFalse(any(n.flags & FLAG_ELIGIBLE for n in db.nodes[1:]))
+
+    def test_dropped_or_incomplete_trace_is_not_trainable(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            dropped = root / "dropped.bin"
+            write_trace(dropped, 0)
+            raw = bytearray(dropped.read_bytes())
+            footer_offset = len(raw) - GBTR_FOOTER.size
+            fields = list(GBTR_FOOTER.unpack_from(raw, footer_offset))
+            fields[3] = 1
+            GBTR_FOOTER.pack_into(raw, footer_offset, *fields)
+            dropped.write_bytes(raw)
+            with self.assertRaisesRegex(ValueError, "dropped records"):
+                list(iter_trace(dropped))
+            incomplete = root / "incomplete.bin"
+            write_trace(incomplete, 1)
+            incomplete.write_bytes(incomplete.read_bytes()[:-GBTR_FOOTER.size])
+            with self.assertRaisesRegex(ValueError, "no complete footer"):
+                list(iter_trace(incomplete))
 
     def test_prefix_replay_starts_at_root_then_descends(self):
         with tempfile.TemporaryDirectory() as td:
