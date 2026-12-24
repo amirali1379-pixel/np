@@ -527,32 +527,70 @@ Persistent Database باید:
 - بعد از هر مرحله Build با MSVC و همه تست‌های موجود؛ گزارش تست اجرانشده را صریح بنویس.
 
 
-## 16. وضعیت اجرای مرحله صفر: ضبط Trace واقعی
+## 16. گزارش پیشرفت اجرایی و وضعیت واقعی کار
 
-**وضعیت: پیاده‌سازی اولیه انجام شده؛ تأیید نهایی منوط به Build با MSVC و تست روی ترافیک واقعی است.**  
-در این مرحله هیچ Trie، Pattern Matching، Prior یا اتصال به پیش‌بینی Logicها اضافه نشده است.
+**وضعیت کل دستور کار: ناقص؛ فقط زیرساخت اولیه‌ی مرحله‌ی صفر (Trace Capture) به شاخه اضافه شده است. هیچ‌یک از مراحل Pattern Memory، Trie، Database، Replay، Shadow یا Active اجرا نشده‌اند.**
 
-### تغییرات ثبت‌شده
-- رابط Trace در `np-c/windivert_np_gamebubble_trace.h` و نسخه include در `include/np/windivert_np_gamebubble_trace.h`.
-- Recorder مستقل در `np-c/windivert_np_gamebubble_trace.c`: Ring از پیش تخصیص‌یافته با 65536 رکورد، Writer پس‌زمینه با اولویت پایین‌تر، فایل باینری نسخه 1 و Footer شامل تعداد رکوردهای نوشته‌شده و Dropها.
-- اتصال ثبت فقط به `WdnpGameBubbleOnCapturePacket`: در مسیر capture timestamp، پس از کنترل duplicate و پیش از اجرای مدل؛ مسیر Core بدون timestamp منبع Trace نیست تا هم ثبت یکتا بماند و هم producer Ring زیر همان Lock سریال شود.
-- تنظیمات جدید در بخش `[GameBubble]`:
-  - `TrafficTraceEnabled=0` (پیش‌فرض خاموش؛ فقط مقدار 1 فعال می‌کند).
-  - `TrafficTraceDirectory=` (خالی یعنی مسیر پیش‌فرض).
-  - مقدار `TrafficTraceEnabled` در اعتبارسنجی INI به بازه 0..1 محدود شد.
-- مسیر پیش‌فرض: `%LOCALAPPDATA%\NP\GameBubble`. نام فایل یکتا و timestampدار است؛ فایل موجود overwrite نمی‌شود.
-- سقف هر فایل 64 MiB و سقف مجموع فایل‌های Trace برابر 256 MiB؛ قدیمی‌ترین فایل‌های `traffic-trace-*.bin` برای آزادسازی فضا حذف می‌شوند.
-- رکورد شامل timestamp monotonic، Flow ID ناشناس و session-salted، اندازه Packet، Direction و Protocol است. IP و Payload در فایل ذخیره نمی‌شوند.
-- شمارنده‌های Trace در JSON Stats اضافه شدند.
-- ابزار `tools/gbmem_dump.py` فایل را به‌صورت streaming (بدون بارگذاری کل Trace در حافظه) به CSV تبدیل می‌کند و گزارش gapهای بیش از 20/50/200ms، تفکیک IN/OUT و Flow، توزیع gap و Burstهای جداشده با gap بیش از 200ms می‌سازد؛ timestampهای خارج از ترتیب برای gap محاسباتی نادیده گرفته و شمارش می‌شوند.
-- تست‌های واحد Decoder در `tools/tests/test_gbmem_dump.py` اضافه شدند.
-- فایل پروژه فقط با ورودی‌های جدید Trace گسترش یافت؛ مسیرهای Compile موجود تغییر نکردند.
+### 16.1 کارهای پیاده‌سازی‌شده در شاخه
 
-### اعتبارسنجی انجام‌شده
-- ساختارهای باینری در تست مصنوعی: Header=32 bytes، Record=20 bytes، Footer=24 bytes؛ decode و تفکیک gapهای IN/OUT موفق.
-- چهار تست واحد Decoder (فایل معتبر، فایل قطع‌شده بدون Footer، Magic نامعتبر، و CSV streaming همراه با timestamp خارج از ترتیب) در اجرای Python ایزوله موفق شدند.
-- تست روی فایل واقعی تولیدشده در Windows و Build با MSVC هنوز اجرا نشده‌اند؛ محیط فعلی ابزار MSVC/Windows ندارد.
-- تست ترافیک واقعی، بررسی تعداد gapها و بررسی dropها پس از اجرای طولانی هنوز انجام نشده است.
+- [x] رابط Trace مستقل:
+  - `np-c/windivert_np_gamebubble_trace.h`
+  - `include/np/windivert_np_gamebubble_trace.h`
+- [x] Recorder مستقل:
+  - `np-c/windivert_np_gamebubble_trace.c`
+  - Ring Buffer از پیش تخصیص‌یافته با ظرفیت 65536 رکورد.
+  - Writer جداگانه با اولویت پایین‌تر از Thread عادی.
+  - قالب باینری نسخه 1 با Header، رکوردهای ثابت و Footer.
+  - Footer برای شمارش رکوردهای نوشته‌شده و Dropها.
+  - مسیر یکتا برای فایل‌ها و جلوگیری از overwrite.
+  - محدودیت 64 MiB برای هر فایل و 256 MiB برای کل پوشه؛ حذف Traceهای قدیمی‌تر برای آزادسازی فضا.
+  - انتظار برای آماده‌شدن Writer پیش از اعلام فعال‌شدن Capture و Drain کردن Producerهای در حال اجرا هنگام توقف.
+- [x] اتصال Capture در GameBubble:
+  - ثبت در مسیر timestampدار `WdnpGameBubbleOnCapturePacket` پس از کنترل duplicate.
+  - مسیر fallback بدون timestamp منبع دوم Trace نیست.
+  - هیچ منطق Prediction یا Deadline در این مرحله تغییر داده نشده است.
+- [x] Config:
+  - `TrafficTraceEnabled` با پیش‌فرض خاموش.
+  - `TrafficTraceDirectory` برای مسیر سفارشی؛ مقدار خالی از مسیر پیش‌فرض استفاده می‌کند.
+  - Parser و Validation برای کلید فعال‌سازی اضافه شده‌اند.
+- [x] مسیر پیش‌فرض بر پایه‌ی `%LOCALAPPDATA%\NP\GameBubble` و ثبت مسیر نهایی در Log.
+- [x] رکوردها شامل timestamp monotonic، Flow ID هش‌شده با salt مختص همان Session، Packet Size، Direction و Protocol هستند؛ IP خام و Payload در فایل نوشته نمی‌شوند.
+- [x] شمارنده‌های Trace در JSON Stats اضافه شده‌اند.
+- [x] ورودی‌های فایل C و Header به `windivert.vcxproj` اضافه شده‌اند؛ مسیرهای موجود Compile و Include تغییر داده نشده‌اند.
+- [x] ابزار `tools/gbmem_dump.py` برای تبدیل streaming به CSV و گزارش Gapهای بیش از 20/50/200ms، تفکیک IN/OUT و Flow، آمار توزیعی و شمارش timestampهای خارج از ترتیب.
+- [x] چهار تست Decoder در `tools/tests/test_gbmem_dump.py` نوشته شده‌اند:
+  1. Decode فایل معتبر و Gapهای تفکیک‌شده بر اساس Direction.
+  2. Decode فایل ناقص بدون Footer.
+  3. ردکردن Header با Magic نامعتبر.
+  4. تولید CSV و مدیریت timestamp خارج از ترتیب.
+- [x] در بازبینی بعدی، Importهای مفقود `csv` و `unittest.mock.patch` در فایل تست اصلاح شدند.
 
-### محدودیت مهم
-تا وقتی Build ویندوز و تست ترافیک واقعی تأیید نشده، این مرحله را «کامل/قابل استفاده در تولید» تلقی نکن. مراحل Trie و اتصال به Logicها همچنان قفل هستند.
+### 16.2 اعتبارسنجی انجام‌شده و انجام‌نشده
+
+- [x] اندازه‌های مورد انتظار قالب در کد ابزار تعریف شده‌اند: Header برابر 32 بایت، Record برابر 20 بایت و Footer برابر 24 بایت.
+- [ ] اجرای قابل‌تأیید چهار تست پس از اصلاح Importها: هنوز در این مرحله اجرا و تأیید نشده است. ادعای قبلی مبنی بر موفقیت چهار تست، تا اجرای مجدد قابل اتکا نیست.
+- [ ] Build واقعی با MSVC روی محیط Windows: انجام نشده.
+- [ ] بررسی Warning/Errorهای Compiler و Linker: انجام نشده.
+- [ ] تولید Trace واقعی از CS2 یا Valorant: انجام نشده.
+- [ ] بررسی واقعی Drop، سقف فایل/پوشه، رفتار هنگام پرشدن دیسک و توقف ناگهانی Process: انجام نشده.
+- [ ] سنجش هزینه‌ی Capture روی مسیر Packet و تأیید عدم اثر محسوس بر Latency/Jitter: انجام نشده.
+
+### 16.3 مراحل بعدیِ قفل‌شده
+
+تا وقتی Build ویندوز و تست Trace واقعی موفق نشده‌اند، مرحله‌ی صفر تأیید نمی‌شود. پس از آن، ادامه باید دقیقاً با ترتیب بخش 15 باشد:
+
+1. تکمیل و تأیید اندازه‌گیری Trace واقعی؛
+2. طراحی و پیاده‌سازی Prefix Trie مستقل و Database؛
+3. تست واحد، Persistence و بازیابی امن؛
+4. Offline Replay با جداسازی Sessionهای Training و Test؛
+5. Shadow Mode روی ترافیک واقعی، بدون دخالت در خروجی Logicها؛
+6. Active فقط برای مسیرهایی که بهبودشان با داده‌ی مستقل اثبات شده است.
+
+**ممنوع تا زمان عبور از Gateهای بالا:** تغییر Prediction، Deadline، رفتار Logic 0/1/2/3، Packet Forwarding، QoS یا فعال‌کردن Prior از Patternهای ذخیره‌شده.
+
+### 16.4 کامیت‌های مرتبط
+
+- Recorder و تغییرات اولیه‌ی Trace در زنجیره‌ی کامیت‌های همین Branch ثبت شده‌اند.
+- آخرین اصلاح Drain کردن Producerهای در حال اجرا: `546fd931a4b395646e99b9134c7f7a040fc39d54`.
+- اصلاح Importهای فایل تست: `9601018f80786ab5a98da8fc032e645bc49bbcf6`.
+
