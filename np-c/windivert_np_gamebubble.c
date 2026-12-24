@@ -6980,8 +6980,8 @@ char *WdnpGameBubbleStatsJson(WDNP_GAMEBUBBLE *gb)
         buf[n - 1] = '\0';
         n--;
         n += _snprintf_s(buf + n, cap - (SIZE_T)n, _TRUNCATE,
-            ",\\"traffic_trace\\":{\\"enabled\\":%s,\\"records_written\\":%llu,"
-            "\\"records_dropped\\":%llu,\\"file_bytes\\":%llu}}",
+            ",\"traffic_trace\":{\"enabled\":%s,\"records_written\":%llu,"
+            "\"records_dropped\":%llu,\"file_bytes\":%llu}}",
             trace_enabled ? "true" : "false",
             (unsigned long long)trace_written,
             (unsigned long long)trace_dropped,
