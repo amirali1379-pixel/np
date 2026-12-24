@@ -401,9 +401,24 @@ VOID WdnpGbMemoryObserve(WDNP_GB_MEMORY *m, WDNP_GB_MEMORY_FLOW *f,
     BOOL new_burst = FALSE;
     if (!m || !f || direction > 1u || logic > 3u || timestamp_us == 0u)
         return;
+    AcquireSRWLockShared(&m->DatabaseLock);
+    if (f->DatabaseGeneration != m->Generation) {
+        f->LastTimestampUs = 0u;
+        f->PredictedIntervalUs = 0u;
+        f->PredictedDeadlineUs = 0u;
+        f->IncumbentDeadlineUs = 0u;
+        f->CurrentNode = 0u;
+        f->PacketIndex = 0u;
+        f->ConsecutiveMisses = 0u;
+        f->LastP10Us = f->LastP90Us = 0u;
+        f->DisabledUntilBurstEnd = 0u;
+        f->MemoryOverrideActive = 0u;
+        f->DatabaseGeneration = m->Generation;
+    }
     InterlockedIncrement64(&m->Lookups[logic][direction]);
     if (!m->Roots || !m->Nodes) {
         InterlockedIncrement64(&m->Fallbacks[logic][direction]);
+        ReleaseSRWLockShared(&m->DatabaseLock);
         return;
     }
 
@@ -471,6 +486,7 @@ VOID WdnpGbMemoryObserve(WDNP_GB_MEMORY *m, WDNP_GB_MEMORY_FLOW *f,
         f->CurrentNode = 0u;
         if (f->PacketIndex < WDNP_GBM_MAX_DEPTH) ++f->PacketIndex;
         InterlockedIncrement64(&m->Fallbacks[logic][direction]);
+        ReleaseSRWLockShared(&m->DatabaseLock);
         return;
     }
 
@@ -487,6 +503,7 @@ VOID WdnpGbMemoryObserve(WDNP_GB_MEMORY *m, WDNP_GB_MEMORY_FLOW *f,
     } else {
         InterlockedIncrement64(&m->Fallbacks[logic][direction]);
     }
+    ReleaseSRWLockShared(&m->DatabaseLock);
 }
 
 UINT64 WdnpGbMemoryApplyDeadline(WDNP_GB_MEMORY *m,
