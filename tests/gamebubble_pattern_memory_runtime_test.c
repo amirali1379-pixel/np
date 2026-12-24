@@ -1,7 +1,7 @@
 #include <windows.h>
 #include <stdio.h>
 #include <string.h>
-#include "../np-c/windivert_np_gamebubble_memory.h"
+#include "windivert_np_gamebubble_memory.h"
 
 typedef struct _READER_CONTEXT {
     WDNP_GB_MEMORY *Memory;
