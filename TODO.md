@@ -565,7 +565,7 @@ Persistent Database باید:
 - [x] دو Miss متوالی، استفاده از Memory را تا پایان همان Burst غیرفعال می‌کند.
 - [x] Stable-Tick Anchor در جهتی که Memory واقعاً Deadline را Override کرده، آن Deadline را بازنویسی نمی‌کند.
 - [x] Modeهای مستقل IN/OUT: Off=0، Shadow=1، Active=2؛ پیش‌فرض Off.
-- [x] ColdArm پیش‌فرض خاموش است؛ فقط Logic 0/1/2 می‌توانند با مجوز Config و Gateهای لازم از آن استفاده کنند؛ Logic 3 هرگز ColdArm نمی‌شود.
+- [x] ColdArm پیش‌فرض خاموش است؛ فقط Logic 0/1/2 می‌توانند با مجوز Config و Gateهای لازم از آن استفاده کنند؛ Logic 3 هرگز ColdArm نمی‌شود. اعمال ColdArm در همان Schedule عادی هر Logic انجام می‌شود و مسیر Schedule دوم حذف شد تا مدل/Stats دوبار به‌روزرسانی نشوند.
 - [x] Stats JSON شامل Lookup/Match/Override/Miss/Fallback/Disabled Burst، اندازه دیتابیس، Thresholdها و شمارنده‌های Trace/Baseline است.
 
 #### C. ابزارهای Offline و Persistence
