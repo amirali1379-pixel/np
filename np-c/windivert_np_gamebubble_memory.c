@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <wchar.h>
+#include <stdint.h>
 #include "windivert_np_gamebubble_memory.h"
 
 #define GBM_MAGIC 0x4D504247u /* GBPM */
@@ -10,6 +11,7 @@
 #define GBM_ROOT_COUNT (2u * 256u * WDNP_GBM_SIZE_BUCKETS)
 #define GBM_FLAG_ELIGIBLE 0x00000001u
 #define GBM_FLAG_ACTIVE_LOGIC_SHIFT 8u
+#define GBM_FLAG_DIRECTION_IN 0x00010000u
 
 #pragma pack(push, 1)
 typedef struct _GBM_FILE_HEADER {
@@ -57,9 +59,8 @@ static const UINT32 g_gbm_gap_edges[WDNP_GBM_GAP_BUCKETS] = {
     12800u, 19200u, 25600u, 38400u, 51200u, 76800u, 102400u, 153600u
 };
 
-static UINT32 gbm_crc32(const BYTE *data, SIZE_T bytes)
+static UINT32 gbm_crc32_update(UINT32 crc, const BYTE *data, SIZE_T bytes)
 {
-    UINT32 crc = 0xFFFFFFFFu;
     SIZE_T i;
     for (i = 0; i < bytes; ++i) {
         UINT32 bit;
@@ -67,6 +68,14 @@ static UINT32 gbm_crc32(const BYTE *data, SIZE_T bytes)
         for (bit = 0; bit < 8u; ++bit)
             crc = (crc >> 1) ^ (0xEDB88320u & (UINT32)-(LONG)(crc & 1u));
     }
+    return crc;
+}
+
+static UINT32 gbm_crc32_parts(const BYTE *a, SIZE_T a_bytes, const BYTE *b, SIZE_T b_bytes)
+{
+    UINT32 crc = 0xFFFFFFFFu;
+    crc = gbm_crc32_update(crc, a, a_bytes);
+    crc = gbm_crc32_update(crc, b, b_bytes);
     return ~crc;
 }
 
@@ -120,7 +129,7 @@ static BOOL gbm_load_database(WDNP_GB_MEMORY *m)
     GBM_FILE_HEADER h;
     UINT32 *roots = NULL;
     GBM_NODE *nodes = NULL;
-    SIZE_T root_bytes, node_bytes, payload_bytes;
+    SIZE_T root_bytes, node_bytes;
     UINT32 i;
     if (!m || !m->Path[0]) return FALSE;
     if (_wfopen_s(&fp, m->Path, L"rb") != 0 || !fp) return FALSE;
@@ -135,7 +144,7 @@ static BOOL gbm_load_database(WDNP_GB_MEMORY *m)
     root_bytes = (SIZE_T)h.RootCount * sizeof(UINT32);
     node_bytes = ((SIZE_T)h.NodeCount + 1u) * sizeof(GBM_NODE);
     if (root_bytes > SIZE_MAX - node_bytes) goto fail;
-    payload_bytes = root_bytes + node_bytes;
+
     roots = (UINT32 *)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, root_bytes);
     nodes = (GBM_NODE *)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, node_bytes);
     if (!roots || !nodes) goto fail;
@@ -144,7 +153,8 @@ static BOOL gbm_load_database(WDNP_GB_MEMORY *m)
             (SIZE_T)h.NodeCount * sizeof(GBM_NODE))
         goto fail;
     if (fgetc(fp) != EOF) goto fail;
-    if (gbm_crc32((const BYTE *)roots, payload_bytes - sizeof(GBM_NODE)) != h.Crc32)
+    if (gbm_crc32_parts((const BYTE *)roots, root_bytes,
+            (const BYTE *)&nodes[1], (SIZE_T)h.NodeCount * sizeof(GBM_NODE)) != h.Crc32)
         goto fail;
     for (i = 0; i < GBM_ROOT_COUNT; ++i)
         if (roots[i] > h.NodeCount) goto fail;
@@ -311,7 +321,8 @@ UINT64 WdnpGbMemoryApplyDeadline(WDNP_GB_MEMORY *m,
         f->PacketIndex > cold_packets)
         return incumbent_deadline_us;
     flags = m->Nodes[f->CurrentNode].Flags;
-    if ((flags & GBM_FLAG_ELIGIBLE) == 0u ||
+    if (((flags & GBM_FLAG_DIRECTION_IN) != 0u) != (direction != 0u) ||
+        (flags & GBM_FLAG_ELIGIBLE) == 0u ||
         (flags & (1u << (GBM_FLAG_ACTIVE_LOGIC_SHIFT + logic))) == 0u)
         return incumbent_deadline_us;
     cold_eligible = (incumbent_deadline_us == 0u);
