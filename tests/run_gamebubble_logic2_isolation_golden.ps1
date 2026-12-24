@@ -111,8 +111,17 @@ try {
             Remove-Item -LiteralPath $instrumentedSource -Force -ErrorAction SilentlyContinue
         }
         if ($productionCompileExit -ne 0) { throw "$Tag production GameBubble compilation failed: $productionCompileExit" }
-        & cl.exe /nologo /showIncludes /W4 /WX /TC /c "/I$npInclude" "/I$includeRoot" "/I$includeNp" "$Root\tests\$probeName" "/Fo$probeObj" | Out-Host
-        if ($LASTEXITCODE -ne 0) { throw "$Tag golden probe compilation failed: $LASTEXITCODE" }
+        $probeCompileExit = 0
+        Write-Host "Golden probe compiler CWD ($Tag): $((Get-Location).Path)"
+        Push-Location $Root
+        try {
+            & cl.exe /nologo /showIncludes /W4 /WX /TC /c "/I$npInclude" "/I$includeRoot" "/I$includeNp" "$Root\tests\$probeName" "/Fo$probeObj" | Out-Host
+            $probeCompileExit = $LASTEXITCODE
+        }
+        finally {
+            Pop-Location
+        }
+        if ($probeCompileExit -ne 0) { throw "$Tag golden probe compilation failed: $probeCompileExit" }
 
         # Current GameBubble links its trace and pattern-memory subsystems as
         # separate production translation units. Include each helper only when
