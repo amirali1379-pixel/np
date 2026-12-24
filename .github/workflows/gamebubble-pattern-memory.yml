@@ -1,0 +1,20 @@
+name: GameBubble Pattern Memory Python Tests
+
+on:
+  push:
+    branches:
+      - feat/np-gamebubble-full-coexistence
+  pull_request:
+    branches:
+      - feat/np-gamebubble-full-coexistence
+
+jobs:
+  pattern-memory-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run trace, trie and replay tests
+        run: python -m unittest discover -s tools/tests -p "test_*.py" -v
