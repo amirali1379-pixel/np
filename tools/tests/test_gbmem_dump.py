@@ -23,7 +23,7 @@ class GameBubbleTraceDumpTests(unittest.TestCase):
         handle = tempfile.NamedTemporaryFile(delete=False)
         handle.write(header + body + tail)
         handle.close()
-        self.addCleanup(Path(handle.name).unlink, missing_ok=True)
+        self.addCleanup(Path(handle.name).unlink)
         return Path(handle.name)
 
     def test_decode_and_directional_gaps(self):
