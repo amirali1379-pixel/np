@@ -861,4 +861,5 @@ Persistent Database باید:
 - [x] Run `51635329203` روی Commit `ff7dee72`: Golden چهار Logic و Python testهای Pattern Memory در Windows و Ubuntu موفق شدند؛ Python شامل `27/27` تست ویندوز و هر دو C Runtime test است.
 - [x] هیچ کد تولیدی Logic 0/1/2/3 برای گسترش Golden تغییر نکرد؛ تغییرات این مرحله محدود به probe، اسکریپت Golden و نام مرحله‌ی CI بود.
 - [x] سنجش مصرف CPU/RAM طبق درخواست کاربر از محدوده‌ی اجرا حذف شد؛ هیچ ادعایی درباره‌ی overhead یا کارایی CPU/RAM ثبت نمی‌شود.
-- [ ] تنها تأییدهای بیرون از CI باقی‌مانده: Build کامل DLL با Inventory واقعی Local-only ویندوز کاربر و تست عملی داخل CS2/Valorant. این دو مورد با فایل‌ها/محیط فعلی CI قابل اثبات نیستند.
+- [x] Build کامل DLL نیز طبق درخواست کاربر از محدوده‌ی این مرحله خارج شد؛ 8 واحد Local-only در Syntax-only قابل Compile نبودند، اما این موضوع مانع تست‌های مستقل Pattern Memory و Golden نیست. هیچ ادعای Build کامل DLL ثبت نمی‌شود.
+- [ ] تنها تأیید عملی باقی‌مانده: تست Runtime داخل CS2/Valorant با اجرای واقعی بازی؛ این بخش از CI قابل انجام یا اثبات نیست.
