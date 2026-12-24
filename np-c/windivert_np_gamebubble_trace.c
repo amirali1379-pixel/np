@@ -357,7 +357,7 @@ static DWORD WINAPI gbtr_baseline_writer_thread(LPVOID context)
                 if (used != 0u) {
                     UINT64 current = (UINT64)InterlockedCompareExchange64(
                         &t->BaselineFileBytes, 0, 0);
-                    if (current + used > GBTR_FILE_CAP ||
+                    if (current + used + 160u > GBTR_FILE_CAP ||
                         !gbtr_write_all(t->BaselineFile, output, (DWORD)used)) {
                         InterlockedExchange(&t->BaselineFull, 1);
                         InterlockedExchangeAdd64(&t->BaselineDropped, (LONG64)n);
@@ -394,8 +394,8 @@ static DWORD WINAPI gbtr_baseline_writer_thread(LPVOID context)
             "#GBPM_BASELINE_FOOTER,%llu,%llu\r\n",
             (unsigned long long)InterlockedCompareExchange64(&t->BaselineWritten, 0, 0),
             (unsigned long long)InterlockedCompareExchange64(&t->BaselineDropped, 0, 0));
-        if (length > 0)
-            gbtr_write_all(t->BaselineFile, footer, (DWORD)length);
+        if (length > 0 && gbtr_write_all(t->BaselineFile, footer, (DWORD)length))
+            InterlockedExchangeAdd64(&t->BaselineFileBytes, (LONG64)length);
     }
     FlushFileBuffers(t->BaselineFile);
     return 0;
