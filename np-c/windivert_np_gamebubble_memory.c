@@ -166,16 +166,36 @@ static BOOL gbm_load_database(WDNP_GB_MEMORY *m)
     if (gbm_crc32_parts((const BYTE *)roots, root_bytes,
             (const BYTE *)&nodes[1], (SIZE_T)h.NodeCount * sizeof(GBM_NODE)) != h.Crc32)
         goto fail;
-    for (i = 0; i < GBM_ROOT_COUNT; ++i)
-        if (roots[i] > h.NodeCount) goto fail;
+    for (i = 0; i < GBM_ROOT_COUNT; ++i) {
+        UINT32 root = roots[i];
+        UINT32 expected_direction = i / (256u * WDNP_GBM_SIZE_BUCKETS);
+        if (root > h.NodeCount) goto fail;
+        if (root != 0u &&
+            (((nodes[root].Flags & GBM_FLAG_DIRECTION_IN) != 0u) !=
+             (expected_direction != 0u)))
+            goto fail;
+    }
     for (i = 1; i <= h.NodeCount; ++i) {
         UINT32 j;
+        UINT32 allowed_flags = GBM_FLAG_ELIGIBLE |
+            GBM_FLAG_DIRECTION_IN | (0xFu << GBM_FLAG_ACTIVE_LOGIC_SHIFT);
         if (nodes[i].P10Us > nodes[i].P50Us ||
             nodes[i].P50Us > nodes[i].P90Us ||
-            nodes[i].P90Us > h.GapSplitUs)
+            nodes[i].P90Us > h.GapSplitUs ||
+            nodes[i].SessionCount > nodes[i].BurstCount ||
+            nodes[i].BurstCount > nodes[i].SampleCount ||
+            (nodes[i].Flags & ~allowed_flags) != 0u ||
+            ((nodes[i].Flags & (0xFu << GBM_FLAG_ACTIVE_LOGIC_SHIFT)) != 0u &&
+             (nodes[i].Flags & GBM_FLAG_ELIGIBLE) == 0u))
             goto fail;
-        for (j = 0; j < WDNP_GBM_GAP_BUCKETS; ++j)
-            if (nodes[i].Child[j] > h.NodeCount) goto fail;
+        for (j = 0; j < WDNP_GBM_GAP_BUCKETS; ++j) {
+            UINT32 child = nodes[i].Child[j];
+            if (child > h.NodeCount) goto fail;
+            if (child != 0u &&
+                (((nodes[child].Flags & GBM_FLAG_DIRECTION_IN) != 0u) !=
+                 ((nodes[i].Flags & GBM_FLAG_DIRECTION_IN) != 0u)))
+                goto fail;
+        }
     }
     m->Header = h;
     m->Roots = roots;
