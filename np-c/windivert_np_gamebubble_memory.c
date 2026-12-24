@@ -7,7 +7,7 @@
 #include "windivert_np_gamebubble_memory.h"
 
 #define GBM_MAGIC 0x4D504247u /* GBPM */
-#define GBM_VERSION 2u
+#define GBM_VERSION 3u
 #define GBM_ROOT_COUNT (2u * 256u * WDNP_GBM_SIZE_BUCKETS)
 #define GBM_CHILD_BUCKETS (WDNP_GBM_GAP_BUCKETS * WDNP_GBM_SIZE_BUCKETS)
 #define GBM_FLAG_ELIGIBLE 0x00000001u
@@ -26,8 +26,19 @@ typedef struct _GBM_FILE_HEADER {
     UINT32 MinSessions;
     UINT32 MaxCvPermille;
     UINT32 RootCount;
+    UINT32 RawRecordCount;
+    UINT32 RawRecordBytes;
     UINT32 Crc32;
 } GBM_FILE_HEADER;
+
+typedef struct _GBM_RAW_RECORD {
+    UINT64 TimestampUs;
+    UINT32 FlowId;
+    UINT32 PacketSize;
+    UINT8 Direction;
+    UINT8 Protocol;
+    UINT16 Reserved;
+} GBM_RAW_RECORD;
 
 typedef struct _GBM_NODE {
     UINT32 Child[GBM_CHILD_BUCKETS];
@@ -74,11 +85,14 @@ static UINT32 gbm_crc32_update(UINT32 crc, const BYTE *data, SIZE_T bytes)
     return crc;
 }
 
-static UINT32 gbm_crc32_parts(const BYTE *a, SIZE_T a_bytes, const BYTE *b, SIZE_T b_bytes)
+static UINT32 gbm_crc32_three_parts(const BYTE *a, SIZE_T a_bytes,
+                                        const BYTE *b, SIZE_T b_bytes,
+                                        const BYTE *c, SIZE_T c_bytes)
 {
     UINT32 crc = 0xFFFFFFFFu;
     crc = gbm_crc32_update(crc, a, a_bytes);
     crc = gbm_crc32_update(crc, b, b_bytes);
+    crc = gbm_crc32_update(crc, c, c_bytes);
     return ~crc;
 }
 
@@ -138,7 +152,8 @@ static BOOL gbm_load_database(WDNP_GB_MEMORY *m)
     GBM_FILE_HEADER h;
     UINT32 *roots = NULL;
     GBM_NODE *nodes = NULL;
-    SIZE_T root_bytes, node_bytes;
+    GBM_RAW_RECORD *raw_records = NULL;
+    SIZE_T root_bytes, node_bytes, raw_bytes;
     UINT32 i;
     if (!m || !m->Path[0]) return FALSE;
     if (_wfopen_s(&fp, m->Path, L"rb") != 0 || !fp) return FALSE;
@@ -154,24 +169,32 @@ static BOOL gbm_load_database(WDNP_GB_MEMORY *m)
         h.NodeCount == 0u ||
         h.NodeCount > 2u * WDNP_GBM_MAX_NODES_PER_DIRECTION ||
         h.RootCount != GBM_ROOT_COUNT ||
+        h.RawRecordBytes != h.RawRecordCount * sizeof(GBM_RAW_RECORD) ||
+        h.RawRecordBytes > (8u * 1024u * 1024u) ||
         h.MaxCvPermille < 1u || h.MaxCvPermille > 1000u ||
         h.MinBursts < 1u || h.MinSessions < 1u ||
         h.GapSplitUs < 1000u || h.GapSplitUs > 20000000u)
         goto fail;
     root_bytes = (SIZE_T)h.RootCount * sizeof(UINT32);
     node_bytes = ((SIZE_T)h.NodeCount + 1u) * sizeof(GBM_NODE);
-    if (root_bytes > SIZE_MAX - node_bytes) goto fail;
+    raw_bytes = (SIZE_T)h.RawRecordBytes;
+    if (root_bytes > SIZE_MAX - node_bytes ||
+        root_bytes + node_bytes > SIZE_MAX - raw_bytes) goto fail;
 
     roots = (UINT32 *)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, root_bytes);
     nodes = (GBM_NODE *)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, node_bytes);
-    if (!roots || !nodes) goto fail;
+    if (raw_bytes != 0u)
+        raw_records = (GBM_RAW_RECORD *)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, raw_bytes);
+    if (!roots || !nodes || (raw_bytes != 0u && !raw_records)) goto fail;
     if (fread(roots, 1, root_bytes, fp) != root_bytes ||
         fread(&nodes[1], 1, (SIZE_T)h.NodeCount * sizeof(GBM_NODE), fp) !=
-            (SIZE_T)h.NodeCount * sizeof(GBM_NODE))
+            (SIZE_T)h.NodeCount * sizeof(GBM_NODE) ||
+        (raw_bytes != 0u && fread(raw_records, 1, raw_bytes, fp) != raw_bytes))
         goto fail;
     if (fgetc(fp) != EOF) goto fail;
-    if (gbm_crc32_parts((const BYTE *)roots, root_bytes,
-            (const BYTE *)&nodes[1], (SIZE_T)h.NodeCount * sizeof(GBM_NODE)) != h.Crc32)
+    if (gbm_crc32_three_parts((const BYTE *)roots, root_bytes,
+            (const BYTE *)&nodes[1], (SIZE_T)h.NodeCount * sizeof(GBM_NODE),
+            (const BYTE *)raw_records, raw_bytes) != h.Crc32)
         goto fail;
     for (i = 0; i < GBM_ROOT_COUNT; ++i) {
         UINT32 root = roots[i];
