@@ -86,9 +86,9 @@ class GameBubbleMemoryCRuntimeTests(unittest.TestCase):
                 "/WX",
                 "/TC",
                 f"/I{shim_root}",
-                f"/I{ROOT / 'np-c'}",
+                f"/I{ROOT / 'include' / 'np'}",
                 str(ROOT / "tests" / "gamebubble_memory_runtime_test.c"),
-                str(ROOT / "np-c" / "windivert_np_gamebubble_memory.c"),
+                str(ROOT / "dll" / "np" / "windivert_np_gamebubble_memory.c"),
                 f"/Fe{executable}",
             ]
             compiled = subprocess.run(
