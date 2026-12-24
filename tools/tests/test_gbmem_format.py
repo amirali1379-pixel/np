@@ -6,7 +6,7 @@ import warnings
 import unittest
 from pathlib import Path
 
-from tools.gbmem_format import (
+from tools.gbmem_rebuild import _filter_trainable_traces\n\nfrom tools.gbmem_format import (
     GBTR_HEADER, GBTR_RECORD, GBTR_FOOTER, GBTR_MAGIC, GBTR_FOOTER_MAGIC,
     FLAG_ELIGIBLE, build_database, iter_trace, load_database, predict_rows, save_database,
     set_active_masks,
@@ -153,6 +153,29 @@ class PatternMemoryFormatTests(unittest.TestCase):
                                               GBTR_FOOTER.size, 1, 0))
             with self.assertRaisesRegex(ValueError, "reserved GBTR record"):
                 list(iter_trace(record_path))
+
+    def test_bad_trace_does_not_block_other_valid_training_sessions(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            valid_a, valid_b, dropped = (
+                root / "valid-a.bin", root / "valid-b.bin", root / "dropped.bin")
+            write_trace(valid_a, 0)
+            write_trace(valid_b, 1)
+            write_trace(dropped, 2)
+            raw = bytearray(dropped.read_bytes())
+            footer_offset = len(raw) - GBTR_FOOTER.size
+            fields = list(GBTR_FOOTER.unpack_from(raw, footer_offset))
+            fields[3] = 1
+            GBTR_FOOTER.pack_into(raw, footer_offset, *fields)
+            dropped.write_bytes(raw)
+
+            accepted, recovered, rejected = _filter_trainable_traces(
+                [valid_a, dropped, valid_b], require_complete=True)
+            self.assertEqual(accepted, [valid_a, valid_b])
+            self.assertEqual(recovered, [])
+            self.assertEqual([item[0] for item in rejected], ["dropped.bin"])
+            db = build_database(accepted, min_bursts=5, min_sessions=2)
+            self.assertGreater(sum(node.sample_count for node in db.nodes), 0)
 
     def test_dropped_or_incomplete_trace_is_not_trainable(self):
         with tempfile.TemporaryDirectory() as td:
