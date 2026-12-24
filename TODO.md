@@ -557,6 +557,7 @@ Persistent Database باید:
 - [x] lookup در Runtime فقط index و چند دسترسی آرایه‌ای دارد؛ در صورت نبود Child فقط Gap bucket مجاور ±1 بررسی می‌شود.
 - [x] اعتبارسنجی دیتابیس شامل Magic، Version، Header/Node size، CRC32، اندازه‌ی فایل، Root/Child bounds، جداسازی جهت‌ها، شمارنده‌ها و Flagهاست.
 - [x] دیتابیس با Header شامل Thresholdهای آموزش ساخته می‌شود؛ Runtime در صورت اختلاف Thresholdهای Config و Header آن را Fail-Closed رد می‌کند.
+- [x] Runtime مسیر کامل و Resolve‌شده‌ی فایل GBPM را هنگام Load در Debug Output ثبت می‌کند.
 - [x] مسیر C فقط Deadline واجد شرایط را در انتهای Schedule اعمال می‌کند؛ Level/Trend/Variance/Samples/NextArrival و state داخلی مدل‌ها توسط Memory نوشته نمی‌شوند.
 - [x] Logic 2 از Schedule مستقل خودش استفاده می‌کند و ColdArm آن Gate مربوط به Gate-Bypass/Confidence را رعایت می‌کند.
 - [x] state و overrideهای IN/OUT کاملاً جدا هستند.
@@ -576,7 +577,7 @@ Persistent Database باید:
 - [x] گزارش Replay، SHA-256 محتوای Traceهای Train/Test و ترتیب دقیق Train را ذخیره می‌کند؛ Rebuild هنگام Active promotion، Hash و ترتیب Train را دوباره کنترل می‌کند.
 - [x] Active mask فقط روی Nodeهایی ذخیره می‌شود که Replay همان Node را تأیید کرده باشد.
 - [x] Sessionهای Train و Test باید نام یکتا و کاملاً جدا داشته باشند؛ sidecar هر Test نیز باید کامل و بدون Drop باشد.
-- [x] تست‌های Python برای Decode، CRC، Trace ناقص/Drop، جداسازی جهت، چند Session، eligibility، اندازه‌ی Packet در هر عمق Trie و Replay نوشته شده‌اند.
+- [x] تست‌های Python برای Decode، CRC، Trace ناقص/Drop، جداسازی جهت، چند Session، eligibility، اندازه‌ی Packet در هر عمق Trie، Replay و رد/قبول Promotion بر اساس SHA-256 و ترتیب دقیق Train نوشته شده‌اند.
 - [x] Workflow مستقل GitHub Actions برای اجرای تست‌های Python اضافه شد.
 
 ### 16.2 نتیجه‌ی اعتبارسنجی موجود
