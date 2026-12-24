@@ -6087,6 +6087,7 @@ VOID WdnpGameBubbleOnCapturePacket(WDNP_GAMEBUBBLE *gb, WDNP_CORE *core,
         WdnpGameBubbleOnPacket(gb, core, key, rtt_key, dir, pkt_len, now_us);
         if (memory_flow && gb->PatternMemory &&
             memory_flow->PatternMemory[dir].PacketIndex == 1u &&
+            memory_flow->PatternMemory[dir].MemoryOverrideActive == 0u &&
             gb->Cfg->GameBubble.PatternMemoryColdArm &&
             memory_logic < 3u &&
             ((dir == 0u && gb->Cfg->GameBubble.PatternMemoryOutboundMode == 2u) ||
