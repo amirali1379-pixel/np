@@ -87,9 +87,10 @@ def main() -> int:
             max_cv_permille = args.max_cv_permille if args.max_cv_permille is not None else 500
 
         expected_hashes = ({p.name: _sha256_file(p) for p in traces}
-                           if not args.from_database else None)
+                            if not args.from_database else None)
         recovered_sessions = []
         if not args.from_database:
+            complete_traces = []
             for trace_path in traces:
                 with warnings.catch_warnings(record=True) as trace_warnings:
                     warnings.simplefilter("always")
@@ -97,9 +98,17 @@ def main() -> int:
                         pass
                 if trace_warnings:
                     recovered_sessions.append(trace_path.name)
-            if args.require_complete_traces and recovered_sessions:
-                parser.error("incomplete/recovered traces are not eligible for automatic training: " +
-                             ", ".join(recovered_sessions))
+                    if args.require_complete_traces:
+                        continue
+                complete_traces.append(trace_path)
+            if args.require_complete_traces:
+                traces = complete_traces
+                if len(traces) < min_sessions:
+                    parser.error(
+                        f"only {len(traces)} complete trace sessions remain; "
+                        f"PatternMemoryMinSessions={min_sessions}; output was left untouched"
+                    )
+                expected_hashes = {p.name: _sha256_file(p) for p in traces}
         db = build_database(traces, gap_split_us, min_bursts,
                             min_sessions, max_cv_permille)
         if expected_hashes is not None and expected_hashes != {
