@@ -624,6 +624,16 @@ Persistent Database باید:
 - [x] این تغییر فقط در ابزار Offline دیتابیس و تست Python است؛ هیچ فایل C، مسیر Logic 0/1/2/3، Deadline، Config Runtime یا Packet path تغییر نکرده است.
 - [ ] اجرای GitHub Actions پس از Commit و تأیید نتیجه‌ی تست‌ها در انتظار است.
 
+### 16.8 افزودن دروازه‌ی Windows/MSVC به CI
+
+- [x] Workflow مستقل GBPM اکنون علاوه بر تست‌های Python روی Ubuntu، یک Job جداگانه روی Windows runner دارد.
+- [x] Job ویندوز MSVC Developer Environment را آماده می‌کند و اسکریپت Golden موجود را اجرا می‌کند؛ این اسکریپت خروجی تولیدی Logicهای 0/1/3 را با baseline پین‌شده به‌صورت Bit-Identical مقایسه می‌کند.
+- [x] همان مجموعه تست‌های Python روی Windows نیز اجرا می‌شود تا اختلاف رفتار ابزارها/فایل‌ها بین سیستم‌عامل‌ها آشکار شود.
+- [x] Checkout با تاریخچه کامل انجام می‌شود تا baseline commit موردنیاز Golden قابل دریافت باشد.
+- [ ] نتیجه‌ی اجرای Job ویندوز پس از Commit باید بررسی شود؛ تا آن زمان Golden/MSVC تأییدشده محسوب نمی‌شود.
+- [ ] این Golden فعلی selectorهای 0/1/3 را پوشش می‌دهد؛ Logic 2 همچنان باید با تست ایزولاسیون مستقل خودش پوشش داده شود. این Workflow ادعای Bit-Identical برای Logic 2 یا Build کامل DLL ویندوز ندارد.
+- [ ] Build کامل windivert.vcxproj در چیدمان واقعی کاربر و تست Runtime چند Worker همچنان باز است.
+
 ### 16.6 کامیت‌ها
 
 - آخرین وضعیت تأییدشده‌ی تست‌های Python: Commit `d494fd0405085c6a077f65f2cd0dec061f41aa07`؛ 22/22 PASS؛ Run `51620644425`.
