@@ -1,0 +1,76 @@
+from __future__ import annotations
+
+import csv
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from tools.tests.test_gbmem_format import write_trace
+from tools.gbmem_replay import main
+
+
+class PatternMemoryReplayTests(unittest.TestCase):
+    def test_replay_requires_disjoint_sessions_and_real_baseline_sidecar(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            train_a = root / "train-a.bin"
+            train_b = root / "train-b.bin"
+            test_trace = root / "test-c.bin"
+            write_trace(train_a, 0)
+            write_trace(train_b, 1)
+            write_trace(test_trace, 2)
+
+            sidecar = root / "test-c-baseline.csv"
+            rows = []
+            for flow in range(1, 4):
+                base = 1_000_000 + flow * 100_000
+                rows.extend([
+                    ["test-c.bin", f"{flow:08x}", "OUT", "0", str(base), str(base + 1_000)],
+                    ["test-c.bin", f"{flow:08x}", "OUT", "0", str(base + 1_000), str(base + 3_000)],
+                    ["test-c.bin", f"{flow:08x}", "OUT", "0", str(base + 3_000), ""],
+                ])
+            with sidecar.open("w", newline="", encoding="utf-8") as stream:
+                writer = csv.writer(stream)
+                writer.writerow(["session_id", "flow_id", "direction", "logic",
+                                 "timestamp_us", "baseline_deadline_us"])
+                writer.writerows(rows)
+                writer.writerow(["#GBPM_BASELINE_FOOTER", len(rows), 0])
+
+            report_path = root / "replay.json"
+            argv = [
+                "gbmem_replay.py", "--train", str(train_a), str(train_b),
+                "--test", str(test_trace), "--baseline-csv", str(sidecar),
+                "--report", str(report_path), "--min-samples", "1",
+            ]
+            with patch("sys.argv", argv):
+                self.assertEqual(main(), 0)
+            report = json.loads(report_path.read_text(encoding="utf-8"))
+            self.assertTrue(report["sessions_disjoint"])
+            self.assertEqual(report["training_sessions"], ["train-a.bin", "train-b.bin"])
+            self.assertEqual(report["test_sessions"], ["test-c.bin"])
+            self.assertFalse(report["promotion_eligible"]["out_logic0"])
+
+    def test_replay_rejects_missing_sidecar_footer(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            train_a, train_b, test_trace = (root / "a.bin", root / "b.bin", root / "c.bin")
+            for i, path in enumerate((train_a, train_b, test_trace)):
+                write_trace(path, i)
+            sidecar = root / "c-baseline.csv"
+            sidecar.write_text(
+                "session_id,flow_id,direction,logic,timestamp_us,baseline_deadline_us\n"
+                "c.bin,00000001,OUT,0,1000,2000\n", encoding="utf-8"
+            )
+            argv = [
+                "gbmem_replay.py", "--train", str(train_a), str(train_b),
+                "--test", str(test_trace), "--baseline-csv", str(sidecar),
+                "--report", str(root / "out.json"),
+            ]
+            with patch("sys.argv", argv), self.assertRaises(SystemExit):
+                main()
+
+
+if __name__ == "__main__":
+    unittest.main()
