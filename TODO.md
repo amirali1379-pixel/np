@@ -579,7 +579,7 @@ Persistent Database باید:
 
 ### 16.2 نتیجه‌ی اعتبارسنجی موجود
 
-- [x] GitHub Actions برای Commit 5da4adf914692dd08328cd117e428310307baebc با موفقیت تمام شد؛ Run ID: 51613837146. این نتیجه فقط تست‌های Python ابزارهای Pattern Memory را پوشش می‌دهد.
+- [x] GitHub Actions برای Commit 4f59a67f0bbf6939e46cf6eda21b63176e01bc4c با موفقیت تمام شد؛ Run ID: 51615073204. این Run شامل تست‌های GBPM v3 و بخش Raw Sample نیز هست و فقط تست‌های Python ابزارها را پوشش می‌دهد.
 - [ ] Build واقعی MSVC در Windows هنوز انجام نشده است.
 - [ ] تست Compile/Link فایل‌های C و بررسی Warningها هنوز انجام نشده است.
 - [ ] Golden Bit-Identical برای تمام فیلدهای Logic 0/1/2/3 در Mode 0 و Shadow هنوز اجرا نشده است.
@@ -614,6 +614,6 @@ Persistent Database باید:
 
 ### 16.6 کامیت‌ها
 
-- آخرین وضعیت تأییدشده‌ی تست‌های Python در Commit: 5da4adf914692dd08328cd117e428310307baebc.
-- Workflow موفق: 51613837146.
+- آخرین وضعیت تأییدشده‌ی تست‌های Python در Commit: 4f59a67f0bbf6939e46cf6eda21b63176e01bc4c.
+- Workflow موفق: 51615073204.
 - هر تغییر بعدی در همین شاخه ثبت و در همین گزارش به‌روزرسانی می‌شود.
