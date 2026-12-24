@@ -6085,22 +6085,6 @@ VOID WdnpGameBubbleOnCapturePacket(WDNP_GAMEBUBBLE *gb, WDNP_CORE *core,
         }
         npgb_observe_tcp_rtt(gb, core, key, rtt_key, dir, raw, l4_off, pkt_len, now_us);
         WdnpGameBubbleOnPacket(gb, core, key, rtt_key, dir, pkt_len, now_us);
-        if (memory_flow && gb->PatternMemory &&
-            memory_flow->PatternMemory[dir].PacketIndex == 1u &&
-            memory_flow->PatternMemory[dir].MemoryOverrideActive == 0u &&
-            gb->Cfg->GameBubble.PatternMemoryColdArm &&
-            memory_logic < 3u &&
-            ((dir == 0u && gb->Cfg->GameBubble.PatternMemoryOutboundMode == 2u) ||
-             (dir != 0u && gb->Cfg->GameBubble.PatternMemoryInboundMode == 2u))) {
-            if (memory_logic == 2u) {
-                npgb_update_flow_schedule_l2_locked(
-                    gb, memory_flow, dir == 0u, memory_logic,
-                    &gb->Cfg->GameBubble);
-            } else {
-                npgb_update_flow_schedule_locked(
-                    gb, memory_flow, dir == 0u, TRUE, memory_logic);
-            }
-        }
         if (gb->TrafficTrace) {
             baseline_flow = memory_flow ? memory_flow : npgb_find(gb, key, FALSE);
             if (baseline_flow) {
