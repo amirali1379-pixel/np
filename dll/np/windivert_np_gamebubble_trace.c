@@ -231,9 +231,27 @@ static UINT64 gbtr_prune_folder(const WCHAR *directory, UINT64 required)
     UINT64 total = 0, freed = 0;
     if (_snwprintf_s(pattern, MAX_PATH, _TRUNCATE, L"%s\\traffic-trace-*.*",
                      directory) < 0) return 0;
+    /* Ensure the capture directory still exists before enumerating it.
+     * A missing/empty directory is a normal first-run condition. */
+    {
+        DWORD attributes = GetFileAttributesW(directory);
+        if (attributes == INVALID_FILE_ATTRIBUTES ||
+            (attributes & FILE_ATTRIBUTE_DIRECTORY) == 0u) {
+            if (!gbtr_make_directory(directory)) return ~(UINT64)0;
+        }
+    }
     find = FindFirstFileW(pattern, &fd);
-    if (find == INVALID_HANDLE_VALUE)
-        return GetLastError() == ERROR_FILE_NOT_FOUND ? 0 : ~(UINT64)0;
+    if (find == INVALID_HANDLE_VALUE) {
+        DWORD error = GetLastError();
+        if (error == ERROR_FILE_NOT_FOUND) return 0;
+        /* Retry once if an external cleanup raced the directory check. */
+        if (error == ERROR_PATH_NOT_FOUND && gbtr_make_directory(directory)) {
+            find = FindFirstFileW(pattern, &fd);
+            if (find == INVALID_HANDLE_VALUE &&
+                GetLastError() == ERROR_FILE_NOT_FOUND) return 0;
+        }
+        if (find == INVALID_HANDLE_VALUE) return ~(UINT64)0;
+    }
     do {
         GBTR_FILE_INFO item;
         if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
