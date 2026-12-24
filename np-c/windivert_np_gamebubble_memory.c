@@ -169,6 +169,7 @@ static BOOL gbm_load_database(WDNP_GB_MEMORY *m)
         h.NodeCount == 0u ||
         h.NodeCount > 2u * WDNP_GBM_MAX_NODES_PER_DIRECTION ||
         h.RootCount != GBM_ROOT_COUNT ||
+        h.RawRecordCount > ((8u * 1024u * 1024u) / sizeof(GBM_RAW_RECORD)) ||
         h.RawRecordBytes != h.RawRecordCount * sizeof(GBM_RAW_RECORD) ||
         h.RawRecordBytes > (8u * 1024u * 1024u) ||
         h.MaxCvPermille < 1u || h.MaxCvPermille > 1000u ||
@@ -192,6 +193,13 @@ static BOOL gbm_load_database(WDNP_GB_MEMORY *m)
         (raw_bytes != 0u && fread(raw_records, 1, raw_bytes, fp) != raw_bytes))
         goto fail;
     if (fgetc(fp) != EOF) goto fail;
+    for (i = 0; i < h.RawRecordCount; ++i) {
+        if (raw_records[i].TimestampUs == 0u ||
+            raw_records[i].PacketSize == 0u ||
+            raw_records[i].Direction > 1u ||
+            raw_records[i].Reserved != 0u)
+            goto fail;
+    }
     if (gbm_crc32_three_parts((const BYTE *)roots, root_bytes,
             (const BYTE *)&nodes[1], (SIZE_T)h.NodeCount * sizeof(GBM_NODE),
             (const BYTE *)raw_records, raw_bytes) != h.Crc32)
@@ -423,6 +431,8 @@ char *WdnpGbMemoryStatsJson(const WDNP_GB_MEMORY *m)
         "\"max_cv_permille\":%u,\"drops\":0,\"directions\":{",
         (unsigned)m->Header.NodeCount,
         (unsigned long long)m->DatabaseBytes,
+        (unsigned)m->RawRecordCount,
+        (unsigned)m->Header.RawRecordBytes,
         (unsigned)m->Header.GapSplitUs,
         (unsigned)m->Header.MinBursts,
         (unsigned)m->Header.MinSessions,
