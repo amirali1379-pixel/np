@@ -50,6 +50,27 @@ int main(int argc, char **argv)
         return 2;
     }
 
+    {
+        char empty_path[MAX_PATH];
+        WDNP_GB_MEMORY *empty_memory;
+        if (sprintf_s(empty_path, sizeof(empty_path), "%s.empty.gbpm", argv[1]) < 0)
+            return 3;
+        DeleteFileA(empty_path);
+        empty_memory = WdnpGbMemoryStart(empty_path, 1u, 1u,
+            200000u, 5u, 2u, 500u);
+        if (!empty_memory) {
+            fprintf(stderr, "runtime did not initialize missing database\n");
+            return 4;
+        }
+        if (GetFileAttributesA(empty_path) == INVALID_FILE_ATTRIBUTES) {
+            fprintf(stderr, "runtime did not create empty GBPM file\n");
+            WdnpGbMemoryStop(empty_memory);
+            return 5;
+        }
+        WdnpGbMemoryStop(empty_memory);
+        DeleteFileA(empty_path);
+    }
+
     if (!CopyFileA(argv[2], argv[1], FALSE)) {
         fprintf(stderr, "cannot stage initial valid database: %lu\n", GetLastError());
         return 3;
