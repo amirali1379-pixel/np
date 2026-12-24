@@ -6,7 +6,10 @@ import argparse
 import json
 from pathlib import Path
 
-from gbmem_format import build_database, load_database, save_database, set_active_masks
+try:
+    from .gbmem_format import build_database, load_database, save_database, set_active_masks
+except ImportError:  # direct script execution
+    from gbmem_format import build_database, load_database, save_database, set_active_masks
 
 
 def main() -> int:
