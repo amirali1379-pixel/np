@@ -50,6 +50,9 @@ class PatternMemoryReplayTests(unittest.TestCase):
             self.assertTrue(report["sessions_disjoint"])
             self.assertEqual(report["training_sessions"], ["train-a.bin", "train-b.bin"])
             self.assertEqual(report["test_sessions"], ["test-c.bin"])
+            self.assertEqual(report["training_session_order"], ["train-a.bin", "train-b.bin"])
+            self.assertEqual(set(report["training_session_sha256"]), {"train-a.bin", "train-b.bin"})
+            self.assertEqual(set(report["test_session_sha256"]), {"test-c.bin"})
             self.assertFalse(report["promotion_eligible"]["out_logic0"])
 
     def test_replay_rejects_missing_sidecar_footer(self):
