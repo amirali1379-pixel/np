@@ -473,6 +473,8 @@ typedef struct _WDNP_GB_AB_COUNTERS {
 typedef struct WDNP_GAMEBUBBLE {
     WDNP_CONFIG  *Cfg;
     WDNP_GB_TRACE *TrafficTrace; /* NULL unless explicit trace capture is enabled. */
+    HANDLE TrainingThread; /* Periodic 10-minute trace rotation/training worker. */
+    HANDLE TrainingStopEvent;
     WDNP_GB_MEMORY *PatternMemory; /* immutable validated trie; NULL means fail-closed. */
     /* Tracks runtime gate transitions so legacy aggregate counters can drop
      * old RX contributions once without disturbing TX history. */
