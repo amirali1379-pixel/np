@@ -39,9 +39,8 @@ int main(int argc, char **argv)
 {
     WDNP_GB_MEMORY *memory = NULL;
     WDNP_GB_MEMORY_FLOW flow;
-    READER_CONTEXT readers;
+    READER_CONTEXT readers = { 0 };
     HANDLE threads[4] = { NULL, NULL, NULL, NULL };
-    char stats_path[MAX_PATH];
     char *json = NULL;
     UINT32 i;
     int result = 1;
