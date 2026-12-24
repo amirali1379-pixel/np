@@ -57,7 +57,7 @@ Modeها:
     python tools/gbmem_dump.py --help
     python tools/gbmem_rebuild.py .\traces\session-01.bin .\traces\session-02.bin .\traces\session-03.bin --gap-split-us 200000 --min-bursts 5 --min-sessions 2 --max-cv-permille 500 --output "$env:LOCALAPPDATA\NP\GameBubble\traffic-memory.gbpm"
 
-Builder الگوی هر Burst را بر اساس جهت و پروتکل می‌سازد؛ Root با bucket اندازه‌ی بسته‌ی اول و هر Child با ترکیب bucket فاصله‌ی زمانی و bucket اندازه‌ی همان بسته‌ی بعدی کلید می‌خورد. برای هر Prefix، P10/P50/P90 فاصله‌ی بعدی و تعداد Burst/Session مستقل ذخیره می‌شود. حداکثر 4096 Node برای هر جهت و حداکثر عمق ۸ بسته وجود دارد.
+Builder الگوی هر Burst را بر اساس جهت و پروتکل می‌سازد؛ Root با bucket اندازه‌ی بسته‌ی اول و هر Child با ترکیب bucket فاصله‌ی زمانی و bucket اندازه‌ی همان بسته‌ی بعدی کلید می‌خورد. فایل GBPM علاوه بر Trie، یک بخش Raw Sample محدود تا 8 MiB نیز نگه می‌دارد؛ Traceهای کامل همچنان جداگانه حفظ می‌شوند. برای هر Prefix، P10/P50/P90 فاصله‌ی بعدی و تعداد Burst/Session مستقل ذخیره می‌شود. حداکثر 4096 Node برای هر جهت و حداکثر عمق ۸ بسته وجود دارد.
 
 ## Shadow و تولید Baseline
 
