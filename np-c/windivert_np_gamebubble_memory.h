@@ -26,6 +26,7 @@ typedef struct _WDNP_GB_MEMORY_FLOW {
     UINT32 LastP10Us;
     UINT32 LastP90Us;
     UINT8 DisabledUntilBurstEnd;
+    UINT8 MemoryOverrideActive;
     UINT8 LastDirection;
     UINT8 LastProtocol;
     UINT8 Reserved;
@@ -39,7 +40,7 @@ VOID WdnpGbMemoryObserve(WDNP_GB_MEMORY *memory,
                          UINT32 packet_size, UINT64 timestamp_us,
                          UINT32 logic);
 UINT64 WdnpGbMemoryApplyDeadline(WDNP_GB_MEMORY *memory,
-                                  const WDNP_GB_MEMORY_FLOW *flow,
+                                  WDNP_GB_MEMORY_FLOW *flow,
                                   UINT8 direction, UINT32 logic,
                                   UINT32 mode, BOOL predictive_enabled,
                                   BOOL direction_enabled,
