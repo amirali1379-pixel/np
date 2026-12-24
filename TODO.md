@@ -557,6 +557,7 @@ Persistent Database باید:
 - [x] lookup در Runtime فقط index و چند دسترسی آرایه‌ای دارد؛ در صورت نبود Child فقط Gap bucket مجاور ±1 بررسی می‌شود.
 - [x] اعتبارسنجی دیتابیس شامل Magic، Version، Header/Node size، CRC32، اندازه‌ی فایل، Root/Child bounds، جداسازی جهت‌ها، شمارنده‌ها و Flagهاست.
 - [x] دیتابیس با Header شامل Thresholdهای آموزش ساخته می‌شود؛ Runtime در صورت اختلاف Thresholdهای Config و Header آن را Fail-Closed رد می‌کند.
+- [x] Worker کم‌اولویت Runtime، تغییر اتمیک فایل GBPM را بررسی می‌کند؛ نسخه‌ی جدید فقط پس از CRC/ساختار/Threshold validation با Snapshot قبلی Swap می‌شود. Flowهای دارای Generation قدیمی قبل از lookup از Root دوباره شروع می‌شوند.
 - [x] Runtime مسیر کامل و Resolve‌شده‌ی فایل GBPM را هنگام Load در Debug Output ثبت می‌کند.
 - [x] مسیر C فقط Deadline واجد شرایط را در انتهای Schedule اعمال می‌کند؛ Level/Trend/Variance/Samples/NextArrival و state داخلی مدل‌ها توسط Memory نوشته نمی‌شوند.
 - [x] Logic 2 از Schedule مستقل خودش استفاده می‌کند و ColdArm آن Gate مربوط به Gate-Bypass/Confidence را رعایت می‌کند.
@@ -592,7 +593,7 @@ Persistent Database باید:
 
 ### 16.3 فاصله‌های باقی‌مانده نسبت به طراحی کامل بخش 15
 
-- [ ] Session Memory و Trie Builder درون Runtime: در حال حاضر Runtime دیتابیس immutable را می‌خواند؛ ساخت Trie با ابزار Offline انجام می‌شود. Thread کم‌اولویت داخل Runtime که از Ring نمونه‌ها Trie جدید بسازد و با Pointer Swap جایگزین کند، هنوز اضافه نشده است.
+- [ ] آموزش خودکار Session و ساخت Trie از Ring درون Runtime هنوز اضافه نشده است. به‌جای آن، Trace Writer کم‌اولویت فایل خام را می‌سازد، Builder آفلاین Trie را تولید می‌کند و Worker Runtime نسخه‌ی جدید GBPM را به‌صورت اتمیک Hot-Reload می‌کند. این تصمیم عمداً مرتب‌سازی/quantile/build را از پردازش Packet خارج نگه می‌دارد؛ بنابراین بخش «ساخت Trie از Ring داخل Runtime» از متن اولیه‌ی 15.4 هنوز کامل نیست.
 - [x] Raw Sample داخل GBPM: بخش Raw Sample با سقف 8 MiB کنار Compiled Trie ذخیره می‌شود؛ هر Record دارای SessionIndex است و Header، تعداد/اندازه‌ی Raw Recordها و CRC32 کل Payload اعتبارسنجی می‌شوند. Traceهای مستقل نیز برای Replay و بازسازی حفظ می‌شوند.
 - [ ] سیاست بازسازی/ادغام/حذف Patternهای قدیمی: ظرفیت Trie محدود است، اما سیاست بلندمدت ادغام یا حذف Pattern بر اساس Last Usage و Success/Failure هنوز وجود ندارد.
 - [ ] تست کامل C و Runtime: تا Build و تست Windows اجرا نشود، این قسمت‌ها تأییدشده محسوب نمی‌شوند.
@@ -606,7 +607,7 @@ Persistent Database باید:
 
 ### 16.5 ترتیب ادامه
 
-1. تکمیل Session Memory و Trie Builder کم‌اولویت در Runtime؛
+1. در صورت حفظ الزام اولیه‌ی 15.4، تکمیل آموزش خودکار Session و Trie Builder در Runtime؛ در وضعیت فعلی آموزش آفلاین و Hot-Reload Runtime پیاده‌سازی شده‌اند؛
 2. تکمیل تست‌های C و Golden Bit-Identical؛
 3. Build واقعی MSVC در چیدمان Windows کاربر؛
 4. Trace واقعی CS2/Valorant و بررسی Drop/Overhead؛
