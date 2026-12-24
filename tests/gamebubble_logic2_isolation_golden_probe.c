@@ -287,7 +287,7 @@ static BOOL run_case(UINT32 selector, UINT8 direction, const TRACE *trace)
         flow = find_flow(gb, &key);
         if (!flow) {
             UINT32 slot;
-            printf("FAIL missing-flow selector=%u direction=%u trace=%s packet=%u count=%u active=%u enabled=%u outbound=%u inbound=%u keyhash=%u\\n",
+            printf("FAIL missing-flow selector=%u direction=%u trace=%s packet=%u count=%u active=%u enabled=%u outbound=%u inbound=%u keyhash=%u\n",
                 selector, direction, trace->name, i, gb->Count, gb->ActiveCount,
                 (unsigned)gb->Cfg->GameBubble.Enabled,
                 (unsigned)gb->Cfg->GameBubble.EnableOutbound,
@@ -295,7 +295,7 @@ static BOOL run_case(UINT32 selector, UINT8 direction, const TRACE *trace)
             for (slot = 0; slot < WDNP_GB_PROBE_LIMIT; ++slot) {
                 WDNP_GB_FLOW *candidate = &gb->Flows[slot];
                 if (candidate->InUse) {
-                    printf("DEBUG flow slot=%u equal=%u family=%u protocol=%u srcport=%u dstport=%u hash=%u\\n",
+                    printf("DEBUG flow slot=%u equal=%u family=%u protocol=%u srcport=%u dstport=%u hash=%u\n",
                         slot, (unsigned)WdnpKeyEqual(&candidate->Key, &key),
                         candidate->Key.Family, candidate->Key.Protocol,
                         candidate->Key.SrcPort, candidate->Key.DstPort,
