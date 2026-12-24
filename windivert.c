@@ -1084,7 +1084,7 @@ HANDLE WinDivertOpen(const char *filter, WINDIVERT_LAYER layer, INT16 priority,
             DWORD np_error = GetLastError();
             WdxControlLogAt(CC_LOG_ERROR,
                 "[NP INIT] WinDivertNpInit failed for network handle; "
-                "Relay handle remains open but NP/GameBubble is unavailable (err=%lu).\\n",
+                "Relay handle remains open but NP/GameBubble is unavailable (err=%lu).\n",
                 (unsigned long)np_error);
             SetLastError(np_error);
         }
