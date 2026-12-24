@@ -1255,6 +1255,16 @@ static VOID npgb_update_flow_schedule_l2_locked(WDNP_GAMEBUBBLE *gb,
 
     new_deadline = outbound ? f->TxEligibleDeadlineUs :
                               f->RxEligibleDeadlineUs;
+    new_deadline = WdnpGbMemoryApplyDeadline(
+        gb->PatternMemory, &f->PatternMemory,
+        outbound ? 0u : 1u, model_logic,
+        outbound ? gc->PatternMemoryOutboundMode : gc->PatternMemoryInboundMode,
+        gc->EnablePredictiveTimer,
+        outbound ? gc->EnableOutbound : gc->EnableInbound,
+        TRUE, gc->PatternMemoryColdArm,
+        gc->PatternMemoryColdPackets, WdnpNowUs(), new_deadline);
+    if (outbound) f->TxEligibleDeadlineUs = new_deadline;
+    else f->RxEligibleDeadlineUs = new_deadline;
     npgb_publish_flow_deadline_locked(gb, f, outbound,
                                       old_deadline, new_deadline);
 }
