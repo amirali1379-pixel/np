@@ -261,8 +261,8 @@ WDNP_GB_MEMORY *WdnpGbMemoryStart(const char *database_path,
         m->Header.MinBursts != min_bursts ||
         m->Header.MinSessions != min_sessions ||
         m->Header.MaxCvPermille != max_cv_permille) {
-        OutputDebugStringA("[GameBubble Memory] database unavailable or invalid; fail-closed.
-");
+        OutputDebugStringA("[GameBubble Memory] database unavailable or invalid; fail-closed.\n");
+        if (m->RawRecords) HeapFree(GetProcessHeap(), 0, m->RawRecords);
         if (m->Roots) HeapFree(GetProcessHeap(), 0, m->Roots);
         if (m->Nodes) HeapFree(GetProcessHeap(), 0, m->Nodes);
         HeapFree(GetProcessHeap(), 0, m);
