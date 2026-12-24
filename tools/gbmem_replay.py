@@ -70,7 +70,13 @@ def main() -> int:
         parser.error("trace basenames must be unique within train and test sessions")
     if train_ids & test_ids:
         parser.error("training and test sessions must be disjoint")
+    train_hashes = {p.name: _sha256_file(p) for p in train}
+    test_hashes = {p.name: _sha256_file(p) for p in test}
     db = build_database(train, gap_split_us=args.gap_split_us)
+    if train_hashes != {p.name: _sha256_file(p) for p in train}:
+        parser.error("a training trace changed while the Replay database was being built")
+    if test_hashes != {p.name: _sha256_file(p) for p in test}:
+        parser.error("a test trace changed while Replay was reading it")
 
     baseline = {}
     baseline_sessions = set()
@@ -205,9 +211,9 @@ def main() -> int:
         "format": "gbmem-replay-v1",
         "training_sessions": sorted(train_ids),
         "training_session_order": [p.name for p in train],
-        "training_session_sha256": {p.name: _sha256_file(p) for p in train},
+        "training_session_sha256": train_hashes,
         "test_sessions": sorted(test_ids),
-        "test_session_sha256": {p.name: _sha256_file(p) for p in test},
+        "test_session_sha256": test_hashes,
         "sessions_disjoint": not bool(train_ids & test_ids),
         "tolerance_us": args.tolerance_us,
         "min_samples": args.min_samples,
