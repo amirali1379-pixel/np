@@ -5,6 +5,7 @@
 #include <wchar.h>
 #include <stdint.h>
 #include "windivert_np_gamebubble_memory.h"
+#include "config/windivert_control_center.h"
 
 #define GBM_MAGIC 0x4D504247u /* GBPM */
 #define GBM_VERSION 4u
@@ -472,6 +473,9 @@ WDNP_GB_MEMORY *WdnpGbMemoryStart(const char *database_path,
         OutputDebugStringW(L"[GameBubble Memory] created empty fail-closed GBPM; waiting for trained database: ");
         OutputDebugStringW(m->Path);
         OutputDebugStringW(L"\n");
+        WdxControlLogAt(CC_LOG_INFO,
+            "[GameBubble Memory] created empty fail-closed database: %ls\\n",
+            m->Path);
     }
     if (loaded) {
         if (m->Header.GapSplitUs != gap_split_us ||
@@ -499,9 +503,10 @@ fail:
         DWORD error = GetLastError();
         char message[512];
         _snprintf_s(message, sizeof(message), _TRUNCATE,
-            "[GameBubble Memory] startup failed stage=%s error=%lu path=%ls\n",
+            "[GameBubble Memory] startup failed stage=%s error=%lu path=%ls\\n",
             failure_stage, (unsigned long)error, m->Path);
         OutputDebugStringA(message);
+        WdxControlLogAt(CC_LOG_ERROR, "%s", message);
     }
     gbm_free_database_parts(m->Roots, m->Nodes, m->RawRecords);
     HeapFree(GetProcessHeap(), 0, m);
