@@ -51,6 +51,7 @@ def main() -> int:
         "gap_split_us": checked.gap_split_us,
         "min_bursts": checked.min_bursts,
         "min_sessions": checked.min_sessions,
+        "training_session_count": checked.training_session_count,
         "max_cv_permille": checked.max_cv_permille,
         "active_flags_require_promotion_report": True,
     }, indent=2))
