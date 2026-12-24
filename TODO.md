@@ -631,7 +631,7 @@ Persistent Database باید:
 - [x] همان مجموعه تست‌های Python روی Windows نیز اجرا می‌شود تا اختلاف رفتار ابزارها/فایل‌ها بین سیستم‌عامل‌ها آشکار شود.
 - [x] Checkout با تاریخچه کامل انجام می‌شود تا baseline commit موردنیاز Golden قابل دریافت باشد.
 - [x] Job مستقل Golden/MSVC موفق شد؛ نتیجه‌ی جدید Run `51629566354` است.
-- [ ] این Golden فعلی selectorهای 0/1/3 را پوشش می‌دهد؛ Logic 2 همچنان باید با تست ایزولاسیون مستقل خودش پوشش داده شود. این Workflow ادعای Bit-Identical برای Logic 2 یا Build کامل DLL ویندوز ندارد.
+- [x] Golden بیت‌به‌بیت selectorهای 0/1/3 را پوشش می‌دهد؛ Logic 2 نیز با Guard مستقل production-path در Run `51629546241` PASS شد. هنوز Golden بیت‌به‌بیت Logic 2 یا Build کامل DLL ویندوز ادعا نمی‌شود.
 - [ ] Build کامل windivert.vcxproj در چیدمان واقعی کاربر و تست Runtime چند Worker همچنان باز است.
 
 ### 16.9 اصلاح مسیر Include در Golden Runner
