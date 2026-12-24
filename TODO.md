@@ -571,7 +571,7 @@ Persistent Database باید:
 #### C. ابزارهای Offline و Persistence
 
 - [x] tools/gbmem_format.py: فرمت GBPM نسخه 4، Trie Builder، CRC32، ذخیره اتمیک و اعتبارسنجی کامل.
-- [x] tools/gbmem_rebuild.py: ساخت دیتابیس از چند Trace مستقل و اعمال Active mask از گزارش Replay.
+- [x] tools/gbmem_rebuild.py: ساخت دیتابیس از چند Trace مستقل، بازسازی مجدد از Raw Sample ذخیره‌شده در GBPM، و اعمال Active mask فقط با گزارش Replay منطبق بر fingerprint دقیق Traceهای Train.
 - [x] tools/gbmem_replay.py: جداسازی Train/Test، دریافت Baseline CSV واقعی از sidecar، محاسبه‌ی خطای paired، Miss و False Arm.
 - [x] Promotion در دو سطح Gate می‌شود: ابتدا جهت/Logic و سپس هر Prefix Node به‌صورت مستقل؛ بهتر بودن میانگین یک جهت باعث Active شدن خودکار همه‌ی Nodeها نمی‌شود.
 - [x] Replay، Missهای Memory و Baseline را روی تمام پیش‌بینی‌های مستقل می‌شمارد؛ نمونه‌های بدون جفت Baseline نیز از Gate خطا/False-Arm حذف نمی‌شوند.
@@ -594,7 +594,7 @@ Persistent Database باید:
 ### 16.3 فاصله‌های باقی‌مانده نسبت به طراحی کامل بخش 15
 
 - [ ] آموزش خودکار Session و ساخت Trie از Ring درون Runtime هنوز اضافه نشده است. به‌جای آن، Trace Writer کم‌اولویت فایل خام را می‌سازد، Builder آفلاین Trie را تولید می‌کند و Worker Runtime نسخه‌ی جدید GBPM را به‌صورت اتمیک Hot-Reload می‌کند. این تصمیم عمداً مرتب‌سازی/quantile/build را از پردازش Packet خارج نگه می‌دارد؛ بنابراین بخش «ساخت Trie از Ring داخل Runtime» از متن اولیه‌ی 15.4 هنوز کامل نیست.
-- [x] Raw Sample داخل GBPM: بخش Raw Sample با سقف 8 MiB کنار Compiled Trie ذخیره می‌شود؛ هر Record دارای SessionIndex است و Header، تعداد/اندازه‌ی Raw Recordها و CRC32 کل Payload اعتبارسنجی می‌شوند. Traceهای مستقل نیز برای Replay و بازسازی حفظ می‌شوند.
+- [x] Raw Sample داخل GBPM: بخش Raw Sample با سقف 8 MiB کنار Compiled Trie ذخیره می‌شود؛ هر Record دارای SessionIndex است و Header، تعداد/اندازه‌ی Raw Recordها و CRC32 کل Payload اعتبارسنجی می‌شوند. ابزار Rebuild اکنون می‌تواند Trie را از همین Raw Sample بازسازی کند؛ Traceهای مستقل همچنان برای Replay و Active promotion دقیق حفظ می‌شوند.
 - [ ] سیاست بازسازی/ادغام/حذف Patternهای قدیمی: ظرفیت Trie محدود است، اما سیاست بلندمدت ادغام یا حذف Pattern بر اساس Last Usage و Success/Failure هنوز وجود ندارد.
 - [ ] تست کامل C و Runtime: تا Build و تست Windows اجرا نشود، این قسمت‌ها تأییدشده محسوب نمی‌شوند.
 
