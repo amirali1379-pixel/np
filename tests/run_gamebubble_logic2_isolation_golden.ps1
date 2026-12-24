@@ -37,7 +37,22 @@ try {
         if ($LASTEXITCODE -ne 0) { throw "$Tag production GameBubble compilation failed: $LASTEXITCODE" }
         & cl.exe /nologo /W4 /WX /TC /c "/I$Root\np-c" "/I$Root\include" "/I$Root\include\np" "$Root\tests\$probeName" "/Fo$probeObj" | Out-Host
         if ($LASTEXITCODE -ne 0) { throw "$Tag golden probe compilation failed: $LASTEXITCODE" }
-        & link.exe "$probeObj" "$productionObj" "/OUT:$exe" winmm.lib | Out-Host
+
+        # Current GameBubble links its trace and pattern-memory subsystems as
+        # separate production translation units. Include each helper only when
+        # that revision contains it, so the pinned pre-memory baseline remains
+        # buildable without stubbing or changing production symbols.
+        $linkObjects = @($probeObj, $productionObj)
+        foreach ($helper in @("windivert_np_gamebubble_memory.c", "windivert_np_gamebubble_trace.c")) {
+            $helperSource = Join-Path $Root "np-c\$helper"
+            if (Test-Path -LiteralPath $helperSource) {
+                $helperObject = Join-Path $outDir ([IO.Path]::GetFileNameWithoutExtension($helper) + ".obj")
+                & cl.exe /nologo /W4 /TC /DWIN32_LEAN_AND_MEAN /c "/I$shimRoot" "/I$Root\np-c" "/I$Root\include" "/I$Root\include\np" $helperSource "/Fo$helperObject" | Out-Host
+                if ($LASTEXITCODE -ne 0) { throw "$Tag helper compilation failed ($helper): $LASTEXITCODE" }
+                $linkObjects += $helperObject
+            }
+        }
+        & link.exe $linkObjects "/OUT:$exe" winmm.lib | Out-Host
         if ($LASTEXITCODE -ne 0) { throw "$Tag golden probe link failed: $LASTEXITCODE" }
         & $exe 1> $output
         if ($LASTEXITCODE -ne 0) { throw "$Tag golden probe runtime failed: $LASTEXITCODE" }
