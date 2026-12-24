@@ -557,7 +557,7 @@ Persistent Database باید:
 - [x] lookup در Runtime فقط index و چند دسترسی آرایه‌ای دارد؛ در صورت نبود Child فقط Gap bucket مجاور ±1 بررسی می‌شود.
 - [x] اعتبارسنجی دیتابیس شامل Magic، Version، Header/Node size، CRC32، اندازه‌ی فایل، Root/Child bounds، جداسازی جهت‌ها، شمارنده‌ها و Flagهاست.
 - [x] دیتابیس با Header شامل Thresholdهای آموزش ساخته می‌شود؛ Runtime در صورت اختلاف Thresholdهای Config و Header آن را Fail-Closed رد می‌کند.
-- [x] Worker کم‌اولویت Runtime، تغییر اتمیک فایل GBPM را بررسی می‌کند؛ حتی اگر دیتابیس در شروع وجود نداشته باشد، حافظه در حالت خالی و بدون Override بالا می‌آید و اولین GBPM معتبر را Load می‌کند. نسخه‌ی جدید فقط پس از CRC/ساختار/Threshold validation با Snapshot قبلی Swap می‌شود. Flowهای دارای Generation قدیمی قبل از lookup از Root دوباره شروع می‌شوند.
+- [x] Worker کم‌اولویت Runtime، تغییر اتمیک فایل GBPM را بررسی می‌کند؛ حتی اگر دیتابیس در شروع وجود نداشته باشد، حافظه در حالت خالی و بدون Override بالا می‌آید و اولین GBPM معتبر را Load می‌کند. نسخه‌ی جدید فقط پس از CRC/ساختار/Threshold validation با Snapshot قبلی Swap می‌شود. Flowهای دارای Generation قدیمی قبل از lookup از Root دوباره شروع می‌شوند؛ Tick نیز در صورت باقی‌ماندن Override از دیتابیس قبلی، ابتدا Deadline اصلی Logic را Restore می‌کند.
 - [x] Runtime مسیر کامل و Resolve‌شده‌ی فایل GBPM را هنگام Load در Debug Output ثبت می‌کند.
 - [x] مسیر C فقط Deadline واجد شرایط را در انتهای Schedule اعمال می‌کند؛ Level/Trend/Variance/Samples/NextArrival و state داخلی مدل‌ها توسط Memory نوشته نمی‌شوند.
 - [x] Logic 2 از Schedule مستقل خودش استفاده می‌کند و ColdArm آن Gate مربوط به Gate-Bypass/Confidence را رعایت می‌کند.
