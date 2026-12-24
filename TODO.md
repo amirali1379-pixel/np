@@ -572,6 +572,8 @@ Persistent Database باید:
 - [x] tools/gbmem_rebuild.py: ساخت دیتابیس از چند Trace مستقل و اعمال Active mask از گزارش Replay.
 - [x] tools/gbmem_replay.py: جداسازی Train/Test، دریافت Baseline CSV واقعی از sidecar، محاسبه‌ی خطای paired، Miss و False Arm.
 - [x] Promotion در دو سطح Gate می‌شود: ابتدا جهت/Logic و سپس هر Prefix Node به‌صورت مستقل؛ بهتر بودن میانگین یک جهت باعث Active شدن خودکار همه‌ی Nodeها نمی‌شود.
+- [x] Replay، Missهای Memory و Baseline را روی تمام پیش‌بینی‌های مستقل می‌شمارد؛ نمونه‌های بدون جفت Baseline نیز از Gate خطا/False-Arm حذف نمی‌شوند.
+- [x] گزارش Replay، SHA-256 محتوای Traceهای Train/Test و ترتیب دقیق Train را ذخیره می‌کند؛ Rebuild هنگام Active promotion، Hash و ترتیب Train را دوباره کنترل می‌کند.
 - [x] Active mask فقط روی Nodeهایی ذخیره می‌شود که Replay همان Node را تأیید کرده باشد.
 - [x] Sessionهای Train و Test باید نام یکتا و کاملاً جدا داشته باشند؛ sidecar هر Test نیز باید کامل و بدون Drop باشد.
 - [x] تست‌های Python برای Decode، CRC، Trace ناقص/Drop، جداسازی جهت، چند Session، eligibility، اندازه‌ی Packet در هر عمق Trie و Replay نوشته شده‌اند.
@@ -579,7 +581,7 @@ Persistent Database باید:
 
 ### 16.2 نتیجه‌ی اعتبارسنجی موجود
 
-- [x] GitHub Actions برای Commit 4f59a67f0bbf6939e46cf6eda21b63176e01bc4c با موفقیت تمام شد؛ Run ID: 51615073204. این Run شامل تست‌های GBPM v3 و بخش Raw Sample نیز هست و فقط تست‌های Python ابزارها را پوشش می‌دهد.
+- [x] GitHub Actions برای Commit `c561408aa23c88b47e7f2918b56644f7263b8dd7` با موفقیت تمام شد؛ Run ID: `51616827063`؛ هر 17 تست Python موفق شدند. این Run فقط Trace/Trie/Database/Replay و ابزارهای Python را پوشش می‌دهد.
 - [ ] Build واقعی MSVC در Windows هنوز انجام نشده است.
 - [ ] تست Compile/Link فایل‌های C و بررسی Warningها هنوز انجام نشده است.
 - [ ] Golden Bit-Identical برای تمام فیلدهای Logic 0/1/2/3 در Mode 0 و Shadow هنوز اجرا نشده است.
@@ -614,6 +616,6 @@ Persistent Database باید:
 
 ### 16.6 کامیت‌ها
 
-- آخرین وضعیت تأییدشده‌ی تست‌های Python در Commit: e59bd03f3c34a1cf5a6680cf867d67f4341cc6c2.
-- Workflow موفق: 51615784784.
+- آخرین وضعیت تأییدشده‌ی تست‌های Python: Commit `c561408aa23c88b47e7f2918b56644f7263b8dd7`؛ 17/17 PASS؛ Run `51616827063`.
+- پس از آن، اصلاح جلوگیری از دوبار شمردن ColdArm در Commit `ffdc67edec15ff68b42796a27cfb4e2be405b998` اعمال شد؛ اجرای CI این Commit جداگانه در حال/در انتظار بررسی است.
 - هر تغییر بعدی در همین شاخه ثبت و در همین گزارش به‌روزرسانی می‌شود.
