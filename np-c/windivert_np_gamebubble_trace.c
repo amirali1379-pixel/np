@@ -200,7 +200,7 @@ static BOOL gbtr_resolve_directory(const WDNP_CFG_GAME_BUBBLE *cfg,
             return FALSE;
         }
         if (_snwprintf_s(expanded, MAX_PATH, _TRUNCATE,
-                         L"%s\\NP\\GameBubble", local) < 0) return FALSE;
+                         L"%ls\\NP\\GameBubble", local) < 0) return FALSE;
     }
     if (wcslen(expanded) >= MAX_PATH) return FALSE;
     {
@@ -229,7 +229,7 @@ static UINT64 gbtr_prune_folder(const WCHAR *directory, UINT64 required)
     GBTR_FILE_INFO *items = NULL;
     UINT32 count = 0, cap = 0, i;
     UINT64 total = 0, freed = 0;
-    if (_snwprintf_s(pattern, MAX_PATH, _TRUNCATE, L"%s\\traffic-trace-*.*",
+    if (_snwprintf_s(pattern, MAX_PATH, _TRUNCATE, L"%ls\\traffic-trace-*.*",
                      directory) < 0) return 0;
     find = FindFirstFileW(pattern, &fd);
     if (find == INVALID_HANDLE_VALUE)
@@ -238,7 +238,7 @@ static UINT64 gbtr_prune_folder(const WCHAR *directory, UINT64 required)
         GBTR_FILE_INFO item;
         if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
         ZeroMemory(&item, sizeof(item));
-        if (_snwprintf_s(item.Path, MAX_PATH, _TRUNCATE, L"%s\\%s",
+        if (_snwprintf_s(item.Path, MAX_PATH, _TRUNCATE, L"%ls\\%ls",
                          directory, fd.cFileName) < 0) {
             FindClose(find);
             if (items) HeapFree(GetProcessHeap(), 0, items);
@@ -292,12 +292,12 @@ static BOOL gbtr_create_unique_file(WDNP_GB_TRACE *t)
     for (suffix = 0; suffix < 10000u; ++suffix) {
         if (suffix == 0) {
             _snwprintf_s(candidate, MAX_PATH, _TRUNCATE,
-                L"%s\\traffic-trace-%04u%02u%02u-%02u%02u%02u.bin",
+                L"%ls\\traffic-trace-%04u%02u%02u-%02u%02u%02u.bin",
                 t->Directory, st.wYear, st.wMonth, st.wDay,
                 st.wHour, st.wMinute, st.wSecond);
         } else {
             _snwprintf_s(candidate, MAX_PATH, _TRUNCATE,
-                L"%s\\traffic-trace-%04u%02u%02u-%02u%02u%02u-%u.bin",
+                L"%ls\\traffic-trace-%04u%02u%02u-%02u%02u%02u-%u.bin",
                 t->Directory, st.wYear, st.wMonth, st.wDay,
                 st.wHour, st.wMinute, st.wSecond, suffix);
         }
