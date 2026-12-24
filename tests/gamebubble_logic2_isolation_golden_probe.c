@@ -1,6 +1,7 @@
 #define UNICODE
 #include <winsock2.h>
 #include <windows.h>
+#include <mmsystem.h>
 #include <stdio.h>
 #include <math.h>
 #include <string.h>
