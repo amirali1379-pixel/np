@@ -230,5 +230,40 @@ class PatternMemoryFormatTests(unittest.TestCase):
             self.assertEqual(replay[1]["memory_deadline_us"], 13_000)
 
 
+    def test_raw_sample_cap_never_silently_drops_training_sessions(self):
+        import tools.gbmem_format as gbmem_format
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            traces = [root / "session-a.bin", root / "session-b.bin"]
+            for index, path in enumerate(traces):
+                write_trace(path, index)
+            original_cap = gbmem_format.RAW_SAMPLE_CAP_BYTES
+            try:
+                gbmem_format.RAW_SAMPLE_CAP_BYTES = gbmem_format.GBPM_RAW_RECORD.size
+                with self.assertRaisesRegex(
+                    ValueError, "session count exceeds.*capacity"
+                ):
+                    build_database(traces, min_bursts=5, min_sessions=2)
+            finally:
+                gbmem_format.RAW_SAMPLE_CAP_BYTES = original_cap
+
+    def test_raw_sample_cap_preserves_each_session_when_capacity_is_limited(self):
+        import tools.gbmem_format as gbmem_format
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            traces = [root / "session-a.bin", root / "session-b.bin"]
+            for index, path in enumerate(traces):
+                write_trace(path, index)
+            original_cap = gbmem_format.RAW_SAMPLE_CAP_BYTES
+            try:
+                gbmem_format.RAW_SAMPLE_CAP_BYTES = gbmem_format.GBPM_RAW_RECORD.size * 2
+                db = build_database(traces, min_bursts=5, min_sessions=2)
+            finally:
+                gbmem_format.RAW_SAMPLE_CAP_BYTES = original_cap
+            self.assertEqual(len(db.raw_records), 2)
+            self.assertEqual({record[3] for record in db.raw_records}, {0, 1})
+
 if __name__ == "__main__":
     unittest.main()
