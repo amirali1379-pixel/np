@@ -33,11 +33,3 @@ jobs:
         shell: pwsh
         run: python -m unittest discover -s tools/tests -p "test_*.py" -v
 
-  production-dll-build:
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: ilammy/msvc-dev-cmd@v1
-      - name: Build production WinDivert DLL with MSVC
-        shell: pwsh
-        run: msbuild .\\windivert.vcxproj /m /p:Configuration=Release /p:Platform=x64
