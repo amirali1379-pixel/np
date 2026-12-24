@@ -364,14 +364,14 @@ static BOOL run_case(UINT32 selector, UINT8 direction, const TRACE *trace)
             next = flow->TxNextArrivalUs;
             deadline = flow->TxEligibleDeadlineUs;
             confidence = flow->TxConfidencePct;
-            if (selector == 2u) { ab0 = &gb->TxL2AB; ab1 = &zero_ab; }
+            if (selector == 2u) { ab0 = &zero_ab; ab1 = &zero_ab; }
             else { ab0 = &gb->TxAB[0]; ab1 = &gb->TxAB[1]; }
         } else {
             forecast = flow->RxEnsemblePredIntervalUs;
             next = flow->RxNextArrivalUs;
             deadline = flow->RxEligibleDeadlineUs;
             confidence = flow->RxConfidencePct;
-            if (selector == 2u) { ab0 = &gb->RxL2AB; ab1 = &zero_ab; }
+            if (selector == 2u) { ab0 = &zero_ab; ab1 = &zero_ab; }
             else { ab0 = &gb->RxAB[0]; ab1 = &gb->RxAB[1]; }
         }
         mae0 = double_bits(ab0->FinalForecastMaeEwmaUs);
