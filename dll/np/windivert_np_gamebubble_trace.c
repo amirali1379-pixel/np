@@ -607,22 +607,21 @@ WDNP_GB_TRACE *WdnpGbTraceStart(const WDNP_CFG_GAME_BUBBLE *cfg)
     failure_stage = "allocate-ring-events-or-resolve-directory";
     if (!t->Ring || !t->WakeEvent || !t->ReadyEvent ||
         !gbtr_resolve_directory(cfg, t->Directory)) goto fail;
-    /* Pruning is housekeeping, not a prerequisite for capture.  A transient
-     * enumeration failure must not prevent creation of a fresh trace file.
-     * Keep the existing size cap enforcement when pruning succeeds; if it
-     * fails, create the trace and let the file writer enforce its per-file cap. */
+    /* Create the capture file before housekeeping.  Trace creation must not
+     * depend on directory enumeration or deletion of older trace files. */
+    failure_stage = "create-trace-file";
+    if (!gbtr_create_unique_file(t)) goto fail;
+    /* Pruning remains best-effort.  The writer still enforces the per-file cap. */
     failure_stage = "prune-trace-folder";
     {
         UINT64 pruned = gbtr_prune_folder(t->Directory, 2ULL * GBTR_FILE_CAP);
         if (pruned == ~(UINT64)0) {
             DWORD prune_error = GetLastError();
             WdxControlLogAt(CC_LOG_ERROR,
-                "[GameBubble Trace] prune failed; continuing trace startup directory='%ls' error=%lu.\n",
+                "[GameBubble Trace] prune failed; keeping new trace file and continuing startup directory='%ls' error=%lu.\n",
                 t->Directory, (unsigned long)prune_error);
         }
     }
-    failure_stage = "create-trace-file";
-    if (!gbtr_create_unique_file(t)) goto fail;
     failure_stage = "create-writer-thread";
     t->Thread = CreateThread(NULL, 0, gbtr_writer_thread, t, 0, NULL);
     if (!t->Thread) goto fail;
