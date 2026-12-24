@@ -268,7 +268,9 @@ def load_database(path: Path) -> Database:
             raise ValueError("GBPM invalid quantile range")
         if any(child > node_count for child in node.children):
             raise ValueError("GBPM child index out of range")
-    if not 1 <= max_cv <= 1000:\n        raise ValueError("GBPM invalid maximum CV threshold")\n    return Database(gap_split, min_bursts, min_sessions, max_cv, roots, nodes)
+    if not 1 <= max_cv <= 1000:
+        raise ValueError("GBPM invalid maximum CV threshold")
+    return Database(gap_split, min_bursts, min_sessions, max_cv, roots, nodes)
 
 
 def set_active_masks(db: Database, report: dict) -> None:
