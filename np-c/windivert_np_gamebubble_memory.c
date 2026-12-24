@@ -23,6 +23,7 @@ typedef struct _GBM_FILE_HEADER {
     UINT32 GapSplitUs;
     UINT32 MinBursts;
     UINT32 MinSessions;
+    UINT32 MaxCvPermille;
     UINT32 RootCount;
     UINT32 Crc32;
 } GBM_FILE_HEADER;
@@ -139,6 +140,8 @@ static BOOL gbm_load_database(WDNP_GB_MEMORY *m)
         h.NodeCount == 0u ||
         h.NodeCount > 2u * WDNP_GBM_MAX_NODES_PER_DIRECTION ||
         h.RootCount != GBM_ROOT_COUNT ||
+        h.MaxCvPermille < 1u || h.MaxCvPermille > 1000u ||
+        h.MinBursts < 1u || h.MinSessions < 1u ||
         h.GapSplitUs < 1000u || h.GapSplitUs > 20000000u)
         goto fail;
     root_bytes = (SIZE_T)h.RootCount * sizeof(UINT32);
@@ -187,7 +190,11 @@ WDNP_GB_MEMORY *WdnpGbMemoryStart(const WDNP_CFG_GAME_BUBBLE *cfg)
         return NULL;
     m = (WDNP_GB_MEMORY *)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*m));
     if (!m) return NULL;
-    if (!gbm_resolve_path(cfg, m->Path) || !gbm_load_database(m)) {
+    if (!gbm_resolve_path(cfg, m->Path) || !gbm_load_database(m) ||
+        m->Header.GapSplitUs != cfg->PatternMemoryGapSplitUs ||
+        m->Header.MinBursts != cfg->PatternMemoryMinBursts ||
+        m->Header.MinSessions != cfg->PatternMemoryMinSessions ||
+        m->Header.MaxCvPermille != cfg->PatternMemoryMaxCvPermille) {
         OutputDebugStringA("[GameBubble Memory] database unavailable or invalid; fail-closed.
 ");
         if (m->Roots) HeapFree(GetProcessHeap(), 0, m->Roots);
