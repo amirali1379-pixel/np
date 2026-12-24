@@ -100,15 +100,15 @@ static UINT32 gbm_gap_bucket(UINT64 gap)
     return WDNP_GBM_GAP_BUCKETS - 1u;
 }
 
-static BOOL gbm_resolve_path(const WDNP_CFG_GAME_BUBBLE *cfg,
+static BOOL gbm_resolve_path(const char *database_path,
                              WCHAR out[MAX_PATH])
 {
     WCHAR local[MAX_PATH], expanded[MAX_PATH], absolute[MAX_PATH];
     DWORD n;
-    if (cfg && cfg->PatternMemoryDatabasePath[0]) {
+    if (database_path && database_path[0]) {
         char ansi[MAX_PATH];
         DWORD written = ExpandEnvironmentStringsA(
-            cfg->PatternMemoryDatabasePath, ansi, MAX_PATH);
+            database_path, ansi, MAX_PATH);
         if (written == 0u || written > MAX_PATH ||
             MultiByteToWideChar(CP_ACP, 0, ansi, -1, expanded, MAX_PATH) == 0)
             return FALSE;
@@ -209,19 +209,20 @@ fail:
     return FALSE;
 }
 
-WDNP_GB_MEMORY *WdnpGbMemoryStart(const WDNP_CFG_GAME_BUBBLE *cfg)
+WDNP_GB_MEMORY *WdnpGbMemoryStart(const char *database_path,
+    UINT32 inbound_mode, UINT32 outbound_mode, UINT32 gap_split_us,
+    UINT32 min_bursts, UINT32 min_sessions, UINT32 max_cv_permille)
 {
     WDNP_GB_MEMORY *m;
-    if (!cfg || (cfg->PatternMemoryInboundMode == 0u &&
-                 cfg->PatternMemoryOutboundMode == 0u))
+    if (inbound_mode == 0u && outbound_mode == 0u)
         return NULL;
     m = (WDNP_GB_MEMORY *)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*m));
     if (!m) return NULL;
-    if (!gbm_resolve_path(cfg, m->Path) || !gbm_load_database(m) ||
-        m->Header.GapSplitUs != cfg->PatternMemoryGapSplitUs ||
-        m->Header.MinBursts != cfg->PatternMemoryMinBursts ||
-        m->Header.MinSessions != cfg->PatternMemoryMinSessions ||
-        m->Header.MaxCvPermille != cfg->PatternMemoryMaxCvPermille) {
+    if (!gbm_resolve_path(database_path, m->Path) || !gbm_load_database(m) ||
+        m->Header.GapSplitUs != gap_split_us ||
+        m->Header.MinBursts != min_bursts ||
+        m->Header.MinSessions != min_sessions ||
+        m->Header.MaxCvPermille != max_cv_permille) {
         OutputDebugStringA("[GameBubble Memory] database unavailable or invalid; fail-closed.
 ");
         if (m->Roots) HeapFree(GetProcessHeap(), 0, m->Roots);
