@@ -1154,6 +1154,13 @@
       <PreprocessorDefinitions>WIN32;NDEBUG;_WINDOWS;_USRDLL;DLL_EXPORTS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
 
+    <ClCompile Include="np\windivert_np_gamebubble_trace.c">
+      <TreatWarningAsError>false</TreatWarningAsError>
+      <Optimization>MaxSpeed</Optimization>
+      <AdditionalIncludeDirectories>..\include;..\include\np;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>WIN32;NDEBUG;_WINDOWS;_USRDLL;DLL_EXPORTS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+
     <!-- ═══ NP — Phase 3 — Extended (crosslayer, RSFEC, CB, Ablation) ═══ -->
     <ClCompile Include="np\windivert_np_crosslayer.c">
       <TreatWarningAsError>false</TreatWarningAsError>
@@ -1304,6 +1311,7 @@
     <ClInclude Include="..\include\np\windivert_np_pathtrace_internal.h" />
     <ClInclude Include="..\include\np\windivert_np_cpusteer.h" />
 	<ClInclude Include="..\include\np\windivert_np_gamebubble.h" />
+	<ClInclude Include="..\include\np\windivert_np_gamebubble_trace.h" />
     <ClInclude Include="..\include\np\windivert_np_gamebubble_math.h" />
     <ClInclude Include="..\include\np\windivert_np_config_validation.h" />
     <ClInclude Include="..\include\np\windivert_np_crosslayer.h" />
