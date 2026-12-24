@@ -544,7 +544,7 @@ Persistent Database باید:
 - [x] کنترل duplicate/قدیمی‌بودن timestamp قبل از ثبت و جلوگیری از ثبت دوم از مسیر fallback بدون Timestamp.
 - [x] Baseline sidecar با پسوند -baseline.csv اضافه شد. Writer مستقل و کم‌اولویت، Deadline واقعی Logic انتخاب‌شده را پس از پردازش Packet ثبت می‌کند؛ Flow ID همان Hash موجود در Trace است. اگر Scheduler برای آن Packet اجرا نشده باشد، Deadline فعلی Flow به‌عنوان Baseline ثبت می‌شود؛ اگر Memory Override فعال بوده، مقدار incumbent اصلی (حتی صفر) حفظ می‌شود.
 - [x] Ring، سقف فایل، Footer، شمارنده‌ی Written/Dropped و Stats برای Baseline sidecar جداگانه وجود دارد.
-- [x] Replay، Trace ناقص، Footer ناقص یا هر Trace دارای dropped record را برای آموزش/آزمون رد می‌کند.
+- [x] Replay، Trace ناقص، Footer ناقص یا هر Trace دارای dropped record را برای آموزش/آزمون رد می‌کند؛ Baseline sidecar نیز باید دقیقاً یک ردیف برای هر Packet تست داشته باشد و هر ردیف تکراری/مفقود/اضافی رد می‌شود.
 
 #### B. Trie و Runtime API
 
