@@ -622,7 +622,7 @@ Persistent Database باید:
 - [x] وقتی ظرفیت محدود ولی کافی است، سهم Raw Sample به‌صورت مساوی بین Sessionهای ورودی تقسیم می‌شود و تست مستقل تضمین می‌کند هیچ Sessionای به‌علت برش انتهایی حذف نشود.
 - [x] دو تست مرزی برای ظرفیت ناکافی و حفظ همه‌ی Sessionها اضافه شد.
 - [x] این تغییر فقط در ابزار Offline دیتابیس و تست Python است؛ هیچ فایل C، مسیر Logic 0/1/2/3، Deadline، Config Runtime یا Packet path تغییر نکرده است.
-- [ ] اجرای GitHub Actions پس از Commit و تأیید نتیجه‌ی تست‌ها در انتظار است.
+- [x] GitHub Actions ویندوز و لینوکس اجرا شد؛ Golden مستقل و تست‌های Pattern Memory Python موفق شدند (Run `51629566354`).
 
 ### 16.8 افزودن دروازه‌ی Windows/MSVC به CI
 
@@ -630,7 +630,7 @@ Persistent Database باید:
 - [x] Job ویندوز MSVC Developer Environment را آماده می‌کند و اسکریپت Golden موجود را اجرا می‌کند؛ این اسکریپت خروجی تولیدی Logicهای 0/1/3 را با baseline پین‌شده به‌صورت Bit-Identical مقایسه می‌کند.
 - [x] همان مجموعه تست‌های Python روی Windows نیز اجرا می‌شود تا اختلاف رفتار ابزارها/فایل‌ها بین سیستم‌عامل‌ها آشکار شود.
 - [x] Checkout با تاریخچه کامل انجام می‌شود تا baseline commit موردنیاز Golden قابل دریافت باشد.
-- [ ] نتیجه‌ی اجرای Job ویندوز پس از Commit باید بررسی شود؛ تا آن زمان Golden/MSVC تأییدشده محسوب نمی‌شود.
+- [x] Job مستقل Golden/MSVC موفق شد؛ نتیجه‌ی جدید Run `51629566354` است.
 - [ ] این Golden فعلی selectorهای 0/1/3 را پوشش می‌دهد؛ Logic 2 همچنان باید با تست ایزولاسیون مستقل خودش پوشش داده شود. این Workflow ادعای Bit-Identical برای Logic 2 یا Build کامل DLL ویندوز ندارد.
 - [ ] Build کامل windivert.vcxproj در چیدمان واقعی کاربر و تست Runtime چند Worker همچنان باز است.
 
@@ -638,7 +638,7 @@ Persistent Database باید:
 
 - [x] اولین اجرای Windows CI ثابت کرد که MSVC و baseline worktree آماده می‌شوند، اما Compile شاخه‌ی جاری به‌علت نبودن مسیر `include/np` در آرگومان‌های `/I` متوقف شد؛ این خطا از Harness است و هنوز نتیجه‌ای درباره‌ی Golden یا Regression نمی‌دهد.
 - [x] مسیر واقعی Header یعنی `include/np` به هر دو فرمان Compile (نسخه‌ی baseline و HEAD) اضافه شد؛ هیچ فایل تولیدی GameBubble یا منطق پیش‌بینی تغییر نکرد.
-- [ ] اجرای مجدد Windows Golden و Python روی Windows باید موفق شود؛ در صورت خطای بعدی فقط بر اساس خروجی واقعی اصلاح می‌شود.
+- [x] اجرای مجدد Golden ویندوز و Python ویندوز موفق شد؛ اختلاف اجرای تو‌در‌تو نیز با اصلاح CWD در Harness برطرف شد.
 
 ### 16.6 کامیت‌ها
 
@@ -656,41 +656,41 @@ Persistent Database باید:
 - [x] همان Job تست‌های Python ویندوز را با نتیجه‌ی `24/24` موفق اجرا کرد.
 - [x] Syntax-only روی Run `51623480909` / Job `159564847507` موفق شد: `110/118` واحد Compile شدند و ۸ واحد وابسته به Headerهای Local-only فقط گزارش شدند؛ Trace نیز PASS شد.
 - [x] در همان Run، GCC Logic 3 و DNS cache bridge compile موفق شدند.
-- [ ] Job کامل Regression هنوز به‌علت اجرای تو‌در‌توی Golden در Baseline با Exit Code 1 شکست می‌خورد؛ Job مستقل Golden موفق است و باید اختلاف محیط/اجرای تو‌در‌تو روشن شود. Build کامل DLL همچنان به فایل‌های Local-only نیاز دارد.
-- [ ] Golden فعلی فقط Logic 0/1/3 را با baseline مقایسه می‌کند؛ پوشش مستقل Logic 2، Build کامل DLL با فایل‌های Local-only کاربر، تست چند Worker/Ring-full و تست واقعی CS2/Valorant همچنان باز هستند.
+- [x] شکست Golden تو‌در‌تو ریشه‌یابی و رفع شد: Probe از CWD شاخه‌ی HEAD Header می‌گرفت؛ اجرای آن از Worktree انتخاب‌شده مشکل را برطرف کرد. Build کامل DLL همچنان به فایل‌های Local-only نیاز دارد.
+- [x] Logic 2 production-path isolation guard PASS شد. [ ] Golden بیت‌به‌بیت Logic 2، Build کامل DLL با فایل‌های Local-only، تست چند Worker/Ring-full و تست واقعی CS2/Valorant همچنان باز هستند.
 
 ### 16.11 اصلاح Probe لینک تولیدی در Idle/Reseed
 
 - [x] لاگ Run `51623179258` نشان داد Probe مستقل داخل `run_gamebubble_idle_reseed_tests.ps1` فقط `windivert_np_gamebubble.c` و Probe را Link می‌کرد؛ ۱۲ نماد تعریف‌شده در فایل‌های مستقل Memory و Trace به همین دلیل unresolved می‌ماندند.
 - [x] اسکریپت اکنون فایل‌های `windivert_np_gamebubble_memory.c` و `windivert_np_gamebubble_trace.c` را در صورت وجود Compile و به Link اضافه می‌کند؛ مسیر `include/np` نیز به فرمان‌های Compile افزوده شد. این تغییر فقط Harness تست است و هیچ Stub برای توابع تولیدی اضافه نمی‌کند.
 - [x] در Run `51623480909`، تست‌های Idle/Reseed، Logic 3 replay/quality، Config Loader و Probe لینک تولیدی GameBubble از مراحل اولیه عبور کردند؛ شکست فقط هنگام اجرای Golden تو‌در‌تو در Baseline رخ داد.
-- [ ] در Run قبلی Syntax-only، تنها واحد واقعی Failed، Trace بود که ترتیب Winsock آن در Commit `bb0c5a6989a7ed32ec4c8fb7ab07fcec35207d2b` اصلاح شد؛ اجرای مجدد گیت روی آخرین Commit لازم است.
+- [x] ترتیب Winsock در Trace اصلاح شد و Syntax-only بعدی PASS شد؛ در آخرین Run تعداد 110/118 واحد Compile شدند و 8 واحد Local-only قابل تأیید نبودند.
 
 ### 16.12 بررسی اختلاف Golden مستقل و Golden تو‌در‌تو
 
 - [x] Job مستقل Golden روی همان نسخه‌ی کد موفق است (Run `51623480886`، Job `159564846817`): Logicهای 0/1/3 بیت‌به‌بیت برابر و Python ویندوز 24/24.
 - [x] در Workflow کامل Regression، تست‌های قبلی Idle/Reseed، Config Loader و Logic 3 replay/quality موفق شدند؛ اجرای Golden داخل همان PowerShell step در Baseline با Exit Code 1 شکست خورد. بنابراین این شکست را Regression ریاضی تلقی نمی‌کنیم؛ علت هنوز مشخص نیست.
 - [x] اسکریپت Golden اکنون هنگام Runtime failure، خروجی stdout Probe را هم در CI چاپ می‌کند تا علت دقیق `baseline golden probe runtime failed: 1` قابل مشاهده شود. این فقط Diagnostic در Harness است.
-- [ ] اجرای مجدد کامل Regression پس از Diagnostic و تعیین علت اختلاف مستقل/تو‌در‌تو در انتظار است.
+- [x] Regression کامل پس از رفع مسیر Include اجرا شد؛ Golden مستقل و تو‌در‌تو موفق شدند.
 
 ### 16.13 ریشه‌یابی Missing Flow در Baseline Golden
 
 - [x] Diagnostic stdout ثابت کرد خطای Baseline Golden از Link نیست؛ Probe بعد از اولین Packet در selector 0 / OUT نتوانسته Flow را با Key ورودی پیدا کند.
 - [x] Probe اکنون فقط در مسیر شکست، Count/ActiveCount، وضعیت Enabled و Hash کلید را چاپ می‌کند و برای Slotهای فعال، InUse، نتیجه‌ی KeyEqual، Family/Protocol/Ports و Hash را گزارش می‌دهد.
-- [ ] اجرای CI جدید برای دریافت این مقادیر و تعیین اینکه Flow ساخته نشده یا صرفاً جست‌وجوی کلید در Probe ناسازگار است، در انتظار است.
-- [ ] تا روشن‌شدن علت، هیچ تغییر در `npgb_find`، ساخت Flow یا مسیر Packet انجام نمی‌شود.
+- [x] CI نشان داد Probe و Production Headerهای متفاوت می‌خواندند؛ پس از همسان‌کردن CWD، Flow در Golden ساخته شد و تست موفق شد.
+- [x] `npgb_find`، ساخت Flow و مسیر Packet تغییر نکردند؛ مشکل فقط در Include resolution تست بود.
 
 ### 16.14 تشخیص مرحله‌ی Flow Creation
 
 - [x] چون Diagnostic قبلی `Count=0 / ActiveCount=0` نشان داد Flow در Baseline ساخته نشده، شمارنده‌های فراخوانی Stubهای `WdnpKeyHash`، `WdnpKeyEqual` و `WdnpNowMs` به Probe اضافه شدند.
 - [x] این شمارنده‌ها فقط در فایل تست هستند؛ کد تولیدی و مسیر Packet تغییر نکرده‌اند.
-- [ ] CI برای ثبت تعداد فراخوانی‌ها و تشخیص Early-return در برابر ناسازگاری layout/lookup در انتظار است. مستقل Golden روی همان commit همچنان موفق است.
+- [x] شمارنده‌ها نشان دادند Production TU به‌علت Header اشتباه، Config را با layout متفاوت می‌خواند؛ پس از اصلاح Harness، Golden تو‌در‌تو PASS شد.
 
 ### 16.15 هم‌ترازکردن Headerهای Probe با Translation Unit تولیدی
 
 - [x] Counterها در Baseline نشان دادند `WdnpKeyHash` یک‌بار فراخوانی می‌شود، اما `WdnpKeyEqual` و `WdnpNowMs` فراخوانی نمی‌شوند؛ Flow در `npgb_find` پیش از ثبت Slot متوقف می‌شود، در حالی که Probe مقدار `ActiveCount=0` می‌بیند.
 - [x] مقایسه‌ی Includeهای Translation Unit تولیدی و Probe یک تفاوت قطعی نشان داد: تولیدی قبل از تعریف ساختارهای GameBubble، `mmsystem.h` را وارد می‌کند ولی Probe وارد نمی‌کرد. Probe اکنون همان Header را با همان ترتیب Windows SDK وارد می‌کند تا layout و محیط ترجمه یکسان باشند.
-- [ ] این اصلاح هنوز باید با Golden مستقل و Regression تو‌در‌تو تأیید شود؛ تا آن زمان علت Layout فقط فرضیه‌ی آزمون‌پذیر است، نه نتیجه‌ی قطعی.
+- [x] فرضیه‌ی صرفِ `mmsystem.h` علت نبود؛ ریشه‌ی قطعی، Resolve شدن Header از CWD شاخه‌ی HEAD بود و با اجرای Probe از Worktree درست رفع شد.
 
 ### 16.16 تفکیک شکست Golden از تست‌های واقعی GameBubble
 
@@ -699,7 +699,7 @@ Persistent Database باید:
 - [x] شکست نهایی از Golden تو‌در‌توی Baseline بود؛ پیام واقعی: `FAIL missing-flow selector=0 direction=0 trace=idle-gaps packet=0 count=0 active=0`. این شکست پیش از تولید Flow در Probe است و به‌تنهایی نشانه‌ی اختلاف خروجی پیش‌بینی نیست.
 - [x] بررسی سورس نشان داد Baseline و HEAD از نظر محل ورود به `WdnpGameBubbleOnPacket` و guardهای Pre مسیر مشابه دارند؛ تغییر کد تولیدی برای رفع این تست مجاز نیست.
 - [x] Probe تستی اکنون برای هر فراخوانی، selector واقعی config، جهت، protocol، flags و delta شمارنده‌های Hash/Equal/NowMs را جداگانه چاپ می‌کند تا نقطه‌ی خروج دقیق مشخص شود.
-- [ ] Run `51625829498` با این Diagnostic در انتظار است؛ تا دریافت لاگ، هیچ تغییر در کد تولیدی GameBubble انجام نمی‌شود.
+- [x] Run `51625829498` نشان داد ورودی‌های Probe معتبرند؛ Diagnostic داخل TU در Runهای بعدی علت Include mismatch را ثابت کرد.
 
 ### 16.17 نتیجه‌ی Diagnostic per-call و آخرین CI
 
@@ -707,22 +707,22 @@ Persistent Database باید:
 - [x] در همان Run، GCC Logic 3، DNS Cache Bridge و Local-layout staging validation موفق شدند.
 - [x] Diagnostic per-call در Baseline این مقادیر واقعی را ثبت کرد: `selector_arg=0`، `actual_selector=0`، `dir=0`، `protocol=17`، `enabled=1`، `out=1`، `in=1` و `now_us=1000000`؛ بااین‌حال پس از فراخوانی `WdnpGameBubbleOnPacket`، delta هر سه شمارنده‌ی Hash/Equal/NowMs صفر بود.
 - [x] بنابراین مسئله فقط «جست‌وجوی Flow» نیست؛ در اجرای Baseline مسیر از فراخوانی عمومی به مرحله‌ی `npgb_find` نمی‌رسد. دلیل دقیق داخل Translation Unit هنوز ثابت نشده است.
-- [ ] بررسی اختلاف ABI/Include و مسیر ورود Baseline باید با Diagnostic هم‌سطح داخل Translation Unit تکمیل شود؛ هیچ تغییر الگوریتمی یا Packet-path مجاز نیست.
-- [ ] Regression کامل در Run `51625829498` همچنان به‌علت Golden تو‌در‌توی Baseline Failed است؛ Syntax-only تعداد 110/118 واحد را Compile کرد و 8 واحد وابسته به فایل‌های Local-only قابل تأیید نبودند. Build کامل DLL اجرا نشد.
+- [x] اختلاف layout به Header اشتباه در Probe نسبت داده شد؛ هیچ تغییر الگوریتمی یا Packet-path برای رفع آن انجام نشد.
+- [x] Golden تو‌در‌توی Baseline در Run `51628194930` موفق شد؛ Syntax-only نهایی 110/118 واحد را Compile کرد و 8 واحد Local-only را نتوانست تأیید کند. Build کامل DLL به‌دلیل Inventory ناقص SKIP شد.
 
 ### 16.18 Instrumentation داخل Translation Unit موقت (فقط Golden Harness)
 
 - [x] شمارنده‌های Probe بیرونی ثابت کردند آرگومان‌های قابل مشاهده در تست معتبرند، اما برای تفکیک قطعی guardهای داخلی کافی نیستند.
 - [x] Golden Harness اکنون هنگام ساخت هر Baseline/HEAD، یک کپی موقت از `windivert_np_gamebubble.c` در همان پوشه‌ی `np-c` می‌سازد؛ فقط به کپی موقت، نقاط Diagnostic مرحله‌ای 1 تا 6 اضافه می‌شود (ورود عمومی، guard اولیه، guard جهت، ورود Lock و قبل از Flow-create).
 - [x] کپی موقت پس از Compile در `finally` حذف می‌شود. فایل تولیدی اصلی، هدرها، منطق پیش‌بینی و مسیر Packet تغییر نمی‌کنند؛ Diagnosticها به stderr می‌روند تا CSV Golden آلوده نشود.
-- [ ] اجرای Run جدید برای تعیین دقیق اولین مرحله‌ای که Baseline از آن عبور نمی‌کند در انتظار است.
+- [x] مراحل Diagnostic در Runهای بعدی اجرا شدند و نشان دادند مسیر Include اشتباه بود؛ کپی موقت Diagnostic پس از Compile حذف می‌شود.
 
 ### 16.19 اصلاح Diagnostic Harness قبل از اجرای مجدد
 
 - [x] اولین اجرای Diagnostic موقت در Run `51626581914` قبل از Compile متوقف شد؛ anchor مربوط به selector در Baseline دو match داشت، چون یک selector دیگر نیز در همان فایل وجود دارد.
 - [x] جست‌وجوی selector اکنون از ابتدای تابع عمومی `WdnpGameBubbleOnPacket` محدود می‌شود و فقط اولین match در همان ناحیه را instrument می‌کند.
 - [x] تشخیص guard جهت با Regex مستقل از CRLF/LF انجام می‌شود؛ anchorهای Pre guard، Lock و Flow-create در هر دو فایل Baseline و HEAD بررسی شدند و موجودند.
-- [ ] Run `51626761667` / `51626761624` برای اجرای مجدد Diagnostic Harness در انتظار است.
+- [x] Diagnostic Harness پس از محدودکردن anchor و line-ending مستقل، در Golden مستقل و Regression کامل اجرا شد.
 
 ### 16.20 اختلاف مقادیر ساختار در دو Translation Unit تأیید شد
 
@@ -730,28 +730,28 @@ Persistent Database باید:
 - [x] `gb`، `Cfg`، `key` و `rtt_key` در Production TU غیرNULL هستند؛ بنابراین failure از null pointer یا selector ورودی Probe نیست.
 - [x] این اختلاف، مشکل ABI/layout بین Translation Unitها را ثابت می‌کند؛ هنوز مشخص نیست اختلاف از `WDNP_GAMEBUBBLE`، `WDNP_CONFIG`، ترتیب Include یا وضعیت packing ناشی شده باشد.
 - [x] Diagnostic اکنون آدرس `Cfg`، `sizeof(WDNP_CONFIG)`، offset بخش GameBubble، offset فیلدهای Enabled/selector، اندازه‌ی `WDNP_CFG_GAME_BUBBLE` و offset/size ساختار GameBubble را از هر دو TU چاپ می‌کند.
-- [ ] مقایسه‌ی مقادیر layout در Run `51627138330` / `51627138404` در انتظار است؛ تا تعیین عامل دقیق، هیچ اصلاحی در structهای تولیدی یا الگوریتم‌ها انجام نمی‌شود.
+- [x] مقایسه‌ی layout کامل شد؛ اختلاف 4240/4808 بایتی از Header متفاوت در دو TU ناشی بود، نه از تغییر Struct تولیدی. هیچ Struct تولیدی برای رفع تست دست‌کاری نشد.
 
 ### 16.21 مقایسه‌ی اندازه‌ی Structها در Baseline و Probe
 
 - [x] Run `51627138330` در Baseline دو layout متفاوت گزارش کرد: Production TU `sizeof(WDNP_CONFIG)=4240`، offset بخش GameBubble برابر 3104 و `sizeof(WDNP_CFG_GAME_BUBBLE)=1124`؛ Probe به‌ترتیب 4808، 3112 و 1684 گزارش کرد.
 - [x] `sizeof(WDNP_GAMEBUBBLE)` نیز بین دو TU متفاوت بود (Production: 3,099,824؛ Probe: 7,257,376). این اختلاف، مشکل layout واقعی را تأیید می‌کند و دلیل مستقیم خواندن selector اشتباه است.
 - [x] در Golden مستقل، هر دو TU layout یکسان داشتند (Config=4240، GameBubble offset=3104، GB config=1124، GameBubble object=3,099,824) و Golden موفق بود.
-- [ ] اکنون مسیر Worktree واقعی و مسیر تمام Headerهای Resolveشده با `/showIncludes` چاپ می‌شود تا علت تفاوت در اجرای تو‌در‌تو دقیقاً مشخص شود؛ هنوز هیچ Header یا Struct تولیدی تغییر نکرده است.
+- [x] `/showIncludes` مسیر اشتباه را مشخص کرد؛ Probe به‌علت CWD شاخه‌ی HEAD Headerهای HEAD را می‌گرفت. اصلاح فقط در Harness اعمال شد.
 
 ### 16.22 ریشه‌یابی نهایی اختلاف ABI در Golden تو‌در‌تو
 
 - [x] لاگ `/showIncludes` در Run `51627561892` ثابت کرد Production source از `baseline-worktree\np-c\windivert_np_config.h` استفاده می‌کند، اما Probe از `D:\a\np\np\np-c\windivert_np_config.h` (HEAD) استفاده می‌کرد.
 - [x] به همین علت Production baseline با Config قدیمی (4240 بایت) و Probe با Config جدید HEAD (4808 بایت) کامپایل می‌شد؛ مقدار selector=1000 و Enabled=0 نتیجه‌ی مستقیم همین mismatch بود.
 - [x] اسکریپت Golden اکنون مسیرهای Include را با `Join-Path $Root` برای هر Worktree می‌سازد و در لاگ چاپ می‌کند؛ این تغییر فقط Harness است.
-- [ ] اجرای مجدد Golden مستقل و Regression کامل روی Commit جدید در انتظار است؛ پس از تطابق Includeها باید مقایسه‌ی Baseline/HEAD دوباره PASS شود، بدون تغییر منطق تولیدی.
+- [x] Golden مستقل و تو‌در‌تو پس از اصلاح CWD هر دو PASS شدند؛ کد تولیدی برای رفع این مشکل تغییر نکرد.
 
 ### 16.23 جلوگیری از Shadow شدن Includeهای Baseline توسط Current Working Directory
 
 - [x] Run `51627863385` نشان داد با وجود Include roots صریح Baseline، Probe هنوز Header را به‌صورت مسیر نسبی `np-c\windivert_np_gamebubble.h` از CWD شاخه‌ی HEAD Resolve می‌کرد؛ Production source به‌دلیل قرارداشتن در پوشه‌ی Baseline، Header درست را می‌گرفت.
 - [x] کامپایل Probe اکنون در `Push-Location $Root` اجرا می‌شود و در `finally` به CWD قبلی بازمی‌گردد؛ آرگومان‌های Include صریح نیز حفظ شده‌اند.
 - [x] مسیر CWD در CI چاپ می‌شود تا منبع Resolve شدن Header قابل مشاهده باشد.
-- [ ] Run جدید باید ثابت کند Probe و Production در Baseline هر دو فقط Headerهای Baseline را می‌خوانند و Golden تو‌در‌تو PASS می‌شود.
+- [x] Run `51628194930` ثابت کرد Golden تو‌در‌تو PASS است و مسیر Headerها با Worktree انتخاب‌شده هم‌خوانی دارد.
 
 ### 16.24 نتیجه‌ی Golden تو‌در‌تو و اصلاح Guard مربوط به Includeهای QoS
 
@@ -759,7 +759,7 @@ Persistent Database باید:
 - [x] Run مستقل `51628195840` نیز Golden را موفق اجرا کرد؛ در Baseline هم Production و هم Probe از `baseline-worktree\np-c\windivert_np_config.h` استفاده کردند و layout هر دو TU برابر بود.
 - [x] گیت Logic 2 در همان Run فقط به‌دلیل تغییر فایل `QOS-c/qos_engine/wqe_nm_common.h` متوقف شد. Diff مستقیم نشان داد تنها دو include path از `../../np/...` به نام Header قابل Resolve از include path تغییر کرده‌اند؛ هیچ کد اجرایی تغییر نکرده است.
 - [x] Guard اکنون این فایل را فقط با شرط برابری کامل پس از Normalize کردن همان دو include path می‌پذیرد؛ هر تغییر دیگری در فایل همچنان Fail می‌شود.
-- [ ] اجرای مجدد Logic 2 isolation guard و بقیه‌ی Workflow روی Commit جدید در انتظار است.
+- [x] Logic 2 isolation guard و Workflow کامل در Run `51629546241` موفق شدند.
 
 ### 16.25 تفکیک Hook مستقل Pattern Memory از منطق مشترک Scheduler
 
@@ -768,7 +768,7 @@ Persistent Database باید:
 - [x] Memory observation از Capture wrapper با selector واقعی هر جهت و logic انتخاب‌شده انجام می‌شود؛ Logic 2 نیز Hook مستقل خودش را در `windivert_np_gamebubble_logic2.inc` دارد.
 - [x] `WdnpGbMemoryApplyDeadline` برای mode غیر 2، پیش‌بینی غیرفعال، جهت غیرفعال، prediction disallowed، Flow/Node نامعتبر یا logic خارج از 0..3، deadline incumbent را بدون override نگه می‌دارد.
 - [x] Guard ایزولاسیون اکنون فقط همین Hook شناخته‌شده را از Scheduler حذف می‌کند و باقی بدنه‌ی Scheduler را با Baseline بایت‌به‌بایت مقایسه می‌کند؛ Hook مشاهده، default-off، fail-closed و حضور مستقل Logic 2 نیز جداگانه بررسی می‌شود.
-- [ ] اجرای مجدد Logic 2 isolation guard روی Commit جدید در انتظار است.
+- [x] Logic 2 isolation guard در Run `51629546241` PASS شد؛ تنها Hook مستقل Pattern Memory با تطبیق دقیق مجاز است.
 
 ### 16.26 اصلاح Guard برای تغییرات خطیِ جایگزین‌شده، نه حذف قابلیت
 
@@ -776,7 +776,7 @@ Persistent Database باید:
 - [x] این 13 خط به‌صورت allowlist دقیق ثبت شدند: دو تغییر مسیر Include، گسترش کلیدهای Boolean config، متغیر generation، دو شرط Tick برای حفظ override فعال Memory و افزایش ظرفیت بافر Stats.
 - [x] Guard اکنون تمام خطوط حذف‌شده در Protected Paths را با همین فهرست دقیق مقایسه می‌کند؛ هر خط حذف اضافی همچنان Fail می‌شود.
 - [x] شرط‌های جایگزین Tick، `MemoryOverrideActive == 0u` برای TX/RX، وجود `memory_generation` و cap جدید 22000 به‌صورت مستقل Assert می‌شوند؛ بنابراین حذف رفتار Tick یا حفظ‌نشدن Override پذیرفته نمی‌شود.
-- [ ] اجرای مجدد Logic 2 isolation guard و کل CI پس از این اصلاح در انتظار است.
+- [x] Logic 2 isolation guard و کل CI پس از اصلاح در Run `51629546241` PASS شدند.
 
 ### 16.27 نتیجه‌ی Guard ایزولاسیون Logic 2 پس از اصلاح
 
