@@ -2207,20 +2207,23 @@ BOOL WdnpGameBubbleInit(WDNP_GAMEBUBBLE *gb, WDNP_CONFIG *cfg)
                 "GameBubble trace requested but could not be started; prediction remains unchanged.\n");
     }
 
-    if (cfg->GameBubble.PatternMemoryInboundMode != 0u ||
-        cfg->GameBubble.PatternMemoryOutboundMode != 0u) {
-        gb->PatternMemory = WdnpGbMemoryStart(
-            cfg->GameBubble.PatternMemoryDatabasePath,
-            cfg->GameBubble.PatternMemoryInboundMode,
-            cfg->GameBubble.PatternMemoryOutboundMode,
-            cfg->GameBubble.PatternMemoryGapSplitUs,
-            cfg->GameBubble.PatternMemoryMinBursts,
-            cfg->GameBubble.PatternMemoryMinSessions,
-            cfg->GameBubble.PatternMemoryMaxCvPermille);
-        if (!gb->PatternMemory)
-            WdxControlLogAt(CC_LOG_INFO,
-                "GameBubble Pattern Memory requested but no validated database is available; fail-closed.\n");
-    }
+    /* Always let the DLL resolve/create the database during GameBubble
+     * startup. The direction modes control prediction use only; they must
+     * never suppress first-run GBPM file creation. */
+    gb->PatternMemory = WdnpGbMemoryStart(
+        cfg->GameBubble.PatternMemoryDatabasePath,
+        cfg->GameBubble.PatternMemoryInboundMode,
+        cfg->GameBubble.PatternMemoryOutboundMode,
+        cfg->GameBubble.PatternMemoryGapSplitUs,
+        cfg->GameBubble.PatternMemoryMinBursts,
+        cfg->GameBubble.PatternMemoryMinSessions,
+        cfg->GameBubble.PatternMemoryMaxCvPermille);
+    if (!gb->PatternMemory)
+        WdxControlLogAt(CC_LOG_ERROR,
+            "GameBubble database initialization failed (in=%u out=%u err=%lu); prediction remains fail-closed.\\n",
+            (unsigned)cfg->GameBubble.PatternMemoryInboundMode,
+            (unsigned)cfg->GameBubble.PatternMemoryOutboundMode,
+            (unsigned long)GetLastError());
 
     WdxControlLogAt(CC_LOG_INFO,
         "GB init: predictive timer "
