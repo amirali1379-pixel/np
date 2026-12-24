@@ -518,29 +518,44 @@ UINT64 WdnpGbMemoryApplyDeadline(WDNP_GB_MEMORY *m,
 {
     UINT32 flags;
     BOOL cold_eligible;
-    if (f) { f->MemoryOverrideActive = 0u; f->IncumbentDeadlineUs = incumbent_deadline_us; }
-    if (!m || !f || direction > 1u || logic > 3u ||
+    UINT64 result = incumbent_deadline_us;
+    if (f) {
+        f->MemoryOverrideActive = 0u;
+        f->IncumbentDeadlineUs = incumbent_deadline_us;
+    }
+    if (!m || !f || direction > 1u || logic > 3u)
+        return result;
+
+    AcquireSRWLockShared(&m->DatabaseLock);
+    if (f->DatabaseGeneration != m->Generation ||
         mode != 2u || !predictive_enabled || !direction_enabled ||
         f->DisabledUntilBurstEnd || f->PredictedDeadlineUs == 0u ||
         f->PredictedDeadlineUs <= now_us || f->CurrentNode == 0u ||
         f->CurrentNode > m->Header.NodeCount ||
         f->PacketIndex > cold_packets)
-        return incumbent_deadline_us;
+        goto done;
+
     flags = m->Nodes[f->CurrentNode].Flags;
     if (((flags & GBM_FLAG_DIRECTION_IN) != 0u) != (direction != 0u) ||
         (flags & GBM_FLAG_ELIGIBLE) == 0u ||
         (flags & (1u << (GBM_FLAG_ACTIVE_LOGIC_SHIFT + logic))) == 0u)
-        return incumbent_deadline_us;
+        goto done;
+
     cold_eligible = (incumbent_deadline_us == 0u);
     if (cold_eligible) {
         if (!cold_arm || logic == 3u || !prediction_allowed)
-            return incumbent_deadline_us;
+            goto done;
     } else if (!prediction_allowed) {
-        return incumbent_deadline_us;
+        goto done;
     }
+
     f->MemoryOverrideActive = 1u;
     InterlockedIncrement64(&m->Overrides[logic][direction]);
-    return f->PredictedDeadlineUs;
+    result = f->PredictedDeadlineUs;
+
+done:
+    ReleaseSRWLockShared(&m->DatabaseLock);
+    return result;
 }
 
 char *WdnpGbMemoryStatsJson(const WDNP_GB_MEMORY *m)
