@@ -75,7 +75,7 @@ static VOID NpWriteGbMemStatus(const char *config_path, const char *validation,
     if (validation && (key_at = strstr(validation, "key '")) != NULL) {
         const char *end;
         key_at += 5;
-        end = strchr(key_at, '\\'');
+        end = strchr(key_at, '\'');
         if (end && (size_t)(end - key_at) < sizeof(key)) {
             memcpy(key, key_at, (size_t)(end - key_at));
             key[end - key_at] = '\\0';
@@ -88,11 +88,11 @@ static VOID NpWriteGbMemStatus(const char *config_path, const char *validation,
     if (!GetModuleFileNameA(module, module_path, MAX_PATH)) return;
     module_path[MAX_PATH - 1] = '\\0';
     {
-        char *slash = strrchr(module_path, '\\\\');
+        char *slash = strrchr(module_path, '\\\');
         if (!slash) slash = strrchr(module_path, '/');
         if (!slash) return;
         *slash = '\\0';
-        if (snprintf(status_path, sizeof(status_path), "%s\\\\gbmem-status.txt",
+        if (snprintf(status_path, sizeof(status_path), "%s\\gbmem-status.txt",
                      module_path) < 0) return;
     }
     if (fopen_s(&fp, status_path, "a") != 0 || !fp) return;
@@ -397,7 +397,7 @@ BOOL WinDivertNpInit(const char *config_path)
             if (!config_path || !config_path[0]) {
                 if (WinDivertNpConfigGetDllDir(dll_dir, sizeof(dll_dir)))
                     _snprintf_s(resolved_config, sizeof(resolved_config), _TRUNCATE,
-                                "%s\\\\PacketConfig\\\\np_config.ini", dll_dir);
+                                "%s\\PacketConfig\\np_config.ini", dll_dir);
                 else
                     _snprintf_s(resolved_config, sizeof(resolved_config), _TRUNCATE,
                                 "<DLL directory unavailable>");
