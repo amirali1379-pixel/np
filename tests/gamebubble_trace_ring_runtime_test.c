@@ -107,6 +107,26 @@ int main(int argc, char **argv)
     unsigned long long csv_written = 0, csv_dropped = 0;
     char *csv_footer;
 
+    if (argc == 3 && strcmp(argv[1], "--hold-for-kill") == 0) {
+        ZeroMemory(&cfg, sizeof(cfg));
+        cfg.TrafficTraceEnabled = TRUE;
+        if (!SetEnvironmentVariableA("LOCALAPPDATA", argv[2])) return 2;
+        trace = WdnpGbTraceStart(&cfg);
+        if (!trace) return 3;
+        ZeroMemory(&key, sizeof(key));
+        key.Family = 4u;
+        key.Protocol = 17u;
+        key.SrcPort = 27015u;
+        key.DstPort = 27016u;
+        key.SrcIP[0] = 0x0A000001u;
+        key.DstIP[0] = 0x0A000002u;
+        WdnpGbTraceRecord(trace, &key, 0u, 100u, 1000000ULL);
+        Sleep(1000u);
+        /* Parent test terminates this process deliberately. Do not stop the
+         * writer: the resulting trace must have no footer and be recoverable. */
+        for (;;) Sleep(1000u);
+    }
+
     CHECK(argc == 2, "expected one trace output directory");
     ZeroMemory(&cfg, sizeof(cfg));
     cfg.TrafficTraceEnabled = TRUE;
