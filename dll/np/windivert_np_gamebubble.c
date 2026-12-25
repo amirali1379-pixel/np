@@ -4080,8 +4080,9 @@ static double npgb_l2_union_predict(WDNP_GB_FLOW *f, BOOL outbound,
     BOOL bias_correction_enabled, BOOL post_gap_holt_enabled, BOOL grid_enabled,
     BOOL length_enabled, BOOL mode_enabled, BOOL reverse_lag_enabled,
     BOOL empirical_quantile_enabled, double memory_candidate_us,
-    UINT32 memory_mode, UINT32 fixed_share_mode, UINT32 packet_size,
-    const WDNP_CFG_GAME_BUBBLE *gc, const NPGB_DIRECTION_CFG *dc)
+    UINT32 memory_mode, UINT32 fixed_share_mode, BOOL memory_drift_shadow,
+    UINT32 packet_size, const WDNP_CFG_GAME_BUBBLE *gc,
+    const NPGB_DIRECTION_CFG *dc)
 {
     double candidate[WDNP_GB_L2_MAX_BLEND_EXPERT_COUNT] = {0};
     double error20[WDNP_GB_L2_MAX_BLEND_EXPERT_COUNT] = {0};
@@ -4169,7 +4170,8 @@ static double npgb_l2_union_predict(WDNP_GB_FLOW *f, BOOL outbound,
     if (regime >= 4u) regime = 0u;
     memory_candidate_valid = WdnpGameBubbleTechMemoryExpertPublish(
         memory_state, memory_mode, memory_candidate_us, min_us, max_us);
-    if (memory_candidate_valid && memory_mode == 2u)
+    if (memory_candidate_valid && memory_mode == 2u &&
+        !memory_drift_shadow)
         candidate[19] = memory_candidate_us;
     error20[19] = memory_state->ErrorMeanUs;
     samples20[19] = memory_state->Samples;
@@ -4199,7 +4201,7 @@ static double npgb_l2_union_predict(WDNP_GB_FLOW *f, BOOL outbound,
     }
     /* The Memory candidate participates in Active Fixed-Share only when
      * Pattern Memory itself is Active. Shadow Memory remains score-only. */
-    if (memory_candidate_valid &&
+    if (memory_candidate_valid && !memory_drift_shadow &&
         (memory_mode == 2u || fixed_share_mode == 1u))
         fixed_candidates[19] = memory_candidate_us;
     fixed_candidates[20] = candidate[20];
