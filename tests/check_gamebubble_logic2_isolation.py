@@ -278,6 +278,11 @@ def main() -> int:
     head_normalized = head_scheduler.replace(memory_deadline_hook, "", 1)
     head_normalized = head_normalized.replace(common_shift_hook, "", 1)
     if head_normalized != base_normalized:
+        print("=== normalized shared scheduler diff ===")
+        print("".join(list(difflib.unified_diff(
+            base_normalized.splitlines(keepends=True),
+            head_normalized.splitlines(keepends=True),
+            fromfile="baseline-normalized", tofile="head-normalized"))[:180]))
         raise AssertionError("shared scheduler changed beyond Pattern Memory and the exact T2 deadline-shift extraction")
 
     shift_helper = extract_function(head_c, "static UINT64 npgb_apply_deadline_shifts(")
