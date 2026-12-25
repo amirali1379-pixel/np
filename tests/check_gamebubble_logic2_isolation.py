@@ -443,8 +443,35 @@ def main() -> int:
 
     old_l3=inline_l3_functions(source_at(BASE,"include/np/windivert_np_gamebubble_math.h"))
     new_l3=inline_l3_functions(source_at("HEAD","include/np/windivert_np_gamebubble_math.h"))
+
+    # These two helpers retain their historical L3-prefixed names but are
+    # called exclusively by the Logic 2 unrestricted union. T11 expanded
+    # their bounded candidate capacity from the 19 legacy L2 experts to 20
+    # slots so Pattern Memory can be scored independently. Normalize only
+    # that exact capacity token before the L3 byte-equivalence comparison;
+    # every other token in both helper bodies must remain identical.
+    l2_capacity_refs = {
+        "WdnpGameBubbleL3BlendWithEvidenceMinN": 3,
+        "WdnpGameBubbleL3BestExpertOverrideN": 1,
+    }
     for name,body in old_l3.items():
-        if new_l3.get(name)!=body: raise AssertionError(f"pre-existing Logic 3 math helper changed: {name}")
+        current = new_l3.get(name)
+        if name in l2_capacity_refs:
+            if current is None or current.count("WDNP_GB_L2_MAX_BLEND_EXPERT_COUNT") != l2_capacity_refs[name]:
+                raise AssertionError(f"unexpected Logic 2 capacity edit in {name}")
+            current = current.replace(
+                "WDNP_GB_L2_MAX_BLEND_EXPERT_COUNT", "WDNP_GB_L2_EXPERT_COUNT")
+        if current != body:
+            raise AssertionError(f"pre-existing Logic 3 math helper changed: {name}")
+
+    # Prove the capacity-expanded helpers are consumed only by the Logic 2
+    # union, not by the Logic 3 predictor.
+    l2_union = extract_function(head_c, "static double npgb_l2_union_predict(")
+    l3_predict = extract_function(head_c, "static double npgb_l3_predict(")
+    for helper in ("WdnpGameBubbleL3BlendWithEvidenceMinN(",
+                   "WdnpGameBubbleL3BestExpertOverrideN("):
+        if l2_union.count(helper) != 1 or helper in l3_predict:
+            raise AssertionError(f"{helper[:-1]} must remain exclusive to the Logic 2 union")
 
     header=source_at("HEAD","include/np/windivert_np_gamebubble.h")
     if "WDNP_GB_AB_COUNTERS TxAB[2], RxAB[2];" not in header or "WDNP_GB_AB_COUNTERS TxL2AB, RxL2AB;" not in header:
