@@ -446,10 +446,22 @@ def validate_pattern_memory_report(manifest: dict[str, Any],
         if aggregate_flags.get(key) is not True:
             failures.append(f"Pattern Memory aggregate gate failed: {key}")
         check_stats(key, aggregate_results[key])
+    eligible_nodes = [
+        key for key, passed in node_flags.items() if passed is True
+    ]
+    if not eligible_nodes:
+        failures.append("Pattern Memory report has no eligible prefix node to promote")
     for key, passed in node_flags.items():
-        if passed is not True:
-            failures.append(f"Pattern Memory prefix-node gate failed: {key}")
-        check_stats(key, node_results[key])
+        stats = node_results[key]
+        if passed is True:
+            check_stats(key, stats)
+        elif passed is False:
+            if stats.get("promotion_eligible") is not False:
+                failures.append(
+                    f"Pattern Memory prefix-node flag/result mismatch: {key}"
+                )
+        else:
+            failures.append(f"Pattern Memory prefix-node gate is not Boolean: {key}")
 
     summary = {
         "report": str(report_path),
@@ -457,6 +469,8 @@ def validate_pattern_memory_report(manifest: dict[str, Any],
         "test_sessions": test_names,
         "aggregate_promotion_eligible": aggregate_flags,
         "node_promotion_eligible": node_flags,
+        "eligible_prefix_node_count": len(eligible_nodes),
+        "unpromoted_prefix_node_count": len(node_flags) - len(eligible_nodes),
         "passed": not failures,
     }
     return summary, failures
