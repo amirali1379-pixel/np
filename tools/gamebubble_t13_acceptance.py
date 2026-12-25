@@ -28,7 +28,6 @@ TIMING_FIELDS = ("session", "flow", "dir", "logic", "process_us")
 ALL_LOGICS = {0, 1, 2, 3}
 ALL_GROUPS = {(logic, direction) for logic in ALL_LOGICS for direction in (0, 1)}
 TECHNIQUE_LOGICS = {
-    "PatternMemory": (0, 1, 2, 3),
     "N1": (1, 2, 3),
     "N2": (0, 1, 2, 3),
     "N3": (0, 1, 2, 3),
@@ -36,8 +35,9 @@ TECHNIQUE_LOGICS = {
     "N5": (2,),
     "N6": (1, 2, 3),
     "MemoryExpert": (2,),
-    "SoftBlend": (0, 1, 3),
 }
+SPIN_TECHNIQUES = {"N3"}
+WINDOW_TECHNIQUES = {"N2"}
 
 
 class AcceptanceError(ValueError):
