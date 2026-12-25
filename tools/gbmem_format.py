@@ -28,6 +28,7 @@ GAP_BUCKETS = 24
 SIZE_BUCKETS = 16
 MAX_DEPTH = 8
 MAX_NODES_PER_DIRECTION = 4096
+TRAINING_BLOCK_US = 10_000_000
 GBPM_MAX_SECTION_BYTES = 0xFFFFFFFF
 CHILD_BUCKETS = GAP_BUCKETS * SIZE_BUCKETS
 GBPM_NODE = struct.Struct(f"<{CHILD_BUCKETS + 7}I")
@@ -54,7 +55,7 @@ class Node:
     children: list[int] = field(default_factory=lambda: [0] * CHILD_BUCKETS)
     gaps: dict[int, int] = field(default_factory=dict)
     sample_count: int = 0
-    bursts: set[int] = field(default_factory=set)
+    bursts: set[tuple[int, int] | int] = field(default_factory=set)
     sessions: set[int] = field(default_factory=set)
     p10: int = 0
     p50: int = 0
@@ -73,6 +74,91 @@ class Database:
     nodes: list[Node]  # index 0 is reserved
     raw_records: list[tuple[int, int, int, int, int, int, int]] = field(default_factory=list)
     processed_trace_hashes: list[str] = field(default_factory=list)
+
+
+@dataclass
+class _BuildNode:
+    direction: int
+    gaps: dict[int, int] = field(default_factory=dict)
+    bursts: set[tuple[int, int]] = field(default_factory=set)
+    sessions: set[int] = field(default_factory=set)
+    sample_count: int = 0
+
+
+def _prune_database_nodes(db: Database,
+                          max_nodes_per_direction: int = MAX_NODES_PER_DIRECTION) -> Database:
+    """Keep the strongest nodes per direction while preserving every parent."""
+    if max_nodes_per_direction < 1:
+        raise ValueError("max_nodes_per_direction must be positive")
+    if len(db.nodes) <= 1:
+        return db
+
+    depths: dict[int, int] = {}
+    parents: dict[int, int] = {}
+    stack = [(root, 0, 0) for root in reversed(db.roots) if root]
+    while stack:
+        node_index, depth, parent_index = stack.pop()
+        if node_index <= 0 or node_index >= len(db.nodes):
+            raise ValueError("database trie contains an out-of-range node")
+        if node_index in depths:
+            if parents[node_index] != parent_index:
+                raise ValueError("database trie node has multiple parents")
+            continue
+        depths[node_index] = depth
+        parents[node_index] = parent_index
+        for child in reversed(db.nodes[node_index].children):
+            if child:
+                stack.append((child, depth + 1, node_index))
+
+    selected: set[int] = set()
+    for direction in (0, 1):
+        candidates = [
+            index for index in depths
+            if bool(db.nodes[index].flags & FLAG_DIRECTION_IN) == bool(direction)
+        ]
+        candidates.sort(key=lambda index: (
+            -db.nodes[index].sample_count, depths[index], index
+        ))
+        selected.update(candidates[:max_nodes_per_direction])
+
+    for index in selected:
+        parent_index = parents[index]
+        if parent_index and parent_index not in selected:
+            raise ValueError(
+                "node pruning would orphan a child; parent sample count/order is inconsistent"
+            )
+
+    order = sorted(selected, key=lambda index: (depths[index], index))
+    remap = {old_index: new_index
+             for new_index, old_index in enumerate(order, start=1)}
+    nodes = [Node()]
+    for old_index in order:
+        old = db.nodes[old_index]
+        nodes.append(Node(
+            children=[0] * CHILD_BUCKETS,
+            gaps=dict(old.gaps),
+            sample_count=old.sample_count,
+            bursts=set(old.bursts),
+            sessions=set(old.sessions),
+            p10=old.p10,
+            p50=old.p50,
+            p90=old.p90,
+            flags=old.flags,
+        ))
+    for old_index in order:
+        new_index = remap[old_index]
+        for edge, child in enumerate(db.nodes[old_index].children):
+            if child in remap:
+                nodes[new_index].children[edge] = remap[child]
+
+    roots = [remap.get(root, 0) if root else 0 for root in db.roots]
+    if len(nodes) == 1:
+        nodes.append(Node())
+    return Database(
+        db.gap_split_us, db.min_bursts, db.min_sessions, db.max_cv_permille,
+        db.training_session_count, roots, nodes, list(db.raw_records),
+        list(db.processed_trace_hashes),
+    )
 
 
 def size_bucket(size: int) -> int:
@@ -198,70 +284,104 @@ def build_database(paths: Iterable[Path], gap_split_us: int = 200_000,
         raise ValueError("gap_split_us must be in 1000..20000000")
     if min_bursts < 1 or min_sessions < 1 or not 1 <= max_cv_permille <= 1000:
         raise ValueError("invalid training eligibility thresholds")
+
+    # Build every observed context first. The sparse candidate map avoids
+    # allocating a 384-entry child array for nodes that will later be pruned.
+    candidates: dict[tuple[int, tuple[int, ...]], _BuildNode] = {}
+    for burst_id, session_id, direction, protocol, rows in _collect_bursts(paths, gap_split_us):
+        for start in range(len(rows) - 1):
+            first_size_bucket = size_bucket(rows[start]["packet_size"])
+            root_slot = ((direction * 256 + protocol) * SIZE_BUCKETS) + first_size_bucket
+            path: tuple[int, ...] = ()
+            for depth in range(1, MAX_DEPTH + 1):
+                i = start + depth - 1
+                if i + 1 >= len(rows):
+                    break
+                gap = rows[i + 1]["timestamp_us"] - rows[i]["timestamp_us"]
+                if gap <= 0 or gap > gap_split_us:
+                    break
+
+                key = (root_slot, path)
+                node = candidates.get(key)
+                if node is None:
+                    node = _BuildNode(direction=direction)
+                    candidates[key] = node
+                node.gaps[gap] = node.gaps.get(gap, 0) + 1
+                node.sample_count += 1
+                block = (
+                    burst_id,
+                    (rows[i]["timestamp_us"] - rows[0]["timestamp_us"]) //
+                    TRAINING_BLOCK_US,
+                )
+                node.bursts.add(block)
+                node.sessions.add(session_id)
+
+                if depth >= MAX_DEPTH:
+                    break
+                edge = (gap_bucket(gap) * SIZE_BUCKETS +
+                        size_bucket(rows[i + 1]["packet_size"]))
+                path = path + (edge,)
+
+    ranked: dict[int, list[tuple[int, tuple[int, tuple[int, ...]]]]] = {
+        0: [], 1: []
+    }
+    for key, node in candidates.items():
+        root_slot, path = key
+        ranked[node.direction].append((-node.sample_count, (len(path), root_slot, path)))
+
+    selected: set[tuple[int, tuple[int, ...]]] = set()
+    for direction in (0, 1):
+        ranked[direction].sort()
+        selected.update(
+            (root_slot, path)
+            for _, (_, root_slot, path) in ranked[direction][:MAX_NODES_PER_DIRECTION]
+        )
+
+    # Every child observation also contributes to its parent, so parent
+    # sample_count is never lower. Depth breaks ties in favor of the parent.
+    for root_slot, path in selected:
+        if path and (root_slot, path[:-1]) not in selected:
+            raise ValueError("node pruning would orphan a child in the completed training trie")
+
+    order = sorted(selected, key=lambda key: (len(key[1]), key[0], key[1]))
     roots = [0] * ROOT_COUNT
     nodes = [Node()]
-    per_direction = [0, 0]
-
-    def allocate(direction: int) -> int:
-        if per_direction[direction] >= MAX_NODES_PER_DIRECTION:
-            return 0
-        per_direction[direction] += 1
-        node = Node()
-        if direction == 1:
-            node.flags |= FLAG_DIRECTION_IN
-        nodes.append(node)
-        return len(nodes) - 1
-
-    for burst_id, session_id, direction, protocol, rows in _collect_bursts(paths, gap_split_us):
-        first_size_bucket = size_bucket(rows[0]["packet_size"])
-        root_slot = ((direction * 256 + protocol) * SIZE_BUCKETS) + first_size_bucket
-        node_index = roots[root_slot]
-        if node_index == 0:
-            node_index = allocate(direction)
-            if node_index == 0:
-                continue
-            roots[root_slot] = node_index
-        depth = 1
-        for i in range(len(rows) - 1):
-            gap = rows[i + 1]["timestamp_us"] - rows[i]["timestamp_us"]
-            if gap <= 0 or gap > gap_split_us:
-                break
-            node = nodes[node_index]
-            node.gaps[gap] = node.gaps.get(gap, 0) + 1
-            node.sample_count += 1
-            node.bursts.add(burst_id)
-            node.sessions.add(session_id)
-            if depth >= MAX_DEPTH:
-                break
-            edge = gap_bucket(gap) * SIZE_BUCKETS + size_bucket(rows[i + 1]["packet_size"])
-            child = node.children[edge]
-            if child == 0:
-                child = allocate(direction)
-                if child == 0:
-                    break
-                node.children[edge] = child
-            node_index = child
-            depth += 1
-
-    for node in nodes[1:]:
-        if not node.sample_count:
-            continue
+    index_by_key: dict[tuple[int, tuple[int, ...]], int] = {}
+    for root_slot, path in order:
+        stats = candidates[(root_slot, path)]
+        node = Node(
+            gaps=dict(stats.gaps),
+            sample_count=stats.sample_count,
+            bursts=set(stats.bursts),
+            sessions=set(stats.sessions),
+            flags=FLAG_DIRECTION_IN if stats.direction == 1 else 0,
+        )
         node.p10 = _quantile(node.gaps, .10)
         node.p50 = _quantile(node.gaps, .50)
         node.p90 = _quantile(node.gaps, .90)
-        stable = node.p50 > 0 and (node.p90 - node.p10) * 1000 <= max_cv_permille * node.p50
-        if (len(node.bursts) >= min_bursts and len(node.sessions) >= min_sessions and stable):
+        stable = (node.p50 > 0 and
+                  (node.p90 - node.p10) * 1000 <= max_cv_permille * node.p50)
+        if (len(node.bursts) >= min_bursts and
+                len(node.sessions) >= min_sessions and stable):
             node.flags |= FLAG_ELIGIBLE
+
+        node_index = len(nodes)
+        nodes.append(node)
+        index_by_key[(root_slot, path)] = node_index
+        if not path:
+            roots[root_slot] = node_index
+        else:
+            parent_key = (root_slot, path[:-1])
+            parent_index = index_by_key.get(parent_key)
+            if not parent_index:
+                raise ValueError("completed training trie lost a parent during materialization")
+            nodes[parent_index].children[path[-1]] = node_index
+
     # Keep a single inert sentinel node when traces contain no usable Burst.
-    # This produces a valid, fail-closed GBPM artifact instead of no file.
     if len(nodes) == 1:
         nodes.append(Node())
     if len(paths) > 0xFFFFFFFF:
         raise ValueError("GBPM training session count exceeds its 32-bit format field")
-    # Persist the learned pattern model, not packet-by-packet observations.
-    # Repeated occurrences are folded into each trie node's quantiles and
-    # BurstCount/SessionCount/SampleCount fields. The raw-record section remains
-    # readable for legacy GBPM v4 files, but new training runs leave it empty.
     return Database(gap_split_us, min_bursts, min_sessions, max_cv_permille,
                     len(paths), roots, nodes, [])
 
@@ -282,7 +402,6 @@ def merge_databases(previous: Database, incoming: Database) -> Database:
 
     roots = [0] * ROOT_COUNT
     nodes = [Node()]
-    per_direction = [0, 0]
 
     def combine(old_index: int, new_index: int) -> int:
         if not old_index and not new_index:
@@ -290,10 +409,6 @@ def merge_databases(previous: Database, incoming: Database) -> Database:
         old_node = previous.nodes[old_index] if old_index else None
         new_node = incoming.nodes[new_index] if new_index else None
         template = old_node or new_node
-        direction = 1 if template.flags & FLAG_DIRECTION_IN else 0
-        if per_direction[direction] >= MAX_NODES_PER_DIRECTION:
-            return 0
-        per_direction[direction] += 1
         merged = Node()
         merged.flags = template.flags & FLAG_DIRECTION_IN
         active_flags = ((old_node.flags if old_node else 0) |
@@ -333,11 +448,15 @@ def merge_databases(previous: Database, incoming: Database) -> Database:
         roots[slot] = combine(old_root, new_root)
     if len(nodes) == 1:
         nodes.append(Node())
-    return Database(previous.gap_split_us, previous.min_bursts,
-                    previous.min_sessions, previous.max_cv_permille,
-                    previous.training_session_count + incoming.training_session_count,
-                    roots, nodes, [], sorted(set(previous.processed_trace_hashes) |
-                                               set(incoming.processed_trace_hashes)))
+    merged = Database(
+        previous.gap_split_us, previous.min_bursts,
+        previous.min_sessions, previous.max_cv_permille,
+        previous.training_session_count + incoming.training_session_count,
+        roots, nodes, [],
+        sorted(set(previous.processed_trace_hashes) |
+               set(incoming.processed_trace_hashes)),
+    )
+    return _prune_database_nodes(merged)
 
 
 def _node_to_bytes(node: Node) -> bytes:
