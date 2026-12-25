@@ -1,0 +1,82 @@
+#!/usr/bin/env python3
+"""GCC differential test against tools/gbmem_format.py."""
+import importlib.util
+import pathlib
+import subprocess
+import sys
+import tempfile
+
+REPO = pathlib.Path(__file__).resolve().parents[2]
+CORE = REPO / "dll" / "np"
+spec = importlib.util.spec_from_file_location("gbmem_format", REPO / "tools" / "gbmem_format.py")
+gb = importlib.util.module_from_spec(spec)
+sys.modules[spec.name] = gb
+spec.loader.exec_module(gb)
+
+
+def write_trace(path, session, footer=True):
+    rows = []
+    for burst in range(10):
+        base = 1_000_000 + burst * 500_000 + session * 100
+        for offset, size in ((0, 100), (1000, 120), (2000, 100)):
+            rows.append((base + offset, 7, size, 0, 17, 0))
+    with path.open("wb") as stream:
+        stream.write(gb.GBTR_HEADER.pack(gb.GBTR_MAGIC, 1, 32, 20, 0, 0, 0))
+        for row in rows:
+            stream.write(gb.GBTR_RECORD.pack(*row))
+        if footer:
+            stream.write(gb.GBTR_FOOTER.pack(gb.GBTR_FOOTER_MAGIC, 24, len(rows), 0))
+        else:
+            stream.write(b"\xAA\xBB\xCC")  # incomplete final record is recovered
+
+
+def main():
+    with tempfile.TemporaryDirectory(prefix="gbt-portable-") as temp:
+        temp = pathlib.Path(temp)
+        traces = [temp / f"session-{i}.gbtr" for i in range(3)]
+        for i, path in enumerate(traces):
+            write_trace(path, i, footer=(i != 2))
+        exe = temp / "gbt-core-test"
+        subprocess.run([
+            "gcc", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror",
+            "-I", str(CORE), str(CORE / "windivert_np_gamebubble_trainer_core.c"),
+            str(REPO / "tests" / "portable" / "core_test.c"), "-lm", "-o", str(exe),
+        ], check=True)
+        actual = subprocess.check_output([str(exe), *map(str, traces)], text=True).splitlines()
+        db = gb.build_database(traces, gap_split_us=200_000, min_bursts=5,
+                               min_sessions=2, max_cv_permille=500)
+        expected = []
+
+        def visit(index, root_slot, path):
+            if not index:
+                return
+            node = db.nodes[index]
+            gaps = ".".join(f"{gap}:{count}" for gap, count in sorted(node.gaps.items()))
+            expected.append((root_slot, len(path), int(bool(node.flags & gb.FLAG_DIRECTION_IN)),
+                             node.sample_count, node.bursts, node.sessions,
+                             node.p10, node.p50, node.p90, node.mode2_us, node.mode2_permille,
+                             int(bool(node.flags & gb.FLAG_ELIGIBLE)), node.suffix_link,
+                             ".".join(map(str, path)), gaps,
+                             ".".join(f"{edge}:{child}" for edge, child in enumerate(node.children) if child)))
+            for edge, child in enumerate(node.children):
+                if child:
+                    visit(child, root_slot, path + (edge,))
+
+        for root_slot, root in enumerate(db.roots):
+            visit(root, root_slot, ())
+        parsed = []
+        for line in actual[1:]:
+            fields = line.split(",")
+            parsed.append((int(fields[0]), int(fields[1]), int(fields[2]),
+                           *map(int, fields[3:13]), fields[13], fields[14], fields[15]))
+        assert sorted(parsed) == sorted(expected), (parsed, expected)
+        eligible = sum(bool(node.flags & gb.FLAG_ELIGIBLE) for node in db.nodes[1:])
+        samples = sum(node.sample_count for node in db.nodes[1:])
+        summary = f"nodes={len(db.nodes)-1} eligible={eligible} samples={samples} blocks={db.training_block_count}"
+        assert actual[0] == summary, (actual[0], summary)
+        print("PASS: GCC C core == Python build_database; 3 traces, including missing-footer recovery")
+        print(actual[0])
+
+
+if __name__ == "__main__":
+    main()
