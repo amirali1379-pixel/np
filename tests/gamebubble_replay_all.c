@@ -450,12 +450,25 @@ static void advance_virtual_tick(WDNP_GAMEBUBBLE *gb, UINT64 timestamp_us,
             for (direction = 0u; direction < 2u; ++direction) {
                 if (replay_spin_poll_decision(gb, direction == 0u, sample_us)) {
                     UINT32 flow_index;
+                    UINT64 earliest_deadline = (UINT64)InterlockedCompareExchange64(
+                        direction == 0u ?
+                            (volatile LONG64 *)&gb->TxEarliestNextArrivalUs :
+                            (volatile LONG64 *)&gb->RxEarliestNextArrivalUs,
+                        0, 0);
                     spin_metrics[direction].TotalPollActiveUs += 100u;
+
+                    /* Poll is direction-global, but its decision belongs only
+                     * to the flow(s) owning that direction's earliest deadline.
+                     * Do not credit unrelated active flows with this interval. */
+                    if (earliest_deadline == 0u) continue;
                     for (flow_index = 0u; flow_index < WDNP_GB_BUCKETS;
                          ++flow_index) {
                         WDNP_GB_FLOW *flow = &gb->Flows[flow_index];
-                        UINT64 last_arrival;
+                        UINT64 flow_deadline, last_arrival;
                         if (!flow->InUse) continue;
+                        flow_deadline = direction == 0u ?
+                            flow->TxEligibleDeadlineUs : flow->RxEligibleDeadlineUs;
+                        if (flow_deadline != earliest_deadline) continue;
                         last_arrival = direction == 0u ?
                             flow->TxLastArrivalUs : flow->RxLastArrivalUs;
                         if (last_arrival != 0u &&
