@@ -221,7 +221,9 @@ class GameBubbleMemoryCRuntimeTests(unittest.TestCase):
                 bucket_run.returncode, 0,
                 msg=f"C bucket table failed:\n{bucket_run.stdout}\n{bucket_run.stderr}",
             )
-            for line in bucket_run.stdout.splitlines():
+            bucket_lines = bucket_run.stdout.splitlines()
+            self.assertEqual(len(bucket_lines), len(gap_values) + len(size_values))
+            for line in bucket_lines:
                 kind, value_text, bucket_text = line.split(":")
                 value = int(value_text)
                 expected = gap_bucket(value) if kind == "G" else size_bucket(value)
