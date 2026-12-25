@@ -35,7 +35,7 @@ apply = function_body(memory, "UINT64 WdnpGbMemoryApplyDeadlineEx(")
 l2_union = function_body(main, "static double npgb_l2_union_predict(")
 capture = function_body(main, "VOID WdnpGameBubbleOnCapturePacket(")
 schedule = function_body(main, "static VOID npgb_update_flow_schedule_locked(")
-l2_schedule = function_body(logic2, "static VOID npgb_l2_update_flow_schedule_locked(")
+l2_schedule = function_body(logic2, "static VOID npgb_update_flow_schedule_l2_locked(")
 
 require("PatternMemoryBlendMode = 0u" in config and
         "PatternMemoryDriftGuard = FALSE" in config,
