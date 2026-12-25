@@ -271,7 +271,7 @@ static BOOL gbmt_load_database(const WCHAR *path, wdnp_gbt_database *db,
         h.GapSplitUs < 1000u || h.GapSplitUs > 20000000u ||
         h.MinBursts == 0u || h.MinSessions == 0u ||
         h.MaxCvPermille == 0u || h.MaxCvPermille > 1000u ||
-        h.RawRecordBytes != h.RawRecordCount * 28u)
+        (uint64_t)h.RawRecordBytes != (uint64_t)h.RawRecordCount * 28u)
         goto done;
     root_bytes = (size_t)h.RootCount * sizeof(uint32_t);
     node_bytes = (size_t)h.NodeCount * sizeof(GBMT_NODE);
@@ -290,8 +290,7 @@ static BOOL gbmt_load_database(const WCHAR *path, wdnp_gbt_database *db,
         GBMT_HIST_HEADER hh;
         if (fread(&hh, 1u, sizeof(hh), fp) != sizeof(hh) ||
             memcmp(hh.Magic, "GBMH", 4u) != 0 || hh.Version != 1u ||
-            hh.RecordBytes != hh.RecordCount * sizeof(GBMT_HIST_RECORD) ||
-            hh.RecordBytes > UINT32_MAX / 1u) goto done;
+            hh.RecordBytes != hh.RecordCount * sizeof(GBMT_HIST_RECORD)) goto done;
         hist_count = hh.RecordCount; hist_bytes = hh.RecordBytes;
         hist = hist_bytes ? (GBMT_HIST_RECORD *)malloc(hist_bytes) : NULL;
         if ((hist_bytes && (!hist || fread(hist, 1u, hist_bytes, fp) != hist_bytes)) ||
@@ -302,7 +301,8 @@ static BOOL gbmt_load_database(const WCHAR *path, wdnp_gbt_database *db,
         GBMT_HASH_HEADER hh;
         if (fread(&hh, 1u, sizeof(hh), fp) != sizeof(hh) ||
             memcmp(hh.Magic, "GBTH", 4u) != 0 || hh.Version != 1u ||
-            hh.RecordCount == 0u || hh.RecordBytes != hh.RecordCount * 32u)
+            hh.RecordCount == 0u || hh.RecordCount != h.TrainingSessionCount ||
+            hh.RecordBytes != (uint64_t)hh.RecordCount * 32u)
             goto done;
         hash_count = hh.RecordCount; hash_bytes = hh.RecordBytes;
         hashes = (BYTE *)malloc(hash_bytes);
@@ -368,27 +368,35 @@ static BOOL gbmt_load_database(const WCHAR *path, wdnp_gbt_database *db,
             if(!is_root)goto done;
         }
     }
-    for(i=0u;i<hist_count;i++){
-        GBMT_HIST_RECORD *v=&hist[i];wdnp_gbt_node*n;
-        if(!v->NodeIndex||v->NodeIndex>h.NodeCount||!v->GapUs||
-           v->GapUs>h.GapSplitUs||!v->Count)goto done;
-        n=&db->nodes[v->NodeIndex];
-    }
-    /* Histograms are loaded with strictly ordered records and exact totals. */
-    for(i=1u;i<=h.NodeCount;i++){
-        uint64_t sum=0;uint32_t j;
-        for(j=0u;j<hist_count;j++)if(hist[j].NodeIndex==i){
-            wdnp_gbt_node*n=&db->nodes[i];
-            uint64_t *gv=(uint64_t*)realloc(n->gap_values,(n->gap_len+1u)*sizeof(uint64_t));
-            uint64_t *gc;
+    {
+        uint32_t previous_node=0u,previous_gap=0u;
+        for(i=0u;i<hist_count;i++){
+            GBMT_HIST_RECORD *v=&hist[i];wdnp_gbt_node*n;
+            uint64_t *gv,*gc;
+            if(!v->NodeIndex||v->NodeIndex>h.NodeCount||!v->GapUs||
+               v->GapUs>h.GapSplitUs||!v->Count||
+               v->NodeIndex<previous_node||
+               (v->NodeIndex==previous_node&&v->GapUs<=previous_gap))goto done;
+            previous_node=v->NodeIndex;previous_gap=v->GapUs;
+            n=&db->nodes[v->NodeIndex];
+            gv=(uint64_t*)realloc(n->gap_values,(n->gap_len+1u)*sizeof(uint64_t));
             if(!gv)goto done;n->gap_values=gv;
             gc=(uint64_t*)realloc(n->gap_counts,(n->gap_len+1u)*sizeof(uint64_t));
             if(!gc)goto done;n->gap_counts=gc;
-            n->gap_values[n->gap_len]=hist[j].GapUs;n->gap_counts[n->gap_len]=hist[j].Count;
-            n->gap_len++;n->gap_cap=n->gap_len;sum+=hist[j].Count;
+            n->gap_values[n->gap_len]=v->GapUs;n->gap_counts[n->gap_len]=v->Count;
+            n->gap_len++;n->gap_cap=n->gap_len;
+        }
+    }
+    for(i=1u;i<=h.NodeCount;i++){
+        uint64_t sum=0;uint32_t j;
+        for(j=0u;j<db->nodes[i].gap_len;j++){
+            if(UINT64_MAX-sum<db->nodes[i].gap_counts[j])goto done;
+            sum+=db->nodes[i].gap_counts[j];
         }
         if(sum!=db->nodes[i].sample_count)goto done;
     }
+    for(i=1u;i<hash_count;i++)
+        if(memcmp(hashes+(size_t)(i-1u)*32u,hashes+(size_t)i*32u,32u)>=0)goto done;
     for(i=1u;i<db->node_count;i++)if(db->nodes[i].depth==0u&&db->roots[db->nodes[i].root_slot]!=i)goto done;
     *hashes_out=hashes;*hash_count_out=hash_count;hashes=NULL;ok=TRUE;
 done:
