@@ -371,6 +371,24 @@ class T13AcceptanceTests(unittest.TestCase):
             for failure in report["failures"]
         ))
 
+    def test_reports_active_change_in_non_applicable_logic(self) -> None:
+        manifest_path = self.write_runs()
+        active_path = self.root / "active-N5.csv"
+        with active_path.open("r", newline="", encoding="utf-8") as stream:
+            rows = list(csv.DictReader(stream))
+        target = next(row for row in rows if row["logic"] == "0" and row["dir"] == "OUT")
+        target["next_arrival_us"] = str(int(target["next_arrival_us"]) + 50)
+        with active_path.open("w", newline="", encoding="utf-8") as stream:
+            writer = csv.DictWriter(stream, fieldnames=REPLAY_FIELDS)
+            writer.writeheader()
+            writer.writerows(rows)
+        report = run_acceptance(manifest_path)
+        self.assertFalse(report["passed"])
+        self.assertTrue(any(
+            "Active changed non-applicable Logic 0 OUT output" in failure
+            for failure in report["failures"]
+        ))
+
     def test_reports_active_spin_poll_suppression(self) -> None:
         manifest_path = self.write_runs()
         timing_path = self.root / "active-N3-timings.csv"
