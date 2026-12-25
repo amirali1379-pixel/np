@@ -18,6 +18,12 @@
 #define GBM_FLAG_ELIGIBLE 0x00000001u
 #define GBM_FLAG_ACTIVE_LOGIC_SHIFT 8u
 #define GBM_FLAG_DIRECTION_IN 0x00010000u
+#define GBM_DRIFT_STATE_SLOTS 2048u
+
+typedef struct _GBM_DRIFT_STATE_SLOT {
+    const WDNP_GB_MEMORY_FLOW *Owner;
+    WDNP_GB_MEMORY_DRIFT_STATE State;
+} GBM_DRIFT_STATE_SLOT;
 
 #pragma pack(push, 1)
 typedef struct _GBM_FILE_HEADER {
@@ -123,6 +129,9 @@ struct _WDNP_GB_MEMORY {
     volatile LONG64 DisabledBursts[4][2];
     volatile LONG64 DriftGuardActivations[4][2];
     volatile LONG64 DriftGuardShadowedPackets[4][2];
+    /* Runtime-only state table keyed by the stable per-direction Flow slot.
+     * Keeping it here preserves WDNP_GB_FLOW byte layout and T6 Golden. */
+    GBM_DRIFT_STATE_SLOT DriftStates[GBM_DRIFT_STATE_SLOTS];
 };
 
 /* Keep the last startup snapshot after WdnpGbMemoryStop for shutdown status. */
