@@ -25,12 +25,17 @@ class GameBubbleStorageAndTrainerContractTests(unittest.TestCase):
                        "zero-learned-pattern-observations", "builder-timeout"):
             self.assertIn(reason, MEMORY)
 
+    def test_shutdown_training_timeout_is_shorter_than_periodic_timeout(self):
+        self.assertIn("completed_trace_directory, 5000u, NULL", GAME)
+        self.assertIn("PatternMemoryTrainingTimeoutSeconds", GAME)
+        self.assertIn("timeout_ms ? timeout_ms : 300000u", MEMORY)
+
     def test_timeout_config_and_shutdown_bound(self):
         self.assertIn("PatternMemoryTrainingTimeoutSeconds", CONFIG_H)
         self.assertIn('"PatternMemoryTrainingTimeoutSeconds", 300', CONFIG)
         self.assertIn("PatternMemoryTrainingTimeoutSeconds > 3600u", CONFIG)
         self.assertIn("PatternMemoryTrainingTimeoutSeconds", GAME)
-        self.assertIn("completed_trace_directory, 30000u, NULL", GAME)
+        self.assertIn("completed_trace_directory, 5000u, NULL", GAME)
         self.assertIn("WaitForMultipleObjects", MEMORY)
         self.assertIn("300000u, NULL", MEMORY)
 

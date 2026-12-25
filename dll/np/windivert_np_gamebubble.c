@@ -2339,7 +2339,7 @@ VOID WdnpGameBubbleDestroy(WDNP_GAMEBUBBLE *gb)
      * is preserved by the builder unless a validated eligible model is ready. */
     if (gb->PatternMemory && completed_trace_directory[0])
         (void)WdnpGbMemoryTrainFromTraceDirectoryEx(
-            gb->PatternMemory, completed_trace_directory, 30000u, NULL);
+            gb->PatternMemory, completed_trace_directory, 5000u, NULL);
     if (gb->PatternMemory) {
         WdnpGbMemoryStop(gb->PatternMemory);
         gb->PatternMemory = NULL;

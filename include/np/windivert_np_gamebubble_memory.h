@@ -2,6 +2,7 @@
 #define WDNP_GAMEBUBBLE_MEMORY_H
 
 #include <stdint.h>
+#include <windows.h>
 #include <wchar.h>
 
 #ifdef __cplusplus
