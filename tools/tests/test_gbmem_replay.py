@@ -135,15 +135,38 @@ class PatternMemoryReplayTests(unittest.TestCase):
     def test_replay_aggregates_all_logic_direction_groups_across_sessions(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
+            from tools.tests.test_gbmem_format import (
+                GBTR_HEADER, GBTR_RECORD, GBTR_FOOTER,
+                GBTR_MAGIC, GBTR_FOOTER_MAGIC,
+            )
+
+            def write_stable_duplex_trace(path, session_index):
+                records = []
+                for direction in (0, 1):
+                    for flow in range(1, 4):
+                        base = 1_000_000 + session_index * 10_000_000 + flow * 100_000
+                        for timestamp in (base, base + 1_000, base + 2_000):
+                            records.append((timestamp, flow, 100, direction, 17, 0))
+                records.sort()
+                with path.open("wb") as stream:
+                    stream.write(GBTR_HEADER.pack(
+                        GBTR_MAGIC, 1, GBTR_HEADER.size, GBTR_RECORD.size, 0, 0, 0
+                    ))
+                    for record in records:
+                        stream.write(GBTR_RECORD.pack(*record))
+                    stream.write(GBTR_FOOTER.pack(
+                        GBTR_FOOTER_MAGIC, GBTR_FOOTER.size, len(records), 0
+                    ))
+
             train_a, train_b = root / "train-a.bin", root / "train-b.bin"
-            write_trace(train_a, 0, direction=(0, 1))
-            write_trace(train_b, 1, direction=(0, 1))
+            write_stable_duplex_trace(train_a, 0)
+            write_stable_duplex_trace(train_b, 1)
             test_traces = []
             sidecars = []
             for logic in range(4):
                 session_index = logic + 2
                 trace = root / f"heldout-logic{logic}.bin"
-                write_trace(trace, session_index, direction=(0, 1))
+                write_stable_duplex_trace(trace, session_index)
                 test_traces.append(trace)
                 sidecar = root / f"heldout-logic{logic}-baseline.csv"
                 rows = []
@@ -151,7 +174,7 @@ class PatternMemoryReplayTests(unittest.TestCase):
                     direction_name = "OUT" if direction == 0 else "IN"
                     for flow in range(1, 4):
                         base = 1_000_000 + session_index * 10_000_000 + flow * 100_000
-                        for timestamp in (base, base + 1_000, base + 3_000):
+                        for timestamp in (base, base + 1_000, base + 2_000):
                             rows.append([
                                 trace.name, f"{flow:08x}", direction_name,
                                 str(logic), str(timestamp), str(timestamp - 5_000),
