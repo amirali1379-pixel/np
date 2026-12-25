@@ -111,8 +111,14 @@ def main() -> int:
             '    UINT32 armed = 0, i;',
             '                if (gc->EnableOutbound && f->TxBurstCount == 0 &&',
             '                    f->TxLastArrivalUs != 0 && f->TxEligibleDeadlineUs != 0) {',
+            '                        f->TxNextArrivalUs = npgb_prediction_deadline(',
+            '                        f->TxEnsemblePredIntervalUs = (double)stable_tick;',
+            '                        f->TxEligibleDeadlineUs = f->TxNextArrivalUs;',
             '                if (gc->EnableInbound && f->RxBurstCount == 0 &&',
             '                    f->RxLastArrivalUs != 0 && f->RxEligibleDeadlineUs != 0) {',
+            '                        f->RxNextArrivalUs = npgb_prediction_deadline(',
+            '                        f->RxEnsemblePredIntervalUs = (double)stable_tick;',
+            '                        f->RxEligibleDeadlineUs = f->RxNextArrivalUs;',
             '    SIZE_T cap = 14000;',
         ],
         "include/np/windivert_np_gamebubble.h": [
@@ -223,6 +229,37 @@ def main() -> int:
         head_function = extract_function(head_c,marker)
         if normalize_idle_gap_error_guards(head_function) != base_function:
             raise AssertionError(f"protected shared production function changed beyond idle-gap diagnostic guards: {marker}")
+
+    # Tick's stable-cadence anchor may rebuild only EligibleDeadlineUs.
+    # Normalize exactly the old three assignments per direction; every other
+    # Tick statement must remain byte-identical to the pinned production base.
+    tick_marker = "VOID WdnpGameBubbleTick("
+    base_tick = extract_function(base_c, tick_marker)
+    head_tick = extract_function(head_c, tick_marker)
+    old_tx_anchor = """                        f->TxNextArrivalUs = npgb_prediction_deadline(
+                            f->TxLastArrivalUs, (double)stable_tick);
+                        f->TxEnsemblePredIntervalUs = (double)stable_tick;
+                        f->TxEligibleDeadlineUs = f->TxNextArrivalUs;"""
+    new_tx_anchor = """                        UINT64 base_deadline = npgb_prediction_deadline(
+                            f->TxLastArrivalUs, (double)stable_tick);
+                        npgb_apply_tick_anchor_deadline(gb, f, TRUE,
+                            gc->OutboundUseResetBasedModelLogic,
+                            base_deadline, gc);"""
+    old_rx_anchor = """                        f->RxNextArrivalUs = npgb_prediction_deadline(
+                            f->RxLastArrivalUs, (double)stable_tick);
+                        f->RxEnsemblePredIntervalUs = (double)stable_tick;
+                        f->RxEligibleDeadlineUs = f->RxNextArrivalUs;"""
+    new_rx_anchor = """                        UINT64 base_deadline = npgb_prediction_deadline(
+                            f->RxLastArrivalUs, (double)stable_tick);
+                        npgb_apply_tick_anchor_deadline(gb, f, FALSE,
+                            gc->InboundUseResetBasedModelLogic,
+                            base_deadline, gc);"""
+    if head_tick.count(new_tx_anchor) != 1 or head_tick.count(new_rx_anchor) != 1:
+        raise AssertionError("Tick must contain exactly one known selector-aware anchor replacement per direction")
+    normalized_tick = head_tick.replace(new_tx_anchor, old_tx_anchor, 1)
+    normalized_tick = normalized_tick.replace(new_rx_anchor, old_rx_anchor, 1)
+    if normalized_tick != base_tick:
+        raise AssertionError("WdnpGameBubbleTick changed beyond the exact EligibleDeadline-only anchor replacement")
 
     # Pattern Memory is an independent, opt-in deadline layer. The shared
     # predictor/scheduler body must remain byte-identical after removing only
