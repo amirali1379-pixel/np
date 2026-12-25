@@ -26,6 +26,7 @@ typedef struct _WDNP_GB_MEMORY_FLOW {
     uint64_t PredictedIntervalUs;
     uint64_t PredictedDeadlineUs;
     uint64_t IncumbentDeadlineUs;
+    uint64_t ShadowBlendedDeadlineUs;
     uint64_t DriftMemoryErrorSumUs;
     uint64_t DriftBaseErrorSumUs;
     uint32_t CurrentNode;
