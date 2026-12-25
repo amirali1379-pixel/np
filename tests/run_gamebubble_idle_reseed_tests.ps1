@@ -283,6 +283,9 @@ BOOL WinDivertPortInRanges(unsigned short port, const void *ranges, unsigned int
     & $replayExe --self-test-tick-anchor-shift
     if ($LASTEXITCODE -ne 0) { throw "Tick anchor selector/shift matrix failed: $LASTEXITCODE" }
 
+    & $replayExe --self-test-eviction-deadline-cache
+    if ($LASTEXITCODE -ne 0) { throw "Deadline-cache eviction regression failed: $LASTEXITCODE" }
+
     & (Join-Path $PSScriptRoot "run_gamebubble_replay_all.ps1") -ReplayExecutable $replayExe -ConfigPath $defaultConfig
     if ($LASTEXITCODE -ne 0) { throw "T0 production replay acceptance failed: $LASTEXITCODE" }
 
