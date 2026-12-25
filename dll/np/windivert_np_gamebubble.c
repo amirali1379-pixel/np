@@ -2809,74 +2809,41 @@ static UINT64 npgb_l3_shift_deadline_by_residual_sigma(
     return deadline_us - shift_us;
 }
 
-static UINT64 npgb_apply_deadline_shifts(
-    WDNP_GAMEBUBBLE *gb, WDNP_GB_FLOW *f, BOOL outbound,
-    UINT32 logic, UINT64 base_us, const WDNP_CFG_GAME_BUBBLE *gc)
+static VOID npgb_l2_apply_sigma_deadline(WDNP_GAMEBUBBLE *gb,
+    WDNP_GB_FLOW *f, BOOL outbound, const WDNP_CFG_GAME_BUBBLE *gc)
 {
-    UINT64 deadline_us = base_us, now_us, max_shift_us;
-    UINT32 regime, samples, mean_samples;
-    double variance, mean, empirical_shift;
-
-    if (!gb || !f || !gc || deadline_us == 0u)
-        return deadline_us;
-
-    if (logic == 3u) {
-        regime = outbound ? f->TxL3Regime : f->RxL3Regime;
-        if (regime < 4u &&
-            gc->L3DeadlineSigmaKPermille != 0u &&
-            gc->L3DeadlineCvReferencePermille != 0u) {
-            deadline_us = npgb_l3_shift_deadline_by_residual_sigma(
-                deadline_us, WdnpNowUs(),
-                outbound ? f->TxL3RegimeResidualVariance[regime] :
-                           f->RxL3RegimeResidualVariance[regime],
-                outbound ? f->TxL3RegimeResidualSamples[regime] :
-                           f->RxL3RegimeResidualSamples[regime],
-                outbound ? f->TxL3RegimeMeanUs[regime] :
-                           f->RxL3RegimeMeanUs[regime],
-                outbound ? f->TxL3RegimeMeanSamples[regime] :
-                           f->RxL3RegimeMeanSamples[regime],
-                gc->L3DeadlineSigmaKPermille,
-                gc->L3DeadlineCvReferencePermille);
-        }
-    } else if (logic == 2u) {
-        if ((gc->L2TechniqueDisableMask &
-             WDNP_GB_L2_DISABLE_N5_EMPIRICAL_QUANTILE) == 0u) {
-            regime = outbound ? f->TxL2Regime : f->RxL2Regime;
-            empirical_shift = (regime < 4u) ?
-                (outbound ? f->TxL2EmpiricalOffsetUs[regime] :
-                            f->RxL2EmpiricalOffsetUs[regime]) : 0.0;
-            if (empirical_shift > 0.0) {
-                now_us = WdnpNowUs();
-                if (deadline_us > now_us + 1u) {
-                    max_shift_us = deadline_us - now_us - 1u;
-                    if (empirical_shift > (double)max_shift_us)
-                        empirical_shift = (double)max_shift_us;
-                    deadline_us -= (UINT64)empirical_shift;
-                }
-            }
-        }
-
-        if ((gc->L2TechniqueDisableMask &
-             WDNP_GB_L2_DISABLE_SIGMA_DEADLINE_SHIFT) == 0u &&
-            gc->L3DeadlineSigmaKPermille != 0u &&
-            gc->L3DeadlineCvReferencePermille != 0u) {
-            variance = outbound ? f->TxL2ResidualVarianceUs2 :
-                                  f->RxL2ResidualVarianceUs2;
-            samples = outbound ? f->TxL2ResidualSamples :
-                                 f->RxL2ResidualSamples;
-            mean = outbound ? f->TxL2IntervalMeanUs :
-                              f->RxL2IntervalMeanUs;
-            mean_samples = outbound ? f->TxL2IntervalSamples :
-                                      f->RxL2IntervalSamples;
-            deadline_us = npgb_l3_shift_deadline_by_residual_sigma(
-                deadline_us, WdnpNowUs(), variance, samples,
-                mean, mean_samples, gc->L3DeadlineSigmaKPermille,
-                gc->L3DeadlineCvReferencePermille);
-        }
+    UINT64 old_deadline, shifted;
+    double variance, mean;
+    UINT32 samples, mean_samples;
+    if (!gb || !f || !gc ||
+        (gc->L2TechniqueDisableMask & WDNP_GB_L2_DISABLE_SIGMA_DEADLINE_SHIFT) != 0u ||
+        gc->L3DeadlineSigmaKPermille == 0u ||
+        gc->L3DeadlineCvReferencePermille == 0u)
+        return;
+    if (outbound) {
+        old_deadline=f->TxEligibleDeadlineUs;
+        variance=f->TxL2ResidualVarianceUs2;
+        samples=f->TxL2ResidualSamples;
+        mean=f->TxL2IntervalMeanUs;
+        mean_samples=f->TxL2IntervalSamples;
+    } else {
+        old_deadline=f->RxEligibleDeadlineUs;
+        variance=f->RxL2ResidualVarianceUs2;
+        samples=f->RxL2ResidualSamples;
+        mean=f->RxL2IntervalMeanUs;
+        mean_samples=f->RxL2IntervalSamples;
     }
-
-    return deadline_us;
+    if (old_deadline==0u) return;
+    shifted=npgb_l3_shift_deadline_by_residual_sigma(old_deadline,WdnpNowUs(),
+        variance,samples,mean,mean_samples,
+        gc->L3DeadlineSigmaKPermille,gc->L3DeadlineCvReferencePermille);
+    if (shifted>=old_deadline) return;
+    if (outbound) f->TxEligibleDeadlineUs=shifted;
+    else f->RxEligibleDeadlineUs=shifted;
+    npgb_recompute_deadline_caches_locked(gb);
 }
+
+
 
 static VOID npgb_update_flow_schedule_locked(WDNP_GAMEBUBBLE *gb,
                                                WDNP_GB_FLOW *f,
@@ -2930,6 +2897,17 @@ static VOID npgb_update_flow_schedule_locked(WDNP_GAMEBUBBLE *gb,
         f->TxEligibleDeadlineUs =
             (gc->EnableOutbound && prediction_allowed && confidence != 0 &&
              confidence >= min_confidence) ? f->TxNextArrivalUs : 0;
+        if (model_logic == 3u && f->TxEligibleDeadlineUs != 0u &&
+            f->TxL3Regime < 4u && gc->L3DeadlineSigmaKPermille != 0u) {
+            f->TxEligibleDeadlineUs = npgb_l3_shift_deadline_by_residual_sigma(
+                f->TxEligibleDeadlineUs, WdnpNowUs(),
+                f->TxL3RegimeResidualVariance[f->TxL3Regime],
+                f->TxL3RegimeResidualSamples[f->TxL3Regime],
+                f->TxL3RegimeMeanUs[f->TxL3Regime],
+                f->TxL3RegimeMeanSamples[f->TxL3Regime],
+                gc->L3DeadlineSigmaKPermille,
+                gc->L3DeadlineCvReferencePermille);
+        }
 
         base_window = gc->EnableAdaptiveWindow ?
             gb->TxAdaptiveWindowUs : gc->OutboundPreemptWindowUs;
@@ -2980,6 +2958,17 @@ static VOID npgb_update_flow_schedule_locked(WDNP_GAMEBUBBLE *gb,
         f->RxEligibleDeadlineUs =
             (gc->EnableInbound && confidence != 0 &&
              confidence >= min_confidence) ? f->RxNextArrivalUs : 0;
+        if (model_logic == 3u && f->RxEligibleDeadlineUs != 0u &&
+            f->RxL3Regime < 4u && gc->L3DeadlineSigmaKPermille != 0u) {
+            f->RxEligibleDeadlineUs = npgb_l3_shift_deadline_by_residual_sigma(
+                f->RxEligibleDeadlineUs, WdnpNowUs(),
+                f->RxL3RegimeResidualVariance[f->RxL3Regime],
+                f->RxL3RegimeResidualSamples[f->RxL3Regime],
+                f->RxL3RegimeMeanUs[f->RxL3Regime],
+                f->RxL3RegimeMeanSamples[f->RxL3Regime],
+                gc->L3DeadlineSigmaKPermille,
+                gc->L3DeadlineCvReferencePermille);
+        }
 
         base_window = gc->EnableAdaptiveWindow ?
             gb->RxAdaptiveWindowUs : gc->InboundPreemptWindowUs;
@@ -3020,10 +3009,6 @@ static VOID npgb_update_flow_schedule_locked(WDNP_GAMEBUBBLE *gb,
         if (outbound) f->TxEligibleDeadlineUs = new_deadline;
         else f->RxEligibleDeadlineUs = new_deadline;
     }
-    new_deadline = npgb_apply_deadline_shifts(
-        gb, f, outbound, model_logic, new_deadline, gc);
-    if (outbound) f->TxEligibleDeadlineUs = new_deadline;
-    else f->RxEligibleDeadlineUs = new_deadline;
     npgb_publish_flow_deadline_locked(gb, f, outbound,
                                       old_deadline, new_deadline);
 }
@@ -6643,37 +6628,31 @@ VOID WdnpGameBubbleTick(WDNP_GAMEBUBBLE *gb, UINT64 now_ms)
             /* Restore the old stable-cadence anchor without bypassing the
              * confidence/calibration decision made by OnPacket. Only an
              * already-eligible flow may have its predicted interval snapped. */
-            /* Stable cadence may adjust only the eligible deadline. Keep the
-             * predictor's NextArrival and ensemble interval untouched. */
             if (do_anchor) {
                 if (gc->EnableOutbound &&
                     f->PatternMemory[0].MemoryOverrideActive == 0u &&
-                    f->TxBurstCount == 0 && f->TxLastArrivalUs != 0 &&
-                    f->TxEligibleDeadlineUs != 0) {
+                    f->TxBurstCount == 0 && f->TxLastArrivalUs != 0 && f->TxEligibleDeadlineUs != 0) {
                     UINT32 stable_tick = npgb_stable_tick_period(
                         f->TxLevelUs, f->TxVarUs, f->TxSamples);
                     if (stable_tick >= gc->OutboundPredictionMinIntervalUs &&
                         stable_tick <= gc->OutboundPredictionMaxIntervalUs) {
-                        UINT64 base_deadline = npgb_prediction_deadline(
+                        f->TxNextArrivalUs = npgb_prediction_deadline(
                             f->TxLastArrivalUs, (double)stable_tick);
-                        f->TxEligibleDeadlineUs = npgb_apply_deadline_shifts(
-                            gb, f, TRUE, gc->OutboundUseResetBasedModelLogic,
-                            base_deadline, gc);
+                        f->TxEnsemblePredIntervalUs = (double)stable_tick;
+                        f->TxEligibleDeadlineUs = f->TxNextArrivalUs;
                     }
                 }
                 if (gc->EnableInbound &&
                     f->PatternMemory[1].MemoryOverrideActive == 0u &&
-                    f->RxBurstCount == 0 && f->RxLastArrivalUs != 0 &&
-                    f->RxEligibleDeadlineUs != 0) {
+                    f->RxBurstCount == 0 && f->RxLastArrivalUs != 0 && f->RxEligibleDeadlineUs != 0) {
                     UINT32 stable_tick = npgb_stable_tick_period(
                         f->RxLevelUs, f->RxVarUs, f->RxSamples);
                     if (stable_tick >= gc->InboundPredictionMinIntervalUs &&
                         stable_tick <= gc->InboundPredictionMaxIntervalUs) {
-                        UINT64 base_deadline = npgb_prediction_deadline(
+                        f->RxNextArrivalUs = npgb_prediction_deadline(
                             f->RxLastArrivalUs, (double)stable_tick);
-                        f->RxEligibleDeadlineUs = npgb_apply_deadline_shifts(
-                            gb, f, FALSE, gc->InboundUseResetBasedModelLogic,
-                            base_deadline, gc);
+                        f->RxEnsemblePredIntervalUs = (double)stable_tick;
+                        f->RxEligibleDeadlineUs = f->RxNextArrivalUs;
                     }
                 }
             }

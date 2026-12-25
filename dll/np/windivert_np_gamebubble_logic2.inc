@@ -1137,6 +1137,28 @@ static VOID npgb_update_flow_schedule_l2_locked(WDNP_GAMEBUBBLE *gb,
              (((gc->L2TechniqueDisableMask & WDNP_GB_L2_DISABLE_GATE_BYPASS) == 0u) ||
               (confidence != 0u && confidence >= min_confidence))) ?
                 f->TxNextArrivalUs : 0u;
+        if (model_logic == 3u && f->TxEligibleDeadlineUs != 0u &&
+            f->TxL3Regime < 4u && gc->L3DeadlineSigmaKPermille != 0u) {
+            f->TxEligibleDeadlineUs = npgb_l3_shift_deadline_by_residual_sigma(
+                f->TxEligibleDeadlineUs, WdnpNowUs(),
+                f->TxL3RegimeResidualVariance[f->TxL3Regime],
+                f->TxL3RegimeResidualSamples[f->TxL3Regime],
+                f->TxL3RegimeMeanUs[f->TxL3Regime],
+                f->TxL3RegimeMeanSamples[f->TxL3Regime],
+                gc->L3DeadlineSigmaKPermille,
+                gc->L3DeadlineCvReferencePermille);
+        }
+        if (model_logic == 2u && f->TxEligibleDeadlineUs != 0u &&
+            (gc->L2TechniqueDisableMask & WDNP_GB_L2_DISABLE_N5_EMPIRICAL_QUANTILE) == 0u &&
+            f->TxL2Regime < 4u && f->TxL2EmpiricalOffsetUs[f->TxL2Regime] > 0.0) {
+            double shift=f->TxL2EmpiricalOffsetUs[f->TxL2Regime];
+            UINT64 now=WdnpNowUs(), max_shift;
+            if(f->TxEligibleDeadlineUs>now+1u) {
+                max_shift=f->TxEligibleDeadlineUs-now-1u;
+                if(shift>(double)max_shift)shift=(double)max_shift;
+                f->TxEligibleDeadlineUs-=(UINT64)shift;
+            }
+        }
 
         base_window = gc->EnableAdaptiveWindow ?
             gb->TxAdaptiveWindowUs : gc->OutboundPreemptWindowUs;
@@ -1193,6 +1215,28 @@ static VOID npgb_update_flow_schedule_l2_locked(WDNP_GAMEBUBBLE *gb,
              (((gc->L2TechniqueDisableMask & WDNP_GB_L2_DISABLE_GATE_BYPASS) == 0u) ||
               (confidence != 0u && confidence >= min_confidence))) ?
                 f->RxNextArrivalUs : 0u;
+        if (model_logic == 3u && f->RxEligibleDeadlineUs != 0u &&
+            f->RxL3Regime < 4u && gc->L3DeadlineSigmaKPermille != 0u) {
+            f->RxEligibleDeadlineUs = npgb_l3_shift_deadline_by_residual_sigma(
+                f->RxEligibleDeadlineUs, WdnpNowUs(),
+                f->RxL3RegimeResidualVariance[f->RxL3Regime],
+                f->RxL3RegimeResidualSamples[f->RxL3Regime],
+                f->RxL3RegimeMeanUs[f->RxL3Regime],
+                f->RxL3RegimeMeanSamples[f->RxL3Regime],
+                gc->L3DeadlineSigmaKPermille,
+                gc->L3DeadlineCvReferencePermille);
+        }
+        if (model_logic == 2u && f->RxEligibleDeadlineUs != 0u &&
+            (gc->L2TechniqueDisableMask & WDNP_GB_L2_DISABLE_N5_EMPIRICAL_QUANTILE) == 0u &&
+            f->RxL2Regime < 4u && f->RxL2EmpiricalOffsetUs[f->RxL2Regime] > 0.0) {
+            double shift=f->RxL2EmpiricalOffsetUs[f->RxL2Regime];
+            UINT64 now=WdnpNowUs(), max_shift;
+            if(f->RxEligibleDeadlineUs>now+1u) {
+                max_shift=f->RxEligibleDeadlineUs-now-1u;
+                if(shift>(double)max_shift)shift=(double)max_shift;
+                f->RxEligibleDeadlineUs-=(UINT64)shift;
+            }
+        }
 
         base_window = gc->EnableAdaptiveWindow ?
             gb->RxAdaptiveWindowUs : gc->InboundPreemptWindowUs;
@@ -1233,10 +1277,6 @@ static VOID npgb_update_flow_schedule_l2_locked(WDNP_GAMEBUBBLE *gb,
         if (outbound) f->TxEligibleDeadlineUs = new_deadline;
         else f->RxEligibleDeadlineUs = new_deadline;
     }
-    new_deadline = npgb_apply_deadline_shifts(
-        gb, f, outbound, model_logic, new_deadline, gc);
-    if (outbound) f->TxEligibleDeadlineUs = new_deadline;
-    else f->RxEligibleDeadlineUs = new_deadline;
     npgb_publish_flow_deadline_locked(gb, f, outbound,
                                       old_deadline, new_deadline);
 }
@@ -2600,6 +2640,8 @@ static VOID WdnpGameBubbleOnPacketLogic2Post(WDNP_GAMEBUBBLE *gb, WDNP_CORE *cor
 
     /* Cache the current direction's scheduling decision and publish its deadline. */
     npgb_update_flow_schedule_l2_locked(gb, f, dir == 0, model_logic, gc);
+    if (model_logic == 2u)
+        npgb_l2_apply_sigma_deadline(gb, f, dir == 0, gc);
     npgb_update_error_contribution_locked(gb, f, dir == 0);
     npgb_update_compensation_from_cached_errors_locked(gb, f->LastSeenMs);
 

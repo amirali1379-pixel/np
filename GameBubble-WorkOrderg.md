@@ -24,6 +24,37 @@
 - Trace واقعی را کاربر می‌دهد. تا وقتی نداده‌ای، با Trace مصنوعی تست کن، تکنیک‌ها Off بمانند و منتظر نمان.
 - در پایان `tools/run_local_verify.ps1` تحویل بده: Build کامل x64 Release و همه تست‌های ویندوزی با یک اجرا، خروجی در یک فایل `local-verify.log`، و خط آخر `RESULT=PASS` یا `RESULT=FAIL`.
 
+## وضعیت اجرا و گزارش پیشرفت — 2026-12-25
+
+| بخش | وضعیت | مدرک |
+|---|---|---|
+| P0 — مسیرهای فایل و Build gate | تکمیل‌شده در سطح GitHub | مسیرهای GameBubble به `dll/np/` و هدرها به `include/np/` منتقل شده‌اند؛ تست Local-layout و Inventory در CI اجرا شده است. Build کامل DLL به‌علت ۳۶ فایل محلیِ خارج از Snapshot گیت‌هاب قابل تولید نیست و در `LOCAL-VERIFY` باقی می‌ماند. |
+| T0 — Replay تولیدی GBTR | تکمیل‌شده | `tests/gamebubble_replay_all.c` از کد Production لینک می‌شود؛ ساعت مجازی، اجرای Tick و خروجی CSV اضافه شده‌اند. Replay دو بار برای هر Logic اجرا و Byte-identical بودن خروجی بررسی می‌شود. |
+| T1 — Idle gap | تکمیل‌شده | ثبت Tail/Error/Jitter/Calibration نمونهٔ idle-gap از آمار خطا کنار گذاشته شد؛ شمارش Armed Hit/Miss دست‌نخورده است. تست ۳۰ Packet + وقفه ۲s + ۱۰ Packet در CI سبز شد. کامیت: `817c201`. |
+| T2 — Anchor/Deadline shift | متوقف؛ نیازمند تطبیق سند با کد | بررسی واقعی نشان داد مسیر مشترک `npgb_update_flow_schedule_locked` در نسخهٔ مبنا اصلاً L3 sigma را اعمال نمی‌کند؛ L3 sigma و empirical offset در مسیر اختصاصی `npgb_update_flow_schedule_l2_locked` داخل `windivert_np_gamebubble_logic2.inc` هستند. انتقال آزمایشی آن‌ها به مسیر مشترک، Replay سناریوی noisy مربوط به Logic 3 را بدتر کرد و CI رد شد. تغییر آزمایشی T2 از شاخهٔ اصلی کاری بازگردانده شد؛ هیچ Regression پذیرفته نشده است. قبل از اجرای دوباره T2 باید محل واقعی اعمال Shift و دامنهٔ Selectorها در این سند دقیق شود. |
+
+### جزئیات T1
+
+- تغییر فقط در مسیرهای ثبت خطا/کالیبراسیون انجام شد؛ فرمول پیش‌بینی و زمان‌بندی Logic 0/1/2/3 تغییر داده نشد.
+- تست قابل‌حمل: `--self-test-idle-gap-error-guard`.
+- نتیجهٔ CI در کامیت `817c201`: سبز.
+- Build کامل MSVC x64 و اجرای Runtime واقعی روی Windows همچنان `LOCAL-VERIFY` است.
+
+### یافتهٔ مهم برای T2
+
+- در مبنای `c6ca4a9`، جست‌وجوی واقعی `npgb_l3_shift_deadline_by_residual_sigma` نشان داد دو بلوک Logic 3 و Logic 2 در Scheduler اختصاصی فایل Logic 2 قرار دارند؛ همچنین `npgb_l2_apply_sigma_deadline` یک مسیر اختصاصی دیگر برای Logic 2 است.
+- Scheduler مشترک فایل `windivert_np_gamebubble.c` در مبنای فعلی بلوک L3 sigma متناظر ندارد. بنابراین فرض اولیهٔ T2 دربارهٔ وجود Shift یکسان در هر دو Scheduler با کد واقعی منطبق نیست.
+- آزمایش انتقال به تابع مشترک، خروجی noisy را تغییر داد؛ برای نمونه در Replay گزارش شد MAE از `1485.56` به `1487.44` رسید و پوشش نیز در چند حالت افت کرد. این تغییر طبق شرط عدم بدترشدن هیچ Logic قابل قبول نیست.
+- تغییر آزمایشی T2 و تست موقت آن در کامیت بازگردانی حذف شده‌اند. وضعیت T2 عمداً BLOCKED است؛ هیچ ادعای قبولی برای آن وجود ندارد.
+
+### تاریخچهٔ کارهای این مرحله
+
+- `8646f24` / `88d12df` / `d33efe4` / `9e50229`: Replay تولیدی، Stubهای قابل‌حمل و Baseline.
+- `817c201`: Fix مربوط به T1.
+- کامیت‌های آزمایشی T2 پس از مشاهدهٔ Regression بازگردانده شدند و نباید مبنای انتشار باشند.
+
+---
+
 ## ۱. نقشه کد
 
 | بخش | محل |
