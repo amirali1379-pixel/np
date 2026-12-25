@@ -323,6 +323,24 @@ class T13AcceptanceTests(unittest.TestCase):
         self.assertFalse(report["passed"])
         self.assertTrue(any("no eligible prefix node" in failure for failure in report["failures"]))
 
+    def test_pattern_memory_active_must_change_production_deadline(self) -> None:
+        manifest_path = self.write_runs()
+        path = self.root / "active-PatternMemory.csv"
+        with path.open("r", newline="", encoding="utf-8") as stream:
+            rows = list(csv.DictReader(stream))
+        for row in rows:
+            row["eligible_deadline_us"] = "0"
+        with path.open("w", newline="", encoding="utf-8") as stream:
+            writer = csv.DictWriter(stream, fieldnames=REPLAY_FIELDS)
+            writer.writeheader()
+            writer.writerows(rows)
+        report = run_acceptance(manifest_path)
+        self.assertFalse(report["passed"])
+        self.assertTrue(any(
+            "PatternMemory: Active did not change Deadline" in failure
+            for failure in report["failures"]
+        ))
+
     def test_reports_pattern_memory_replay_promotion_failure(self) -> None:
         manifest_path = self.write_runs()
         report_path = self.root / "pattern-memory-report.json"
