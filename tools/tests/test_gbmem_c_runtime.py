@@ -100,7 +100,7 @@ def _write_suffix_fixture(path: Path) -> None:
         for flow in range(1, 7):
             gaps = ((1000, 2000, 1000, 1000) if flow <= 3 else
                     (7000, 2000, 4000, 6000))
-            sizes = (100, 200, 300, 400, 500)
+            sizes = (64, 128, 256, 512, 1024)
             timestamp = 1_000_000 + session_index * 100_000_000 + flow * 1_000_000
             records.append((timestamp, flow, sizes[0], 0, 17, 0))
             for gap, packet_size in zip(gaps, sizes[1:]):
