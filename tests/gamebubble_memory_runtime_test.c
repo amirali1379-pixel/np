@@ -337,52 +337,56 @@ int main(int argc, char **argv)
     ZeroMemory(&flow, sizeof(flow));
     WdnpGbMemoryObserve(memory, &flow, 0u, GBM_TEST_PROTOCOL,
         GBM_TEST_PACKET_SIZE, 1000000ULL, 0u);
+    CHECK(flow.CurrentNode != 0u && flow.PredictedDeadlineUs == 0u,
+        "ineligible root must retain context without publishing a deadline");
+    WdnpGbMemoryObserve(memory, &flow, 0u, GBM_TEST_PROTOCOL,
+        GBM_TEST_PACKET_SIZE, 1001000ULL, 0u);
     predicted = flow.PredictedDeadlineUs;
-    CHECK(predicted > 1000000ULL,
-        "eligible outbound root must produce a predicted deadline");
+    CHECK(predicted > 1001000ULL,
+        "eligible child context must produce a predicted deadline after the second packet");
 
     result = WdnpGbMemoryApplyDeadline(memory, &flow, 0u, 0u, 2u,
-        TRUE, TRUE, TRUE, FALSE, 8u, 1000000ULL, incumbent);
+        TRUE, TRUE, TRUE, FALSE, 8u, 1001000ULL, incumbent);
     CHECK(result == predicted && flow.MemoryOverrideActive == 1u,
         "active Logic 0 outbound node should override in mode 2");
 
     result = WdnpGbMemoryApplyDeadline(memory, &flow, 0u, 0u, 1u,
-        TRUE, TRUE, TRUE, FALSE, 8u, 1000000ULL, incumbent);
+        TRUE, TRUE, TRUE, FALSE, 8u, 1001000ULL, incumbent);
     CHECK(result == incumbent && flow.MemoryOverrideActive == 0u,
         "mode 1 must remain observe-only");
 
     result = WdnpGbMemoryApplyDeadline(memory, &flow, 0u, 1u, 2u,
-        TRUE, TRUE, TRUE, FALSE, 8u, 1000000ULL, incumbent);
+        TRUE, TRUE, TRUE, FALSE, 8u, 1001000ULL, incumbent);
     CHECK(result == incumbent, "inactive Logic 1 mask must preserve incumbent");
     result = WdnpGbMemoryApplyDeadline(memory, &flow, 0u, 2u, 2u,
-        TRUE, TRUE, TRUE, FALSE, 8u, 1000000ULL, incumbent);
+        TRUE, TRUE, TRUE, FALSE, 8u, 1001000ULL, incumbent);
     CHECK(result == incumbent, "inactive Logic 2 mask must preserve incumbent");
     result = WdnpGbMemoryApplyDeadline(memory, &flow, 0u, 3u, 2u,
-        TRUE, TRUE, TRUE, FALSE, 8u, 1000000ULL, incumbent);
+        TRUE, TRUE, TRUE, FALSE, 8u, 1001000ULL, incumbent);
     CHECK(result == incumbent, "inactive Logic 3 mask must preserve incumbent");
 
     result = WdnpGbMemoryApplyDeadline(memory, &flow, 0u, 0u, 2u,
-        FALSE, TRUE, TRUE, FALSE, 8u, 1000000ULL, incumbent);
+        FALSE, TRUE, TRUE, FALSE, 8u, 1001000ULL, incumbent);
     CHECK(result == incumbent, "disabled predictive timer must preserve incumbent");
     result = WdnpGbMemoryApplyDeadline(memory, &flow, 0u, 0u, 2u,
-        TRUE, FALSE, TRUE, FALSE, 8u, 1000000ULL, incumbent);
+        TRUE, FALSE, TRUE, FALSE, 8u, 1001000ULL, incumbent);
     CHECK(result == incumbent, "disabled direction must preserve incumbent");
     result = WdnpGbMemoryApplyDeadline(memory, &flow, 0u, 0u, 2u,
-        TRUE, TRUE, FALSE, FALSE, 8u, 1000000ULL, incumbent);
+        TRUE, TRUE, FALSE, FALSE, 8u, 1001000ULL, incumbent);
     CHECK(result == incumbent, "prediction disallowed must preserve incumbent");
 
     flow.DisabledUntilBurstEnd = 1u;
     result = WdnpGbMemoryApplyDeadline(memory, &flow, 0u, 0u, 2u,
-        TRUE, TRUE, TRUE, FALSE, 8u, 1000000ULL, incumbent);
+        TRUE, TRUE, TRUE, FALSE, 8u, 1001000ULL, incumbent);
     CHECK(result == incumbent, "disabled burst must preserve incumbent");
     flow.DisabledUntilBurstEnd = 0u;
 
     result = WdnpGbMemoryApplyDeadline(memory, &flow, 0u, 0u, 2u,
-        TRUE, TRUE, TRUE, FALSE, 8u, 1000000ULL, 0u);
+        TRUE, TRUE, TRUE, FALSE, 8u, 1001000ULL, 0u);
     CHECK(result == 0u && flow.MemoryOverrideActive == 0u,
         "cold arm must be denied when cold-arm config is off");
     result = WdnpGbMemoryApplyDeadline(memory, &flow, 0u, 0u, 2u,
-        TRUE, TRUE, TRUE, TRUE, 8u, 1000000ULL, 0u);
+        TRUE, TRUE, TRUE, TRUE, 8u, 1001000ULL, 0u);
     CHECK(result == predicted && flow.MemoryOverrideActive == 1u,
         "eligible Logic 0 node may cold-arm only when explicitly enabled");
 
@@ -406,16 +410,19 @@ int main(int argc, char **argv)
     ZeroMemory(&flow, sizeof(flow));
     WdnpGbMemoryObserve(memory, &flow, 0u, GBM_TEST_PROTOCOL,
         GBM_TEST_PACKET_SIZE, 2000000ULL, 1u);
-    CHECK(flow.DatabaseGeneration == generation2,
-        "flow state must reset to the new database generation");
+    CHECK(flow.DatabaseGeneration == generation2 &&
+          flow.CurrentNode != 0u && flow.PredictedDeadlineUs == 0u,
+        "flow state must reset to the new database generation and retain the ineligible root");
+    WdnpGbMemoryObserve(memory, &flow, 0u, GBM_TEST_PROTOCOL,
+        GBM_TEST_PACKET_SIZE, 2001000ULL, 1u);
     predicted = flow.PredictedDeadlineUs;
-    CHECK(predicted > 2000000ULL, "reloaded Logic 1 node must predict");
+    CHECK(predicted > 2001000ULL, "reloaded Logic 1 child context must predict");
     result = WdnpGbMemoryApplyDeadline(memory, &flow, 0u, 1u, 2u,
-        TRUE, TRUE, TRUE, FALSE, 8u, 2000000ULL, incumbent);
+        TRUE, TRUE, TRUE, FALSE, 8u, 2001000ULL, incumbent);
     CHECK(result == predicted && flow.MemoryOverrideActive == 1u,
         "reloaded Logic 1 active mask should override");
     result = WdnpGbMemoryApplyDeadline(memory, &flow, 0u, 0u, 2u,
-        TRUE, TRUE, TRUE, FALSE, 8u, 2000000ULL, incumbent);
+        TRUE, TRUE, TRUE, FALSE, 8u, 2001000ULL, incumbent);
     CHECK(result == incumbent,
         "reloaded database must not leak Logic 1 activation into Logic 0");
 
