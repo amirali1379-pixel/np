@@ -29,7 +29,7 @@
 
 - کدهای تکمیل‌شدهٔ T3 تا T6 فعلاً روی شاخهٔ اعتبارسنجی `validation/gamebubble-anchor-tick-only` هستند؛ هنوز به شاخهٔ اصلی کار `feat/np-gamebubble-full-coexistence` منتقل نشده‌اند.
 - T6 در commit `7b7f097d35eab131e38247c7b9784b4e33138546` تکمیل و با هر دو Workflow سبز اعتبارسنجی شد: Pattern Memory `51806627831` و Logic 3 `51806627843`.
-- T2 همچنان BLOCKED است. T7 تا T9 با CI سبز بسته شدند. T9 در commit `0e86fd3f17f0cdfd0d158ea9c3e4ac388f826d14` پیاده‌سازی شد و اصلاحات تست/Reset در `58760a5548906b60c9c68a651c5b4c1389166fed` ثبت شد؛ Workflowهای Logic 3 `51810452213` و Pattern Memory `51810452191` هر دو `success` هستند. T10 پیش از هر تغییر، به‌دلیل نبود مدل صریح SpinStart/SpinEnd در کد فعلی، BLOCKED است.
+- T2 همچنان BLOCKED است؛ تلاش قبلی Anchor/Deadline shift برگشت داده شد و معیارهای قبل/بعد در بخش T2 ثبت شده‌اند. T7 تا T9 با CI سبز بسته شدند. T10: N3 تکمیل و N2 پیاده‌سازی شده است؛ اعتبارسنجی HEAD `a36d77063dbefc54a5ff89cfef19b804814095b5` در Workflowهای Logic 3 `51816764701` و Pattern Memory `51816764738` هر دو `success` شد. Build کامل DLL به‌علت فایل‌های محلیِ خارج از Snapshot در CI اجرا نمی‌شود و `LOCAL-VERIFY` باقی می‌ماند.
 - Build کامل DLL با چیدمان محلی کاربر همچنان `LOCAL-VERIFY` است؛ GitHub Local-layout include/staging gate سبز است، اما جای Build کامل پروژهٔ محلی را نمی‌گیرد.
 
 ## یادداشت تاریخی: اصلاح تست‌های T6 در HEAD `43a0ce8b7133012b9aa7eb022ba75331954bf122` (جایگزین‌شده)
@@ -75,7 +75,7 @@
 | T7 — Golden چهار Logic | تکمیل‌شده؛ CI سبز | Baseline ثابت T6=`7b7f097`; مقایسهٔ تمام بایت‌های `WDNP_GB_FLOW` به‌علاوه Forecast/Deadline/Confidence/Telemetry؛ Pattern Memory Off و Counter اختصاصی Logic 2. Workflowهای `51807737291` و `51807737286` روی HEAD `d635bec5` هر دو سبز؛ Windows Golden، Python Windows و wrapper همگی PASS. |
 | T8 — زیرساخت کلیدها | تکمیل‌شده در validation branch؛ CI سبز | ۱۲ کلید N1..N6 برای IN/OUT با پیش‌فرض ۰ و Validator بازهٔ ۰..۲؛ بیت‌های ۲۲..۲۸ برای Disable Mask؛ سه INI نمونه به‌روزرسانی شدند. هیچ Expert یا مسیر Packet فعال نشده است. هر دو Workflow `51808567796` و `51808567950` سبز؛ Portable C config validation، MSVC config compile، Logic 2 isolation و Golden چهار Logic PASS. |
 | T9 — N1 Kalman و N6 Conditional | تکمیل‌شده در validation branch؛ CI سبز | Header خالص، State جداگانهٔ TX/RX داخل Flow، Reset جهتی و تست GCC/MSVC. N1: IMM سه‌مدلی و R با alpha=0.05/floor=10000؛ N6: 16×5، alpha=0.15 و warm-up هشت نمونه؛ idle-gap یادگیری/امتیازدهی نمی‌شود. Golden چهار Logic، Logic 2 isolation، MSVC syntax و هر دو Workflow `51810452213` و `51810452191` PASS. Expertها هنوز به Predictor متصل نیستند. |
-| T10 — N2 Conformal و N3 Hazard | N3 تکمیل؛ N2 پیاده‌سازی شد و اعتبارسنجی CI در جریان است | N2 دو محل Schedule مشخص دارد. برای N3، شروع Spin و سقف Lead فعلی بدون تغییر می‌ماند؛ q10 فقط Shadow telemetry است. در Active فقط پایان Spin کوتاه می‌شود: `end = max(deadline, min(current_end, LastArrival + q90))`. بنابراین پایان هرگز قبل از Deadline نمی‌رود و شروع Spin هرگز جلوتر نمی‌آید. جزئیات مالکیت Flow و انتشار Cache باید با Flow صاحب earliest directional deadline سازگار باشد. |
+| T10 — N2 Conformal و N3 Hazard | N3 تکمیل؛ N2 پیاده‌سازی و CI سبز | N2 دو محل Schedule مشخص دارد. برای N3، شروع Spin و سقف Lead فعلی بدون تغییر می‌ماند؛ q10 فقط Shadow telemetry است. در Active فقط پایان Spin کوتاه می‌شود: `end = max(deadline, min(current_end, LastArrival + q90))`. بنابراین پایان هرگز قبل از Deadline نمی‌رود و شروع Spin هرگز جلوتر نمی‌آید. جزئیات مالکیت Flow و انتشار Cache باید با Flow صاحب earliest directional deadline سازگار باشد. |
 
 ### جزئیات T1
 
@@ -440,10 +440,21 @@ Deviations from this document:
 
 ### T10 — N2 Conformal: پیاده‌سازی و تصمیم‌های محافظه‌کارانه
 
-- State مستقل TX/RX در `Tech` اضافه شد: Ring با ظرفیت ۶۴ residual، Warm-up حداقل ۱۶ نمونه، `Alpha=0.10` اولیه، گام `0.01` و Clamp آلفا به `[0.01, 0.50]`.
+- State مستقل TX/RX در `Tech` اضافه شد: Ring با ظرفیت ۶۴ residual، Warm-up حداقل ۱۶ نمونه، `Alpha=0.10` در اولین Observation معتبر، گام `0.01` و Clamp آلفا به `[0.01, 0.50]`. Reset/Off تمام بایت‌های State را صفر نگه می‌دارد تا Golden چهار Logic حتی در حالت غیرفعال تغییر نکند.
 - Residual برابر `abs(actual_interval - previous_predicted_interval)` است. Error indicator با Width قبلی سنجیده می‌شود؛ سپس Alpha به‌روزرسانی و nearest-rank quantile در سطح `1-Alpha` محاسبه می‌شود. این ترتیب برای آنلاین بودن و جلوگیری از امتیازدهی نمونه با Width خودش انتخاب شد.
 - Width بین `Outbound/InboundAdaptiveWindowMinUs` و `Outbound/InboundJitterWindowCeilingUs` محدود می‌شود. قبل از ۱۶ نمونه، Window پایه بدون تغییر باقی می‌ماند.
 - ابهام حذف Idle Gap در سند N2 تعریف نشده بود؛ محافظه‌کارانه همهٔ residualهای دارای Forecast معتبر، حتی فاصله‌های بلند، در Ring ثبت می‌شوند تا خطاهای بزرگ باعث کوچک‌نمایی Window نشوند.
 - برای حفظ Guard جداسازی Logic 2، هیچ Scheduler مشترکی تغییر نکرد. N2 در Capture wrapper پس از امتیازدهی Forecast قبلی و پس از بازگشت Packet/Scheduler، فقط `EffectiveWindowUs` را برای Packet بعدی انتخاب می‌کند. Mode=Shadow فقط آموزش/گزارش می‌دهد؛ Mode=Off State اختصاصی N2 را Reset می‌کند؛ Active فقط پس از Warm-up، Width را اعمال می‌کند.
 - تغییر Mode، State N2 را پاک می‌کند و interval عبوری از لحظهٔ تغییر را امتیاز نمی‌دهد. این کار از ترکیب دادهٔ Shadow و Active جلوگیری می‌کند.
-- آزمون‌های Pure برای Alpha، Quantile، حداقل/سقف Window، Warm-up، Duplicate timestamp، Ring rollover، Rollback و انتخاب Window در Off/Shadow/Active اضافه شدند. CI این مرحله هنوز در انتظار نتیجه است.
+- آزمون‌های Pure برای Alpha، Quantile، حداقل/سقف Window، Warm-up، Duplicate timestamp، Ring rollover، Rollback و انتخاب Window در Off/Shadow/Active اضافه شدند. Portable GCC، MSVC expert-state test، MSVC production syntax checks و Windows Golden چهار Logic همگی در HEAD اعتبارسنجی‌شده PASS شدند.
+
+
+## ثبت اجرای بخش ۰.۱ و وضعیت بخش ۰.۲
+
+- HEAD اعتبارسنجی‌شده: `a36d77063dbefc54a5ff89cfef19b804814095b5`؛ Workflowها: Logic 3 `51816764701` = `success` و Pattern Memory `51816764738` = `success`.
+- `tests/run_portable.sh`: `PASS=31 FAIL=0`. این اجرا شامل تست eviction cache مربوط به T3، replay تولیدی چهار Logic، تست State تکنیک‌ها و Python Pattern Memory/Trace است؛ T3/T4 مستقل از T2 باقی مانده‌اند.
+- Windows CI: GameBubble regressions، MSVC expert-state، Logic 2 isolation، capture timestamp/reorder، MSVC syntax-check تمام سورس‌های staged، Local-layout resolver و DNS cache bridge همگی PASS.
+- Pattern Memory Windows job: inventory gate، Python suite و Golden چهار Logic/T6 همگی PASS. اولین اجرای قبل از اصلاح reset در N2 روی `tech_state_zero` شکست خورد؛ علت، non-zero بودن State در Reset/Off بود. Reset به byte-zero اصلاح شد و Alpha فقط در اولین Observation معتبر مقداردهی می‌شود؛ Golden مجدد PASS شد.
+- Build کامل DLL در CI به‌درستی Skip شد، چون فایل‌های محلی خارج از Snapshot موجود نیستند؛ این مورد PASS محسوب نمی‌شود و در فهرست `LOCAL-VERIFY` باقی می‌ماند.
+- ابزار اجرای نهایی محلی در `tools/run_local_verify.ps1` اضافه شد؛ روی سیستم محلی باید Build کامل Release|x64 و تست‌های Windows را اجرا کند و در انتهای `local-verify.log` دقیقاً `RESULT=PASS` یا `RESULT=FAIL` بنویسد. این اسکریپت در محیط فعلی اجرا نشده است.
+- بخش مستقل با عنوان `۰.۲` در این نسخهٔ Work Order وجود ندارد؛ مطابق قرارداد ۰.۱، هیچ معیار یا دستور جایگزینی ساخته نشد.
