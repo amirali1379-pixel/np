@@ -3203,6 +3203,7 @@ static VOID npgb_update_flow_schedule_locked(WDNP_GAMEBUBBLE *gb,
             if (ceiling_us != 0 && window > ceiling_us) window = ceiling_us;
         }
         f->TxEffectiveWindowUs = window;
+        npgb_conformal_apply_window(f, gc, TRUE);
 
     } else {
         if (f->RxSamples >= gc->InboundConfidenceMinSamples &&
@@ -3264,6 +3265,7 @@ static VOID npgb_update_flow_schedule_locked(WDNP_GAMEBUBBLE *gb,
             if (ceiling_us != 0 && window > ceiling_us) window = ceiling_us;
         }
         f->RxEffectiveWindowUs = window;
+        npgb_conformal_apply_window(f, gc, FALSE);
 
         npgb_update_rx_lead_error_for_flow_locked(gb, f);
     }
@@ -6494,8 +6496,6 @@ VOID WdnpGameBubbleOnCapturePacket(WDNP_GAMEBUBBLE *gb, WDNP_CORE *core,
         if (!hazard_flow) hazard_flow = npgb_find(gb, key, FALSE);
         npgb_update_n3_spin_cache_locked(gb, dir == 0u,
             old_n3_minimum, hazard_flow);
-        npgb_conformal_apply_window(hazard_flow, &gb->Cfg->GameBubble,
-            dir == 0u);
         if (gb->TrafficTrace) {
             baseline_flow = memory_flow ? memory_flow : npgb_find(gb, key, FALSE);
             if (baseline_flow) {
