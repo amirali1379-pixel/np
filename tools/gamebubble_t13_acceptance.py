@@ -419,7 +419,7 @@ def run_acceptance(manifest_path: pathlib.Path) -> dict[str, Any]:
                 failures.append(
                     f"{technique}: Active changed the forecast/deadline; N2 may adjust Window only"
                 )
-        if technique in SPIN_TECHNIQUES:
+        if technique in SPIN_TECHNIQUES and technique not in DEADLINE_TECHNIQUES:
             if any(
                 off_row["next_arrival_us"] != active_row["next_arrival_us"] or
                 off_row["eligible_deadline_us"] != active_row["eligible_deadline_us"] or
@@ -428,6 +428,15 @@ def run_acceptance(manifest_path: pathlib.Path) -> dict[str, Any]:
             ):
                 failures.append(
                     f"{technique}: Active changed forecast/deadline/window; N3 is Spin-End only"
+                )
+        if technique in DEADLINE_TECHNIQUES:
+            if any(
+                off_row["next_arrival_us"] != active_row["next_arrival_us"] or
+                off_row["window_us"] != active_row["window_us"]
+                for off_row, active_row in zip(off, active)
+            ):
+                failures.append(
+                    f"{technique}: Active changed forecast/window; SoftBlend may change Deadline only"
                 )
 
         applicable_logics = set(TECHNIQUE_LOGICS[str(technique)])
