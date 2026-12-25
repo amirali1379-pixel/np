@@ -111,10 +111,12 @@ class T13AcceptanceTests(unittest.TestCase):
         self.assertEqual(report["held_out_test_sessions"], 2)
         self.assertTrue(report["techniques"]["N1"]["off_shadow_bit_identical"])
         self.assertTrue(report["techniques"]["N1"]["strict_improvement"])
-        self.assertLess(
-            report["techniques"]["N1"]["logic2_timing"]["processing_p99_us"],
-            report["techniques"]["N1"]["logic2_timing"]["minimum_prediction_lead_us"],
-        )
+        for direction in ("out", "in"):
+            timing = report["techniques"]["N1"]["logic2_timing"][direction]
+            self.assertLess(
+                timing["processing_p99_us"],
+                timing["minimum_prediction_lead_us"],
+            )
 
     def test_acceptance_accepts_per_logic_replay_csv_sets(self) -> None:
         manifest_path = self.write_runs()
