@@ -593,6 +593,30 @@ def run_acceptance(manifest_path: pathlib.Path) -> dict[str, Any]:
             (logic, direction)
             for logic in applicable_logics for direction in (0, 1)
         }
+        if technique in WINDOW_TECHNIQUES:
+            mode_effect = any(
+                off_row["logic"] in applicable_logics and
+                off_row["window_us"] != active_row["window_us"]
+                for off_row, active_row in zip(off, active)
+            )
+            if not mode_effect:
+                failures.append(f"{technique}: Active did not change Window on an applicable Logic")
+        elif technique in DEADLINE_TECHNIQUES:
+            mode_effect = any(
+                off_row["logic"] in applicable_logics and
+                off_row["eligible_deadline_us"] != active_row["eligible_deadline_us"]
+                for off_row, active_row in zip(off, active)
+            )
+            if not mode_effect:
+                failures.append(f"{technique}: Active did not change Deadline on an applicable Logic")
+        elif technique not in SPIN_TECHNIQUES:
+            mode_effect = any(
+                off_row["logic"] in applicable_logics and
+                off_row["next_arrival_us"] != active_row["next_arrival_us"]
+                for off_row, active_row in zip(off, active)
+            )
+            if not mode_effect:
+                failures.append(f"{technique}: Active did not change its forecast on an applicable Logic")
         if active_input_stable:
             for off_row, active_row in zip(off, active):
                 if off_row["logic"] not in applicable_logics and (
