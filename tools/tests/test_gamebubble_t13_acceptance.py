@@ -382,10 +382,27 @@ class T13AcceptanceTests(unittest.TestCase):
             writer = csv.DictWriter(stream, fieldnames=REPLAY_FIELDS)
             writer.writeheader()
             writer.writerows(rows)
+
+        timing_path = self.root / "active-N5-timings.csv"
+        with timing_path.open("r", newline="", encoding="utf-8") as stream:
+            timing_rows = list(csv.DictReader(stream))
+        timing_target = next(
+            row for row in timing_rows if row["logic"] == "0" and row["dir"] == "OUT"
+        )
+        timing_target["prearrival_coverage_us"] = "150"
+        with timing_path.open("w", newline="", encoding="utf-8") as stream:
+            writer = csv.DictWriter(stream, fieldnames=TIMING_FIELDS)
+            writer.writeheader()
+            writer.writerows(timing_rows)
+
         report = run_acceptance(manifest_path)
         self.assertFalse(report["passed"])
         self.assertTrue(any(
             "Active changed non-applicable Logic 0 OUT output" in failure
+            for failure in report["failures"]
+        ))
+        self.assertTrue(any(
+            "Active changed non-applicable Logic 0 OUT Spin Poll coverage" in failure
             for failure in report["failures"]
         ))
 
