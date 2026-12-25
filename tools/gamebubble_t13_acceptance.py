@@ -394,7 +394,9 @@ def run_acceptance(manifest_path: pathlib.Path) -> dict[str, Any]:
         # Active may change only predictions/deadlines; packet identity,
         # actual interval, and configured window must remain invariant.
         stable_fields = ("session", "flow", "dir", "logic", "pos_in_burst",
-                         "timestamp_us", "actual_interval_us", "window_us")
+                         "timestamp_us", "actual_interval_us")
+        if technique not in WINDOW_TECHNIQUES:
+            stable_fields += ("window_us",)
         def stable_signature(row: dict[str, int | str]) -> tuple[int | str, ...]:
             return tuple(row[field] for field in stable_fields)
         active_input_stable = (
@@ -406,6 +408,26 @@ def run_acceptance(manifest_path: pathlib.Path) -> dict[str, Any]:
                 f"{technique}: Active replay changed input packet identity, actual interval, or window"
             )
 
+        if technique in WINDOW_TECHNIQUES:
+            if any(
+                off_row["next_arrival_us"] != active_row["next_arrival_us"] or
+                off_row["eligible_deadline_us"] != active_row["eligible_deadline_us"]
+                for off_row, active_row in zip(off, active)
+            ):
+                failures.append(
+                    f"{technique}: Active changed the forecast/deadline; N2 may adjust Window only"
+                )
+        if technique in SPIN_TECHNIQUES:
+            if any(
+                off_row["next_arrival_us"] != active_row["next_arrival_us"] or
+                off_row["eligible_deadline_us"] != active_row["eligible_deadline_us"] or
+                off_row["window_us"] != active_row["window_us"]
+                for off_row, active_row in zip(off, active)
+            ):
+                failures.append(
+                    f"{technique}: Active changed forecast/deadline/window; N3 is Spin-End only"
+                )
+
         applicable_logics = set(TECHNIQUE_LOGICS[str(technique)])
         expected_groups = {
             (logic, direction)
@@ -415,7 +437,8 @@ def run_acceptance(manifest_path: pathlib.Path) -> dict[str, Any]:
             for off_row, active_row in zip(off, active):
                 if off_row["logic"] not in applicable_logics and (
                     off_row["next_arrival_us"] != active_row["next_arrival_us"] or
-                    off_row["eligible_deadline_us"] != active_row["eligible_deadline_us"]
+                    off_row["eligible_deadline_us"] != active_row["eligible_deadline_us"] or
+                    off_row["window_us"] != active_row["window_us"]
                 ):
                     failures.append(
                         f"{technique}: Active changed non-applicable Logic {off_row['logic']} "
