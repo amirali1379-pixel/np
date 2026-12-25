@@ -2613,9 +2613,11 @@ static VOID npgb_publish_flow_deadline_locked(WDNP_GAMEBUBBLE *gb,
                                                UINT64 old_deadline,
                                                UINT64 new_deadline)
 {
-    volatile LONG64 *directional_cache, *spin_end_cache;
+    volatile LONG64 *directional_cache;
+    UINT64 cached_directional, cached_combined;
+    volatile LONG64 *spin_end_cache;
     UINT32 *owner_index, flow_idx;
-    UINT64 cached_directional, cached_combined, cached_before, cached_after;
+    UINT64 cached_before, cached_after;
 
     if (!gb || !f) return;
     directional_cache = outbound ?
