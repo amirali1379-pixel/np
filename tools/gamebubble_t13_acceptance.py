@@ -37,7 +37,6 @@ TECHNIQUE_LOGICS = {
     "N6": (1, 2, 3),
     "MemoryExpert": (2,),
     "SoftBlend": (0, 1, 3),
-    "DriftGuard": (0, 1, 2, 3),
 }
 
 
