@@ -139,6 +139,12 @@ class T13AcceptanceTests(unittest.TestCase):
         self.assertEqual(report["held_out_test_sessions"], 2)
         self.assertTrue(report["techniques"]["N1"]["off_shadow_bit_identical"])
         self.assertTrue(report["techniques"]["N1"]["strict_improvement"])
+        self.assertTrue(report["techniques"]["N3"]["strict_improvement"])
+        self.assertTrue(report["techniques"]["N3"]["spin_groups"]["logic0_out"]["improved"])
+        self.assertGreater(
+            report["techniques"]["N2"]["groups"]["logic0_out"]["active"]["hit_inside_window_pct"],
+            report["techniques"]["N2"]["groups"]["logic0_out"]["off"]["hit_inside_window_pct"],
+        )
         for direction in ("out", "in"):
             timing = report["techniques"]["N1"]["logic2_timing"][direction]
             self.assertLess(
@@ -166,9 +172,13 @@ class T13AcceptanceTests(unittest.TestCase):
 
         off_parts = split_csv("off.csv", "off", REPLAY_FIELDS)
         shadow_parts = split_csv("shadow.csv", "shadow", REPLAY_FIELDS)
+        off_timing_parts = split_csv("off-timings.csv", "off-timing", TIMING_FIELDS)
+        shadow_timing_parts = split_csv("shadow-timings.csv", "shadow-timing", TIMING_FIELDS)
         for technique in TECHNIQUE_LOGICS:
             manifest["techniques"][technique]["off"]["csv"] = off_parts
+            manifest["techniques"][technique]["off"]["timings"] = off_timing_parts
             manifest["techniques"][technique]["shadow"]["csv"] = shadow_parts
+            manifest["techniques"][technique]["shadow"]["timings"] = shadow_timing_parts
             manifest["techniques"][technique]["active"]["csv"] = split_csv(
                 f"active-{technique}.csv", f"{technique}-active", REPLAY_FIELDS
             )
