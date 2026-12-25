@@ -45,13 +45,9 @@ BOOL WdnpGbMemoryTrainerValidateTrace(
     WDNP_GBTR_FOOTER footer;
     LARGE_INTEGER file_size;
     HANDLE file = INVALID_HANDLE_VALUE;
-    uint64_t payload_bytes, expected_bytes, i;
+    uint64_t payload_bytes, complete_bytes, expected_records, i;
     WDNP_GBTR_RECORD record;
-    uint64_t previous_timestamp[2] = {0u, 0u};
-    uint32_t previous_flow[2] = {0u, 0u};
-    uint8_t previous_protocol[2] = {0u, 0u};
-    BOOL have_previous[2] = {FALSE, FALSE};
-    BOOL ok = FALSE;
+    BOOL has_footer = FALSE, ok = FALSE;
     if (records_read) *records_read = 0u;
     if (records_dropped) *records_dropped = 0u;
     if (error) *error = ERROR_SUCCESS;
@@ -65,8 +61,8 @@ BOOL WdnpGbMemoryTrainerValidateTrace(
         if (error) *error = GetLastError();
         return FALSE;
     }
-    if (!GetFileSizeEx(file, &file_size) || file_size.QuadPart <
-        (LONGLONG)(sizeof(header) + sizeof(footer)) ||
+    if (!GetFileSizeEx(file, &file_size) ||
+        file_size.QuadPart < (LONGLONG)sizeof(header) ||
         (uint64_t)file_size.QuadPart > GBMT_MAX_TRACE_BYTES) {
         if (error) *error = ERROR_FILE_INVALID;
         goto done;
@@ -82,61 +78,67 @@ BOOL WdnpGbMemoryTrainerValidateTrace(
         header.Version != WDNP_GBTR_VERSION ||
         header.HeaderBytes != sizeof(WDNP_GBTR_HEADER) ||
         header.RecordBytes != sizeof(WDNP_GBTR_RECORD) ||
-        header.Flags != 0u || header.ReservedSalt != 0u ||
-        header.Reserved != 0u) {
+        header.Flags != 0u || header.ReservedSalt != 0u || header.Reserved != 0u) {
         if (error) *error = ERROR_INVALID_DATA;
         goto done;
     }
-    payload_bytes = (uint64_t)file_size.QuadPart -
-        sizeof(WDNP_GBTR_HEADER) - sizeof(WDNP_GBTR_FOOTER);
-    if (payload_bytes % sizeof(WDNP_GBTR_RECORD) != 0u) {
+    payload_bytes = (uint64_t)file_size.QuadPart - sizeof(header);
+    if (payload_bytes >= sizeof(footer)) {
+        if (_fseeki64(fp, (long long)((uint64_t)file_size.QuadPart - sizeof(footer)), SEEK_SET) != 0 ||
+            !gbmt_read_exact(fp, &footer, sizeof(footer))) {
+            if (error) *error = ERROR_READ_FAULT;
+            goto done;
+        }
+        has_footer = footer.Magic == WDNP_GBTR_FOOTER_MAGIC;
+    }
+    if (has_footer) {
+        if (footer.Bytes != sizeof(footer)) {
+            if (error) *error = ERROR_INVALID_DATA;
+            goto done;
+        }
+        payload_bytes -= sizeof(footer);
+        /* A footer makes a partial record a malformed completed capture.
+         * Recovery is only permitted when the footer is absent. */
+        if (payload_bytes % sizeof(record) != 0u) {
+            if (error) *error = ERROR_INVALID_DATA;
+            goto done;
+        }
+    }
+    complete_bytes = payload_bytes - (payload_bytes % sizeof(record));
+    expected_records = complete_bytes / sizeof(record);
+    if (expected_records > GBMT_MAX_RECORDS ||
+        (has_footer && footer.RecordsWritten != expected_records)) {
         if (error) *error = ERROR_INVALID_DATA;
         goto done;
     }
-    expected_bytes = payload_bytes / sizeof(WDNP_GBTR_RECORD);
-    if (expected_bytes > GBMT_MAX_RECORDS) {
-        if (error) *error = ERROR_FILE_TOO_LARGE;
+    if (_fseeki64(fp, (long long)sizeof(header), SEEK_SET) != 0) {
+        if (error) *error = ERROR_READ_FAULT;
         goto done;
     }
-    for (i = 0u; i < expected_bytes; ++i) {
-        uint8_t d;
+    for (i = 0u; i < expected_records; ++i) {
         if (!gbmt_read_exact(fp, &record, sizeof(record)) ||
             record.TimestampUs == 0u || record.PacketSize == 0u ||
             record.Direction > 1u || record.Reserved != 0u) {
             if (error) *error = ERROR_INVALID_DATA;
             goto done;
         }
-        d = record.Direction;
-        /* Out-of-order clocks are retained as burst boundaries, never sorted:
-         * sorting would invent packet timing that was not observed. */
-        if (have_previous[d] && record.FlowId == previous_flow[d] &&
-            record.Protocol == previous_protocol[d] &&
-            record.TimestampUs > previous_timestamp[d] &&
-            record.TimestampUs - previous_timestamp[d] > gap_split_us) {
-            have_previous[d] = FALSE;
+    }
+    if (has_footer) {
+        uint64_t total;
+        if (footer.RecordsDropped > UINT64_MAX - footer.RecordsWritten) {
+            if (error) *error = ERROR_INVALID_DATA;
+            goto done;
         }
-        previous_timestamp[d] = record.TimestampUs;
-        previous_flow[d] = record.FlowId;
-        previous_protocol[d] = record.Protocol;
-        have_previous[d] = TRUE;
+        total = footer.RecordsWritten + footer.RecordsDropped;
+        if (total && footer.RecordsDropped * 100u > total) {
+            if (error) *error = ERROR_DATA_CHECKSUM_ERROR;
+            goto done;
+        }
+        if (records_dropped) *records_dropped = footer.RecordsDropped;
     }
-    if (!gbmt_read_exact(fp, &footer, sizeof(footer)) ||
-        footer.Magic != WDNP_GBTR_FOOTER_MAGIC ||
-        footer.Bytes != sizeof(WDNP_GBTR_FOOTER) ||
-        footer.RecordsWritten != expected_bytes ||
-        footer.RecordsDropped > UINT64_MAX - footer.RecordsWritten ||
-        fgetc(fp) != EOF) {
-        if (error) *error = ERROR_INVALID_DATA;
-        goto done;
-    }
-    if (footer.RecordsWritten + footer.RecordsDropped != 0u &&
-        footer.RecordsDropped * 100u >
-            (footer.RecordsWritten + footer.RecordsDropped)) {
-        if (error) *error = ERROR_DATA_CHECKSUM_ERROR;
-        goto done;
-    }
-    if (records_read) *records_read = footer.RecordsWritten;
-    if (records_dropped) *records_dropped = footer.RecordsDropped;
+    /* Missing footer: retain every whole record and discard only the
+     * incomplete tail, matching iter_trace() recovery semantics. */
+    if (records_read) *records_read = expected_records;
     ok = TRUE;
 done:
     if (fp) fclose(fp);
