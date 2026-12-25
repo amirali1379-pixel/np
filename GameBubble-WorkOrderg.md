@@ -28,7 +28,7 @@
 
 - کدهای تکمیل‌شدهٔ T3 تا T6 فعلاً روی شاخهٔ اعتبارسنجی `validation/gamebubble-anchor-tick-only` هستند؛ هنوز به شاخهٔ اصلی کار `feat/np-gamebubble-full-coexistence` منتقل نشده‌اند.
 - T6 در commit `7b7f097d35eab131e38247c7b9784b4e33138546` تکمیل و با هر دو Workflow سبز اعتبارسنجی شد: Pattern Memory `51806627831` و Logic 3 `51806627843`.
-- T2 همچنان BLOCKED است. T7 تکمیل و CI سبز شد؛ T8 هنوز شروع نشده است.
+- T2 همچنان BLOCKED است. T7 در HEAD `d635bec5b268825acdd12ae338edf226c96ce96a` تکمیل شد: Pattern Memory Workflow `51807737291` و Logic 3 Workflow `51807737286` هر دو `success` هستند؛ در Workflow ویندوز، هر دو Golden قدیمی و all-Logic T6 baseline، تست‌های Python ویندوز و wrapper نیز PASS شدند. T8 هنوز شروع نشده است.
 - Build کامل DLL با چیدمان محلی کاربر همچنان `LOCAL-VERIFY` است؛ GitHub Local-layout include/staging gate سبز است، اما جای Build کامل پروژهٔ محلی را نمی‌گیرد.
 
 ## یادداشت تاریخی: اصلاح تست‌های T6 در HEAD `43a0ce8b7133012b9aa7eb022ba75331954bf122` (جایگزین‌شده)
@@ -71,7 +71,7 @@
 | T4 — آموزش کل Stream | تکمیل‌شده؛ همراه T5 اعتبارسنجی شد | آموزش از تمام Startهای Stream، شمارش Blockهای ۱۰ثانیه‌ای، دو Pass با SQLite موقت و Prune پس از شمارش کامل؛ سقف 4096 برای هر جهت و Parent closure. تست 60s، High-cardinality، Tie/Depth و Merge سبز هستند. |
 | T5 — GBPM v6 و Suffix Link | تکمیل‌شده در validation branch؛ CI سبز | v6 با سه فیلد جدید؛ Loader v4/v5 با SuffixLink=0؛ Backup پیش از Atomic Publish؛ Suffix fallback؛ Cooldown سی‌ودو Packet؛ برابری Bucketهای C/Python. تست‌های C و Python سبز هستند. |
 | T6 — کیفیت داده و Merge | تکمیل‌شده در validation branch؛ CI سبز | دوخوشه‌ای، Decay قابل تنظیم، Drop gate بیش از ۱٪، SHA256 idempotence و پنج Retry بدون تغییر DB؛ Config→C Trainer→Python CLI. Pattern Memory و Logic 3 CI سبز. |
-| T7 — Golden چهار Logic | تکمیل‌شده؛ CI سبز | Baseline ثابت T6=`7b7f097`; مقایسهٔ تمام بایت‌های `WDNP_GB_FLOW` به‌علاوه Forecast/Deadline/Confidence/Telemetry؛ Pattern Memory Off و Counter اختصاصی Logic 2. Windows Golden سبز. |
+| T7 — Golden چهار Logic | تکمیل‌شده؛ CI سبز | Baseline ثابت T6=`7b7f097`; مقایسهٔ تمام بایت‌های `WDNP_GB_FLOW` به‌علاوه Forecast/Deadline/Confidence/Telemetry؛ Pattern Memory Off و Counter اختصاصی Logic 2. Workflowهای `51807737291` و `51807737286` روی HEAD `d635bec5` هر دو سبز؛ Windows Golden، Python Windows و wrapper همگی PASS. |
 
 ### جزئیات T1
 
