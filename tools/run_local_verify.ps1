@@ -13,7 +13,7 @@ Start-Transcript -Path $LogPath -Force | Out-Null
 
 function Invoke-VerifyStep([string]$Name, [scriptblock]$Action) {
     $global:LASTEXITCODE = 0
-    Write-Host "\`n========== $Name =========="
+    Write-Host "========== $Name =========="
     try {
         & $Action
         if ($LASTEXITCODE -ne 0) {
@@ -128,6 +128,17 @@ try {
         $python = Get-Command python.exe -ErrorAction Stop
         & $python.Source -m unittest discover -s (Join-Path $RepositoryRoot "tools\tests") -p "test_*.py" -v
         if ($LASTEXITCODE -ne 0) { throw "Python Pattern Memory tests failed: $LASTEXITCODE" }
+    }
+
+    Invoke-VerifyStep "Local build resolver fixture" {
+        $pwsh = Get-Command pwsh.exe -ErrorAction SilentlyContinue
+        if (-not $pwsh) {
+            Write-Host "LOCAL-VERIFY: pwsh.exe is unavailable; the GitHub Windows workflow owns this fixture."
+        }
+        else {
+            & $pwsh.Source -NoProfile -File (Join-Path $RepositoryRoot "tests\check_local_build_resolver.ps1")
+            if ($LASTEXITCODE -ne 0) { throw "Local build resolver fixture failed: $LASTEXITCODE" }
+        }
     }
 
     Invoke-VerifyStep "All Python static regression guards" {
