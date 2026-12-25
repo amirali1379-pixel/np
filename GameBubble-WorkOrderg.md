@@ -33,7 +33,8 @@
 | T1 — Idle gap | تکمیل‌شده | ثبت Tail/Error/Jitter/Calibration نمونهٔ idle-gap از آمار خطا کنار گذاشته شد؛ شمارش Armed Hit/Miss دست‌نخورده است. تست ۳۰ Packet + وقفه ۲s + ۱۰ Packet در CI سبز شد. کامیت: `817c201`. |
 | T2 — Anchor/Deadline shift | متوقف؛ نیازمند تطبیق سند با کد | بررسی دوبارهٔ کد فعلی نشان داد Scheduler مشترک `npgb_update_flow_schedule_locked` برای `model_logic == 3` در هر دو جهت، L3 residual-sigma را اعمال می‌کند. Scheduler اختصاصی `npgb_update_flow_schedule_l2_locked` نیز شاخهٔ L3-sigma دارد، برای `model_logic == 2` empirical offset را اعمال می‌کند؛ سپس مسیر `WdnpGameBubbleOnPacketLogic2Post` برای Logic 2، `npgb_l2_apply_sigma_deadline` را جداگانه اجرا می‌کند. در مقابل، Tick Anchor فعلی هر سه مقدار `NextArrivalUs`، `EnsemblePredIntervalUs` و `EligibleDeadlineUs` را با Tick پایدار بازنویسی می‌کند. آزمایش T2 با انتقال/یکپارچه‌سازی Shiftها و تغییر Anchor، Replay سناریوی noisy مربوط به Logic 3 را بدتر کرد و CI آن آزمایش رد شد. تغییر آزمایشی بازگردانده شد. T2 تا اثبات ترتیب دقیق Shiftها و عدم حذف/تکرار آن‌ها در هر Selector و هر جهت BLOCKED می‌ماند. |
 | T3 — Cache پس از Eviction | تکمیل‌شده؛ CI سبز | پس از Eviction، Cacheهای TX/RX و کمینهٔ کلی Deadline از Flowهای فعال دوباره محاسبه می‌شوند. تست Production-linked پنجرهٔ Probe را پر می‌کند، Flow خارج از پنجره را نگه می‌دارد و هر سه Cache را بعد از Eviction بررسی می‌کند. |
-| T4 — آموزش کل Stream | تکمیل‌شده در validation branch؛ انتشار وابسته به T5 | آموزش از تمام Startهای Stream انجام می‌شود؛ Blockهای ۱۰ثانیه‌ای شمارش می‌شوند؛ شمارش کامل در SQLite موقت و دو Pass انجام می‌شود تا قبل از Prune حافظه با میلیون‌ها Node پر نشود. سقف 4096 Node برای هر جهت پس از شمارش کامل اعمال و Parent closure بررسی می‌شود. تست 60s، تست High-cardinality و تست tie/depth سبز هستند. GBPM v5 هنوز معنای قدیمی BurstCount را دارد؛ T4 نباید جداگانه منتشر شود و باید همراه مهاجرت v6 در T5 بسته شود. |
+| T4 — آموزش کل Stream | تکمیل‌شده؛ همراه T5 اعتبارسنجی شد | آموزش از تمام Startهای Stream، شمارش Blockهای ۱۰ثانیه‌ای، دو Pass با SQLite موقت و Prune پس از شمارش کامل؛ سقف 4096 برای هر جهت و Parent closure. تست 60s، High-cardinality، Tie/Depth و Merge سبز هستند. |
+| T5 — GBPM v6 و Suffix Link | تکمیل‌شده در validation branch؛ CI سبز | v6 با سه فیلد جدید؛ Loader v4/v5 با SuffixLink=0؛ Backup پیش از Atomic Publish؛ Suffix fallback؛ Cooldown سی‌ودو Packet؛ برابری Bucketهای C/Python. تست‌های C و Python سبز هستند. |
 
 ### جزئیات T1
 
@@ -141,7 +142,7 @@
 
 ## T4: آموزش Memory از کل Stream
 
-**وضعیت: پیاده‌سازی و تست‌ها تکمیل؛ انتشار همراه T5**
+**وضعیت: پیاده‌سازی و تست‌ها تکمیل؛ همراه T5 اعتبارسنجی شد**
 
 مشکل قبلی: هر Burst فقط از Packet اول آموزش می‌دید؛ Stream پیوسته یک Burst بود و برای رسیدن به `min_bursts` معمولاً Eligible نمی‌شد.
 
@@ -160,9 +161,19 @@
 - تست Prune با دو جهت و Sample مساوی: Node عمیق‌تر در Tie حذف شد؛ هر دو Trie بدون Orphan باقی ماندند.
 - تست‌های Incremental Merge، Replay و C Runtime نیز با semantics جدید تطبیق داده شدند.
 
-**قید انتشار:** فایل فعلی GBPM هنوز v5 است و `BurstCount` در فایل‌های v4/v5 با معنای قدیمی تولید شده است. T4 به‌تنهایی نباید روی Gateway منتشر شود. T5 باید v4/v5 را بدون جعل شناسهٔ Block بخواند، شمارش قدیمی را به‌عنوان حد پایین محافظه‌کارانه حفظ کند و قبل از اولین نوشتن v6 از فایل قدیمی `.v5.bak` بسازد.
+**قید مهاجرت که با T5 بسته شد:** فایل‌های v4/v5 با `BurstCount` قدیمی بدون ساخت شناسهٔ Block جعلی خوانده می‌شوند؛ شمارش قدیمی در Merge به‌عنوان حد پایین محافظه‌کارانه حفظ می‌شود. قبل از اولین انتشار v6، فایل قبلی به `.v5.bak` کپی می‌شود. T4/T5 در validation branch با هم تست شده‌اند؛ انتشار Gateway همچنان نیازمند T6 و اجرای Verify محلی Windows است.
 
 ## T5: GBPM v6 با Suffix Link و بدون خاموشی دائمی
+
+**وضعیت: تکمیل و اعتبارسنجی شد در `validation/gamebubble-anchor-tick-only`**
+
+- Python و C هر دو GBPM v6 را می‌نویسند/می‌خوانند؛ Node v6 سه فیلد `SuffixLink`, `Mode2Us`, `Mode2Permille` دارد. فعلاً دو فیلد Mode2 صفر می‌مانند؛ محاسبهٔ قلهٔ دوم متعلق به T6 است و هیچ مقدار حدسی درج نشده است.
+- Builder بعد از انتخاب و Prune، SuffixLink را از Context واقعی می‌سازد؛ عمق مقصد کمتر است. Loader v4/v5 را با SuffixLink و Mode2 صفر Map می‌کند و v6 را با کنترل NodeBytes، محدوده و عدم چرخه می‌خواند.
+- Trainer قبل از جایگزینی Atomic فایل نهایی، نسخهٔ قبلی را به `.v5.bak` کپی می‌کند؛ Backup موجود را بازنویسی نمی‌کند. شمارش Burst قدیمی در v4/v5 بدون ساخت شناسهٔ جعلی حفظ می‌شود و در Merge فقط حد پایین محافظه‌کارانه است.
+- Runtime در صورت نبود Child، SuffixLinkها را تا عمق مجاز دنبال می‌کند و سپس Root همان Size را امتحان می‌کند. CurrentNode برای Node غیر Eligible هم حفظ می‌شود؛ Prediction قدیمی قبل از ارزیابی Node جدید پاک می‌شود تا Deadline منقضی/قدیمی دوباره منتشر نشود.
+- پس از دو Miss، `CooldownPackets=32` فعال می‌شود؛ Packet محرک و ۳۲ Packet بعدی پیش‌بینی Memory منتشر نمی‌کنند، اما Context همچنان دنبال می‌شود. Cooldown با Burst جدید پاک نمی‌شود؛ با Generation جدید Database Reset می‌شود.
+- تست‌ها: v4/v5 Loader در Python و C؛ Backup دقیق قبل از v6 Atomic Publish؛ Suffix fallback برای Context میانی دیده‌نشده در Python و C؛ بازگشت پس از ۳۲ Packet؛ برابری Bucketهای C/Python در تمام مرزهای Gap و Size؛ Windows golden و MSVC.
+- CI در HEAD `2f41c49`: Pattern Memory Python، Windows Golden، Windows Inventory Gate، Logic 3 MSVC، Logic 3 GCC، Local-layout include/staging و DNS bridge همگی موفق. Build کامل DLL روی Layout محلی کاربر همچنان `LOCAL-VERIFY` است.
 
 Node جدید (همان فیلدهای فعلی + سه فیلد آخر):
 
