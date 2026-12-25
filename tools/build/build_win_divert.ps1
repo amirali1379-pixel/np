@@ -301,6 +301,7 @@ if ($SyntaxOnly) {
         $fullPath = [IO.Path]::GetFullPath($FilePath)
         if (-not $Visited.Add($fullPath)) { return $false }
         $text = Get-Content -LiteralPath $fullPath -Raw
+        if ([string]::IsNullOrEmpty($text)) { return $false }
         $matches = [regex]::Matches($text, '(?m)^\s*#\s*include\s*"([^"]+)"')
         foreach ($match in $matches) {
             $includeName = $match.Groups[1].Value
