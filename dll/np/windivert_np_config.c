@@ -532,6 +532,7 @@ VOID WinDivertNpConfigDefaults(WDNP_CONFIG *out)
     out->GameBubble.PatternMemoryMinBursts = 5u;
     out->GameBubble.PatternMemoryMinSessions = 2u;
     out->GameBubble.PatternMemoryMaxCvPermille = 500u;
+    out->GameBubble.PatternMemoryDecayPermille = 900u;
     out->GameBubble.PatternMemoryTrainingIntervalSeconds = 600u;
     out->GameBubble.PatternMemoryTrainingTimeoutSeconds = 300u;
     out->GameBubble.PatternMemoryDatabasePath[0] = '\0';
@@ -1837,6 +1838,7 @@ static BOOL npcfg_load_file(const char *path, WDNP_CONFIG *out)
     CFG_U32(out->GameBubble.PatternMemoryMinBursts, "GameBubble", "PatternMemoryMinBursts", 5);
     CFG_U32(out->GameBubble.PatternMemoryMinSessions, "GameBubble", "PatternMemoryMinSessions", 2);
     CFG_U32(out->GameBubble.PatternMemoryMaxCvPermille, "GameBubble", "PatternMemoryMaxCvPermille", 500);
+    CFG_U32(out->GameBubble.PatternMemoryDecayPermille, "GameBubble", "PatternMemoryDecayPermille", 900);
     CFG_U32(out->GameBubble.PatternMemoryTrainingIntervalSeconds, "GameBubble", "PatternMemoryTrainingIntervalSeconds", 600);
     CFG_U32(out->GameBubble.PatternMemoryTrainingTimeoutSeconds, "GameBubble", "PatternMemoryTrainingTimeoutSeconds", 300);
     CFG_STR(out->GameBubble.PatternMemoryDatabasePath, "GameBubble", "PatternMemoryDatabasePath", "");
@@ -2866,6 +2868,7 @@ BOOL WinDivertNpConfigValidate(WDNP_CONFIG *io)
     if (io->GameBubble.PatternMemoryMinSessions > 1000u) io->GameBubble.PatternMemoryMinSessions = 1000u;
     if (io->GameBubble.PatternMemoryMaxCvPermille < 1u) io->GameBubble.PatternMemoryMaxCvPermille = 1u;
     if (io->GameBubble.PatternMemoryMaxCvPermille > 1000u) io->GameBubble.PatternMemoryMaxCvPermille = 1000u;
+    if (io->GameBubble.PatternMemoryDecayPermille > 1000u) io->GameBubble.PatternMemoryDecayPermille = 1000u;
     if (io->GameBubble.PatternMemoryTrainingIntervalSeconds < 1u)
         io->GameBubble.PatternMemoryTrainingIntervalSeconds = 1u;
     if (io->GameBubble.PatternMemoryTrainingIntervalSeconds > 86400u)
