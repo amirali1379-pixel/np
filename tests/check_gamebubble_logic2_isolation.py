@@ -88,6 +88,12 @@ def main() -> int:
             '#define WDNP_GB_L2_TECHNIQUE_DISABLE_VALID_MASK 0x001FFFFFu',
             '    UINT32 L2TechniqueDisableMask; /* D7 bits 0..21; bit 21 restores confidence gating */',
         ],
+        "include/np/windivert_np_gamebubble_math.h": [
+            '    double weights[WDNP_GB_L2_EXPERT_COUNT];',
+            '    double losses[WDNP_GB_L2_EXPERT_COUNT];',
+            '        expert_count==0u || expert_count>WDNP_GB_L2_EXPERT_COUNT)',
+            '       expert_count>WDNP_GB_L2_EXPERT_COUNT||regime>=4u)return 0;',
+        ],
         "dll/np/windivert_np_config.c": [
             '#include "../include/np/windivert_np_config_validation.h"',
             '#include "../windivert_config.h"',
