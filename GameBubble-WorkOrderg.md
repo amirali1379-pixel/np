@@ -29,7 +29,7 @@
 
 - کدهای تکمیل‌شدهٔ T3 تا T6 فعلاً روی شاخهٔ اعتبارسنجی `validation/gamebubble-anchor-tick-only` هستند؛ هنوز به شاخهٔ اصلی کار `feat/np-gamebubble-full-coexistence` منتقل نشده‌اند.
 - T6 در commit `7b7f097d35eab131e38247c7b9784b4e33138546` تکمیل و با هر دو Workflow سبز اعتبارسنجی شد: Pattern Memory `51806627831` و Logic 3 `51806627843`.
-- T2 همچنان BLOCKED است؛ تغییر Anchor/Deadline shift بازگردانده شده و هیچ فرمول Predictor تغییر نکرده است. T3/T4 و T7 تا T10 مستقل از T2 در CI سبز هستند. آخرین HEAD کد اعتبارسنجی‌شده `db1b9acbfd5769c7dc12642d5bff7812b74ab13c` با Logic 3 `51821744762` و Pattern Memory `51821744743` هر دو `success` شد. HEAD فعلی Work Order `c814c38db1049da370ce7b1bc9f624cdf68d92dc` شامل ثبت‌های مستندات است. اندازه‌گیری Spin Poll برای IN/OUT پس از اصلاح محاسبهٔ per-Flow مجدداً اجرا شد. Build کامل DLL به‌علت فایل‌های محلیِ خارج از Snapshot در CI اجرا نمی‌شود؛ `LOCAL-VERIFY` باقی است.
+- T2 همچنان BLOCKED است؛ تغییر Anchor/Deadline shift بازگردانده شده و هیچ فرمول Predictor تغییر نکرده است. T3 تا T11 مستقل از T2 در CI سبز هستند. آخرین HEAD کد اعتبارسنجی‌شده `32de3bc296b0c069d1cb3e45b71dfd0ab8bcf59d` با Logic 3 `51830116811` و Pattern Memory `51830116839` هر دو `success` شد. T11 اتصال Production برای N1/N6 را نیز تکمیل کرد. Build کامل DLL به‌علت فایل‌های محلیِ خارج از Snapshot در CI اجرا نمی‌شود؛ `LOCAL-VERIFY` باقی است.
 - Build کامل DLL با چیدمان محلی کاربر همچنان `LOCAL-VERIFY` است؛ GitHub Local-layout include/staging gate سبز است، اما جای Build کامل پروژهٔ محلی را نمی‌گیرد.
 
 ## یادداشت تاریخی: اصلاح تست‌های T6 در HEAD `43a0ce8b7133012b9aa7eb022ba75331954bf122` (جایگزین‌شده)
@@ -74,8 +74,11 @@
 | T6 — کیفیت داده و Merge | تکمیل‌شده در validation branch؛ CI سبز | دوخوشه‌ای، Decay قابل تنظیم، Drop gate بیش از ۱٪، SHA256 idempotence و پنج Retry بدون تغییر DB؛ Config→C Trainer→Python CLI. Pattern Memory و Logic 3 CI سبز. |
 | T7 — Golden چهار Logic | تکمیل‌شده؛ CI سبز | Baseline ثابت T6=`7b7f097`; مقایسهٔ تمام بایت‌های `WDNP_GB_FLOW` به‌علاوه Forecast/Deadline/Confidence/Telemetry؛ Pattern Memory Off و Counter اختصاصی Logic 2. Workflowهای `51807737291` و `51807737286` روی HEAD `d635bec5` هر دو سبز؛ Windows Golden، Python Windows و wrapper همگی PASS. |
 | T8 — زیرساخت کلیدها | تکمیل‌شده در validation branch؛ CI سبز | ۱۲ کلید N1..N6 برای IN/OUT با پیش‌فرض ۰ و Validator بازهٔ ۰..۲؛ بیت‌های ۲۲..۲۸ برای Disable Mask؛ سه INI نمونه به‌روزرسانی شدند. هیچ Expert یا مسیر Packet فعال نشده است. هر دو Workflow `51808567796` و `51808567950` سبز؛ Portable C config validation، MSVC config compile، Logic 2 isolation و Golden چهار Logic PASS. |
-| T9 — N1 Kalman و N6 Conditional | تکمیل‌شده در validation branch؛ CI سبز | Header خالص، State جداگانهٔ TX/RX داخل Flow، Reset جهتی و تست GCC/MSVC. N1: IMM سه‌مدلی و R با alpha=0.05/floor=10000؛ N6: 16×5، alpha=0.15 و warm-up هشت نمونه؛ idle-gap یادگیری/امتیازدهی نمی‌شود. Golden چهار Logic، Logic 2 isolation، MSVC syntax و هر دو Workflow `51810452213` و `51810452191` PASS. Expertها هنوز به Predictor متصل نیستند. |
+| T9 — N1 Kalman و N6 Conditional | تکمیل‌شده؛ اتصال Production در T11 | Header خالص، State جداگانهٔ TX/RX داخل Flow، Reset جهتی، IMM سه‌مدلی N1، جدول ۱۶×۵ N6، warm-up هشت نمونه و تست GCC/MSVC. جزئیات اتصال، معیار ۶۴ نمونه‌ای و CI جدید در T11 ثبت شده است. |
 | T10 — N2 Conformal و N3 Hazard | N3 production cache/Spin Poll و N2 production Capture/Schedule سبز؛ Build کامل DLL = LOCAL-VERIFY | N2 دو محل Schedule مشخص دارد. برای N3، شروع Spin و سقف Lead فعلی بدون تغییر می‌ماند؛ q10 فقط Shadow telemetry است. در Active فقط پایان Spin کوتاه می‌شود: `end = max(deadline, min(current_end, LastArrival + q90))`. بنابراین پایان هرگز قبل از Deadline نمی‌رود و شروع Spin هرگز جلوتر نمی‌آید. جزئیات مالکیت Flow و انتشار Cache باید با Flow صاحب earliest directional deadline سازگار باشد. |
+| T11 — اتصال N1/N6 و تکمیل Expertهای Logic 2 | تکمیل‌شده در validation branch؛ CI سبز | N1/N6 در Logic 1/3 با ۶۴ نمونهٔ paired و بهبود EWMA حداقل ۵٪؛ Logic 3 همچنان تابع Gate موجود است. در Logic 2، Candidateهای N1/N6 به Slotهای 20/21 افزوده شدند؛ Memory در Slot 19 و Fixed-Share/Union ظرفیت 22 دارند. N4، Fixed-Share و Memory Expert موجود حفظ شدند. |
+| T12 — Soft Blend و Drift Guard | در انتظار اجرا | هر دو پیش‌فرض Off؛ فقط Deadline، State پایه دست‌نخورده، Drift Guard مستقل Flow/جهت و ۲۵۶ Packet Shadow. |
+| T13 — پذیرش نهایی و تحویل | در انتظار T12 و آزمون Sessionهای دیده‌نشده | آزمون Off/Shadow/Active، MAE/p95/Hit/False Arm و p99 Logic 2؛ Full DLL و Runtime واقعی Windows هنوز LOCAL-VERIFY هستند. |
 
 ### جزئیات T1
 
@@ -331,11 +334,11 @@ f->CurrentNode = node;
 
 - فایل `include/np/windivert_np_gamebubble_tech.h` اضافه شد؛ توابع Pure و Stateهای مستقل IN/OUT داخل `WDNP_GB_FLOW.Tech` قرار دارند.
 - **N1:** سه مدل IMM با انتقال ۰.۹۵ برای ماندن و ۰.۰۲۵ برای هر جابه‌جایی؛ Constant با `Qlevel=0.01R` و Trend صفر، Trend با `Qtrend=0.001R`، Noisy با `Qlevel=R`. واریانس اندازه‌گیری `R` از مربع Innovation با alpha=۰.۰۵ و کف ۱۰۰۰۰µs² به‌روز می‌شود. Mixing، Predict، Update، Gaussian likelihood و وزن‌دهی Forecast پیاده‌سازی شدند؛ در underflow کامل، وزن‌ها یکنواخت می‌شوند.
-- **N6:** جدول ۱۶×۵ با alpha=۰.۱۵ و حداقل ۸ نمونه برای انتشار Forecast. Bucket اندازه از همان نگاشت موجود GBPM یعنی `floor(log2(packet_size))` با سقف ۱۵ استفاده می‌کند؛ Bucket موقعیت ۱، ۲، ۳–۴، ۵–۸ و ۹+ است. API موقعیت ۱-based را از Caller می‌گیرد؛ محاسبه/اتصال آن به جریان Packet در T11 انجام می‌شود.
+- **N6:** جدول ۱۶×۵ با alpha=۰.۱۵ و حداقل ۸ نمونه برای انتشار Forecast. Bucket اندازه از همان نگاشت موجود GBPM یعنی `floor(log2(packet_size))` با سقف ۱۵ استفاده می‌کند؛ Bucket موقعیت ۱، ۲، ۳–۴، ۵–۸ و ۹+ است. T11 موقعیت Burst را در State همان جهت به‌روز می‌کند و `pkt_len` و موقعیت ۱-based را هنگام Publish می‌دهد.
 - قرارداد `publish → score(actual) → update(actual)` رعایت شده است. Idle-gap نه امتیاز می‌گیرد و نه State آماری را به‌روز می‌کند؛ ورودی صفر رد و خروجی/نمونهٔ بزرگ به Min/Max کانفیگ محدود می‌شود.
 - Reset هر جهت از `npgb_l3_reset` و Reset اختصاصی Logic 2 پاک‌سازی می‌شود؛ Eviction نیز کل Flow را صفر می‌کند.
 - Golden چهار Logic برای حفظ بیت‌به‌بیت Prefix قدیمی Flow به‌روزرسانی شد و جداگانه صفر بودن State جدید در حالت Off را بررسی می‌کند. تست GCC/MSVC برای Constant، Trend، Cadence shift، zero/large input، warm-up، استقلال Cellها، idle-gap و Reset سبز است.
-- اندازهٔ State افزوده‌شده حدود ۲.۳ KiB برای هر Flow است (حدود ۱.۱۴ MiB برای ۵۱۲ Slot). Expertها هنوز به مسیر پیش‌بینی متصل نیستند؛ در نتیجه هیچ فرمول یا Deadline مربوط به Logic 0/1/2/3 تغییر نکرده است.
+- State اصلی N1/N6 حدود ۲.۳ KiB برای هر Flow بود. T11 برای مقایسهٔ paired چهار حلقهٔ ۶۴تایی Float نیز اضافه کرد؛ هزینهٔ حلقه‌های مقایسه حدود ۲ KiB برای هر Flow (حدود ۱ MiB برای ۵۱۲ Slot) است.
 - CI: Logic 3 `51810452213` و Pattern Memory `51810452191` هر دو `success`؛ Windows Golden، N1/N6 GCC/MSVC، Logic 2 isolation و MSVC syntax-check پاس شدند. Build کامل DLL به‌علت Inventory محلی ناقص همچنان `LOCAL-VERIFY` است.
 
 ## T10: N2 (Conformal) و N3 (Hazard) — فقط Window و زمان Spin
@@ -357,6 +360,8 @@ f->CurrentNode = node;
 
 ## T11: N4 (BOCPD) و N5 (Fixed-Share) و Memory در Logic 2
 
+**وضعیت: تکمیل‌شده در validation branch؛ Logic 3 و Pattern Memory CI هر دو PASS.**
+
 **N4:** Run length حداکثر ۳۲، مدل گاوسی، `hazard=1/100`. تغییر وقتی `P(run<=2) > 0.5`. در Active فقط همان مسیر Change-Point موجود را Trigger کند، مسیر Reset تازه نساز.
 **N5:** اول Mixture فعلی L3 (`npgb_l3_score/predict`) و Union در L2 را بخوان؛ اگر Fixed-Share موجود است، این تسک را فقط گزارش کن. وگرنه: `loss=min(|e|/pred,1)`، `w*=exp(-0.5*loss)`، Normalize، `w=0.98w+0.02/K`.
 **Memory Expert (L2):** `PredictedIntervalUs` حافظه یک Candidate در `npgb_l2_union_predict` با امتیاز Walk-forward خودش. بقیه State را ننویسد.
@@ -370,7 +375,16 @@ f->CurrentNode = node;
 | 2 | همه: N1 تا N6 و Memory؛ همه محاسبه و امتیازدهی شوند، وزن بر اساس خطا |
 | 3 | Memory، N1، N2، N3، N4، N6 (N1/N6 به‌عنوان Expert؛ Gateهای فعلی دور زده نشوند) |
 
-در Logic 0/1/3 خروجی N1/N6 فقط وقتی جای `p` بنشیند که EWMA خطای آن در ۶۴ نمونه حداقل 5% کمتر از `p` فعلی باشد؛ برگشت وقتی دیگر بهتر نیست.
+در Logic 0/1/3 خروجی N1/N6 فقط وقتی جای `p` بنشیند که EWMA خطای آن در ۶۴ نمونهٔ paired حداقل 5% کمتر از `p` فعلی باشد؛ برگشت وقتی دیگر بهتر نیست.
+
+**اتصال Production و تست‌ها:**
+- مسیر Logic 1/3 در هر دو جهت، N1 و N6 را پس از Observe/Update قبلی Publish می‌کند. State و امتیاز هر جهت مستقل است؛ Shadow فقط آموزش/امتیازدهی می‌کند و خروجی را عوض نمی‌کند.
+- معیار انتخاب برای هر Expert، EWMA خطای خودش در برابر EWMA خطای پایه روی دقیقاً همان Packetهاست. اگر Candidate در ۶۴ نمونهٔ paired حداقل ۵٪ بهتر نباشد، `p` پایه حفظ می‌شود؛ اگر دیگر بهتر نباشد، انتخاب خودکار به پایه برمی‌گردد.
+- Logic 3 فقط وقتی اجازهٔ انتخاب N1/N6 می‌دهد که Gate موجود L3 قبلاً Blend را از Incumbent جدا کرده باشد؛ N1/N6 نمی‌توانند `TxL3UsingIncumbent/RxL3UsingIncumbent` را دور بزنند.
+- در Logic 2، N1 و N6 دو Candidate مستقل در Slotهای 20 و 21 هستند؛ Memory همچنان Slot 19 است. Union و Fixed-Share به ۲۲ Candidate گسترش یافتند؛ امتیاز N1/N6 از State مستقل Walk-forward می‌آید و Candidateهای Shadow وارد خروجی نمی‌شوند.
+- Off هر دو Expert، State مقایسه را صفر نگه می‌دارد تا Golden چهار Logic در حالت Off بایت‌به‌بایت سالم بماند. Reset جهتی، فقط حلقه‌ها و Expert همان جهت را پاک می‌کند.
+- تست‌ها: `test_expert_compare_64_sample_gate` (۶۴ نمونه، Shadow، Active، برگشت و idle-gap)، `test_l2_union_n1_n6_candidate_slots`، Fixed-Share Slotهای 19/20/21 و `check_gamebubble_n1_n6_wiring.py`. Guard جداسازی Logic 2 فقط همین Hookهای مشخص را نرمال می‌کند؛ سایر بخش‌های مسیر Post/Pre همچنان byte-identical محافظت می‌شوند.
+- CI روی HEAD `32de3bc296b0c069d1cb3e45b71dfd0ab8bcf59d`: Logic 3 run `51830116811` و Pattern Memory run `51830116839` هر دو success؛ Portable GCC، N1/N6 GCC/MSVC، MSVC syntax-check همهٔ سورس‌های staged، Logic 2 isolation، Golden چهار Logic و Pattern Memory Python PASS. Full DLL build به‌علت Inventory محلی خارج از Snapshot Skip شد و PASS محسوب نمی‌شود.
 
 ## T12: ترکیب نرم و Drift Guard (هر دو پیش‌فرض Off)
 
