@@ -122,12 +122,17 @@ class PatternMemoryRebuildTests(unittest.TestCase):
             interrupted.write_bytes(interrupted.read_bytes()[:-GBTR_FOOTER.size])
             manifest = root / "consumed.tsv"
             argv = [
-                "gbmem_rebuild.py", str(interrupted),
-                "--merge-database", str(database),
+                "gbmem_rebuild.py",
                 "--output", str(database),
+                "--gap-split-us", "200000",
+                "--min-bursts", "5",
+                "--min-sessions", "2",
+                "--max-cv-permille", "500",
+                "--require-training-data",
                 "--consumed-manifest", str(manifest),
                 "--quarantine-directory", str(root / "quarantine"),
-                "--require-training-data",
+                "--merge-database", str(database),
+                str(interrupted),
             ]
             with patch("sys.argv", argv):
                 self.assertEqual(main(), 0)
