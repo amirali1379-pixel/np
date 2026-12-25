@@ -73,6 +73,12 @@ foreach ($case in @(
     if ($LASTEXITCODE -ne 0) { throw "$name Spin Poll summary failed: $LASTEXITCODE" }
     $data = Get-Content -LiteralPath $summary -Raw | ConvertFrom-Json
     if ($data.spin_mode_values -notcontains 2) { throw "$name did not run with SpinMode=FULL" }
+    if ($data.forecast_intervals_out -le 0 -or
+        $data.forecast_intervals_in -le 0 -or
+        $data.spin_poll_active_us_forecast_out -le 0 -or
+        $data.spin_poll_active_us_forecast_in -le 0) {
+        throw "$name did not produce nonzero IN/OUT forecast and Spin Poll measurements"
+    }
     $t2Summaries[$case.Name] = $data
 }
 $l1 = $t2Summaries["logic1"]
