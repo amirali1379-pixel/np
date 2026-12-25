@@ -274,6 +274,7 @@ static DWORD WINAPI memory_worker(LPVOID parameter)
     return 0;
 }
 
+#ifdef WDNP_GB_TEST_HOOKS
 static int print_bucket_table(int argc, char **argv)
 {
     int i;
@@ -291,6 +292,7 @@ static int print_bucket_table(int argc, char **argv)
     }
     return 0;
 }
+#endif
 
 int main(int argc, char **argv)
 {
