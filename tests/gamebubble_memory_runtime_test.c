@@ -420,9 +420,12 @@ int main(int argc, char **argv)
     WCHAR builder_path[MAX_PATH], training_directory[MAX_PATH];
     WCHAR training_trace[MAX_PATH], retry_trace[MAX_PATH], second_trace[MAX_PATH];
     WCHAR csv_path[MAX_PATH], second_csv_path[MAX_PATH], junk_log[MAX_PATH];
-    WCHAR quota_path[MAX_PATH];
+    WCHAR quota_path[MAX_PATH], status_path[MAX_PATH];
     UINT32 diagnostic_error, diagnostic_nodes, diagnostic_eligible;
     HANDLE threads[GBM_TEST_WORKERS];
+    HANDLE status_file;
+    char status_text[16384];
+    DWORD status_bytes = 0u;
     GBM_WORKER_CONTEXT contexts[GBM_TEST_WORKERS];
     UINT32 i;
     DWORD wait_result;
@@ -647,7 +650,7 @@ int main(int argc, char **argv)
         "could not stage a valid prior database for incremental training");
     training_memory = WdnpGbMemoryStart(training_database, 1u, 2u,
         GBM_TEST_GAP_SPLIT_US, GBM_TEST_MIN_BURSTS,
-        GBM_TEST_MIN_SESSIONS, GBM_TEST_MAX_CV_PERMILLE, 900u);
+        GBM_TEST_MIN_SESSIONS, GBM_TEST_MAX_CV_PERMILLE, 750u);
     CHECK(training_memory != NULL,
         "incremental training memory failed to load prior GBPM");
     CHECK(_snwprintf_s(training_trace, MAX_PATH, _TRUNCATE,
@@ -712,6 +715,23 @@ int main(int argc, char **argv)
         "second-round recovered BIN and matching CSV were not retired");
     CHECK(GetFileAttributesW(quota_path) == INVALID_FILE_ATTRIBUTES,
         "512 MiB recursive storage cap did not remove the oldest overflow file");
+    CHECK(_snwprintf_s(status_path, MAX_PATH, _TRUNCATE,
+        L"%ls\\gbmem-status.txt", training_directory) >= 0,
+        "trainer status path construction failed");
+    status_file = CreateFileW(status_path, GENERIC_READ,
+        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+        NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    CHECK(status_file != INVALID_HANDLE_VALUE,
+        "trainer status file was not created");
+    if (status_file != INVALID_HANDLE_VALUE) {
+        CHECK(ReadFile(status_file, status_text, sizeof(status_text) - 1u,
+            &status_bytes, NULL),
+            "could not read trainer status log");
+        memset(&status_text[status_bytes], 0, 1u);
+        CloseHandle(status_file);
+    }
+    CHECK(strstr(status_text, "--decay-permille 750") != NULL,
+        "configured decay value was not forwarded to the Python builder");
     WdnpGbMemoryStop(training_memory);
     training_memory = NULL;
     SetEnvironmentVariableW(L"NP_GBPM_BUILDER", NULL);
