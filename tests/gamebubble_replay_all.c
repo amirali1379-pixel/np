@@ -458,6 +458,7 @@ static void advance_virtual_tick(WDNP_GAMEBUBBLE *gb, UINT64 timestamp_us,
 
 static BOOL replay_session(const char *trace_path, UINT32 session_number,
                            UINT32 logic_in, UINT32 logic_out,
+                           UINT32 spin_mode_override,
                            const char *config_path, FILE *csv, FILE *timings)
 {
     GBTR_READER reader;
@@ -495,6 +496,8 @@ static BOOL replay_session(const char *trace_path, UINT32 session_number,
     load_config_values(&cfg, config_path);
     cfg.GameBubble.InboundUseResetBasedModelLogic = logic_in;
     cfg.GameBubble.OutboundUseResetBasedModelLogic = logic_out;
+    if (spin_mode_override <= 2u)
+        cfg.GameBubble.SpinMode = spin_mode_override;
 
     /* Replay only metadata already captured by GameBubble. Do not create a
      * second trace, a trainer thread, a spin worker, or a payload buffer. */
@@ -1691,6 +1694,7 @@ int main(int argc, char **argv)
     const char *timing_path = NULL;
     const char *trace_paths[32];
     UINT32 trace_count = 0u, i;
+    UINT32 spin_mode_override = 0xFFFFFFFFu;
     int logic_in = -1, logic_out = -1;
     FILE *csv = NULL, *timings = NULL;
     BOOL ok = TRUE;
@@ -1708,6 +1712,14 @@ int main(int argc, char **argv)
             logic_in = atoi(argv[++i]);
         else if (strcmp(argv[i], "--logic-out") == 0 && i + 1u < (UINT32)argc)
             logic_out = atoi(argv[++i]);
+        else if (strcmp(argv[i], "--spin-mode") == 0 && i + 1u < (UINT32)argc) {
+            int parsed_spin_mode = atoi(argv[++i]);
+            if (parsed_spin_mode < 0 || parsed_spin_mode > 2) {
+                fprintf(stderr, "FAIL: Spin mode override must be in 0..2\\n");
+                return 2;
+            }
+            spin_mode_override = (UINT32)parsed_spin_mode;
+        }
         else if (strcmp(argv[i], "--output") == 0 && i + 1u < (UINT32)argc)
             output_path = argv[++i];
         else if (strcmp(argv[i], "--timings") == 0 && i + 1u < (UINT32)argc)
@@ -1751,7 +1763,7 @@ int main(int argc, char **argv)
             break;
         }
         if (!replay_session(trace_paths[i], i + 1u, use_in, use_out,
-                            config_path, csv, timings))
+                            spin_mode_override, config_path, csv, timings))
             ok = FALSE;
     }
 
