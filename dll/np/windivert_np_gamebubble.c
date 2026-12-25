@@ -2154,8 +2154,11 @@ static DWORD WINAPI npgb_training_worker(LPVOID context)
             WdnpGbTraceStop(completed);
         }
         if (trace_directory[0] && gb->PatternMemory)
-            (void)WdnpGbMemoryTrainFromTraceDirectory(
-                gb->PatternMemory, trace_directory);
+            (void)WdnpGbMemoryTrainFromTraceDirectoryEx(
+                gb->PatternMemory, trace_directory,
+                (gb->Cfg && gb->Cfg->GameBubble.PatternMemoryTrainingTimeoutSeconds
+                    ? gb->Cfg->GameBubble.PatternMemoryTrainingTimeoutSeconds
+                    : 300u) * 1000u, stop_event);
     }
     return 0u;
 }
@@ -2335,8 +2338,8 @@ VOID WdnpGameBubbleDestroy(WDNP_GAMEBUBBLE *gb)
     /* Train only from closed sessions, outside the packet path. Existing GBPM
      * is preserved by the builder unless a validated eligible model is ready. */
     if (gb->PatternMemory && completed_trace_directory[0])
-        (void)WdnpGbMemoryTrainFromTraceDirectory(
-            gb->PatternMemory, completed_trace_directory);
+        (void)WdnpGbMemoryTrainFromTraceDirectoryEx(
+            gb->PatternMemory, completed_trace_directory, 30000u, NULL);
     if (gb->PatternMemory) {
         WdnpGbMemoryStop(gb->PatternMemory);
         gb->PatternMemory = NULL;

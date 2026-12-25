@@ -1150,6 +1150,33 @@ static VOID gbm_append_training_status(const WCHAR *trace_directory,
 }
 
 
+static VOID gbm_append_training_reason(const WCHAR *trace_directory,
+    const char *stage, const char *reason, DWORD error)
+{
+    WCHAR status_path[MAX_PATH];
+    char line[1024];
+    SYSTEMTIME now;
+    HANDLE file;
+    DWORD written = 0u;
+    int length;
+    if (!trace_directory || !trace_directory[0]) return;
+    if (_snwprintf_s(status_path, MAX_PATH, _TRUNCATE,
+            L"%ls\\gbmem-status.txt", trace_directory) < 0) return;
+    GetLocalTime(&now);
+    length = _snprintf_s(line, sizeof(line), _TRUNCATE,
+        "time=%04u-%02u-%02uT%02u:%02u:%02u training_stage=%s reason=%s error=%lu\\r\\n",
+        now.wYear, now.wMonth, now.wDay, now.wHour, now.wMinute, now.wSecond,
+        stage ? stage : "unknown", reason ? reason : "unspecified",
+        (unsigned long)error);
+    if (length <= 0) return;
+    file = CreateFileW(status_path, FILE_APPEND_DATA,
+        FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_ALWAYS,
+        FILE_ATTRIBUTE_NORMAL, NULL);
+    if (file == INVALID_HANDLE_VALUE) return;
+    (void)WriteFile(file, line, (DWORD)length, &written, NULL);
+    CloseHandle(file);
+}
+
 #define GBM_STORAGE_CAP_BYTES (512ULL * 1024ULL * 1024ULL)
 #define GBM_STORAGE_FILE_LIMIT 4096u
 typedef struct _GBM_STORAGE_FILE {
@@ -1163,6 +1190,21 @@ static int __cdecl gbm_compare_storage_age(const void *left, const void *right)
     const GBM_STORAGE_FILE *a = (const GBM_STORAGE_FILE *)left;
     const GBM_STORAGE_FILE *b = (const GBM_STORAGE_FILE *)right;
     return CompareFileTime(&a->LastWriteTime, &b->LastWriteTime);
+}
+
+static BOOL gbm_is_managed_storage_name(const WCHAR *name)
+{
+    const WCHAR *extension;
+    size_t length;
+    if (!name) return FALSE;
+    if (gbm_is_primary_trace_name(name)) return TRUE;
+    length = wcslen(name);
+    if (length < 14u || _wcsnicmp(name, L"traffic-trace-", 14u) != 0)
+        return FALSE;
+    extension = wcsrchr(name, L'.');
+    return extension && _wcsicmp(extension, L".csv") == 0 &&
+           length >= 13u &&
+           _wcsicmp(name + length - 13u, L"-baseline.csv") == 0;
 }
 
 static BOOL gbm_collect_storage_files(const WCHAR *directory,
@@ -1199,6 +1241,10 @@ static BOOL gbm_collect_storage_files(const WCHAR *directory,
             }
             continue;
         }
+        /* Only GameBubble GBTR traces and their paired baseline CSVs count
+         * toward the quota; arbitrary files are never quota deletion targets. */
+        if (!gbm_is_managed_storage_name(data.cFileName))
+            continue;
         bytes = ((ULONGLONG)data.nFileSizeHigh << 32) |
                 (ULONGLONG)data.nFileSizeLow;
         if ((~(ULONGLONG)0) - *total < bytes) *total = ~(ULONGLONG)0;
@@ -1295,8 +1341,8 @@ static UINT32 gbm_enforce_storage_cap(const WCHAR *trace_directory,
 
 /* Invoked by the 10-minute background worker after a GBTR session closes.
  * It also runs at shutdown, never on the packet path. */
-int WdnpGbMemoryTrainFromTraceDirectory(WDNP_GB_MEMORY *m,
-                                         const WCHAR *trace_directory)
+int WdnpGbMemoryTrainFromTraceDirectoryEx(WDNP_GB_MEMORY *m,
+    const WCHAR *trace_directory, DWORD timeout_ms, HANDLE stop_event)
 {
     WCHAR python[MAX_PATH], builder[MAX_PATH], archive[MAX_PATH];
     WCHAR candidate_path[MAX_PATH], candidate_sidecar[MAX_PATH], live_sidecar[MAX_PATH];
@@ -1309,13 +1355,26 @@ int WdnpGbMemoryTrainFromTraceDirectory(WDNP_GB_MEMORY *m,
     DWORD exit_code = ERROR_GEN_FAILURE;
     UINT32 trace_count = 0u, archive_count = 0u, retired_count = 0u;
     BOOL ok = FALSE;
-    if (!m || !trace_directory || !trace_directory[0]) return FALSE;
+    DWORD wait_result = WAIT_FAILED;
+    BOOL cancelled = FALSE;
+#define GBM_TRAIN_RETURN(value, stage, reason, error) do { \
+    gbm_append_training_reason(trace_directory, stage, reason, error); \
+    if (trace_directory && trace_directory[0]) \
+        (void)gbm_enforce_storage_cap(trace_directory, m ? m->Path : L"", \
+            stderr_path[0] ? stderr_path : L""); \
+    return (value); \
+} while (0)
+    python[0] = builder[0] = archive[0] = L'\0';
+    stderr_path[0] = L'\0';
+    if (!m || !trace_directory || !trace_directory[0])
+        GBM_TRAIN_RETURN(FALSE, "arguments", "invalid-memory-or-trace-directory",
+                         ERROR_INVALID_PARAMETER);
     if (!gbm_find_builder(builder)) {
         gbm_set_diagnostic(m, "training-unavailable", "resolve-builder-script",
                            ERROR_FILE_NOT_FOUND);
         WdxControlLogAt(CC_LOG_INFO,
             "[GameBubble Memory] automatic training skipped: gbmem_rebuild.py not found; set NP_GBPM_BUILDER to its full path.\n");
-        return FALSE;
+        GBM_TRAIN_RETURN(FALSE, "resolve-builder-script", "builder-not-found", ERROR_FILE_NOT_FOUND);
     }
     if (!SearchPathW(NULL, L"python.exe", NULL, MAX_PATH, python, NULL) &&
         !SearchPathW(NULL, L"py.exe", NULL, MAX_PATH, python, NULL)) {
@@ -1323,19 +1382,19 @@ int WdnpGbMemoryTrainFromTraceDirectory(WDNP_GB_MEMORY *m,
                            ERROR_FILE_NOT_FOUND);
         WdxControlLogAt(CC_LOG_ERROR,
             "[GameBubble Memory] automatic training unavailable: neither python.exe nor py.exe is discoverable in PATH.\n");
-        return FALSE;
+        GBM_TRAIN_RETURN(FALSE, "resolve-python", "python-not-found", ERROR_FILE_NOT_FOUND);
     }
     if (_snwprintf_s(archive, MAX_PATH, _TRUNCATE,
             L"%ls\\archive", trace_directory) < 0) {
         gbm_set_diagnostic(m, "training-failed", "archive-path-too-long",
                            ERROR_BUFFER_OVERFLOW);
-        return FALSE;
+        GBM_TRAIN_RETURN(FALSE, "archive-path", "path-too-long", ERROR_BUFFER_OVERFLOW);
     }
     if (!CreateDirectoryW(archive, NULL) &&
         GetLastError() != ERROR_ALREADY_EXISTS) {
         gbm_set_diagnostic(m, "training-failed", "create-trace-archive",
                            GetLastError());
-        return FALSE;
+        GBM_TRAIN_RETURN(FALSE, "create-archive", "CreateDirectoryW-failed", GetLastError());
     }
     if (_snwprintf_s(candidate_path, MAX_PATH, _TRUNCATE,
             L"%ls.training-candidate", m->Path) < 0 ||
@@ -1351,7 +1410,7 @@ int WdnpGbMemoryTrainFromTraceDirectory(WDNP_GB_MEMORY *m,
             L"%ls\\gbmem-builder-stderr.txt", trace_directory) < 0) {
         gbm_set_diagnostic(m, "training-failed", "candidate-path-too-long",
                            ERROR_BUFFER_OVERFLOW);
-        return FALSE;
+        GBM_TRAIN_RETURN(FALSE, "candidate-paths", "path-too-long", ERROR_BUFFER_OVERFLOW);
     }
     DeleteFileW(candidate_path);
     DeleteFileW(candidate_sidecar);
@@ -1359,14 +1418,14 @@ int WdnpGbMemoryTrainFromTraceDirectory(WDNP_GB_MEMORY *m,
     if (!CreateDirectoryW(quarantine, NULL) &&
         GetLastError() != ERROR_ALREADY_EXISTS) {
         gbm_set_diagnostic(m, "training-failed", "create-quarantine", GetLastError());
-        return FALSE;
+        GBM_TRAIN_RETURN(FALSE, "create-quarantine", "CreateDirectoryW-failed", GetLastError());
     }
     ZeroMemory(command, sizeof(command));
     if (!gbm_command_append_quoted(command, _countof(command), &used, python) ||
         !gbm_command_append_quoted(command, _countof(command), &used, builder)) {
         gbm_set_diagnostic(m, "training-failed", "command-too-long",
                            ERROR_BUFFER_OVERFLOW);
-        return FALSE;
+        GBM_TRAIN_RETURN(FALSE, "build-command", "executable-or-builder-argument-too-long", ERROR_BUFFER_OVERFLOW);
     }
 #define GBM_APPEND_TEXT(text) do { \
     int _n = _snwprintf_s(command + used, _countof(command) - used, _TRUNCATE, L"%ls", text); \
@@ -1427,7 +1486,7 @@ int WdnpGbMemoryTrainFromTraceDirectory(WDNP_GB_MEMORY *m,
     if (trace_count == 0u) {
         gbm_set_diagnostic(m, "waiting-for-traces", "no-trace-files",
                            ERROR_FILE_NOT_FOUND);
-        return FALSE;
+        GBM_TRAIN_RETURN(FALSE, "enumerate-traces", "no-trace-files", ERROR_FILE_NOT_FOUND);
     }
     ZeroMemory(&startup, sizeof(startup));
     ZeroMemory(&process, sizeof(process));
@@ -1438,7 +1497,7 @@ int WdnpGbMemoryTrainFromTraceDirectory(WDNP_GB_MEMORY *m,
         NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
     if (stderr_file == INVALID_HANDLE_VALUE) {
         gbm_set_diagnostic(m, "training-failed", "create-builder-stderr", GetLastError());
-        return FALSE;
+        GBM_TRAIN_RETURN(FALSE, "create-stderr", "CreateFileW-failed", GetLastError());
     }
     startup.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
     startup.hStdOutput = stderr_file;
@@ -1454,23 +1513,47 @@ int WdnpGbMemoryTrainFromTraceDirectory(WDNP_GB_MEMORY *m,
             (unsigned long)error);
         gbm_append_training_status(trace_directory, python, builder, stderr_path,
             error, 0u, 0u, 0u);
-        return FALSE;
+        GBM_TRAIN_RETURN(FALSE, "launch-builder", "CreateProcessW-failed", error);
     }
     CloseHandle(stderr_file);
     stderr_file = INVALID_HANDLE_VALUE;
     {
-        DWORD wait_result = WaitForSingleObject(process.hProcess, 30000u);
-        if (wait_result == WAIT_TIMEOUT) {
-            TerminateProcess(process.hProcess, ERROR_TIMEOUT);
-            (void)WaitForSingleObject(process.hProcess, 5000u);
-            exit_code = ERROR_TIMEOUT;
-            gbm_set_diagnostic(m, "training-timeout", "wait-for-python-builder",
-                               ERROR_TIMEOUT);
-        } else if (wait_result == WAIT_OBJECT_0) {
-            if (!GetExitCodeProcess(process.hProcess, &exit_code))
+        DWORD waited_ms = 0u;
+        DWORD limit_ms = timeout_ms ? timeout_ms : 300000u;
+        HANDLE waits[2];
+        DWORD wait_count = 1u;
+        waits[0] = process.hProcess;
+        if (stop_event) { waits[1] = stop_event; wait_count = 2u; }
+        for (;;) {
+            DWORD slice_ms = limit_ms - waited_ms;
+            if (slice_ms > 250u) slice_ms = 250u;
+            wait_result = WaitForMultipleObjects(wait_count, waits, FALSE, slice_ms);
+            if (wait_result == WAIT_OBJECT_0) {
+                if (!GetExitCodeProcess(process.hProcess, &exit_code))
+                    exit_code = GetLastError();
+                break;
+            }
+            if (stop_event && wait_result == WAIT_OBJECT_0 + 1u) {
+                cancelled = TRUE;
+                exit_code = ERROR_CANCELLED;
+                (void)TerminateProcess(process.hProcess, ERROR_CANCELLED);
+                (void)WaitForSingleObject(process.hProcess, 5000u);
+                break;
+            }
+            if (wait_result == WAIT_FAILED) {
                 exit_code = GetLastError();
-        } else {
-            exit_code = GetLastError();
+                (void)TerminateProcess(process.hProcess, exit_code);
+                (void)WaitForSingleObject(process.hProcess, 5000u);
+                break;
+            }
+            waited_ms += slice_ms;
+            if (waited_ms >= limit_ms) {
+                exit_code = ERROR_TIMEOUT;
+                (void)TerminateProcess(process.hProcess, ERROR_TIMEOUT);
+                (void)WaitForSingleObject(process.hProcess, 5000u);
+                gbm_set_diagnostic(m, "training-timeout", "wait-for-python-builder", ERROR_TIMEOUT);
+                break;
+            }
         }
     }
     CloseHandle(process.hThread);
@@ -1485,7 +1568,10 @@ int WdnpGbMemoryTrainFromTraceDirectory(WDNP_GB_MEMORY *m,
         WdxControlLogAt(CC_LOG_INFO,
             "[GameBubble Memory] trainer rejected capture set exit=%lu; previous GBPM left intact.\n",
             (unsigned long)exit_code);
-        return FALSE;
+        GBM_TRAIN_RETURN(FALSE, "builder-result",
+            cancelled ? "cancelled-for-shutdown" :
+            (exit_code == ERROR_TIMEOUT ? "builder-timeout" : "builder-rejected-data"),
+            exit_code);
     }
     {
         WDNP_GB_MEMORY candidate;
@@ -1506,7 +1592,7 @@ int WdnpGbMemoryTrainFromTraceDirectory(WDNP_GB_MEMORY *m,
                 stderr_path, exit_code, 0u, 0u, 0u);
             gbm_set_diagnostic(m, "training-failed", "validate-trained-database",
                                ERROR_INVALID_DATA);
-            return FALSE;
+            GBM_TRAIN_RETURN(FALSE, "validate-database", "database-invalid-or-config-mismatch", ERROR_INVALID_DATA);
         }
         for (i = 1u; i <= candidate.Header.NodeCount; ++i) {
             if ((candidate.Nodes[i].Flags & GBM_FLAG_ELIGIBLE) != 0u) ++eligible;
@@ -1525,7 +1611,7 @@ int WdnpGbMemoryTrainFromTraceDirectory(WDNP_GB_MEMORY *m,
                 stderr_path, exit_code, 0u, 0u, eligible);
             gbm_set_diagnostic(m, "training-deferred", "zero-learned-pattern-observations",
                                ERROR_INVALID_DATA);
-            return FALSE;
+            GBM_TRAIN_RETURN(FALSE, "validate-database", "zero-learned-pattern-observations", ERROR_INVALID_DATA);
         }
         if (!MoveFileExW(candidate_path, m->Path,
                 MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
@@ -1539,7 +1625,7 @@ int WdnpGbMemoryTrainFromTraceDirectory(WDNP_GB_MEMORY *m,
                 stderr_path, exit_code, 0u, 0u, eligible);
             gbm_set_diagnostic(m, "training-failed", "publish-validated-database",
                                publish_error);
-            return FALSE;
+            GBM_TRAIN_RETURN(FALSE, "publish-database", "atomic-replace-failed", publish_error);
         }
         (void)MoveFileExW(candidate_sidecar, live_sidecar,
             MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
@@ -1585,13 +1671,25 @@ int WdnpGbMemoryTrainFromTraceDirectory(WDNP_GB_MEMORY *m,
         }
         ok = TRUE;
     }
+    if (ok) {
+        (void)gbm_enforce_storage_cap(trace_directory, m->Path, stderr_path);
+        gbm_append_training_reason(trace_directory, "complete", "training-published", ERROR_SUCCESS);
+    }
     return ok;
 
 command_fail:
     gbm_set_diagnostic(m, "training-failed", "build-command",
                        ERROR_BUFFER_OVERFLOW);
-    return FALSE;
+    GBM_TRAIN_RETURN(FALSE, "build-command", "command-construction-failed", ERROR_BUFFER_OVERFLOW);
 #undef GBM_APPEND_TEXT
+#undef GBM_TRAIN_RETURN
+}
+
+int WdnpGbMemoryTrainFromTraceDirectory(WDNP_GB_MEMORY *m,
+    const WCHAR *trace_directory)
+{
+    return WdnpGbMemoryTrainFromTraceDirectoryEx(m, trace_directory,
+                                                  300000u, NULL);
 }
 
 WDNP_GB_MEMORY *WdnpGbMemoryStart(const char *database_path,
@@ -1624,6 +1722,16 @@ WDNP_GB_MEMORY *WdnpGbMemoryStart(const char *database_path,
     failure_stage = "resolve-database-path";
     if (!gbm_resolve_path(database_path, m->Path))
         goto fail;
+    {
+        WCHAR storage_directory[MAX_PATH];
+        WCHAR *separator;
+        wcscpy_s(storage_directory, MAX_PATH, m->Path);
+        separator = wcsrchr(storage_directory, L'\\');
+        if (separator && separator != storage_directory) {
+            *separator = L'\0';
+            (void)gbm_enforce_storage_cap(storage_directory, m->Path, L"");
+        }
+    }
     failure_stage = "inspect-database";
     if (GetFileAttributesExW(m->Path, GetFileExInfoStandard, &attributes)) {
         failure_stage = "validate-existing-database";

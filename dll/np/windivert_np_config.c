@@ -533,6 +533,7 @@ VOID WinDivertNpConfigDefaults(WDNP_CONFIG *out)
     out->GameBubble.PatternMemoryMinSessions = 2u;
     out->GameBubble.PatternMemoryMaxCvPermille = 500u;
     out->GameBubble.PatternMemoryTrainingIntervalSeconds = 600u;
+    out->GameBubble.PatternMemoryTrainingTimeoutSeconds = 300u;
     out->GameBubble.PatternMemoryDatabasePath[0] = '\0';
     out->GameBubble.EnableSpinPollCpuBudget = 0;
     out->GameBubble.SpinPollCpuBudgetUsPerWindow = 50000u;
@@ -1837,6 +1838,7 @@ static BOOL npcfg_load_file(const char *path, WDNP_CONFIG *out)
     CFG_U32(out->GameBubble.PatternMemoryMinSessions, "GameBubble", "PatternMemoryMinSessions", 2);
     CFG_U32(out->GameBubble.PatternMemoryMaxCvPermille, "GameBubble", "PatternMemoryMaxCvPermille", 500);
     CFG_U32(out->GameBubble.PatternMemoryTrainingIntervalSeconds, "GameBubble", "PatternMemoryTrainingIntervalSeconds", 600);
+    CFG_U32(out->GameBubble.PatternMemoryTrainingTimeoutSeconds, "GameBubble", "PatternMemoryTrainingTimeoutSeconds", 300);
     CFG_STR(out->GameBubble.PatternMemoryDatabasePath, "GameBubble", "PatternMemoryDatabasePath", "");
     CFG_BOOL(out->GameBubble.EnableSpinPollCpuBudget, "GameBubble", "EnableSpinPollCpuBudget", 0);
     CFG_U32(out->GameBubble.SpinPollCpuBudgetUsPerWindow, "GameBubble", "SpinPollCpuBudgetUsPerWindow", 50000);
@@ -2868,6 +2870,10 @@ BOOL WinDivertNpConfigValidate(WDNP_CONFIG *io)
         io->GameBubble.PatternMemoryTrainingIntervalSeconds = 1u;
     if (io->GameBubble.PatternMemoryTrainingIntervalSeconds > 86400u)
         io->GameBubble.PatternMemoryTrainingIntervalSeconds = 86400u;
+    if (io->GameBubble.PatternMemoryTrainingTimeoutSeconds < 1u)
+        io->GameBubble.PatternMemoryTrainingTimeoutSeconds = 1u;
+    if (io->GameBubble.PatternMemoryTrainingTimeoutSeconds > 3600u)
+        io->GameBubble.PatternMemoryTrainingTimeoutSeconds = 3600u;
 
     return TRUE;
 }

@@ -42,6 +42,8 @@ void WdnpGbMemoryStop(WDNP_GB_MEMORY *memory);
 /* Rebuild from archived and completed GBTR sessions on the 10-minute worker. */
 int WdnpGbMemoryTrainFromTraceDirectory(WDNP_GB_MEMORY *memory,
                                          const wchar_t *trace_directory);
+int WdnpGbMemoryTrainFromTraceDirectoryEx(WDNP_GB_MEMORY *memory,
+    const wchar_t *trace_directory, uint32_t timeout_ms, HANDLE stop_event);
 void WdnpGbMemoryGetDiagnostic(char *path_utf8, uint32_t path_chars,
     char *result, uint32_t result_chars, char *stage, uint32_t stage_chars,
     uint32_t *error, uint32_t *node_count, uint32_t *eligible_nodes);
