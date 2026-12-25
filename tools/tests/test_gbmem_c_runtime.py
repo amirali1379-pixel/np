@@ -13,6 +13,7 @@ from tools.gbmem_format import (
     ACTIVE_SHIFT,
     GBPM_NODE_V5,
     GAP_EDGES_US,
+    GBTR_HEADER, GBTR_RECORD, GBTR_FOOTER, GBTR_MAGIC, GBTR_FOOTER_MAGIC,
     FLAG_ELIGIBLE,
     SIZE_BUCKETS,
     build_database,
@@ -80,6 +81,54 @@ def _write_legacy_database(db, path: Path, version: int) -> None:
         gbmem_format._node_to_bytes = original_writer
 
 
+def _write_packet_trace(path: Path, records: list[tuple[int, int, int, int, int, int]]) -> None:
+    records.sort()
+    with path.open("wb") as stream:
+        stream.write(GBTR_HEADER.pack(GBTR_MAGIC, 1, GBTR_HEADER.size,
+                                      GBTR_RECORD.size, 0, 0, 0))
+        for record in records:
+            stream.write(GBTR_RECORD.pack(*record))
+        stream.write(GBTR_FOOTER.pack(GBTR_FOOTER_MAGIC,
+                                      GBTR_FOOTER.size, len(records), 0))
+
+
+def _write_suffix_fixture(path: Path) -> None:
+    traces = []
+    for session_index in range(2):
+        trace = path.parent / f"suffix-session-{session_index}.gbtr"
+        records = []
+        for flow in range(1, 7):
+            gaps = ((1000, 2000, 1000, 3000) if flow <= 3 else
+                    (7000, 2000, 4000, 6000))
+            sizes = (100, 200, 300, 400, 500)
+            timestamp = 1_000_000 + session_index * 100_000_000 + flow * 1_000_000
+            records.append((timestamp, flow, sizes[0], 0, 17, 0))
+            for gap, packet_size in zip(gaps, sizes[1:]):
+                timestamp += gap
+                records.append((timestamp, flow, packet_size, 0, 17, 0))
+        _write_packet_trace(trace, records)
+        traces.append(trace)
+    db = build_database(traces, gap_split_us=200_000,
+                        min_bursts=5, min_sessions=2, max_cv_permille=500)
+    save_database(db, path)
+
+
+def _write_stable_fixture(path: Path) -> None:
+    traces = []
+    for session_index in range(2):
+        trace = path.parent / f"stable-session-{session_index}.gbtr"
+        records = []
+        for flow in range(1, 4):
+            base = 1_000_000 + session_index * 10_000_000 + flow * 100_000
+            for packet in range(4):
+                records.append((base + packet * 1000, flow, 100, 0, 17, 0))
+        _write_packet_trace(trace, records)
+        traces.append(trace)
+    db = build_database(traces, gap_split_us=200_000,
+                        min_bursts=5, min_sessions=2, max_cv_permille=500)
+    save_database(db, path)
+
+
 @unittest.skipUnless(
     os.name == "nt" and shutil.which("cl.exe"),
     "Windows MSVC runtime test requires cl.exe in the configured developer environment",
@@ -97,11 +146,15 @@ class GameBubbleMemoryCRuntimeTests(unittest.TestCase):
             database_bad = temp / "corrupt.gbpm"
             database_v4 = temp / "legacy-v4.gbpm"
             database_v5 = temp / "legacy-v5.gbpm"
+            suffix_database = temp / "suffix.gbpm"
+            cooldown_database = temp / "cooldown.gbpm"
             _write_fixture(database_a, 0, trace_paths)
             _write_fixture(database_b, 1, trace_paths)
             legacy_source = load_database(database_a)
             _write_legacy_database(legacy_source, database_v4, 4)
             _write_legacy_database(legacy_source, database_v5, 5)
+            _write_suffix_fixture(suffix_database)
+            _write_stable_fixture(cooldown_database)
             corrupt = bytearray(database_b.read_bytes())
             corrupt[-1] ^= 0x01
             database_bad.write_bytes(corrupt)
@@ -187,6 +240,8 @@ class GameBubbleMemoryCRuntimeTests(unittest.TestCase):
                     str(training_directory),
                     str(database_v4),
                     str(database_v5),
+                    str(suffix_database),
+                    str(cooldown_database),
                 ],
                 cwd=temp,
                 capture_output=True,
