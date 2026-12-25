@@ -223,7 +223,7 @@ static UINT32 gbm_gap_bucket(UINT64 gap)
 static UINT32 gbm_find_child_with_neighbor_gap_bucket(
     const GBM_NODE *parent, UINT64 gap, UINT32 packet_size)
 {
-    UINT32 bucket, size_bucket, first, last, candidate;
+    UINT32 bucket, size_bucket, candidate;
     if (!parent || gap == 0u) return 0u;
     bucket = gbm_gap_bucket(gap);
     size_bucket = gbm_size_bucket(packet_size);
