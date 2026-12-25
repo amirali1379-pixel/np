@@ -2085,7 +2085,6 @@ VOID WdnpGbMemoryObserveEx(WDNP_GB_MEMORY *m, WDNP_GB_MEMORY_FLOW *f,
     f->LastP10Us = 0u;
     f->LastP90Us = 0u;
     f->IncumbentDeadlineUs = 0u;
-    f->PendingBaseIntervalUs = 0u;
     f->PredictionSampleCount = 0u;
 
     if (f->PacketIndex == 0u) {
