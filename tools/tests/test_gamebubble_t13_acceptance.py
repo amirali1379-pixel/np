@@ -149,13 +149,18 @@ class T13AcceptanceTests(unittest.TestCase):
                 outputs.append(name)
             return outputs
 
-        for mode in ("off", "shadow", "active"):
-            manifest["techniques"]["N1"][mode]["csv"] = split_csv(
-                f"{mode}.csv", mode, REPLAY_FIELDS
+        off_parts = split_csv("off.csv", "off", REPLAY_FIELDS)
+        shadow_parts = split_csv("shadow.csv", "shadow", REPLAY_FIELDS)
+        for technique in TECHNIQUE_LOGICS:
+            manifest["techniques"][technique]["off"]["csv"] = off_parts
+            manifest["techniques"][technique]["shadow"]["csv"] = shadow_parts
+            manifest["techniques"][technique]["active"]["csv"] = split_csv(
+                f"active-{technique}.csv", f"{technique}-active", REPLAY_FIELDS
             )
-        manifest["techniques"]["N1"]["active"]["timings"] = split_csv(
-            "active-timings.csv", "active-timing", TIMING_FIELDS
-        )
+            manifest["techniques"][technique]["active"]["timings"] = split_csv(
+                f"active-{technique}-timings.csv",
+                f"{technique}-active-timing", TIMING_FIELDS
+            )
         manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
         report = run_acceptance(manifest_path)
         self.assertTrue(report["passed"])
