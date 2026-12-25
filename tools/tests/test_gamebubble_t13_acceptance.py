@@ -152,6 +152,7 @@ class T13AcceptanceTests(unittest.TestCase):
         ]
         good_stats = {
             "promotion_eligible": True,
+            "paired_samples": 120,
             "memory_p50_abs_error_us": 100,
             "baseline_p50_abs_error_us": 200,
             "memory_p95_abs_error_us": 150,
@@ -174,6 +175,7 @@ class T13AcceptanceTests(unittest.TestCase):
         pm_report = {
             "format": "gbmem-replay-v1",
             "sessions_disjoint": True,
+            "min_samples": 100,
             "training_sessions": ["pm-train.bin"],
             "training_session_order": ["pm-train.bin"],
             "test_sessions": ["pm-test-a.bin", "pm-test-b.bin"],
@@ -337,6 +339,39 @@ class T13AcceptanceTests(unittest.TestCase):
         self.assertFalse(report["passed"])
         self.assertTrue(any("processing p99" in failure for failure in report["failures"]))
         self.assertIn("error", report["techniques"]["N1"]["logic2_timing"])
+
+    def test_rejects_pattern_memory_report_below_100_min_samples(self) -> None:
+        manifest_path = self.write_runs()
+        report_path = self.root / "pattern-memory-report.json"
+        pm_report = json.loads(report_path.read_text(encoding="utf-8"))
+        pm_report["min_samples"] = 99
+        report_path.write_text(json.dumps(pm_report), encoding="utf-8")
+        report = run_acceptance(manifest_path)
+        self.assertFalse(report["passed"])
+        self.assertTrue(any("min_samples must be at least 100" in failure
+                            for failure in report["failures"]))
+
+    def test_rejects_pattern_memory_aggregate_with_insufficient_paired_samples(self) -> None:
+        manifest_path = self.write_runs()
+        report_path = self.root / "pattern-memory-report.json"
+        pm_report = json.loads(report_path.read_text(encoding="utf-8"))
+        pm_report["results"]["out_logic0"]["paired_samples"] = 99
+        report_path.write_text(json.dumps(pm_report), encoding="utf-8")
+        report = run_acceptance(manifest_path)
+        self.assertFalse(report["passed"])
+        self.assertTrue(any("paired_samples below min_samples" in failure
+                            for failure in report["failures"]))
+
+    def test_rejects_eligible_prefix_node_with_insufficient_paired_samples(self) -> None:
+        manifest_path = self.write_runs()
+        report_path = self.root / "pattern-memory-report.json"
+        pm_report = json.loads(report_path.read_text(encoding="utf-8"))
+        pm_report["node_results"]["out_logic0_node0"]["paired_samples"] = 99
+        report_path.write_text(json.dumps(pm_report), encoding="utf-8")
+        report = run_acceptance(manifest_path)
+        self.assertFalse(report["passed"])
+        self.assertTrue(any("paired_samples below min_samples" in failure
+                            for failure in report["failures"]))
 
     def test_accepts_unpromoted_prefix_nodes_without_regression(self) -> None:
         report = run_acceptance(self.write_runs())
