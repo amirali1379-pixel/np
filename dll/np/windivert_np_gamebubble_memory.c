@@ -1997,6 +1997,13 @@ VOID WdnpGbMemoryObserve(WDNP_GB_MEMORY *m, WDNP_GB_MEMORY_FLOW *f,
         f->PredictedDeadlineUs = 0u;
         f->IncumbentDeadlineUs = 0u;
     }
+
+    /* Miss accounting used the previous prediction above. Never carry a
+       stale deadline through an ineligible node or an active cooldown. */
+    f->PredictedIntervalUs = 0u;
+    f->PredictedDeadlineUs = 0u;
+    f->LastP10Us = 0u;
+    f->LastP90Us = 0u;
     f->IncumbentDeadlineUs = 0u;
 
     if (f->PacketIndex == 0u) {
