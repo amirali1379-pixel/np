@@ -132,6 +132,59 @@ class PatternMemoryReplayTests(unittest.TestCase):
             self.assertGreater(result["memory_misses"], result["baseline_misses"])
             self.assertFalse(result["promotion_eligible"])
 
+    def test_replay_aggregates_all_logic_direction_groups_across_sessions(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            train_a, train_b = root / "train-a.bin", root / "train-b.bin"
+            write_trace(train_a, 0, direction=(0, 1))
+            write_trace(train_b, 1, direction=(0, 1))
+            test_traces = []
+            sidecars = []
+            for logic in range(4):
+                session_index = logic + 2
+                trace = root / f"heldout-logic{logic}.bin"
+                write_trace(trace, session_index, direction=(0, 1))
+                test_traces.append(trace)
+                sidecar = root / f"heldout-logic{logic}-baseline.csv"
+                rows = []
+                for direction in (0, 1):
+                    direction_name = "OUT" if direction == 0 else "IN"
+                    for flow in range(1, 4):
+                        base = 1_000_000 + session_index * 10_000_000 + flow * 100_000
+                        for timestamp in (base, base + 1_000, base + 3_000):
+                            rows.append([
+                                trace.name, f"{flow:08x}", direction_name,
+                                str(logic), str(timestamp), str(timestamp - 5_000),
+                            ])
+                with sidecar.open("w", newline="", encoding="utf-8") as stream:
+                    writer = csv.writer(stream)
+                    writer.writerow(["session_id", "flow_id", "direction", "logic",
+                                     "timestamp_us", "baseline_deadline_us"])
+                    writer.writerows(rows)
+                    writer.writerow(["#GBPM_BASELINE_FOOTER", len(rows), 0])
+                sidecars.append(sidecar)
+
+            report_path = root / "all-logic-replay.json"
+            argv = [
+                "gbmem_replay.py", "--train", str(train_a), str(train_b),
+                "--test", *[str(path) for path in test_traces],
+                "--baseline-csv", *[str(path) for path in sidecars],
+                "--report", str(report_path), "--min-samples", "1",
+            ]
+            with patch("sys.argv", argv):
+                self.assertEqual(main(), 0)
+            report = json.loads(report_path.read_text(encoding="utf-8"))
+            self.assertEqual(set(report["promotion_eligible"]), {
+                "out_logic0", "in_logic0", "out_logic1", "in_logic1",
+                "out_logic2", "in_logic2", "out_logic3", "in_logic3",
+            })
+            self.assertTrue(
+                all(report["promotion_eligible"].values()),
+                report["promotion_eligible"],
+            )
+            self.assertEqual(len(report["test_session_sha256"]), 4)
+            self.assertEqual(len(report["baseline_sidecar_sha256"]), 4)
+
     def test_replay_rejects_multiple_logic_rows_for_one_packet(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
