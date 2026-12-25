@@ -283,7 +283,7 @@ static __inline int WdnpGameBubbleShouldUseDisagreementGuard(
  * windivert_np_gamebubble.c and the offline replay so the test does not carry
  * a second Holt/Fast implementation. */
 #define WDNP_GB_L2_EXPERT_COUNT 19u
-#define WDNP_GB_L2_MAX_BLEND_EXPERT_COUNT 20u
+#define WDNP_GB_L2_MAX_BLEND_EXPERT_COUNT 22u
 
 static __inline int WdnpGameBubbleMathValid(double x)
 {
