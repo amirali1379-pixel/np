@@ -415,6 +415,32 @@ static BOOL gbmt_write_all(FILE *fp, const void *data, size_t bytes)
     return bytes == 0u || fwrite(data, 1u, bytes, fp) == bytes;
 }
 
+static BOOL gbmt_has_complete_footer(const WCHAR *path)
+{
+    HANDLE file;
+    LARGE_INTEGER size, position;
+    WDNP_GBTR_FOOTER footer;
+    DWORD got = 0u;
+    BOOL valid = FALSE;
+    file = CreateFileW(path, GENERIC_READ,
+        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+        NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (file == INVALID_HANDLE_VALUE) return FALSE;
+    if (GetFileSizeEx(file, &size) &&
+        size.QuadPart >= (LONGLONG)(sizeof(WDNP_GBTR_HEADER) +
+                                    sizeof(WDNP_GBTR_FOOTER))) {
+        position.QuadPart = size.QuadPart - (LONGLONG)sizeof(footer);
+        if (SetFilePointerEx(file, position, NULL, FILE_BEGIN) &&
+            ReadFile(file, &footer, sizeof(footer), &got, NULL) &&
+            got == sizeof(footer) &&
+            footer.Magic == WDNP_GBTR_FOOTER_MAGIC &&
+            footer.Bytes == sizeof(footer))
+            valid = TRUE;
+    }
+    CloseHandle(file);
+    return valid;
+}
+
 static BOOL gbmt_append_trace(const WCHAR *directory, const WIN32_FIND_DATAW *entry,
     WCHAR paths[][MAX_PATH], BYTE hashes[][32], uint32_t *count,
     WDNP_GBM_TRAINER_RESULT *result, const WDNP_GBM_TRAINER_CONFIG *config)
@@ -435,6 +461,12 @@ static BOOL gbmt_append_trace(const WCHAR *directory, const WIN32_FIND_DATAW *en
     if (_snwprintf_s(full, MAX_PATH, _TRUNCATE, L"%ls\\%ls",
                      directory, entry->cFileName) < 0) return FALSE;
     ++result->TraceFiles;
+    /* Only sealed captures enter incremental training. The live rotation
+     * target has no footer and must never be hashed as a partial session. */
+    if (!gbmt_has_complete_footer(full)) {
+        ++result->RejectedTraceFiles;
+        return TRUE;
+    }
     if (!WdnpGbMemoryTrainerValidateTrace(full, config->GapSplitUs,
             &records, &dropped, &error)) {
         ++result->RejectedTraceFiles;
