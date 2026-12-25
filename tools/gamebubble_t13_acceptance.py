@@ -66,7 +66,10 @@ def load_traces(manifest: dict[str, Any], base: pathlib.Path) -> tuple[list[path
         for path in paths:
             if not path.is_file():
                 raise AcceptanceError(f"{label} GBTR file not found: {path}")
-    train_hashes = {sha256_file(path) for path in train}
+    train_hash_list = [sha256_file(path) for path in train]
+    if len(set(train_hash_list)) != len(train_hash_list):
+        raise AcceptanceError("train_traces contains duplicate GBTR content")
+    train_hashes = set(train_hash_list)
     test_hashes = [sha256_file(path) for path in test]
     if len(set(test_hashes)) != len(test_hashes):
         raise AcceptanceError("test_traces contains duplicate GBTR content")
