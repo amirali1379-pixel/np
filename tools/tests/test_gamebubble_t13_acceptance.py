@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import csv
+import hashlib
 import json
 import tempfile
 import unittest
@@ -26,6 +27,9 @@ class T13AcceptanceTests(unittest.TestCase):
         (self.root / "train.gbtr").write_bytes(b"train-session")
         (self.root / "test-a.gbtr").write_bytes(b"unseen-session-a")
         (self.root / "test-b.gbtr").write_bytes(b"unseen-session-b")
+        (self.root / "pm-train.bin").write_bytes(b"pattern-memory-train")
+        (self.root / "pm-test-a.bin").write_bytes(b"pattern-memory-test-a")
+        (self.root / "pm-test-b.bin").write_bytes(b"pattern-memory-test-b")
 
     def tearDown(self) -> None:
         self.temp.cleanup()
@@ -126,9 +130,48 @@ class T13AcceptanceTests(unittest.TestCase):
                 "active": {"csv": active_path, "timings": timing_path},
             }
 
+        pm_train = [self.root / "pm-train.bin"]
+        pm_test = [self.root / "pm-test-a.bin", self.root / "pm-test-b.bin"]
+        pm_hash = lambda path: hashlib.sha256(path.read_bytes()).hexdigest()
+        aggregate_keys = [
+            f"{direction}_logic{logic}"
+            for logic in range(4) for direction in ("out", "in")
+        ]
+        good_stats = {
+            "promotion_eligible": True,
+            "memory_p50_abs_error_us": 100,
+            "baseline_p50_abs_error_us": 200,
+            "memory_p95_abs_error_us": 150,
+            "baseline_p95_abs_error_us": 300,
+            "memory_misses": 1,
+            "baseline_misses": 2,
+            "memory_false_arms": 0,
+            "baseline_false_arms": 1,
+        }
+        node_key = "out_logic0_node0"
+        pm_report = {
+            "format": "gbmem-replay-v1",
+            "sessions_disjoint": True,
+            "training_sessions": ["pm-train.bin"],
+            "test_sessions": ["pm-test-a.bin", "pm-test-b.bin"],
+            "training_session_sha256": {"pm-train.bin": pm_hash(pm_train[0])},
+            "test_session_sha256": {path.name: pm_hash(path) for path in pm_test},
+            "promotion_eligible": {key: True for key in aggregate_keys},
+            "node_promotion_eligible": {node_key: True},
+            "results": {key: dict(good_stats) for key in aggregate_keys},
+            "node_results": {node_key: dict(good_stats)},
+        }
+        (self.root / "pattern-memory-report.json").write_text(
+            json.dumps(pm_report), encoding="utf-8"
+        )
         manifest = {
             "train_traces": ["train.gbtr"],
             "test_traces": ["test-a.gbtr", "test-b.gbtr"],
+            "pattern_memory": {
+                "train_traces": ["pm-train.bin"],
+                "test_traces": ["pm-test-a.bin", "pm-test-b.bin"],
+                "report": "pattern-memory-report.json",
+            },
             "techniques": techniques,
         }
         manifest_path = self.root / "manifest.json"
