@@ -8,8 +8,27 @@ from pathlib import Path
 from unittest.mock import patch
 
 from tools.gbmem_rebuild import main
-from tools.gbmem_format import build_database, load_database, save_database
+import tools.gbmem_format as gbmem_format
+from tools.gbmem_format import GBPM_NODE_V5, build_database, load_database, save_database
 from tools.tests.test_gbmem_format import write_trace
+
+
+def _write_legacy_database(db, path: Path, version: int = 5) -> None:
+    original_version = gbmem_format.GBPM_VERSION
+    original_node = gbmem_format.GBPM_NODE
+    original_writer = gbmem_format._node_to_bytes
+    try:
+        gbmem_format.GBPM_VERSION = version
+        gbmem_format.GBPM_NODE = GBPM_NODE_V5
+        gbmem_format._node_to_bytes = lambda node: GBPM_NODE_V5.pack(
+            *node.children, node.p10, node.p50, node.p90,
+            node.bursts, node.sessions, node.sample_count, node.flags,
+        )
+        gbmem_format.save_database(db, path)
+    finally:
+        gbmem_format.GBPM_VERSION = original_version
+        gbmem_format.GBPM_NODE = original_node
+        gbmem_format._node_to_bytes = original_writer
 
 
 class PatternMemoryRebuildTests(unittest.TestCase):
@@ -25,7 +44,8 @@ class PatternMemoryRebuildTests(unittest.TestCase):
                 for path in old_traces
             )
             database_path = root / "traffic-memory.gbpm"
-            save_database(old_db, database_path)
+            _write_legacy_database(old_db, database_path, 5)
+            legacy_bytes = database_path.read_bytes()
 
             new_trace = root / "cycle-0003.bin"
             write_trace(new_trace, 2)
@@ -41,6 +61,8 @@ class PatternMemoryRebuildTests(unittest.TestCase):
                 self.assertEqual(main(), 0)
             merged = load_database(database_path)
             self.assertEqual(merged.training_session_count, 3)
+            backup = database_path.with_name(database_path.name + ".v5.bak")
+            self.assertEqual(backup.read_bytes(), legacy_bytes)
             self.assertEqual(len(merged.processed_trace_hashes), 3)
             manifest_lines = manifest.read_text(encoding="utf-8").splitlines()
             self.assertEqual(manifest_lines[0], "GBPM-CONSUMED-V1")
@@ -65,6 +87,7 @@ class PatternMemoryRebuildTests(unittest.TestCase):
             with patch("sys.argv", retry_argv):
                 self.assertEqual(main(), 0)
             self.assertEqual(database_path.read_bytes(), before_retry)
+            self.assertEqual(backup.read_bytes(), legacy_bytes)
             self.assertEqual(load_database(database_path).training_session_count, 3)
             retry_lines = retry_manifest.read_text(encoding="utf-8").splitlines()
             self.assertEqual(len(retry_lines), 2)
