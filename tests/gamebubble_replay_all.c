@@ -428,7 +428,7 @@ static void advance_virtual_tick(WDNP_GAMEBUBBLE *gb, UINT64 timestamp_us,
 {
     UINT32 direction;
     if (!*clock_started) {
-        *next_tick_ms = target_ms;
+        *next_tick_ms = timestamp_us / 1000ULL;
         *next_spin_sample_us = ((timestamp_us / 100ULL) + 1ULL) * 100ULL;
         *clock_started = TRUE;
     }
