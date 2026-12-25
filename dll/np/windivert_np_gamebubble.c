@@ -3328,10 +3328,8 @@ static VOID npgb_reset_direction_models(WDNP_GB_FLOW *f, BOOL outbound,
     BOOL do_bayes, BOOL do_pll, BOOL do_long, BOOL do_robust)
 {
     if (!f) return;
-    /* Keep every additive expert's lifecycle aligned with the existing
-     * direction reset. The helper clears only TX or RX Tech state; it does
-     * not touch the opposite direction or any predictor formula. */
-    WdnpGameBubbleTechFlowResetDirection(&f->Tech, outbound ? 1 : 0);
+    /* npgb_l3_reset owns the direction-scoped Tech reset for this shared
+     * Logic 0/1/3 path. Do not reset it again here. */
     if (outbound) {
         if (do_bayes) npgb_bayes_reset(f, TRUE);
         if (do_pll) npgb_phase_pll_clear(f, TRUE);
@@ -3392,9 +3390,8 @@ static VOID npgb_reset_direction_models(WDNP_GB_FLOW *f, BOOL outbound,
 static VOID npgb_l2_union_reset(WDNP_GB_FLOW *f, BOOL outbound)
 {
     if(!f)return;
-    /* Logic 2 owns a separate reset path; reset its directional Tech state
-     * here as well so N1..N6 cannot retain observations across an L2 reseed. */
-    WdnpGameBubbleTechFlowResetDirection(&f->Tech, outbound ? 1 : 0);
+    /* npgb_l2_reset_direction_state owns the direction-scoped Tech reset.
+     * This helper clears only the legacy L2 union's own state. */
     if(outbound) {
         WdnpGameBubbleTechFixedShareReset(&f->Tech.TxFixedShare);
         WdnpGameBubbleTechMemoryExpertReset(&f->Tech.TxMemoryExpert);
