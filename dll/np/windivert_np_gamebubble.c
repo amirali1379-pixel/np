@@ -3102,29 +3102,21 @@ static VOID npgb_conformal_apply_window(WDNP_GB_FLOW *f,
     const WDNP_CFG_GAME_BUBBLE *gc, BOOL outbound)
 {
     const WDNP_GB_TECH_CONFORMAL_STATE *state;
-    UINT32 mode, minimum_window, jitter_ceiling;
-    UINT64 width;
+    UINT32 mode, current_window, minimum_window, jitter_ceiling, selected_window;
     if (!f || !gc || !gc->EnablePredictiveTimer) return;
     if (outbound ? !gc->EnableOutbound : !gc->EnableInbound) return;
     mode = outbound ? gc->TechConformalOutboundMode :
                       gc->TechConformalInboundMode;
-    if (mode != 2u) return;
     state = outbound ? &f->Tech.TxConformal : &f->Tech.RxConformal;
-    if (state->Mode != 2u ||
-        state->Samples < WDNP_GB_TECH_CONFORMAL_MIN_SAMPLES ||
-        state->WidthUs == 0u)
-        return;
+    current_window = outbound ? f->TxEffectiveWindowUs : f->RxEffectiveWindowUs;
     minimum_window = outbound ? gc->OutboundAdaptiveWindowMinUs :
                                 gc->InboundAdaptiveWindowMinUs;
     jitter_ceiling = outbound ? gc->OutboundJitterWindowCeilingUs :
                                 gc->InboundJitterWindowCeilingUs;
-    if (minimum_window == 0u) minimum_window = 1u;
-    if (jitter_ceiling < minimum_window) jitter_ceiling = minimum_window;
-    width = state->WidthUs;
-    if (width < minimum_window) width = minimum_window;
-    if (width > jitter_ceiling) width = jitter_ceiling;
-    if (outbound) f->TxEffectiveWindowUs = (UINT32)width;
-    else f->RxEffectiveWindowUs = (UINT32)width;
+    selected_window = WdnpGameBubbleTechConformalSelectWindow(state, mode,
+        current_window, minimum_window, jitter_ceiling);
+    if (outbound) f->TxEffectiveWindowUs = selected_window;
+    else f->RxEffectiveWindowUs = selected_window;
 }
 
 static VOID npgb_update_flow_schedule_locked(WDNP_GAMEBUBBLE *gb,
