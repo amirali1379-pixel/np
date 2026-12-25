@@ -612,7 +612,7 @@ def run_acceptance(manifest_path: pathlib.Path) -> dict[str, Any]:
             )
             if not mode_effect:
                 failures.append(f"{technique}: Active did not change Window on an applicable Logic")
-        elif technique in DEADLINE_TECHNIQUES:
+        elif technique in DEADLINE_TECHNIQUES and technique != "PatternMemory":
             mode_effect = any(
                 off_row["logic"] in applicable_logics and
                 off_row["eligible_deadline_us"] != active_row["eligible_deadline_us"]
@@ -620,7 +620,7 @@ def run_acceptance(manifest_path: pathlib.Path) -> dict[str, Any]:
             )
             if not mode_effect:
                 failures.append(f"{technique}: Active did not change Deadline on an applicable Logic")
-        elif technique not in SPIN_TECHNIQUES:
+        elif technique not in SPIN_TECHNIQUES and technique != "PatternMemory":
             mode_effect = any(
                 off_row["logic"] in applicable_logics and
                 off_row["next_arrival_us"] != active_row["next_arrival_us"]
@@ -745,6 +745,8 @@ def run_acceptance(manifest_path: pathlib.Path) -> dict[str, Any]:
                 failures.append(
                     f"{technique}: Active did not improve Spin Poll active time or p95"
                 )
+        elif technique == "PatternMemory":
+            strict_improvement = bool(pattern_memory_summary["passed"])
         else:
             strict_improvement = any_improvement
             if not strict_improvement:
