@@ -927,10 +927,205 @@ static BOOL run_idle_gap_error_guard_test(void)
     return TRUE;
 }
 
+static BOOL run_tick_anchor_case(UINT32 logic, BOOL outbound,
+    UINT32 disable_mask, UINT64 expected_shift)
+{
+    WDNP_CONFIG cfg;
+    WDNP_GAMEBUBBLE *gb = NULL;
+    WDNP_FLOW_KEY key;
+    WDNP_GB_FLOW *flow;
+    char memory_directory[MAX_PATH] = {0};
+    char database_path[MAX_PATH] = {0};
+    UINT64 timestamp = 1000000ULL, last_timestamp, now_us, now_ms;
+    UINT64 base_deadline, expected_deadline, next_before;
+    double ensemble_before;
+    UINT32 i, logic_in, logic_out;
+    BOOL ok = FALSE;
+
+    logic_in = outbound ? 0u : logic;
+    logic_out = outbound ? logic : 0u;
+    WdnpGameBubbleReplayInitConfig(&cfg, logic_in, logic_out);
+    cfg.GameBubble.EnableStableTickAnchor = TRUE;
+    cfg.GameBubble.SpinMode = 1u;
+    cfg.GameBubble.EnableOutbound = outbound;
+    cfg.GameBubble.EnableInbound = !outbound;
+    cfg.GameBubble.L3DeadlineSigmaKPermille = 800u;
+    cfg.GameBubble.L3DeadlineCvReferencePermille = 250u;
+    cfg.GameBubble.L2TechniqueDisableMask = disable_mask;
+    cfg.GameBubble.PatternMemoryOutboundMode = 0u;
+    cfg.GameBubble.PatternMemoryInboundMode = 0u;
+    cfg.GameBubble.TrafficTraceEnabled = FALSE;
+    cfg.GameBubble.EnableExecutionState = FALSE;
+    cfg.GameBubble.EnableVirtualLock = FALSE;
+    cfg.GameBubble.EnableNtTimerResolution = FALSE;
+    cfg.GameBubble.EnableSpinPollApi = FALSE;
+    cfg.GameBubble.EnableOutboundSpinPoll = FALSE;
+    cfg.GameBubble.EnableInboundSpinPoll = FALSE;
+
+    if (!make_memory_test_path(&cfg.GameBubble, 0u, logic_in, logic_out,
+                               memory_directory, database_path)) {
+        fprintf(stderr, "FAIL tick-anchor: cannot create isolated memory path\n");
+        return FALSE;
+    }
+    gb = (WDNP_GAMEBUBBLE *)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*gb));
+    if (!gb || !WdnpGameBubbleInit(gb, &cfg)) {
+        fprintf(stderr, "FAIL tick-anchor: production GameBubble init failed\n");
+        goto cleanup;
+    }
+    if (!make_flow_key(333u + logic + (outbound ? 0u : 16u), 17u, &key)) {
+        fprintf(stderr, "FAIL tick-anchor: cannot construct flow key\n");
+        goto cleanup;
+    }
+    for (i = 0u; i < 30u; ++i) {
+        if (!send_idle_gap_test_packet(gb, &key, outbound ? 0u : 1u, timestamp)) {
+            fprintf(stderr, "FAIL tick-anchor: warm-up packet rejected logic=%u dir=%s\n",
+                    logic, outbound ? "OUT" : "IN");
+            goto cleanup;
+        }
+        timestamp += 8000ULL;
+    }
+    last_timestamp = timestamp - 8000ULL;
+    flow = find_production_flow(gb, &key);
+    if (!flow) {
+        fprintf(stderr, "FAIL tick-anchor: production flow not found\n");
+        goto cleanup;
+    }
+
+    base_deadline = last_timestamp + 16667ULL;
+    if (outbound) {
+        flow->TxLastArrivalUs = last_timestamp;
+        flow->TxLevelUs = 16667.0;
+        flow->TxTrendUs = 0.0;
+        flow->TxVarUs = 1.0;
+        flow->TxSamples = 30u;
+        flow->TxBurstCount = 0u;
+        flow->TxNextArrivalUs = last_timestamp + 9000ULL;
+        flow->TxEnsemblePredIntervalUs = 9000.0;
+        flow->TxEligibleDeadlineUs = base_deadline;
+        flow->TxArmed = TRUE;
+        flow->TxL3Regime = 0u;
+        flow->TxL3RegimeResidualVariance[0] = 25000000.0;
+        flow->TxL3RegimeResidualSamples[0] = 8u;
+        flow->TxL3RegimeMeanUs[0] = 16667.0;
+        flow->TxL3RegimeMeanSamples[0] = 8u;
+        flow->TxL2Regime = 0u;
+        flow->TxL2EmpiricalOffsetUs[0] = 100.0;
+        flow->TxL2ResidualVarianceUs2 = 25000000.0;
+        flow->TxL2ResidualSamples = 8u;
+        flow->TxL2IntervalMeanUs = 16667.0;
+        flow->TxL2IntervalSamples = 8u;
+        next_before = flow->TxNextArrivalUs;
+        ensemble_before = flow->TxEnsemblePredIntervalUs;
+    } else {
+        flow->RxLastArrivalUs = last_timestamp;
+        flow->RxLevelUs = 16667.0;
+        flow->RxTrendUs = 0.0;
+        flow->RxVarUs = 1.0;
+        flow->RxSamples = 30u;
+        flow->RxBurstCount = 0u;
+        flow->RxNextArrivalUs = last_timestamp + 9000ULL;
+        flow->RxEnsemblePredIntervalUs = 9000.0;
+        flow->RxEligibleDeadlineUs = base_deadline;
+        flow->RxArmed = TRUE;
+        flow->RxL3Regime = 0u;
+        flow->RxL3RegimeResidualVariance[0] = 25000000.0;
+        flow->RxL3RegimeResidualSamples[0] = 8u;
+        flow->RxL3RegimeMeanUs[0] = 16667.0;
+        flow->RxL3RegimeMeanSamples[0] = 8u;
+        flow->RxL2Regime = 0u;
+        flow->RxL2EmpiricalOffsetUs[0] = 100.0;
+        flow->RxL2ResidualVarianceUs2 = 25000000.0;
+        flow->RxL2ResidualSamples = 8u;
+        flow->RxL2IntervalMeanUs = 16667.0;
+        flow->RxL2IntervalSamples = 8u;
+        next_before = flow->RxNextArrivalUs;
+        ensemble_before = flow->RxEnsemblePredIntervalUs;
+    }
+
+    now_us = last_timestamp + 5000ULL;
+    now_ms = now_us / 1000ULL;
+    WdnpGameBubbleReplayNowUs = now_us;
+    gb->LastAdjustTickMs = now_ms;
+    WdnpGameBubbleTick(gb, now_ms);
+    expected_deadline = base_deadline - expected_shift;
+
+    if (outbound) {
+        if (flow->TxEligibleDeadlineUs != expected_deadline ||
+            flow->TxNextArrivalUs != next_before ||
+            flow->TxEnsemblePredIntervalUs != ensemble_before) {
+            fprintf(stderr,
+                "FAIL tick-anchor logic=%u dir=OUT mask=0x%08x deadline=%llu expected=%llu next=%llu/%llu ensemble=%.3f/%.3f\n",
+                logic, disable_mask,
+                (unsigned long long)flow->TxEligibleDeadlineUs,
+                (unsigned long long)expected_deadline,
+                (unsigned long long)flow->TxNextArrivalUs,
+                (unsigned long long)next_before,
+                flow->TxEnsemblePredIntervalUs, ensemble_before);
+            goto cleanup;
+        }
+    } else {
+        if (flow->RxEligibleDeadlineUs != expected_deadline ||
+            flow->RxNextArrivalUs != next_before ||
+            flow->RxEnsemblePredIntervalUs != ensemble_before) {
+            fprintf(stderr,
+                "FAIL tick-anchor logic=%u dir=IN mask=0x%08x deadline=%llu expected=%llu next=%llu/%llu ensemble=%.3f/%.3f\n",
+                logic, disable_mask,
+                (unsigned long long)flow->RxEligibleDeadlineUs,
+                (unsigned long long)expected_deadline,
+                (unsigned long long)flow->RxNextArrivalUs,
+                (unsigned long long)next_before,
+                flow->RxEnsemblePredIntervalUs, ensemble_before);
+            goto cleanup;
+        }
+    }
+    ok = TRUE;
+
+cleanup:
+    if (gb) {
+        WdnpGameBubbleDestroy(gb);
+        HeapFree(GetProcessHeap(), 0, gb);
+    }
+    if (database_path[0]) (void)DeleteFileA(database_path);
+    if (memory_directory[0]) (void)RemoveDirectoryA(memory_directory);
+    return ok;
+}
+
+static BOOL run_tick_anchor_deadline_shift_test(void)
+{
+    UINT32 logic, direction;
+    const UINT32 l2_masks[4] = {
+        0u,
+        WDNP_GB_L2_DISABLE_N5_EMPIRICAL_QUANTILE,
+        WDNP_GB_L2_DISABLE_SIGMA_DEADLINE_SHIFT,
+        WDNP_GB_L2_DISABLE_N5_EMPIRICAL_QUANTILE |
+            WDNP_GB_L2_DISABLE_SIGMA_DEADLINE_SHIFT
+    };
+    const UINT64 l2_shifts[4] = { 4100ULL, 4000ULL, 100ULL, 0ULL };
+
+    for (direction = 0u; direction < 2u; ++direction) {
+        BOOL outbound = direction == 0u;
+        for (logic = 0u; logic <= 3u; ++logic) {
+            if (logic == 2u) continue;
+            if (!run_tick_anchor_case(logic, outbound, 0u,
+                    logic == 3u ? 4000ULL : 0ULL))
+                return FALSE;
+        }
+        for (logic = 0u; logic < 4u; ++logic) {
+            if (!run_tick_anchor_case(2u, outbound, l2_masks[logic],
+                                      l2_shifts[logic]))
+                return FALSE;
+        }
+    }
+    printf("PASS tick-anchor: selector-specific shifts OUT/IN; L2 mask matrix; predictor state unchanged\n");
+    return TRUE;
+}
+
 int main(int argc, char **argv)
 {
     if (argc == 2 && strcmp(argv[1], "--self-test-idle-gap-error-guard") == 0)
         return run_idle_gap_error_guard_test() ? 0 : 1;
+    if (argc == 2 && strcmp(argv[1], "--self-test-tick-anchor-shift") == 0)
+        return run_tick_anchor_deadline_shift_test() ? 0 : 1;
     const char *config_path = NULL;
     const char *output_path = NULL;
     const char *timing_path = NULL;
