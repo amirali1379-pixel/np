@@ -2309,7 +2309,8 @@ char *WdnpGbMemoryStatsJson(const WDNP_GB_MEMORY *m)
             k = _snprintf_s(buf + pos, cap - (SIZE_T)pos, _TRUNCATE,
                 "%s\"logic%u\":{\"lookups\":%lld,\"matches\":%lld,"
                 "\"overrides\":%lld,\"hits\":%lld,\"misses\":%lld,"
-                "\"fallbacks\":%lld,\"disabled_bursts\":%lld}",
+                "\"fallbacks\":%lld,\"disabled_bursts\":%lld,"
+                "\"drift_guard_activations\":%lld,\"drift_guard_shadowed_packets\":%lld}",
                 logic ? "," : "", (unsigned)logic,
                 (long long)InterlockedCompareExchange64((volatile LONG64 *)&m->Lookups[logic][direction],0,0),
                 (long long)InterlockedCompareExchange64((volatile LONG64 *)&m->Matches[logic][direction],0,0),
@@ -2317,7 +2318,9 @@ char *WdnpGbMemoryStatsJson(const WDNP_GB_MEMORY *m)
                 (long long)InterlockedCompareExchange64((volatile LONG64 *)&m->Hits[logic][direction],0,0),
                 (long long)InterlockedCompareExchange64((volatile LONG64 *)&m->Misses[logic][direction],0,0),
                 (long long)InterlockedCompareExchange64((volatile LONG64 *)&m->Fallbacks[logic][direction],0,0),
-                (long long)InterlockedCompareExchange64((volatile LONG64 *)&m->DisabledBursts[logic][direction],0,0));
+                (long long)InterlockedCompareExchange64((volatile LONG64 *)&m->DisabledBursts[logic][direction],0,0),
+                (long long)InterlockedCompareExchange64((volatile LONG64 *)&m->DriftGuardActivations[logic][direction],0,0),
+                (long long)InterlockedCompareExchange64((volatile LONG64 *)&m->DriftGuardShadowedPackets[logic][direction],0,0));
             if (k < 0) break;
             pos += k;
         }
