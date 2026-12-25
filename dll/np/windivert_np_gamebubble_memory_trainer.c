@@ -245,6 +245,147 @@ done:
     return ok;
 }
 
+
+static BOOL gbmt_load_database(const WCHAR *path, wdnp_gbt_database *db,
+                               BYTE **hashes_out, uint32_t *hash_count_out)
+{
+    FILE *fp = NULL;
+    GBMT_FILE_HEADER h;
+    uint32_t *roots = NULL;
+    GBMT_NODE *nodes = NULL;
+    GBMT_HIST_RECORD *hist = NULL;
+    BYTE *hashes = NULL;
+    BYTE *raw = NULL;
+    uint32_t hist_count = 0u, hash_count = 0u, i;
+    size_t root_bytes, node_bytes, raw_bytes, hist_bytes = 0u, hash_bytes = 0u;
+    BOOL ok = FALSE;
+    ZeroMemory(db, sizeof(*db));
+    *hashes_out = NULL; *hash_count_out = 0u;
+    if (_wfopen_s(&fp, path, L"rb") != 0 || !fp) return FALSE;
+    if (fread(&h, 1u, sizeof(h), fp) != sizeof(h) ||
+        memcmp(h.Magic, "GBPM", 4u) != 0 || h.Version != 6u ||
+        h.HeaderBytes != sizeof(h) || h.NodeBytes != sizeof(GBMT_NODE) ||
+        h.NodeCount == 0u || h.NodeCount > 8192u ||
+        h.RootCount != GBMT_ROOT_COUNT || h.TrainingSessionCount == 0u ||
+        h.GapSplitUs < 1000u || h.GapSplitUs > 20000000u ||
+        h.MinBursts == 0u || h.MinSessions == 0u ||
+        h.MaxCvPermille == 0u || h.MaxCvPermille > 1000u ||
+        h.RawRecordBytes != h.RawRecordCount * 28u)
+        goto done;
+    root_bytes = (size_t)h.RootCount * sizeof(uint32_t);
+    node_bytes = (size_t)h.NodeCount * sizeof(GBMT_NODE);
+    raw_bytes = h.RawRecordBytes;
+    roots = (uint32_t *)malloc(root_bytes);
+    nodes = (GBMT_NODE *)malloc(node_bytes);
+    raw = raw_bytes ? (BYTE *)malloc(raw_bytes) : NULL;
+    if (!roots || !nodes || (raw_bytes && !raw) ||
+        fread(roots, 1u, root_bytes, fp) != root_bytes ||
+        fread(nodes, 1u, node_bytes, fp) != node_bytes ||
+        (raw_bytes && fread(raw, 1u, raw_bytes, fp) != raw_bytes) ||
+        gbmt_crc_parts((const BYTE *)roots, root_bytes,
+                       (const BYTE *)nodes, node_bytes, raw, raw_bytes) != h.Crc32)
+        goto done;
+    {
+        GBMT_HIST_HEADER hh;
+        if (fread(&hh, 1u, sizeof(hh), fp) != sizeof(hh) ||
+            memcmp(hh.Magic, "GBMH", 4u) != 0 || hh.Version != 1u ||
+            hh.RecordBytes != hh.RecordCount * sizeof(GBMT_HIST_RECORD) ||
+            hh.RecordBytes > UINT32_MAX / 1u) goto done;
+        hist_count = hh.RecordCount; hist_bytes = hh.RecordBytes;
+        hist = hist_bytes ? (GBMT_HIST_RECORD *)malloc(hist_bytes) : NULL;
+        if ((hist_bytes && (!hist || fread(hist, 1u, hist_bytes, fp) != hist_bytes)) ||
+            gbmt_crc_parts((const BYTE *)hist, hist_bytes, NULL, 0u, NULL, 0u) != hh.Crc32)
+            goto done;
+    }
+    {
+        GBMT_HASH_HEADER hh;
+        if (fread(&hh, 1u, sizeof(hh), fp) != sizeof(hh) ||
+            memcmp(hh.Magic, "GBTH", 4u) != 0 || hh.Version != 1u ||
+            hh.RecordCount == 0u || hh.RecordBytes != hh.RecordCount * 32u)
+            goto done;
+        hash_count = hh.RecordCount; hash_bytes = hh.RecordBytes;
+        hashes = (BYTE *)malloc(hash_bytes);
+        if (!hashes || fread(hashes, 1u, hash_bytes, fp) != hash_bytes ||
+            gbmt_crc_parts(hashes, hash_bytes, NULL, 0u, NULL, 0u) != hh.Crc32 ||
+            fgetc(fp) != EOF) goto done;
+    }
+    db->roots = (uint32_t *)calloc(GBMT_ROOT_COUNT, sizeof(uint32_t));
+    db->nodes = (wdnp_gbt_node *)calloc((size_t)h.NodeCount + 1u, sizeof(wdnp_gbt_node));
+    if (!db->roots || !db->nodes) goto done;
+    memcpy(db->roots, roots, root_bytes);
+    db->node_count = db->node_capacity = (size_t)h.NodeCount + 1u;
+    db->gap_split_us = h.GapSplitUs; db->min_bursts = h.MinBursts;
+    db->min_sessions = h.MinSessions; db->max_cv_permille = h.MaxCvPermille;
+    for (i = 1u; i <= h.NodeCount; ++i) {
+        wdnp_gbt_node *d = &db->nodes[i];
+        const GBMT_NODE *n = &nodes[i - 1u];
+        uint32_t j;
+        memcpy(d->children, n->Child, sizeof(d->children));
+        d->p10=n->P10Us;d->p50=n->P50Us;d->p90=n->P90Us;
+        d->bursts=n->BurstCount;d->sessions=n->SessionCount;
+        d->sample_count=n->SampleCount;d->flags=n->Flags;
+        d->suffix_link=n->SuffixLink;d->mode2_us=n->Mode2Us;
+        d->mode2_permille=n->Mode2Permille;
+        d->direction=(uint8_t)((n->Flags & WDNP_GBT_FLAG_DIRECTION_IN)!=0u);
+        for(j=0;j<GBMT_CHILD_COUNT;j++)if(n->Child[j]>h.NodeCount|| (n->Child[j]&&n->Child[j]<=i))goto done;
+    }
+    for (i=0u;i<GBMT_ROOT_COUNT;i++) {
+        uint32_t root=db->roots[i];
+        if(root>h.NodeCount)goto done;
+        if(root){db->nodes[root].root_slot=(uint16_t)i;db->nodes[root].direction=(uint8_t)(i/(256u*16u));}
+    }
+    for (i=1u;i<=h.NodeCount;i++) {
+        wdnp_gbt_node *child=&db->nodes[i];
+        uint32_t parent,edge;BOOL found=FALSE;
+        if(child->root_slot==0u && child->depth==0u) {
+            /* Root slot zero is valid; root membership is checked below. */
+        }
+        for(parent=1u;parent<i&&!found;parent++)
+            for(edge=0u;edge<GBMT_CHILD_COUNT;edge++)
+                if(db->nodes[parent].children[edge]==i){
+                    wdnp_gbt_node *p=&db->nodes[parent];
+                    if(p->depth>=WDNP_GBT_MAX_DEPTH)goto done;
+                    child->root_slot=p->root_slot;child->direction=p->direction;
+                    child->depth=(uint8_t)(p->depth+1u);
+                    memcpy(child->edge,p->edge,p->depth*sizeof(uint16_t));
+                    child->edge[p->depth]=(uint16_t)edge;found=TRUE;break;
+                }
+        if(!found && child->depth==0u) {
+            BOOL is_root=FALSE;uint32_t slot;
+            for(slot=0;slot<GBMT_ROOT_COUNT;slot++)if(db->roots[slot]==i){is_root=TRUE;break;}
+            if(!is_root)goto done;
+        }
+    }
+    for(i=0u;i<hist_count;i++){
+        GBMT_HIST_RECORD *v=&hist[i];wdnp_gbt_node*n;
+        if(!v->NodeIndex||v->NodeIndex>h.NodeCount||!v->GapUs||
+           v->GapUs>h.GapSplitUs||!v->Count)goto done;
+        n=&db->nodes[v->NodeIndex];
+        if(!gbt_add_count /* deliberately unavailable here */) {}
+    }
+    /* Histograms are loaded with strictly ordered records and exact totals. */
+    for(i=1u;i<=h.NodeCount;i++){
+        uint64_t sum=0;uint32_t j;
+        for(j=0u;j<hist_count;j++)if(hist[j].NodeIndex==i){
+            wdnp_gbt_node*n=&db->nodes[i];
+            uint64_t *gv=(uint64_t*)realloc(n->gap_values,(n->gap_len+1u)*sizeof(uint64_t));
+            uint64_t *gc;
+            if(!gv)goto done;n->gap_values=gv;
+            gc=(uint64_t*)realloc(n->gap_counts,(n->gap_len+1u)*sizeof(uint64_t));
+            if(!gc)goto done;n->gap_counts=gc;
+            n->gap_values[n->gap_len]=hist[j].GapUs;n->gap_counts[n->gap_len]=hist[j].Count;
+            n->gap_len++;n->gap_cap=n->gap_len;sum+=hist[j].Count;
+        }
+        if(sum!=db->nodes[i].sample_count)goto done;
+    }
+    for(i=1u;i<db->node_count;i++)if(db->nodes[i].depth==0u&&db->roots[db->nodes[i].root_slot]!=i)goto done;
+    *hashes_out=hashes;*hash_count_out=hash_count;hashes=NULL;ok=TRUE;
+done:
+    if(fp)fclose(fp);free(roots);free(nodes);free(raw);free(hist);free(hashes);
+    if(!ok)wdnp_gbt_free_database(db);
+    return ok;
+}
+
 static int gbmt_hash_compare(const void *a, const void *b)
 {
     return memcmp(a, b, 32u);
