@@ -116,6 +116,36 @@ class T13AcceptanceTests(unittest.TestCase):
             report["techniques"]["N1"]["logic2_timing"]["minimum_prediction_lead_us"],
         )
 
+    def test_acceptance_accepts_per_logic_replay_csv_sets(self) -> None:
+        manifest_path = self.write_runs()
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+
+        def split_csv(source_name: str, prefix: str, fieldnames: list[str]) -> list[str]:
+            source = self.root / source_name
+            with source.open("r", newline="", encoding="utf-8") as stream:
+                rows = list(csv.DictReader(stream))
+            outputs = []
+            for logic in range(4):
+                name = f"{prefix}-logic{logic}.csv"
+                with (self.root / name).open("w", newline="", encoding="utf-8") as stream:
+                    writer = csv.DictWriter(stream, fieldnames=fieldnames)
+                    writer.writeheader()
+                    writer.writerows(row for row in rows if int(row["logic"]) == logic)
+                outputs.append(name)
+            return outputs
+
+        for mode in ("off", "shadow", "active"):
+            manifest["techniques"]["N1"][mode]["csv"] = split_csv(
+                f"{mode}.csv", mode, REPLAY_FIELDS
+            )
+        manifest["techniques"]["N1"]["active"]["timings"] = split_csv(
+            "active-timings.csv", "active-timing", TIMING_FIELDS
+        )
+        manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+        report = run_acceptance(manifest_path)
+        self.assertTrue(report["passed"])
+        self.assertTrue(report["techniques"]["N1"]["off_shadow_bit_identical"])
+
     def test_rejects_off_shadow_difference(self) -> None:
         with self.assertRaisesRegex(AcceptanceError, "Off and Shadow"):
             run_acceptance(self.write_runs(shadow_mismatch=True))
