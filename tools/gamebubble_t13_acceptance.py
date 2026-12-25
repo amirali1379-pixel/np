@@ -32,6 +32,7 @@ TIMING_FIELDS = (
 ALL_LOGICS = {0, 1, 2, 3}
 ALL_GROUPS = {(logic, direction) for logic in ALL_LOGICS for direction in (0, 1)}
 TECHNIQUE_LOGICS = {
+    "PatternMemory": (0, 1, 2, 3),
     "N1": (1, 2, 3),
     "N2": (0, 1, 2, 3),
     "N3": (0, 1, 2, 3),
@@ -43,7 +44,7 @@ TECHNIQUE_LOGICS = {
 }
 SPIN_TECHNIQUES = {"N3", "SoftBlend"}
 WINDOW_TECHNIQUES = {"N2"}
-DEADLINE_TECHNIQUES = {"SoftBlend"}
+DEADLINE_TECHNIQUES = {"PatternMemory", "SoftBlend"}
 
 
 class AcceptanceError(ValueError):
