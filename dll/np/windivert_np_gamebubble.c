@@ -4163,6 +4163,21 @@ static double npgb_l2_union_predict(WDNP_GB_FLOW *f, BOOL outbound,
         candidate[19] = memory_candidate_us;
     error20[19] = memory_state->ErrorMeanUs;
     samples20[19] = memory_state->Samples;
+
+    /* N1/N6 are independent candidates. Shadow modes continue to publish and
+     * score their forecasts, but only Active candidates enter the L2 union. */
+    npgb_tech_publish_candidates(f, gc, dc, outbound, 2u, packet_size,
+        post, &kalman_candidate, &kalman_valid,
+        &conditional_candidate, &conditional_valid);
+    if (kalman_mode == 2u && kalman_valid)
+        candidate[20] = kalman_candidate;
+    if (conditional_mode == 2u && conditional_valid)
+        candidate[21] = conditional_candidate;
+    error20[20] = compare_state->Kalman.EwmaUs;
+    samples20[20] = compare_state->Kalman.Samples;
+    error20[21] = compare_state->Conditional.EwmaUs;
+    samples20[21] = compare_state->Conditional.Samples;
+
     for (i = 0u; i < WDNP_GB_L2_EXPERT_COUNT; ++i) {
         error20[i] = error[i];
         samples20[i] = samples[i];
@@ -4177,6 +4192,8 @@ static double npgb_l2_union_predict(WDNP_GB_FLOW *f, BOOL outbound,
     if (memory_candidate_valid &&
         (memory_mode == 2u || fixed_share_mode == 1u))
         fixed_candidates[19] = memory_candidate_us;
+    fixed_candidates[20] = candidate[20];
+    fixed_candidates[21] = candidate[21];
 
     result = WdnpGameBubbleL3BlendWithEvidenceMinN(
         candidate, error20, samples20, &regime_error20[0][0],
