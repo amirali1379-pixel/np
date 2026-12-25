@@ -257,6 +257,7 @@ static BOOL gbmt_load_database(const WCHAR *path, wdnp_gbt_database *db,
     BYTE *hashes = NULL;
     BYTE *raw = NULL;
     uint32_t hist_count = 0u, hash_count = 0u, i;
+    uint32_t *parent_map = NULL, *edge_map = NULL;
     size_t root_bytes, node_bytes, raw_bytes, hist_bytes = 0u, hash_bytes = 0u;
     BOOL ok = FALSE;
     ZeroMemory(db, sizeof(*db));
@@ -334,25 +335,36 @@ static BOOL gbmt_load_database(const WCHAR *path, wdnp_gbt_database *db,
         if(root>h.NodeCount)goto done;
         if(root){db->nodes[root].root_slot=(uint16_t)i;db->nodes[root].direction=(uint8_t)(i/(256u*16u));}
     }
-    for (i=1u;i<=h.NodeCount;i++) {
-        wdnp_gbt_node *child=&db->nodes[i];
-        uint32_t parent,edge;BOOL found=FALSE;
-        if(child->root_slot==0u && child->depth==0u) {
-            /* Root slot zero is valid; root membership is checked below. */
+    parent_map=(uint32_t*)calloc((size_t)h.NodeCount+1u,sizeof(uint32_t));
+    edge_map=(uint32_t*)calloc((size_t)h.NodeCount+1u,sizeof(uint32_t));
+    if(!parent_map||!edge_map)goto done;
+    for(i=1u;i<=h.NodeCount;i++){
+        uint32_t edge;
+        for(edge=0u;edge<GBMT_CHILD_COUNT;edge++){
+            uint32_t child=db->nodes[i].children[edge];
+            if(child){
+                if(parent_map[child])goto done;
+                parent_map[child]=i;edge_map[child]=edge;
+            }
         }
-        for(parent=1u;parent<i&&!found;parent++)
-            for(edge=0u;edge<GBMT_CHILD_COUNT;edge++)
-                if(db->nodes[parent].children[edge]==i){
-                    wdnp_gbt_node *p=&db->nodes[parent];
-                    if(p->depth>=WDNP_GBT_MAX_DEPTH)goto done;
-                    child->root_slot=p->root_slot;child->direction=p->direction;
-                    child->depth=(uint8_t)(p->depth+1u);
-                    memcpy(child->edge,p->edge,p->depth*sizeof(uint16_t));
-                    child->edge[p->depth]=(uint16_t)edge;found=TRUE;break;
-                }
-        if(!found && child->depth==0u) {
-            BOOL is_root=FALSE;uint32_t slot;
-            for(slot=0;slot<GBMT_ROOT_COUNT;slot++)if(db->roots[slot]==i){is_root=TRUE;break;}
+    }
+    for(i=1u;i<=h.NodeCount;i++){
+        wdnp_gbt_node *child=&db->nodes[i];
+        uint32_t parent=parent_map[i],slot;
+        if(parent){
+            wdnp_gbt_node *p=&db->nodes[parent];
+            if(parent>=i||p->depth>=WDNP_GBT_MAX_DEPTH)goto done;
+            child->root_slot=p->root_slot;child->direction=p->direction;
+            child->depth=(uint8_t)(p->depth+1u);
+            memcpy(child->edge,p->edge,p->depth*sizeof(uint16_t));
+            child->edge[p->depth]=(uint16_t)edge_map[i];
+        }else{
+            BOOL is_root=FALSE;
+            for(slot=0u;slot<GBMT_ROOT_COUNT;slot++)if(db->roots[slot]==i){
+                child->root_slot=(uint16_t)slot;
+                child->direction=(uint8_t)(slot/(256u*16u));
+                is_root=TRUE;break;
+            }
             if(!is_root)goto done;
         }
     }
@@ -361,7 +373,6 @@ static BOOL gbmt_load_database(const WCHAR *path, wdnp_gbt_database *db,
         if(!v->NodeIndex||v->NodeIndex>h.NodeCount||!v->GapUs||
            v->GapUs>h.GapSplitUs||!v->Count)goto done;
         n=&db->nodes[v->NodeIndex];
-        if(!gbt_add_count /* deliberately unavailable here */) {}
     }
     /* Histograms are loaded with strictly ordered records and exact totals. */
     for(i=1u;i<=h.NodeCount;i++){
@@ -381,7 +392,7 @@ static BOOL gbmt_load_database(const WCHAR *path, wdnp_gbt_database *db,
     for(i=1u;i<db->node_count;i++)if(db->nodes[i].depth==0u&&db->roots[db->nodes[i].root_slot]!=i)goto done;
     *hashes_out=hashes;*hash_count_out=hash_count;hashes=NULL;ok=TRUE;
 done:
-    if(fp)fclose(fp);free(roots);free(nodes);free(raw);free(hist);free(hashes);
+    if(fp)fclose(fp);free(roots);free(nodes);free(raw);free(hist);free(hashes);free(parent_map);free(edge_map);
     if(!ok)wdnp_gbt_free_database(db);
     return ok;
 }
