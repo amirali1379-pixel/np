@@ -28,7 +28,7 @@
 
 - کدهای تکمیل‌شدهٔ T3 تا T6 فعلاً روی شاخهٔ اعتبارسنجی `validation/gamebubble-anchor-tick-only` هستند؛ هنوز به شاخهٔ اصلی کار `feat/np-gamebubble-full-coexistence` منتقل نشده‌اند.
 - T6 در commit `7b7f097d35eab131e38247c7b9784b4e33138546` تکمیل و با هر دو Workflow سبز اعتبارسنجی شد: Pattern Memory `51806627831` و Logic 3 `51806627843`.
-- T2 همچنان BLOCKED است. T7 در HEAD `d635bec5b268825acdd12ae338edf226c96ce96a` تکمیل شد: Pattern Memory Workflow `51807737291` و Logic 3 Workflow `51807737286` هر دو `success` هستند؛ در Workflow ویندوز، هر دو Golden قدیمی و all-Logic T6 baseline، تست‌های Python ویندوز و wrapper نیز PASS شدند. T8 هنوز شروع نشده است.
+- T2 همچنان BLOCKED است. T7 با CI سبز بسته شد. T8 در کد commit `4d3c901f22074894bca1ff8728bb5ec7e9dd3951` تکمیل شد؛ Workflowهای Pattern Memory `51808567796` و Logic 3 `51808567950` هر دو `success` هستند. T9 هنوز شروع نشده است.
 - Build کامل DLL با چیدمان محلی کاربر همچنان `LOCAL-VERIFY` است؛ GitHub Local-layout include/staging gate سبز است، اما جای Build کامل پروژهٔ محلی را نمی‌گیرد.
 
 ## یادداشت تاریخی: اصلاح تست‌های T6 در HEAD `43a0ce8b7133012b9aa7eb022ba75331954bf122` (جایگزین‌شده)
@@ -72,6 +72,7 @@
 | T5 — GBPM v6 و Suffix Link | تکمیل‌شده در validation branch؛ CI سبز | v6 با سه فیلد جدید؛ Loader v4/v5 با SuffixLink=0؛ Backup پیش از Atomic Publish؛ Suffix fallback؛ Cooldown سی‌ودو Packet؛ برابری Bucketهای C/Python. تست‌های C و Python سبز هستند. |
 | T6 — کیفیت داده و Merge | تکمیل‌شده در validation branch؛ CI سبز | دوخوشه‌ای، Decay قابل تنظیم، Drop gate بیش از ۱٪، SHA256 idempotence و پنج Retry بدون تغییر DB؛ Config→C Trainer→Python CLI. Pattern Memory و Logic 3 CI سبز. |
 | T7 — Golden چهار Logic | تکمیل‌شده؛ CI سبز | Baseline ثابت T6=`7b7f097`; مقایسهٔ تمام بایت‌های `WDNP_GB_FLOW` به‌علاوه Forecast/Deadline/Confidence/Telemetry؛ Pattern Memory Off و Counter اختصاصی Logic 2. Workflowهای `51807737291` و `51807737286` روی HEAD `d635bec5` هر دو سبز؛ Windows Golden، Python Windows و wrapper همگی PASS. |
+| T8 — زیرساخت کلیدها | تکمیل‌شده در validation branch؛ CI سبز | ۱۲ کلید N1..N6 برای IN/OUT با پیش‌فرض ۰ و Validator بازهٔ ۰..۲؛ بیت‌های ۲۲..۲۸ برای Disable Mask؛ سه INI نمونه به‌روزرسانی شدند. هیچ Expert یا مسیر Packet فعال نشده است. هر دو Workflow `51808567796` و `51808567950` سبز؛ Portable C config validation، MSVC config compile، Logic 2 isolation و Golden چهار Logic PASS. |
 
 ### جزئیات T1
 
@@ -305,9 +306,13 @@ f->CurrentNode = node;
 
 ## T8: زیرساخت کلیدها
 
-برای N1 تا N6: `Tech<Name>InboundMode` و `Tech<Name>OutboundMode` با مقدار `0=Off, 1=Shadow, 2=Active`، پیش‌فرض 0 (`Name` = Kalman, Conformal, Hazard, Bocpd, FixedShare, Conditional). هر کلید در چهار جا: struct، پیش‌فرض، Load، Validator (بازه 0..2).
+**وضعیت: تکمیل‌شده در validation branch؛ CI سبز.**
 
-Bitهای L2 (0 تا 21 پر هستند): 22=N1، 23=N2، 24=N3، 25=N4، 26=N5، 27=N6، 28=Memory Expert. برای Logic 2 تکنیک فعال است مگر Bit خاموشی روشن باشد.
+- \`Tech<Name>InboundMode\` و \`Tech<Name>OutboundMode\` برای N1 تا N6 در struct، default، INI Load و Validator ثبت شدند. همهٔ ۱۲ کلید پیش‌فرض ۰ دارند؛ مقدارهای ۰/۱/۲ پذیرفته و ۳ رد می‌شود.
+- INIهای \`PacketConfig/np_config.ini\`، \`np_config.ini\` و \`np_config I Using  This Confige.ini\` هر ۱۲ کلید را با مقدار ۰ و توضیح Shadow/Active دارند.
+- Disable Mask به بیت‌های ۰..۲۸ گسترش یافت؛ بیت‌های تازه: ۲۲=Kalman، ۲۳=Conformal، ۲۴=Hazard، ۲۵=BOCPD، ۲۶=Fixed-Share، ۲۷=Conditional، ۲۸=Memory Expert. مقدارهای بیرون از این محدوده در Validator رد می‌شوند.
+- این تسک فقط زیرساخت تنظیمات است: هنوز هیچ Expert اجرا یا امتیازدهی نمی‌شود؛ بیت‌های تازه هنوز در مسیر پیش‌بینی مصرف نمی‌شوند؛ همهٔ Modeها Off هستند. هیچ فرمول Predictor، State پیش‌بینی یا مسیر Packet تغییر نکرده است.
+- تست‌ها: C Validator برای هر ۱۲ کلید مقادیر ۰/۱/۲ را قبول و ۳ را رد می‌کند؛ Mask کامل \`536870911\` قبول و بیت ۲۹ رد می‌شود. Portable Logic 3 و C Config tests، MSVC strict-config compile، Logic 2 isolation، Golden چهار Logic و Pattern Memory Windows/Python همگی PASS در Workflowهای \`51808567796\` و \`51808567950\`.
 
 فایل جدید `include/np/windivert_np_gamebubble_tech.h`: توابع Pure و State هر تکنیک، جدا برای IN/OUT، داخل Flow. در Eviction و Reset جهت پاک شود.
 
