@@ -58,6 +58,20 @@ foreach ($entry in $localOnlyCompile) { [void]$localOnlyCompileSet.Add($entry.Re
 $localOnlyHeaderSet = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
 foreach ($entry in $localOnlyHeaders) { [void]$localOnlyHeaderSet.Add($entry.Replace('\', '/')) }
 
+# These headers are local-only dependencies even when the project does not list
+# them as standalone ClInclude items (for example windivert_config.h included
+# transitively by the MT and NP translation units). Inventory their actual
+# canonical include/ paths before creating temporary placeholders.
+$localOnlyHeadersMissing = New-Object System.Collections.Generic.List[string]
+$localIncludeRoot = Join-Path $RepositoryRoot "include"
+foreach ($entry in $localOnlyHeaders) {
+    $relative = $entry.Replace('/', [IO.Path]::DirectorySeparatorChar)
+    $localHeaderPath = Join-Path $localIncludeRoot $relative
+    if (-not (Test-Path -LiteralPath $localHeaderPath -PathType Leaf)) {
+        $localOnlyHeadersMissing.Add($entry.Replace('\', '/'))
+    }
+}
+
 function Get-RepoCandidates([string]$Kind, [string]$ProjectItem) {
     $p = $ProjectItem.Replace('\', '/')
     if ($Kind -eq "ClCompile") {
@@ -92,7 +106,6 @@ function Get-RepoCandidates([string]$Kind, [string]$ProjectItem) {
 $items = $project.SelectNodes("//*[local-name()='ClCompile' or local-name()='ClInclude'][@Include]")
 $missing = New-Object System.Collections.Generic.List[string]
 $localOnlyCompileMissing = New-Object System.Collections.Generic.List[string]
-$localOnlyHeadersMissing = New-Object System.Collections.Generic.List[string]
 $staged = 0
 foreach ($item in $items) {
     $kind = $item.LocalName
@@ -120,7 +133,6 @@ foreach ($item in $items) {
         if ($kind -eq "ClInclude" -and $normalized.StartsWith("../include/")) {
             $headerRelative = $normalized.Substring("../include/".Length)
             if ($localOnlyHeaderSet.Contains($headerRelative.Replace('\', '/'))) {
-                $localOnlyHeadersMissing.Add($headerRelative.Replace('\', '/'))
                 $destination = Join-Path $includeStage $headerRelative
                 New-Item -ItemType Directory -Force -Path (Split-Path -Parent $destination) | Out-Null
                 Set-Content -LiteralPath $destination -Value "" -NoNewline
