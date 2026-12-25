@@ -52,6 +52,107 @@ typedef struct _WDNP_GB_TECH_CONDITIONAL_STATE {
     uint8_t PendingForecastValid;
 } WDNP_GB_TECH_CONDITIONAL_STATE;
 
+#define WDNP_GB_TECH_CONFORMAL_WINDOW 64u
+#define WDNP_GB_TECH_CONFORMAL_MIN_SAMPLES 16u
+#define WDNP_GB_TECH_CONFORMAL_INITIAL_ALPHA 0.10
+#define WDNP_GB_TECH_CONFORMAL_ALPHA_STEP 0.01
+#define WDNP_GB_TECH_CONFORMAL_TARGET_ERROR 0.10
+
+typedef struct _WDNP_GB_TECH_CONFORMAL_STATE {
+    uint64_t AbsoluteErrorUs[WDNP_GB_TECH_CONFORMAL_WINDOW];
+    uint64_t LastObservedAtUs;
+    uint64_t WidthUs;
+    uint32_t Samples;
+    uint32_t Next;
+    double Alpha;
+    uint8_t Mode;
+} WDNP_GB_TECH_CONFORMAL_STATE;
+
+WDNP_GB_TECH_INLINE void WdnpGameBubbleTechConformalReset(
+    WDNP_GB_TECH_CONFORMAL_STATE *state)
+{
+    if (!state) return;
+    memset(state, 0, sizeof(*state));
+    state->Alpha = WDNP_GB_TECH_CONFORMAL_INITIAL_ALPHA;
+}
+
+/* Online conformal residual ring. The current error indicator is evaluated
+ * against the previous width; alpha is then updated and the new quantile is
+ * published. Sorting is bounded to this 64-element stack-local copy. */
+WDNP_GB_TECH_INLINE int WdnpGameBubbleTechConformalObserve(
+    WDNP_GB_TECH_CONFORMAL_STATE *state, uint64_t observed_at_us,
+    uint64_t actual_interval_us, uint64_t predicted_interval_us,
+    uint64_t fallback_width_us, uint64_t minimum_window_us,
+    uint64_t jitter_ceiling_us)
+{
+    uint64_t sorted[WDNP_GB_TECH_CONFORMAL_WINDOW], error_us, threshold_us, value;
+    double alpha, target_rank;
+    uint32_t i, j, n, rank;
+    int error_flag;
+
+    if (!state || observed_at_us == 0u) return 0;
+    if (state->LastObservedAtUs == observed_at_us) return 0;
+    if (state->LastObservedAtUs > observed_at_us) {
+        WdnpGameBubbleTechConformalReset(state);
+        state->LastObservedAtUs = observed_at_us;
+        return 0;
+    }
+    state->LastObservedAtUs = observed_at_us;
+    if (actual_interval_us == 0u || predicted_interval_us == 0u) return 0;
+
+    error_us = actual_interval_us > predicted_interval_us ?
+        actual_interval_us - predicted_interval_us :
+        predicted_interval_us - actual_interval_us;
+    threshold_us = (state->Samples >= WDNP_GB_TECH_CONFORMAL_MIN_SAMPLES &&
+                    state->WidthUs != 0u) ?
+        state->WidthUs : fallback_width_us;
+    if (threshold_us == 0u) threshold_us = minimum_window_us;
+    error_flag = error_us > threshold_us;
+
+    alpha = state->Alpha;
+    if (!WdnpGameBubbleTechFinite(alpha) || alpha <= 0.0)
+        alpha = WDNP_GB_TECH_CONFORMAL_INITIAL_ALPHA;
+    alpha += WDNP_GB_TECH_CONFORMAL_ALPHA_STEP *
+        (WDNP_GB_TECH_CONFORMAL_TARGET_ERROR - (error_flag ? 1.0 : 0.0));
+    if (alpha < 0.01) alpha = 0.01;
+    if (alpha > 0.50) alpha = 0.50;
+    state->Alpha = alpha;
+
+    state->AbsoluteErrorUs[state->Next] = error_us;
+    state->Next = (state->Next + 1u) % WDNP_GB_TECH_CONFORMAL_WINDOW;
+    if (state->Samples < WDNP_GB_TECH_CONFORMAL_WINDOW) state->Samples++;
+    if (state->Samples < WDNP_GB_TECH_CONFORMAL_MIN_SAMPLES) {
+        state->WidthUs = 0u;
+        return 1;
+    }
+
+    n = state->Samples;
+    for (i = 0u; i < n; ++i) sorted[i] = state->AbsoluteErrorUs[i];
+    for (i = 1u; i < n; ++i) {
+        value = sorted[i];
+        j = i;
+        while (j > 0u && sorted[j - 1u] > value) {
+            sorted[j] = sorted[j - 1u];
+            --j;
+        }
+        sorted[j] = value;
+    }
+    target_rank = (1.0 - alpha) * (double)n;
+    rank = (uint32_t)target_rank;
+    if ((double)rank < target_rank) rank++;
+    if (rank == 0u) rank = 1u;
+    if (rank > n) rank = n;
+    value = sorted[rank - 1u];
+
+    if (minimum_window_us == 0u) minimum_window_us = 1u;
+    if (jitter_ceiling_us < minimum_window_us)
+        jitter_ceiling_us = minimum_window_us;
+    if (value < minimum_window_us) value = minimum_window_us;
+    if (value > jitter_ceiling_us) value = jitter_ceiling_us;
+    state->WidthUs = value;
+    return 1;
+}
+
 #define WDNP_GB_TECH_HAZARD_WINDOW 64u
 #define WDNP_GB_TECH_HAZARD_MIN_SAMPLES 32u
 
@@ -70,6 +171,9 @@ typedef struct _WDNP_GB_TECH_FLOW_STATE {
     WDNP_GB_TECH_KALMAN_STATE RxKalman;
     WDNP_GB_TECH_CONDITIONAL_STATE TxConditional;
     WDNP_GB_TECH_CONDITIONAL_STATE RxConditional;
+    /* N2 conformal window state is independent per direction. */
+    WDNP_GB_TECH_CONFORMAL_STATE TxConformal;
+    WDNP_GB_TECH_CONFORMAL_STATE RxConformal;
     /* N3 is independent per direction; q10 is diagnostic-only, q90 is
      * reserved for the bounded Spin-End adjustment. */
     WDNP_GB_TECH_HAZARD_STATE TxHazard;
@@ -537,10 +641,12 @@ WDNP_GB_TECH_INLINE void WdnpGameBubbleTechFlowResetDirection(
     if (outbound) {
         WdnpGameBubbleTechKalmanReset(&state->TxKalman);
         WdnpGameBubbleTechConditionalReset(&state->TxConditional);
+        WdnpGameBubbleTechConformalReset(&state->TxConformal);
         WdnpGameBubbleTechHazardReset(&state->TxHazard);
     } else {
         WdnpGameBubbleTechKalmanReset(&state->RxKalman);
         WdnpGameBubbleTechConditionalReset(&state->RxConditional);
+        WdnpGameBubbleTechConformalReset(&state->RxConformal);
         WdnpGameBubbleTechHazardReset(&state->RxHazard);
     }
 }
