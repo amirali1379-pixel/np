@@ -2518,7 +2518,10 @@ static UINT64 npgb_hazard_spin_end(const WDNP_GB_FLOW *flow,
 }
 
 /* Rebuild all published minima from the per-flow source of truth.
- * Caller holds gb->Lock. The atomic-min fast publication below can static VOID npgb_recompute_deadline_caches_locked(WDNP_GAMEBUBBLE *gb)
+ * Caller holds gb->Lock. The atomic-min fast publication below can only
+ * move a deadline earlier; when its current minimum moves later or vanishes,
+ * this scan removes the obsolete minimum without leaving stale spin targets. */
+static VOID npgb_recompute_deadline_caches_locked(WDNP_GAMEBUBBLE *gb)
 {
     UINT64 earliest = 0, earliest_tx = 0, earliest_rx = 0;
     UINT32 earliest_idx = 0xFFFFFFFFu;
