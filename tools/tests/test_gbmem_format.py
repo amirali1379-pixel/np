@@ -40,6 +40,20 @@ def write_trace(path: Path, session_index: int,
                                       GBTR_FOOTER.size, len(records), 0))
 
 
+def write_trace_with_drops(path: Path, record_count: int, dropped_count: int) -> None:
+    records = [
+        (1_000_000 + index * 1_000, 1, 100, 0, 17, 0)
+        for index in range(record_count)
+    ]
+    with path.open("wb") as stream:
+        stream.write(GBTR_HEADER.pack(GBTR_MAGIC, 1, GBTR_HEADER.size,
+                                      GBTR_RECORD.size, 0, 0, 0))
+        for record in records:
+            stream.write(GBTR_RECORD.pack(*record))
+        stream.write(GBTR_FOOTER.pack(
+            GBTR_FOOTER_MAGIC, GBTR_FOOTER.size, len(records), dropped_count))
+
+
 class PatternMemoryFormatTests(unittest.TestCase):
     def test_training_interval_and_storage_contract_are_wired(self):
         root = Path(__file__).resolve().parents[2]
@@ -461,11 +475,38 @@ class PatternMemoryFormatTests(unittest.TestCase):
 
             accepted, recovered, rejected = _filter_trainable_traces(
                 [valid_a, dropped, valid_b], require_complete=False)
-            self.assertEqual(accepted, [valid_a, dropped, valid_b])
+            self.assertEqual(accepted, [valid_a, valid_b])
             self.assertEqual(recovered, ["dropped.bin"])
-            self.assertEqual(rejected, [])
+            self.assertEqual(rejected, [(
+                "dropped.bin",
+                "reported drop rate 10.000% exceeds 1.000% (1/10 records)",
+            )])
             db = build_database(accepted, min_bursts=5, min_sessions=2)
             self.assertGreater(sum(node.sample_count for node in db.nodes), 0)
+
+    def test_trainer_rejects_only_sessions_over_one_percent_drop_rate(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            exact = root / "exact-one-percent.gbtr"
+            under = root / "under-one-percent.gbtr"
+            over = root / "over-one-percent.gbtr"
+            write_trace_with_drops(exact, 99, 1)
+            write_trace_with_drops(under, 199, 2)
+            write_trace_with_drops(over, 199, 3)
+
+            accepted, recovered, rejected = _filter_trainable_traces(
+                [exact, under, over], require_complete=False)
+
+            self.assertEqual(accepted, [exact, under])
+            self.assertEqual(
+                recovered,
+                ["exact-one-percent.gbtr", "under-one-percent.gbtr",
+                 "over-one-percent.gbtr"],
+            )
+            self.assertEqual(len(rejected), 1)
+            self.assertEqual(rejected[0][0], "over-one-percent.gbtr")
+            self.assertIn("1.485%", rejected[0][1])
+            self.assertIn("(3/202 records)", rejected[0][1])
 
     def test_dropped_trace_recovers_complete_records_for_training(self):
         with tempfile.TemporaryDirectory() as td:
