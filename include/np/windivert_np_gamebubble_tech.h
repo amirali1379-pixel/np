@@ -60,7 +60,9 @@ typedef struct _WDNP_GB_TECH_CONDITIONAL_STATE {
 } WDNP_GB_TECH_CONDITIONAL_STATE;
 
 typedef struct _WDNP_GB_TECH_ERROR_WINDOW {
-    double ErrorUs[WDNP_GB_TECH_EXPERT_SCORE_WINDOW];
+    /* Float storage halves per-Flow ring memory; at the configured interval
+     * range its resolution is far below the 5% promotion threshold. */
+    float ErrorUs[WDNP_GB_TECH_EXPERT_SCORE_WINDOW];
     double EwmaUs;
     uint32_t Samples;
     uint32_t Next;
@@ -521,14 +523,14 @@ WDNP_GB_TECH_INLINE int WdnpGameBubbleTechErrorWindowObserve(
         forecast_us <= 0.0 || !WdnpGameBubbleTechFinite(actual_us) ||
         actual_us <= 0.0)
         return 0;
-    state->ErrorUs[state->Next] = fabs(actual_us - forecast_us);
+    state->ErrorUs[state->Next] = (float)fabs(actual_us - forecast_us);
     state->Next = (state->Next + 1u) % WDNP_GB_TECH_EXPERT_SCORE_WINDOW;
     if (state->Samples < WDNP_GB_TECH_EXPERT_SCORE_WINDOW)
         state->Samples++;
     oldest = (state->Next + WDNP_GB_TECH_EXPERT_SCORE_WINDOW -
         state->Samples) % WDNP_GB_TECH_EXPERT_SCORE_WINDOW;
     for (i = 0u; i < state->Samples; ++i) {
-        double error = state->ErrorUs[
+        double error = (double)state->ErrorUs[
             (oldest + i) % WDNP_GB_TECH_EXPERT_SCORE_WINDOW];
         if (i == 0u) ewma = error;
         else ewma += WDNP_GB_TECH_EXPERT_SCORE_ALPHA * (error - ewma);
