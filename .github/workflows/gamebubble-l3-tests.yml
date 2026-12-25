@@ -380,7 +380,7 @@ jobs:
           #define WdxControlLogAt(...) ((void)0)
           #define WdxControlLog(...) ((void)0)
           "@ | Set-Content -Encoding ascii (Join-Path $npShimConfig "windivert_control_center.h")
-          cl.exe /nologo /W4 /TC /c "/I$npShimRoot" "/I$env:GITHUB_WORKSPACE\\np-c" "/I$env:GITHUB_WORKSPACE\\include" "/I$env:GITHUB_WORKSPACE\include\np" "/I$env:GITHUB_WORKSPACE\\include\\np" "$env:GITHUB_WORKSPACE\\dll\np\windivert_np.c" "/Fo:$env:TEMP\\windivert_np.obj"
+          cl.exe /nologo /W4 /TC /c "/I$npShimRoot" "/I$env:GITHUB_WORKSPACE\\np-c" "/I$env:GITHUB_WORKSPACE\\include" "/I$env:GITHUB_WORKSPACE\\include\\np" "$env:GITHUB_WORKSPACE\\dll\np\windivert_np.c" "/Fo:$env:TEMP\\windivert_np.obj"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Compile and run production COBALT state tests (MSVC)
         shell: pwsh
@@ -445,7 +445,7 @@ jobs:
               } Mt;
           } WINDIVERT_CONFIG;
           "@ | Set-Content -Encoding ascii (Join-Path $env:GITHUB_WORKSPACE "windivert_config.h")
-          cl.exe /nologo /W4 /TC /c "/I$coreShimRoot" "/I$env:GITHUB_WORKSPACE" "/I$env:GITHUB_WORKSPACE\\np-c" "/I$env:GITHUB_WORKSPACE\\include" "/I$env:GITHUB_WORKSPACE\include\np" "/I$env:GITHUB_WORKSPACE\\include\\np" "/I$env:GITHUB_WORKSPACE\\QOS-c" "$env:GITHUB_WORKSPACE\\np-c\\windivert_np_core.c" "/Fo:$env:TEMP\\windivert_np_core.obj"
+          cl.exe /nologo /W4 /TC /c "/I$coreShimRoot" "/I$env:GITHUB_WORKSPACE" "/I$env:GITHUB_WORKSPACE\\np-c" "/I$env:GITHUB_WORKSPACE\\include" "/I$env:GITHUB_WORKSPACE\\include\\np" "/I$env:GITHUB_WORKSPACE\\QOS-c" "$env:GITHUB_WORKSPACE\\np-c\\windivert_np_core.c" "/Fo:$env:TEMP\\windivert_np_core.obj"
           $compileExit = $LASTEXITCODE
           Remove-Item (Join-Path $env:GITHUB_WORKSPACE "windivert_config.h") -ErrorAction SilentlyContinue
           if ($compileExit -ne 0) { exit $compileExit }

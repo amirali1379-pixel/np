@@ -3,7 +3,7 @@
 from pathlib import Path
 
 np_h = Path("np-c/windivert_np.h").read_text(encoding="utf-8")
-np_c = Path("np-c/windivert_np.c").read_text(encoding="utf-8")
+np_c = Path("dll/np/windivert_np.c").read_text(encoding="utf-8")
 helper = Path("include/np/windivert_np_flow_key.h").read_text(encoding="utf-8")
 gameflow = Path("np-c/windivert_np_gameflow.h").read_text(encoding="utf-8")
 core = Path("np-c/windivert_np_core.c").read_text(encoding="utf-8")

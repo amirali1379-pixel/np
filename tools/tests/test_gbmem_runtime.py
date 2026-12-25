@@ -37,8 +37,8 @@ class PatternMemoryNativeRuntimeTests(unittest.TestCase):
 
         root = Path(__file__).resolve().parents[2]
         source = root / "tests" / "gamebubble_pattern_memory_runtime_test.c"
-        memory_source = root / "np-c" / "windivert_np_gamebubble_memory.c"
-        header_dir = root / "np-c"
+        memory_source = root / "dll" / "np" / "windivert_np_gamebubble_memory.c"
+        header_dir = root / "include" / "np"
 
         with tempfile.TemporaryDirectory() as td:
             work = Path(td)

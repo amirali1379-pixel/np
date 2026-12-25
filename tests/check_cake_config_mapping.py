@@ -6,7 +6,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 CORE = (ROOT / "np-c/windivert_np_core.c").read_text(encoding="utf-8")
-NP_CONFIG = (ROOT / "np-c/windivert_np_config.h").read_text(encoding="utf-8")
+NP_CONFIG = (ROOT / "include/np/windivert_np_config.h").read_text(encoding="utf-8")
 CAKE_HEADER = (ROOT / "np-c/windivert_np_cake.h").read_text(encoding="utf-8")
 
 def require(condition, message):
