@@ -79,14 +79,11 @@ $l1 = $t2Summaries["logic1"]
 $l3 = $t2Summaries["logic3"]
 foreach ($direction in @("out", "in")) {
     $coverageKey = "prearrival_coverage_pct_$direction"
-    $activeKey = "spin_poll_active_us_$direction"
+    $activeKey = "spin_poll_active_us_forecast_$direction"
     $p95Key = "spin_poll_p95_interval_us_$direction"
     $forecastKey = "forecast_intervals_$direction"
-    Write-Host ("T2_SPIN_BEFORE_AFTER dir={0} " +
-        "L1_coverage_pct={1:N2} L3_coverage_pct={2:N2} " +
-        "L1_active_us={3} L3_active_us={4} " +
-        "L1_p95_interval_us={5} L3_p95_interval_us={6} " +
-        "L1_forecast_intervals={7} L3_forecast_intervals={8}" -f
+    $format = "T2_SPIN_BEFORE_AFTER dir={0} L1_coverage_pct={1:N2} L3_coverage_pct={2:N2} L1_active_us={3} L3_active_us={4} L1_p95_interval_us={5} L3_p95_interval_us={6} L1_forecast_intervals={7} L3_forecast_intervals={8}"
+    Write-Host ($format -f
         $direction.ToUpperInvariant(),
         $l1.PSObject.Properties[$coverageKey].Value,
         $l3.PSObject.Properties[$coverageKey].Value,
