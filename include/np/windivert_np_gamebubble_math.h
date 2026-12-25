@@ -283,6 +283,7 @@ static __inline int WdnpGameBubbleShouldUseDisagreementGuard(
  * windivert_np_gamebubble.c and the offline replay so the test does not carry
  * a second Holt/Fast implementation. */
 #define WDNP_GB_L2_EXPERT_COUNT 19u
+#define WDNP_GB_L2_MAX_BLEND_EXPERT_COUNT 20u
 
 static __inline int WdnpGameBubbleMathValid(double x)
 {
@@ -300,14 +301,14 @@ static __inline double WdnpGameBubbleL3BlendWithEvidenceMinN(
     uint8_t regime, uint32_t min_us, uint32_t max_us,
     double *next, double fallback, double max_expert_share)
 {
-    double weights[WDNP_GB_L2_EXPERT_COUNT];
-    double losses[WDNP_GB_L2_EXPERT_COUNT];
+    double weights[WDNP_GB_L2_MAX_BLEND_EXPERT_COUNT];
+    double losses[WDNP_GB_L2_MAX_BLEND_EXPERT_COUNT];
     double total=0.0, normalized_total=0.0, weighted=0.0;
     double minimum_loss=1.7976931348623157e308;
     double largest_weight=0.0, other_total=0.0, excess;
     uint32_t i, valid=0u, independent_valid=0u, largest_index=expert_count;
     if (!candidate || !error || !samples || !next ||
-        expert_count==0u || expert_count>WDNP_GB_L2_EXPERT_COUNT)
+        expert_count==0u || expert_count>WDNP_GB_L2_MAX_BLEND_EXPERT_COUNT)
         return fallback;
     if (evidence_minimum==0u) evidence_minimum=1u;
     if (min_us==0u) min_us=1u;
@@ -1071,7 +1072,7 @@ static __inline int WdnpGameBubbleL3BestExpertOverrideN(
     double second_loss=1.7976931348623157e308;
     uint32_t best=expert_count, trained=0u, i;
     if(!candidate||!error||!samples||!selected||expert_count==0u||
-       expert_count>WDNP_GB_L2_EXPERT_COUNT||regime>=4u)return 0;
+       expert_count>WDNP_GB_L2_MAX_BLEND_EXPERT_COUNT||regime>=4u)return 0;
     for(i=0u;i<expert_count;i++) {
         double e=error[i]; uint32_t n=samples[i];
         if(!WdnpGameBubbleMathValid(candidate[i])||
