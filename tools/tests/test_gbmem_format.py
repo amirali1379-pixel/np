@@ -247,6 +247,9 @@ class PatternMemoryFormatTests(unittest.TestCase):
 
             db = build_database(traces, min_bursts=5, min_sessions=2,
                                 max_cv_permille=500)
+            suffix_database = Path(td) / "suffix.gbpm"
+            save_database(db, suffix_database)
+            db = load_database(suffix_database)
             root64 = ((0 * 256 + 17) * SIZE_BUCKETS) + size_bucket(64)
             root128 = ((0 * 256 + 17) * SIZE_BUCKETS) + size_bucket(128)
             edge_a = gap_bucket(1000) * SIZE_BUCKETS + size_bucket(128)
