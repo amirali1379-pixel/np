@@ -52,6 +52,7 @@ on:
       - "feat/gamebubble-hybrid-logic3"
       - "gamebubble-hybrid-logic2"
       - "feat/np-gamebubble-full-coexistence"
+      - "validation/gamebubble-anchor-tick-only"
     paths:
       - "include/np/windivert_np_gamebubble_math.h"
       - "include/np/windivert_np_gamebubble_lane.h"
