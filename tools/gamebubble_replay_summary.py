@@ -45,18 +45,56 @@ def read_rows(path: pathlib.Path) -> list[dict[str, int]]:
         ]
 
 
-def read_processing_times(path: pathlib.Path | None) -> list[float]:
+def read_timing_rows(path: pathlib.Path | None) -> list[dict[str, object]]:
     if path is None:
         return []
     with path.open("r", newline="", encoding="utf-8") as stream:
         reader = csv.DictReader(stream)
         if "process_us" not in (reader.fieldnames or []):
             raise ValueError(f"{path}: missing process_us")
-        return [float(row["process_us"]) for row in reader]
+        return [dict(row) for row in reader]
+
+
+def read_processing_times(path: pathlib.Path | None) -> list[float]:
+    return [float(row["process_us"]) for row in read_timing_rows(path)]
+
+
+def summarize_spin_metrics(timing_rows: list[dict[str, object]]) -> dict[str, object]:
+    fields = {"dir", "spin_mode", "previous_forecast", "prearrival_coverage_us"}
+    if not timing_rows or not fields.issubset(timing_rows[0]):
+        return {"spin_metrics_available": False}
+    result: dict[str, object] = {"spin_metrics_available": True}
+    modes = sorted({int(row["spin_mode"] or 0) for row in timing_rows})
+    result["spin_mode_values"] = modes
+    for direction, suffix in (("OUT", "out"), ("IN", "in")):
+        direction_rows = [row for row in timing_rows if row.get("dir") == direction]
+        coverage = [int(row["prearrival_coverage_us"] or 0)
+                    for row in direction_rows]
+        forecast_rows = [row for row in direction_rows
+                         if int(row["previous_forecast"] or 0) != 0]
+        forecast_coverage = [int(row["prearrival_coverage_us"] or 0)
+                             for row in forecast_rows]
+        covered = sum(value > 0 for value in forecast_coverage)
+        result[f"prearrival_packets_{suffix}"] = len(direction_rows)
+        result[f"forecast_intervals_{suffix}"] = len(forecast_rows)
+        result[f"forecast_covered_packets_{suffix}"] = covered
+        result[f"prearrival_coverage_pct_{suffix}"] = (
+            100.0 * covered / len(forecast_rows) if forecast_rows else 0.0
+        )
+        result[f"spin_poll_active_us_{suffix}"] = sum(coverage)
+        result[f"spin_poll_active_us_forecast_{suffix}"] = sum(forecast_coverage)
+        result[f"spin_poll_p50_interval_us_{suffix}"] = percentile(
+            forecast_coverage, 50)
+        result[f"spin_poll_p95_interval_us_{suffix}"] = percentile(
+            forecast_coverage, 95)
+        result[f"spin_poll_max_interval_us_{suffix}"] = (
+            max(forecast_coverage) if forecast_coverage else 0
+        )
+    return result
 
 
 def summarize(csv_path: pathlib.Path, timing_path: pathlib.Path | None,
-              require_deadlines: bool) -> dict[str, object]:
+              require_deadlines: bool, require_spin_metrics: bool = False) -> dict[str, object]:
     rows = read_rows(csv_path)
     if not rows:
         raise ValueError(f"{csv_path}: replay emitted no rows")
@@ -113,7 +151,11 @@ def summarize(csv_path: pathlib.Path, timing_path: pathlib.Path | None,
     if require_deadlines and not evaluated:
         raise ValueError("production replay emitted no scored next-arrival forecasts")
 
-    processing = read_processing_times(timing_path)
+    timing_rows = read_timing_rows(timing_path)
+    processing = [float(row["process_us"]) for row in timing_rows]
+    spin_metrics = summarize_spin_metrics(timing_rows)
+    if require_spin_metrics and not spin_metrics.get("spin_metrics_available", False):
+        raise ValueError("timing CSV is missing production Spin Poll metrics")
     result: dict[str, object] = {
         "rows": len(rows),
         "sessions": len({row["session"] for row in rows}),
@@ -131,13 +173,23 @@ def summarize(csv_path: pathlib.Path, timing_path: pathlib.Path | None,
         "estimated_spin_time_us": estimated_spin_us,
         "processing_p99_us": percentile(processing, 99),
     }
+    result.update(spin_metrics)
     print(
         "REPLAY rows={rows} sessions={sessions} flows={flows} "
         "MAE_us={mae_us:.2f} p50={p50_abs_error_us:.2f} "
         "p95={p95_abs_error_us:.2f} p99={p99_abs_error_us:.2f} "
         "hit_in_window={hit_inside_window_pct:.2f}% false_arm_proxy={false_arm_proxy_count} "
         "estimated_spin_us={estimated_spin_time_us} processing_p99_us={processing_p99_us:.2f} "
-        "deadlines_OUT/IN={deadlines_out}/{deadlines_in}".format(**result)
+        "deadlines_OUT/IN={deadlines_out}/{deadlines_in} "
+        "spin_mode={spin_mode_values} prearrival_coverage_OUT/IN={prearrival_coverage_pct_out:.2f}/{prearrival_coverage_pct_in:.2f}% "
+        "spin_poll_active_us_OUT/IN={spin_poll_active_us_out}/{spin_poll_active_us_in}".format(
+            **result,
+            spin_mode_values=result.get("spin_mode_values", []),
+            prearrival_coverage_pct_out=result.get("prearrival_coverage_pct_out", 0.0),
+            prearrival_coverage_pct_in=result.get("prearrival_coverage_pct_in", 0.0),
+            spin_poll_active_us_out=result.get("spin_poll_active_us_out", 0),
+            spin_poll_active_us_in=result.get("spin_poll_active_us_in", 0),
+        )
     )
     return result
 
@@ -148,9 +200,11 @@ def main() -> int:
     parser.add_argument("--timings", type=pathlib.Path)
     parser.add_argument("--json-out", type=pathlib.Path)
     parser.add_argument("--require-deadlines", action="store_true")
+    parser.add_argument("--require-spin-metrics", action="store_true")
     args = parser.parse_args()
     try:
-        result = summarize(args.csv, args.timings, args.require_deadlines)
+        result = summarize(args.csv, args.timings, args.require_deadlines,
+                           args.require_spin_metrics)
         if args.json_out:
             args.json_out.parent.mkdir(parents=True, exist_ok=True)
             args.json_out.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
