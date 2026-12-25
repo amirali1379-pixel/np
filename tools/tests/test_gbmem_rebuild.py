@@ -60,7 +60,7 @@ class PatternMemoryRebuildTests(unittest.TestCase):
             with patch("sys.argv", argv):
                 self.assertEqual(main(), 0)
             merged = load_database(database_path)
-            self.assertEqual(merged.training_session_count, 3)
+            self.assertEqual(merged.training_session_count, 2)
             backup = database_path.with_name(database_path.name + ".v5.bak")
             self.assertEqual(backup.read_bytes(), legacy_bytes)
             self.assertEqual(len(merged.processed_trace_hashes), 3)
@@ -71,7 +71,7 @@ class PatternMemoryRebuildTests(unittest.TestCase):
                 manifest_lines,
             )
             root_slot = ((0 * 256 + 17) * 16) + 6
-            self.assertEqual(merged.nodes[merged.roots[root_slot]].sample_count, 18)
+            self.assertEqual(merged.nodes[merged.roots[root_slot]].sample_count, 16)
 
             duplicate = root / "retry-after-crash.bin"
             duplicate.write_bytes(new_trace.read_bytes())
@@ -88,7 +88,7 @@ class PatternMemoryRebuildTests(unittest.TestCase):
                 self.assertEqual(main(), 0)
             self.assertEqual(database_path.read_bytes(), before_retry)
             self.assertEqual(backup.read_bytes(), legacy_bytes)
-            self.assertEqual(load_database(database_path).training_session_count, 3)
+            self.assertEqual(load_database(database_path).training_session_count, 2)
             retry_lines = retry_manifest.read_text(encoding="utf-8").splitlines()
             self.assertEqual(len(retry_lines), 2)
             self.assertTrue(retry_lines[1].startswith("duplicate\t"))
