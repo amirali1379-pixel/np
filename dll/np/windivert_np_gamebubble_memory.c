@@ -2010,8 +2010,18 @@ VOID WdnpGbMemoryObserveEx(WDNP_GB_MEMORY *m, WDNP_GB_MEMORY_FLOW *f,
         f->DriftGuardActivations = 0u;
         f->DriftGuardShadowedPackets = 0u;
         f->DriftGuardActive = 0u;
+        f->LastLogic = (UINT8)logic;
         f->DatabaseGeneration = m->Generation;
     }
+    if (f->LastTimestampUs != 0u && f->LastLogic != (UINT8)logic) {
+        /* The previous base forecast belongs to another selector. Keep the
+         * per-flow shadow countdown, but restart the paired error window. */
+        drift_score_valid = FALSE;
+        f->DriftSamples = 0u;
+        f->DriftMemoryErrorSumUs = 0u;
+        f->DriftBaseErrorSumUs = 0u;
+    }
+    f->LastLogic = (UINT8)logic;
     cooldown_this_packet = (f->CooldownPackets != 0u);
     if (cooldown_this_packet) --f->CooldownPackets;
     InterlockedIncrement64(&m->Lookups[logic][direction]);
