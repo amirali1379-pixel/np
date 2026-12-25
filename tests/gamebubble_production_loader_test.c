@@ -81,13 +81,14 @@ int main(void)
     if (!WinDivertNpConfigLoad(&cfg, ini_path) || !cfg.Enabled ||
         !cfg.GameBubble.L3EnableRobustStatistics ||
         !cfg.GameBubble.L3EnableBestExpertOverride ||
-        cfg.GameBubble.L3EnableCycleExpert) {
+        cfg.GameBubble.L3EnableCycleExpert ||
+        cfg.GameBubble.EnableStableTickAnchor) {
         fprintf(stderr, "FAIL: production loader rejected valid INI (error=%lu)\n",
                 (unsigned long)GetLastError());
         DeleteFileA(ini_path);
         return 1;
     }
-    puts("PASS: production WinDivertNpConfigLoad accepts valid INI with Cycle default OFF");
+    puts("PASS: production loader defaults Cycle and unaccepted T2 anchor OFF");
 
     {
         static const char cycle_on_ini[] =
@@ -107,6 +108,23 @@ int main(void)
             return 1;
         }
         puts("PASS: production loader enables L3 Cycle expert from INI");
+    }
+
+    {
+        static const char stable_anchor_opt_in_ini[] =
+            "[NP]\r\nEnabled=1\r\n"
+            "[GameBubble]\r\n"
+            "EnableStableTickAnchor=1\r\n";
+        if (!write_ini(ini_path, stable_anchor_opt_in_ini)) {
+            fprintf(stderr, "FAIL: cannot write stable-anchor opt-in INI\n");
+            DeleteFileA(ini_path); return 2;
+        }
+        memset(&cfg, 0xA5, sizeof(cfg));
+        if (!WinDivertNpConfigLoad(&cfg, ini_path) || !cfg.GameBubble.EnableStableTickAnchor) {
+            fprintf(stderr, "FAIL: production loader rejected explicit stable-anchor opt-in\n");
+            DeleteFileA(ini_path); return 1;
+        }
+        puts("PASS: production loader preserves explicit T2 anchor opt-in");
     }
 
     if (!write_ini(ini_path, invalid_ini)) {
