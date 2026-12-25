@@ -448,6 +448,18 @@ def build_database(paths: Iterable[Path], gap_split_us: int = 200_000,
         raise ValueError("invalid training eligibility thresholds")
     if len(paths) > 0xFFFFFFFF:
         raise ValueError("GBPM training session count exceeds its 32-bit format field")
+    for trace_path in paths:
+        drop_stats = trace_drop_stats(trace_path)
+        if drop_stats is None:
+            continue
+        complete_records, dropped_records = drop_stats
+        total_records = complete_records + dropped_records
+        if dropped_records and dropped_records * 100 > total_records:
+            drop_pct = dropped_records * 100.0 / total_records
+            raise ValueError(
+                f"{trace_path}: reported drop rate {drop_pct:.3f}% exceeds 1.000% "
+                f"({dropped_records}/{total_records} records)"
+            )
 
     # First pass: count every context in SQLite. This completes the full
     # stream before pruning without retaining millions of Python Node objects.
