@@ -249,6 +249,13 @@ def check_l2_timing(rows: list[dict[str, int]],
     }
 
 
+def path_values(base: pathlib.Path, value: Any, label: str) -> list[pathlib.Path]:
+    values = [value] if isinstance(value, str) else value
+    if not isinstance(values, list) or not values:
+        raise AcceptanceError(f"{label}: expected a path or non-empty path list")
+    return [resolve(base, str(item)) for item in values]
+
+
 def run_acceptance(manifest_path: pathlib.Path) -> dict[str, Any]:
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     base = manifest_path.resolve().parent
@@ -268,13 +275,17 @@ def run_acceptance(manifest_path: pathlib.Path) -> dict[str, Any]:
         if not isinstance(modes, dict) or not all(mode in modes for mode in ("off", "shadow", "active")):
             raise AcceptanceError(f"{technique}: requires off, shadow, and active run entries")
         loaded: dict[str, list[dict[str, int]]] = {}
+        replay_parts: dict[str, list[list[dict[str, int]]]] = {}
         for mode in ("off", "shadow", "active"):
             entry = modes[mode]
             if not isinstance(entry, dict) or "csv" not in entry:
                 raise AcceptanceError(f"{technique}/{mode}: missing csv path")
-            csv_path = resolve(base, str(entry["csv"]))
-            loaded[mode] = load_replay(csv_path)
-            validate_sessions(loaded[mode], len(test), csv_path)
+            csv_paths = path_values(base, entry["csv"], f"{technique}/{mode}/csv")
+            parts = [load_replay(csv_path) for csv_path in csv_paths]
+            for csv_path, part in zip(csv_paths, parts):
+                validate_sessions(part, len(test), csv_path)
+            replay_parts[mode] = parts
+            loaded[mode] = [row for part in parts for row in part]
 
         off, shadow, active = loaded["off"], loaded["shadow"], loaded["active"]
         signatures = {
@@ -327,8 +338,21 @@ def run_acceptance(manifest_path: pathlib.Path) -> dict[str, Any]:
         active_entry = modes["active"]
         if "timings" not in active_entry:
             raise AcceptanceError(f"{technique}/active: missing production timing CSV")
-        timing_path = resolve(base, str(active_entry["timings"]))
-        timings = load_timings(timing_path, active)
+        timing_paths = path_values(base, active_entry["timings"],
+                                   f"{technique}/active/timings")
+        if len(timing_paths) == 1:
+            timings = load_timings(timing_paths[0], active)
+        elif len(timing_paths) == len(replay_parts["active"]):
+            timings = []
+            for timing_path, replay_part in zip(
+                timing_paths, replay_parts["active"]
+            ):
+                timings.extend(load_timings(timing_path, replay_part))
+        else:
+            raise AcceptanceError(
+                f"{technique}/active: timing CSV count must be one combined file "
+                "or match the active replay CSV count"
+            )
         l2 = check_l2_timing(active, timings)
         report["techniques"][str(technique)] = {
             "off_shadow_bit_identical": True,
