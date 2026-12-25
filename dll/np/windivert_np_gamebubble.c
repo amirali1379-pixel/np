@@ -6494,8 +6494,12 @@ VOID WdnpGameBubbleOnCapturePacket(WDNP_GAMEBUBBLE *gb, WDNP_CORE *core,
             UINT64 idle_limit_us = (UINT64)(outbound ?
                 gb->Cfg->GameBubble.OutboundIdleResetMs :
                 gb->Cfg->GameBubble.InboundIdleResetMs) * 1000ULL;
-            npgb_conformal_observe(hazard_flow, &gb->Cfg->GameBubble,
-                outbound, now_us, interval_us, predicted_interval_us);
+            /* An idle gap has no valid preceding cadence forecast. Do not
+             * feed it to N2's residual quantile; the normal direction reset
+             * below remains the owner of idle lifecycle semantics. */
+            if (idle_limit_us == 0u || interval_us < idle_limit_us)
+                npgb_conformal_observe(hazard_flow, &gb->Cfg->GameBubble,
+                    outbound, now_us, interval_us, predicted_interval_us);
             npgb_hazard_observe(hazard_flow, &gb->Cfg->GameBubble,
                 outbound, now_us, interval_us,
                 idle_limit_us != 0u && interval_us >= idle_limit_us);
