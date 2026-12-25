@@ -17,12 +17,15 @@ from tools.gbmem_format import (
 )
 
 
-def write_trace(path: Path, session_index: int, direction: int = 0) -> None:
+def write_trace(path: Path, session_index: int,
+                direction: int | tuple[int, ...] = 0) -> None:
     records = []
-    for flow in range(1, 4):
-        base = 1_000_000 + session_index * 10_000_000 + flow * 100_000
-        for offset, ts in enumerate((base, base + 1_000, base + 3_000)):
-            records.append((ts, flow, 100, direction, 17, 0))
+    directions = direction if isinstance(direction, tuple) else (direction,)
+    for direction_value in directions:
+        for flow in range(1, 4):
+            base = 1_000_000 + session_index * 10_000_000 + flow * 100_000
+            for ts in (base, base + 1_000, base + 3_000):
+                records.append((ts, flow, 100, direction_value, 17, 0))
     records.sort()
     with path.open("wb") as stream:
         stream.write(GBTR_HEADER.pack(GBTR_MAGIC, 1, GBTR_HEADER.size,
@@ -69,7 +72,7 @@ class PatternMemoryFormatTests(unittest.TestCase):
             root = Path(td)
             traces = [root / "session-a.bin", root / "session-b.bin"]
             for i, path in enumerate(traces):
-                write_trace(path, i)
+                write_trace(path, i, direction=(0, 1))
             db = build_database(traces, min_bursts=5, min_sessions=2)
             self.assertGreater(sum(bool(n.flags & FLAG_ELIGIBLE)
                                    for n in db.nodes[1:]), 0)
