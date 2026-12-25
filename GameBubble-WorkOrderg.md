@@ -28,7 +28,7 @@
 
 - کدهای تکمیل‌شدهٔ T3 تا T6 فعلاً روی شاخهٔ اعتبارسنجی `validation/gamebubble-anchor-tick-only` هستند؛ هنوز به شاخهٔ اصلی کار `feat/np-gamebubble-full-coexistence` منتقل نشده‌اند.
 - T6 در commit `7b7f097d35eab131e38247c7b9784b4e33138546` تکمیل و با هر دو Workflow سبز اعتبارسنجی شد: Pattern Memory `51806627831` و Logic 3 `51806627843`.
-- T2 همچنان BLOCKED است. T7 و T8 با CI سبز بسته شدند. T9 در commit `0e86fd3f17f0cdfd0d158ea9c3e4ac388f826d14` پیاده‌سازی شد و اصلاحات تست/Reset در `58760a5548906b60c9c68a651c5b4c1389166fed` ثبت شد؛ Workflowهای Logic 3 `51810452213` و Pattern Memory `51810452191` هر دو `success` هستند. T10 هنوز شروع نشده است.
+- T2 همچنان BLOCKED است. T7 تا T9 با CI سبز بسته شدند. T9 در commit `0e86fd3f17f0cdfd0d158ea9c3e4ac388f826d14` پیاده‌سازی شد و اصلاحات تست/Reset در `58760a5548906b60c9c68a651c5b4c1389166fed` ثبت شد؛ Workflowهای Logic 3 `51810452213` و Pattern Memory `51810452191` هر دو `success` هستند. T10 پیش از هر تغییر، به‌دلیل نبود مدل صریح SpinStart/SpinEnd در کد فعلی، BLOCKED است.
 - Build کامل DLL با چیدمان محلی کاربر همچنان `LOCAL-VERIFY` است؛ GitHub Local-layout include/staging gate سبز است، اما جای Build کامل پروژهٔ محلی را نمی‌گیرد.
 
 ## یادداشت تاریخی: اصلاح تست‌های T6 در HEAD `43a0ce8b7133012b9aa7eb022ba75331954bf122` (جایگزین‌شده)
@@ -74,6 +74,7 @@
 | T7 — Golden چهار Logic | تکمیل‌شده؛ CI سبز | Baseline ثابت T6=`7b7f097`; مقایسهٔ تمام بایت‌های `WDNP_GB_FLOW` به‌علاوه Forecast/Deadline/Confidence/Telemetry؛ Pattern Memory Off و Counter اختصاصی Logic 2. Workflowهای `51807737291` و `51807737286` روی HEAD `d635bec5` هر دو سبز؛ Windows Golden، Python Windows و wrapper همگی PASS. |
 | T8 — زیرساخت کلیدها | تکمیل‌شده در validation branch؛ CI سبز | ۱۲ کلید N1..N6 برای IN/OUT با پیش‌فرض ۰ و Validator بازهٔ ۰..۲؛ بیت‌های ۲۲..۲۸ برای Disable Mask؛ سه INI نمونه به‌روزرسانی شدند. هیچ Expert یا مسیر Packet فعال نشده است. هر دو Workflow `51808567796` و `51808567950` سبز؛ Portable C config validation، MSVC config compile، Logic 2 isolation و Golden چهار Logic PASS. |
 | T9 — N1 Kalman و N6 Conditional | تکمیل‌شده در validation branch؛ CI سبز | Header خالص، State جداگانهٔ TX/RX داخل Flow، Reset جهتی و تست GCC/MSVC. N1: IMM سه‌مدلی و R با alpha=0.05/floor=10000؛ N6: 16×5، alpha=0.15 و warm-up هشت نمونه؛ idle-gap یادگیری/امتیازدهی نمی‌شود. Golden چهار Logic، Logic 2 isolation، MSVC syntax و هر دو Workflow `51810452213` و `51810452191` PASS. Expertها هنوز به Predictor متصل نیستند. |
+| T10 — N2 Conformal و N3 Hazard | BLOCKED پیش از تغییر کد | N2 دو محل Schedule مطابق سند دارد؛ اما N3 سند از SpinStart/SpinEnd حرف می‌زند درحالی‌که کد فعلی فقط `deadline - lead` و `deadline + miss timeout` را در `WdnpGameBubbleGetSpinPollDecisionEx` محاسبه می‌کند و Cache سراسری فقط Deadline را نگه می‌دارد. اتصال q10/q90 به Flow صاحب earliest deadline و انتشار اتمیک Bounds در سند تعریف نشده؛ تا تعیین معنای دقیق، هیچ تغییر Schedule/Spin انجام نمی‌شود. |
 
 ### جزئیات T1
 
@@ -338,6 +339,14 @@ f->CurrentNode = node;
 **N3:** حلقه ۶۴ تایی interval. زمان شروع Spin هرگز دیرتر از `LastArrival + q10` و پایان Spin حداکثر `LastArrival + q90`، در محدوده Lead و Miss timeout فعلی. حداقل ۳۲ نمونه. Deadline تغییر نکند.
 
 مرتب‌سازی فقط آرایه ۶۴ تایی روی Stack.
+
+### توقف پیش از اجرای T10 — اختلاف سند با ساختار فعلی Spin
+
+- محل‌های N2 مطابق سند وجود دارند: بعد از محاسبهٔ `window` در `npgb_update_flow_schedule_locked` و `npgb_update_flow_schedule_l2_locked`.
+- اما در کد فعلی فیلد/مفهوم صریح `SpinStartUs` یا `SpinEndUs` وجود ندارد. `WdnpGameBubbleGetSpinPollDecisionEx` فقط با `deadline - lead` شروع Spin و با `deadline + miss timeout` پایان آن را تعیین می‌کند.
+- Cache سراسری فقط `TxEarliestNextArrivalUs` و `RxEarliestNextArrivalUs` را نگه می‌دارد؛ `npgb_recompute_deadline_caches_locked` برای Deadline صاحب earliest flow شاخص دارد، ولی Bounds مستقل Spin ندارد.
+- برای اعمال q10/q90 باید مشخص شود Bounds مربوط به همان Flow صاحب directional earliest deadline باشند و چطور به‌صورت سازگار/اتمیک به Spin Poll منتشر شوند. این معنا در سند مشخص نشده؛ بنابراین N2/N3 هیچ تغییری نکرده‌اند و T10 تا تعیین قرارداد دقیق BLOCKED است.
+- نگاشت پیشنهادی برای تأیید: `SpinStart = min(Deadline - EffectiveLead, LastArrival + q10)` و `SpinEnd = min(Deadline + MissTimeout, LastArrival + q90)`؛ خود Eligible Deadline بدون تغییر بماند. هنوز این نگاشت اجرا نشده است.
 
 ## T11: N4 (BOCPD) و N5 (Fixed-Share) و Memory در Logic 2
 
