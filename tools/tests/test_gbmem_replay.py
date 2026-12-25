@@ -43,7 +43,7 @@ class PatternMemoryReplayTests(unittest.TestCase):
             argv = [
                 "gbmem_replay.py", "--train", str(train_a), str(train_b),
                 "--test", str(test_trace), "--baseline-csv", str(sidecar),
-                "--report", str(report_path), "--min-samples", "1",
+                "--report", str(report_path), "--min-samples", "100",
             ]
             with patch("sys.argv", argv):
                 self.assertEqual(main(), 0)
@@ -143,9 +143,9 @@ class PatternMemoryReplayTests(unittest.TestCase):
             def write_stable_duplex_trace(path, session_index):
                 records = []
                 for direction in (0, 1):
-                    for flow in range(1, 4):
+                    for flow in range(1, 101):
                         base = 1_000_000 + session_index * 10_000_000 + flow * 100_000
-                        for timestamp in (base, base + 1_000, base + 2_000):
+                        for timestamp in (base, base + 1_000):
                             records.append((timestamp, flow, 100, direction, 17, 0))
                 records.sort()
                 with path.open("wb") as stream:
@@ -172,9 +172,9 @@ class PatternMemoryReplayTests(unittest.TestCase):
                 rows = []
                 for direction in (0, 1):
                     direction_name = "OUT" if direction == 0 else "IN"
-                    for flow in range(1, 4):
+                    for flow in range(1, 101):
                         base = 1_000_000 + session_index * 10_000_000 + flow * 100_000
-                        for timestamp in (base, base + 1_000, base + 2_000):
+                        for timestamp in (base, base + 1_000):
                             rows.append([
                                 trace.name, f"{flow:08x}", direction_name,
                                 str(logic), str(timestamp), str(timestamp - 5_000),
@@ -207,6 +207,12 @@ class PatternMemoryReplayTests(unittest.TestCase):
             )
             self.assertEqual(len(report["test_session_sha256"]), 4)
             self.assertEqual(len(report["baseline_sidecar_sha256"]), 4)
+            self.assertEqual(report["min_samples"], 100)
+            self.assertTrue(any(report["node_promotion_eligible"].values()))
+            self.assertTrue(all(
+                result["paired_samples"] >= 100
+                for result in report["results"].values()
+            ))
 
     def test_replay_rejects_multiple_logic_rows_for_one_packet(self):
         with tempfile.TemporaryDirectory() as td:
