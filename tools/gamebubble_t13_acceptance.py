@@ -1,0 +1,364 @@
+#!/usr/bin/env python3
+"""Fail-closed held-out-session acceptance for GameBubble Off/Shadow/Active runs.
+
+Manifest paths are relative to the manifest file unless absolute. Each technique
+must provide three production replay CSVs generated against the same ordered
+held-out GBTR sessions. Active runs also require their production timing CSV.
+"""
+from __future__ import annotations
+
+import argparse
+import csv
+import hashlib
+import json
+import math
+import pathlib
+from collections import defaultdict
+from typing import Any
+
+REPLAY_FIELDS = (
+    "session", "flow", "dir", "logic", "pos_in_burst", "timestamp_us",
+    "actual_interval_us", "next_arrival_us", "eligible_deadline_us", "window_us",
+)
+IDENTITY_FIELDS = (
+    "session", "flow", "dir", "logic", "pos_in_burst", "timestamp_us",
+)
+COMPARE_FIELDS = REPLAY_FIELDS
+TIMING_FIELDS = ("session", "flow", "dir", "logic", "process_us")
+EXPECTED_GROUPS = {(logic, direction) for logic in range(4) for direction in (0, 1)}
+
+
+class AcceptanceError(ValueError):
+    pass
+
+
+def percentile(values: list[float], pct: float) -> float:
+    if not values:
+        return 0.0
+    ordered = sorted(values)
+    rank = max(1, math.ceil((pct / 100.0) * len(ordered)))
+    return ordered[min(rank - 1, len(ordered) - 1)]
+
+
+def resolve(base: pathlib.Path, value: str) -> pathlib.Path:
+    path = pathlib.Path(value)
+    return path if path.is_absolute() else (base / path).resolve()
+
+
+def sha256_file(path: pathlib.Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def load_traces(manifest: dict[str, Any], base: pathlib.Path) -> tuple[list[pathlib.Path], list[pathlib.Path]]:
+    train_values = manifest.get("train_traces")
+    test_values = manifest.get("test_traces")
+    if not isinstance(train_values, list) or not train_values:
+        raise AcceptanceError("manifest must list at least one train_traces GBTR file")
+    if not isinstance(test_values, list) or len(test_values) < 2:
+        raise AcceptanceError("T13 requires at least two unseen test_traces GBTR sessions")
+    train = [resolve(base, str(value)) for value in train_values]
+    test = [resolve(base, str(value)) for value in test_values]
+    for label, paths in (("train", train), ("test", test)):
+        for path in paths:
+            if not path.is_file():
+                raise AcceptanceError(f"{label} GBTR file not found: {path}")
+    train_hashes = {sha256_file(path) for path in train}
+    test_hashes = [sha256_file(path) for path in test]
+    if len(set(test_hashes)) != len(test_hashes):
+        raise AcceptanceError("test_traces contains duplicate GBTR content")
+    overlap = train_hashes.intersection(test_hashes)
+    if overlap:
+        raise AcceptanceError("train/test GBTR overlap detected by SHA-256")
+    return train, test
+
+
+def load_replay(path: pathlib.Path) -> list[dict[str, int]]:
+    if not path.is_file():
+        raise AcceptanceError(f"replay CSV not found: {path}")
+    with path.open("r", newline="", encoding="utf-8-sig") as stream:
+        reader = csv.DictReader(stream)
+        missing = set(REPLAY_FIELDS).difference(reader.fieldnames or [])
+        if missing:
+            raise AcceptanceError(f"{path}: missing replay columns {sorted(missing)}")
+        rows: list[dict[str, int]] = []
+        seen: set[tuple[int, ...]] = set()
+        for line, raw in enumerate(reader, 2):
+            try:
+                row = {field: int(raw[field]) for field in REPLAY_FIELDS if field != "dir"}
+                direction = raw["dir"].strip().upper()
+                if direction not in ("OUT", "IN"):
+                    raise ValueError("dir must be OUT or IN")
+                row["dir"] = 0 if direction == "OUT" else 1
+            except (TypeError, ValueError) as error:
+                raise AcceptanceError(f"{path}:{line}: invalid replay row: {error}") from error
+            identity = tuple(row[field] for field in IDENTITY_FIELDS)
+            if identity in seen:
+                raise AcceptanceError(f"{path}:{line}: duplicate packet identity {identity}")
+            seen.add(identity)
+            rows.append(row)
+    if not rows:
+        raise AcceptanceError(f"{path}: replay CSV contains no packets")
+    return rows
+
+
+def load_timings(path: pathlib.Path, replay_rows: list[dict[str, int]]) -> list[dict[str, float | int]]:
+    if not path.is_file():
+        raise AcceptanceError(f"timing CSV not found: {path}")
+    with path.open("r", newline="", encoding="utf-8-sig") as stream:
+        reader = csv.DictReader(stream)
+        missing = set(TIMING_FIELDS).difference(reader.fieldnames or [])
+        if missing:
+            raise AcceptanceError(f"{path}: missing timing columns {sorted(missing)}")
+        rows: list[dict[str, float | int]] = []
+        for line, raw in enumerate(reader, 2):
+            try:
+                direction = raw["dir"].strip().upper()
+                if direction not in ("OUT", "IN"):
+                    raise ValueError("dir must be OUT or IN")
+                process_us = float(raw["process_us"])
+                if not math.isfinite(process_us) or process_us < 0:
+                    raise ValueError("process_us must be finite and non-negative")
+                rows.append({
+                    "session": int(raw["session"]),
+                    "flow": int(raw["flow"]),
+                    "dir": 0 if direction == "OUT" else 1,
+                    "logic": int(raw["logic"]),
+                    "process_us": process_us,
+                })
+            except (TypeError, ValueError) as error:
+                raise AcceptanceError(f"{path}:{line}: invalid timing row: {error}") from error
+    if len(rows) != len(replay_rows):
+        raise AcceptanceError(
+            f"{path}: timing rows ({len(rows)}) do not match replay rows ({len(replay_rows)})"
+        )
+    for index, (timing, replay) in enumerate(zip(rows, replay_rows), 1):
+        for field in ("session", "flow", "dir", "logic"):
+            if timing[field] != replay[field]:
+                raise AcceptanceError(
+                    f"{path}: timing/replay row {index} mismatch in {field}"
+                )
+    return rows
+
+
+def validate_sessions(rows: list[dict[str, int]], test_count: int, path: pathlib.Path) -> None:
+    expected = set(range(1, test_count + 1))
+    actual = {row["session"] for row in rows}
+    if actual != expected:
+        raise AcceptanceError(
+            f"{path}: replay sessions {sorted(actual)} do not match ordered held-out sessions "
+            f"{sorted(expected)}"
+        )
+
+
+def row_signature(row: dict[str, int]) -> tuple[int, ...]:
+    return tuple(row[field] for field in COMPARE_FIELDS)
+
+
+def metrics(rows: list[dict[str, int]]) -> dict[tuple[int, int], dict[str, float | int]]:
+    by_flow: dict[tuple[int, int, int, int], list[dict[str, int]]] = defaultdict(list)
+    for row in rows:
+        by_flow[(row["session"], row["flow"], row["dir"], row["logic"])].append(row)
+
+    accum: dict[tuple[int, int], dict[str, Any]] = {
+        group: {"errors": [], "hits": 0, "evaluated": 0, "false_arms": 0}
+        for group in EXPECTED_GROUPS
+    }
+    for (session, flow, direction, logic), flow_rows in by_flow.items():
+        del session, flow
+        flow_rows.sort(key=lambda item: (item["timestamp_us"], item["pos_in_burst"]))
+        bucket = accum[(logic, direction)]
+        for previous, current in zip(flow_rows, flow_rows[1:]):
+            if previous["next_arrival_us"] == 0:
+                continue
+            actual = current["timestamp_us"] - previous["timestamp_us"]
+            predicted = previous["next_arrival_us"] - previous["timestamp_us"]
+            if actual <= 0 or predicted <= 0:
+                continue
+            error = abs(actual - predicted)
+            window = max(0, previous["window_us"])
+            bucket["errors"].append(float(error))
+            bucket["evaluated"] += 1
+            if error <= window:
+                bucket["hits"] += 1
+            deadline = previous["eligible_deadline_us"]
+            if deadline and current["timestamp_us"] > deadline + window:
+                bucket["false_arms"] += 1
+
+    result: dict[tuple[int, int], dict[str, float | int]] = {}
+    for group, bucket in accum.items():
+        errors = bucket["errors"]
+        if not errors:
+            raise AcceptanceError(
+                f"no scored predictions for Logic {group[0]} "
+                f"{'OUT' if group[1] == 0 else 'IN'}"
+            )
+        result[group] = {
+            "evaluated": int(bucket["evaluated"]),
+            "mae_us": sum(errors) / len(errors),
+            "p95_abs_error_us": percentile(errors, 95),
+            "hit_inside_window_pct": 100.0 * bucket["hits"] / bucket["evaluated"],
+            "false_arm_proxy_count": int(bucket["false_arms"]),
+        }
+    return result
+
+
+def compare_metrics(off: dict[str, float | int],
+                    active: dict[str, float | int]) -> tuple[bool, bool]:
+    no_regression = (
+        active["mae_us"] <= off["mae_us"] and
+        active["p95_abs_error_us"] <= off["p95_abs_error_us"] and
+        active["hit_inside_window_pct"] >= off["hit_inside_window_pct"] and
+        active["false_arm_proxy_count"] <= off["false_arm_proxy_count"]
+    )
+    improved = (
+        active["mae_us"] < off["mae_us"] or
+        active["p95_abs_error_us"] < off["p95_abs_error_us"] or
+        active["hit_inside_window_pct"] > off["hit_inside_window_pct"] or
+        active["false_arm_proxy_count"] < off["false_arm_proxy_count"]
+    )
+    return no_regression, improved
+
+
+def check_l2_timing(rows: list[dict[str, int]],
+                    timings: list[dict[str, float | int]]) -> dict[str, float]:
+    process = [
+        float(timing["process_us"])
+        for timing in timings if int(timing["logic"]) == 2
+    ]
+    leads = [
+        float(row["next_arrival_us"] - row["timestamp_us"])
+        for row in rows
+        if row["logic"] == 2 and row["next_arrival_us"] > row["timestamp_us"]
+    ]
+    if not process or not leads:
+        raise AcceptanceError("Logic 2 p99 timing or prediction-lead samples are missing")
+    p99 = percentile(process, 99)
+    minimum_lead = min(leads)
+    if p99 >= minimum_lead:
+        raise AcceptanceError(
+            f"Logic 2 processing p99 {p99:.3f}us is not below minimum prediction lead "
+            f"{minimum_lead:.3f}us"
+        )
+    return {
+        "processing_p99_us": p99,
+        "minimum_prediction_lead_us": minimum_lead,
+    }
+
+
+def run_acceptance(manifest_path: pathlib.Path) -> dict[str, Any]:
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    base = manifest_path.resolve().parent
+    train, test = load_traces(manifest, base)
+    runs = manifest.get("techniques")
+    if not isinstance(runs, dict) or not runs:
+        raise AcceptanceError("manifest must contain a non-empty techniques object")
+
+    expected_sessions = set(range(1, len(test) + 1))
+    report: dict[str, Any] = {
+        "train_sessions": len(train),
+        "held_out_test_sessions": len(test),
+        "techniques": {},
+        "passed": False,
+    }
+    for technique, modes in runs.items():
+        if not isinstance(modes, dict) or not all(mode in modes for mode in ("off", "shadow", "active")):
+            raise AcceptanceError(f"{technique}: requires off, shadow, and active run entries")
+        loaded: dict[str, list[dict[str, int]]] = {}
+        for mode in ("off", "shadow", "active"):
+            entry = modes[mode]
+            if not isinstance(entry, dict) or "csv" not in entry:
+                raise AcceptanceError(f"{technique}/{mode}: missing csv path")
+            csv_path = resolve(base, str(entry["csv"]))
+            loaded[mode] = load_replay(csv_path)
+            validate_sessions(loaded[mode], len(test), csv_path)
+
+        off, shadow, active = loaded["off"], loaded["shadow"], loaded["active"]
+        signatures = {
+            mode: [row_signature(row) for row in loaded[mode]]
+            for mode in ("off", "shadow", "active")
+        }
+        if signatures["off"] != signatures["shadow"]:
+            raise AcceptanceError(
+                f"{technique}: Off and Shadow production replay rows are not bit-identical"
+            )
+        if signatures["off"] != signatures["active"]:
+            # Active may change only predictions/deadlines; packet identity,
+            # actual interval, and configured window must remain invariant.
+            stable_fields = ("session", "flow", "dir", "logic", "pos_in_burst",
+                             "timestamp_us", "actual_interval_us", "window_us")
+            def stable_signature(row: dict[str, int]) -> tuple[int, ...]:
+                return tuple(row[field] for field in stable_fields)
+            if [stable_signature(row) for row in off] != [
+                stable_signature(row) for row in active
+            ]:
+                raise AcceptanceError(
+                    f"{technique}: Active replay changed input packet identity, actual interval, or window"
+                )
+
+        off_metrics = metrics(off)
+        active_metrics = metrics(active)
+        group_report: dict[str, Any] = {}
+        any_improvement = False
+        for logic, direction in sorted(EXPECTED_GROUPS):
+            baseline = off_metrics[(logic, direction)]
+            candidate = active_metrics[(logic, direction)]
+            no_regression, improved = compare_metrics(baseline, candidate)
+            if not no_regression:
+                raise AcceptanceError(
+                    f"{technique}: Active regressed Logic {logic} "
+                    f"{'OUT' if direction == 0 else 'IN'}: off={baseline}, active={candidate}"
+                )
+            any_improvement = any_improvement or improved
+            group_report[f"logic{logic}_{'out' if direction == 0 else 'in'}"] = {
+                "off": baseline,
+                "active": candidate,
+                "no_regression": no_regression,
+                "improved": improved,
+            }
+        if not any_improvement:
+            raise AcceptanceError(
+                f"{technique}: Active did not improve any Logic/direction metric"
+            )
+
+        active_entry = modes["active"]
+        if "timings" not in active_entry:
+            raise AcceptanceError(f"{technique}/active: missing production timing CSV")
+        timing_path = resolve(base, str(active_entry["timings"]))
+        timings = load_timings(timing_path, active)
+        l2 = check_l2_timing(active, timings)
+        report["techniques"][str(technique)] = {
+            "off_shadow_bit_identical": True,
+            "groups": group_report,
+            "logic2_timing": l2,
+            "strict_improvement": True,
+        }
+
+    report["passed"] = True
+    return report
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--manifest", required=True, type=pathlib.Path)
+    parser.add_argument("--json-out", type=pathlib.Path)
+    args = parser.parse_args()
+    try:
+        report = run_acceptance(args.manifest)
+        rendered = json.dumps(report, indent=2, sort_keys=True)
+        print(rendered)
+        if args.json_out:
+            output = resolve(pathlib.Path.cwd(), str(args.json_out))
+            output.parent.mkdir(parents=True, exist_ok=True)
+            output.write_text(rendered + "\n", encoding="utf-8")
+        return 0
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        print(f"FAIL: {error}")
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
