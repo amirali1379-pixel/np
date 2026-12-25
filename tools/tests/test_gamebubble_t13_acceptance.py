@@ -3,6 +3,7 @@ from __future__ import annotations
 import csv
 import hashlib
 import json
+import struct
 import tempfile
 import unittest
 from pathlib import Path
@@ -21,12 +22,24 @@ TIMING_FIELDS = [
 
 
 class T13AcceptanceTests(unittest.TestCase):
+    def write_gbtr(self, path: Path, session_number: int) -> None:
+        header = struct.pack("<IHHIIQQ", 0x52544247, 1, 32, 20, 0, 0, 0)
+        records = []
+        for direction in (0, 1):
+            flow_id = 100 + session_number * 100 + direction
+            for timestamp in (1000, 2000, 3000):
+                records.append(struct.pack(
+                    "<QIIBBH", timestamp, flow_id, 64, direction, 17, 0
+                ))
+        footer = struct.pack("<IIQQ", 0x46544247, 24, len(records), 0)
+        path.write_bytes(header + b"".join(records) + footer)
+
     def setUp(self) -> None:
         self.temp = tempfile.TemporaryDirectory()
         self.root = Path(self.temp.name)
-        (self.root / "train.gbtr").write_bytes(b"train-session")
-        (self.root / "test-a.gbtr").write_bytes(b"unseen-session-a")
-        (self.root / "test-b.gbtr").write_bytes(b"unseen-session-b")
+        self.write_gbtr(self.root / "train.gbtr", 0)
+        self.write_gbtr(self.root / "test-a.gbtr", 1)
+        self.write_gbtr(self.root / "test-b.gbtr", 2)
         (self.root / "pm-train.bin").write_bytes(b"pattern-memory-train")
         (self.root / "pm-test-a.bin").write_bytes(b"pattern-memory-test-a")
         (self.root / "pm-test-b.bin").write_bytes(b"pattern-memory-test-b")
@@ -52,7 +65,7 @@ class T13AcceptanceTests(unittest.TestCase):
                         next_off = timestamp + predicted if position < 3 else 0
                         base = {
                             "session": session,
-                            "flow": str(100 + logic * 2 + (direction == "IN")),
+                            "flow": str(100 + session * 100 + (direction == "IN")),
                             "dir": direction, "logic": logic, "pos_in_burst": position,
                             "timestamp_us": timestamp, "actual_interval_us": actual_interval,
                             "eligible_deadline_us": 0, "window_us": 10,
