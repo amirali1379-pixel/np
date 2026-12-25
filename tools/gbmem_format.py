@@ -696,11 +696,16 @@ def merge_databases(previous: Database, incoming: Database,
             for gap, count in new_node.gaps.items():
                 merged.gaps[gap] = merged.gaps.get(gap, 0) + count
         merged.sample_count = sum(merged.gaps.values())
-        old_bursts = (old_node.bursts * decay_permille // 1000
-                      if old_node else 0)
+        # Preserve one unit of positive support while decay is non-zero.
+        # Flooring 1 * 900 / 1000 to zero erased single-session evidence.
+        def decay_support(value: int) -> int:
+            if value <= 0 or decay_permille == 0:
+                return 0
+            return max(1, value * decay_permille // 1000)
+
+        old_bursts = decay_support(old_node.bursts) if old_node else 0
         new_bursts = new_node.bursts if new_node else 0
-        old_sessions = (old_node.sessions * decay_permille // 1000
-                        if old_node else 0)
+        old_sessions = decay_support(old_node.sessions) if old_node else 0
         new_sessions = new_node.sessions if new_node else 0
         # Histogram bins are decayed independently. Their integer floors can
         # retain fewer samples than the independently decayed support counts;
