@@ -7717,7 +7717,8 @@ BOOL WdnpGameBubbleGetSpinPollDecisionEx(WDNP_GAMEBUBBLE *gb,
                                                  BOOL *deadline_missed)
 {
     const WDNP_CFG_GAME_BUBBLE *gc;
-    UINT64 deadline, lead, miss, delta, wait_value, spin_end;
+    UINT64 deadline, lead, miss, delta, wait_value;
+    UINT64 spin_end;
     UINT32 max_wait_ms;
 
     /* Fail closed to a blocking wait when GameBubble state is unavailable. */
