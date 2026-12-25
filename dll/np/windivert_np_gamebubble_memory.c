@@ -9,7 +9,7 @@
 #include "config/windivert_control_center.h"
 
 #define GBM_MAGIC 0x4D504247u /* GBPM */
-#define GBM_VERSION 5u
+#define GBM_VERSION 6u
 #define GBM_HIST_MAGIC 0x484D4247u /* GBMH */
 #define GBM_HASH_MAGIC 0x48544247u /* GBTH */
 #define GBM_HASH_BYTES 32u
@@ -69,6 +69,17 @@ typedef struct _GBM_HASH_HEADER {
     UINT32 Crc32;
 } GBM_HASH_HEADER;
 
+typedef struct _GBM_NODE_V5 {
+    UINT32 Child[GBM_CHILD_BUCKETS];
+    UINT32 P10Us;
+    UINT32 P50Us;
+    UINT32 P90Us;
+    UINT32 BurstCount;
+    UINT32 SessionCount;
+    UINT32 SampleCount;
+    UINT32 Flags;
+} GBM_NODE_V5;
+
 typedef struct _GBM_NODE {
     UINT32 Child[GBM_CHILD_BUCKETS];
     UINT32 P10Us;
@@ -78,6 +89,9 @@ typedef struct _GBM_NODE {
     UINT32 SessionCount;
     UINT32 SampleCount;
     UINT32 Flags;
+    UINT32 SuffixLink;
+    UINT32 Mode2Us;
+    UINT32 Mode2Permille;
 } GBM_NODE;
 #pragma pack(pop)
 
@@ -247,8 +261,10 @@ static BOOL gbm_load_database(WDNP_GB_MEMORY *m)
     GBM_HIST_RECORD *hist_records = NULL;
     UINT64 *hist_sums = NULL;
     BYTE *hash_records = NULL;
-    SIZE_T root_bytes, node_bytes, raw_bytes, hist_bytes = 0u, hash_bytes = 0u;
-    UINT32 i, hist_count = 0u;
+    SIZE_T root_bytes, node_bytes, file_node_bytes, raw_bytes;
+    SIZE_T hist_bytes = 0u, hash_bytes = 0u;
+    UINT32 file_node_size, i, hist_count = 0u;
+    GBM_NODE_V5 *legacy_nodes = NULL;
     BOOL has_merge_stats = FALSE, has_trace_hashes = FALSE;
     if (!m || !m->Path[0]) return FALSE;
     if (_wfopen_s(&fp, m->Path, L"rb") != 0 || !fp) return FALSE;
@@ -259,8 +275,9 @@ static BOOL gbm_load_database(WDNP_GB_MEMORY *m)
                                (UINT64)attributes.nFileSizeLow;
     }
     if (fread(&h, 1, sizeof(h), fp) != sizeof(h)) goto fail;
-    if (h.Magic != GBM_MAGIC || (h.Version != 4u && h.Version != GBM_VERSION) ||
-        h.HeaderBytes != sizeof(h) || h.NodeBytes != sizeof(GBM_NODE) ||
+    if (h.Magic != GBM_MAGIC ||
+        (h.Version != 4u && h.Version != 5u && h.Version != GBM_VERSION) ||
+        h.HeaderBytes != sizeof(h) ||
         h.NodeCount == 0u ||
         h.NodeCount > 2u * WDNP_GBM_MAX_NODES_PER_DIRECTION ||
         h.RootCount != GBM_ROOT_COUNT ||
@@ -272,21 +289,50 @@ static BOOL gbm_load_database(WDNP_GB_MEMORY *m)
         h.MinBursts < 1u || h.MinSessions < 1u ||
         h.GapSplitUs < 1000u || h.GapSplitUs > 20000000u)
         goto fail;
+    file_node_size = h.Version == GBM_VERSION ?
+        (UINT32)sizeof(GBM_NODE) : (UINT32)sizeof(GBM_NODE_V5);
+    if (h.NodeBytes != file_node_size) goto fail;
     root_bytes = (SIZE_T)h.RootCount * sizeof(UINT32);
     node_bytes = ((SIZE_T)h.NodeCount + 1u) * sizeof(GBM_NODE);
+    file_node_bytes = (SIZE_T)h.NodeCount * (SIZE_T)file_node_size;
     raw_bytes = (SIZE_T)h.RawRecordBytes;
-    if (root_bytes > SIZE_MAX - node_bytes ||
-        root_bytes + node_bytes > SIZE_MAX - raw_bytes) goto fail;
+    if (root_bytes > SIZE_MAX - file_node_bytes ||
+        root_bytes + file_node_bytes > SIZE_MAX - raw_bytes ||
+        node_bytes / sizeof(GBM_NODE) != (SIZE_T)h.NodeCount + 1u)
+        goto fail;
 
     roots = (UINT32 *)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, root_bytes);
     nodes = (GBM_NODE *)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, node_bytes);
     if (raw_bytes != 0u)
         raw_records = (GBM_RAW_RECORD *)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, raw_bytes);
     if (!roots || !nodes || (raw_bytes != 0u && !raw_records)) goto fail;
-    if (fread(roots, 1, root_bytes, fp) != root_bytes ||
-        fread(&nodes[1], 1, (SIZE_T)h.NodeCount * sizeof(GBM_NODE), fp) !=
-            (SIZE_T)h.NodeCount * sizeof(GBM_NODE) ||
-        (raw_bytes != 0u && fread(raw_records, 1, raw_bytes, fp) != raw_bytes))
+    if (fread(roots, 1, root_bytes, fp) != root_bytes) goto fail;
+    if (h.Version == GBM_VERSION) {
+        if (fread(&nodes[1], 1, file_node_bytes, fp) != file_node_bytes)
+            goto fail;
+    } else {
+        legacy_nodes = (GBM_NODE_V5 *)HeapAlloc(
+            GetProcessHeap(), HEAP_ZERO_MEMORY,
+            ((SIZE_T)h.NodeCount + 1u) * sizeof(GBM_NODE_V5));
+        if (!legacy_nodes ||
+            fread(&legacy_nodes[1], 1, file_node_bytes, fp) != file_node_bytes)
+            goto fail;
+        for (i = 1u; i <= h.NodeCount; ++i) {
+            CopyMemory(nodes[i].Child, legacy_nodes[i].Child,
+                       sizeof(nodes[i].Child));
+            nodes[i].P10Us = legacy_nodes[i].P10Us;
+            nodes[i].P50Us = legacy_nodes[i].P50Us;
+            nodes[i].P90Us = legacy_nodes[i].P90Us;
+            nodes[i].BurstCount = legacy_nodes[i].BurstCount;
+            nodes[i].SessionCount = legacy_nodes[i].SessionCount;
+            nodes[i].SampleCount = legacy_nodes[i].SampleCount;
+            nodes[i].Flags = legacy_nodes[i].Flags;
+            nodes[i].SuffixLink = 0u;
+            nodes[i].Mode2Us = 0u;
+            nodes[i].Mode2Permille = 0u;
+        }
+    }
+    if (raw_bytes != 0u && fread(raw_records, 1, raw_bytes, fp) != raw_bytes)
         goto fail;
     {
         int first = fgetc(fp);
@@ -378,9 +424,14 @@ static BOOL gbm_load_database(WDNP_GB_MEMORY *m)
             goto fail;
     }
     if (gbm_crc32_three_parts((const BYTE *)roots, root_bytes,
-            (const BYTE *)&nodes[1], (SIZE_T)h.NodeCount * sizeof(GBM_NODE),
-            (const BYTE *)raw_records, raw_bytes) != h.Crc32)
+            h.Version == GBM_VERSION ? (const BYTE *)&nodes[1] :
+                                       (const BYTE *)&legacy_nodes[1],
+            file_node_bytes, (const BYTE *)raw_records, raw_bytes) != h.Crc32)
         goto fail;
+    if (legacy_nodes) {
+        HeapFree(GetProcessHeap(), 0, legacy_nodes);
+        legacy_nodes = NULL;
+    }
     for (i = 0; i < GBM_ROOT_COUNT; ++i) {
         UINT32 root = roots[i];
         UINT32 expected_direction = i / (256u * WDNP_GBM_SIZE_BUCKETS);
@@ -399,9 +450,18 @@ static BOOL gbm_load_database(WDNP_GB_MEMORY *m)
             nodes[i].P90Us > h.GapSplitUs ||
             nodes[i].SessionCount > nodes[i].BurstCount ||
             nodes[i].BurstCount > nodes[i].SampleCount ||
+            nodes[i].SuffixLink > h.NodeCount ||
+            (nodes[i].SuffixLink != 0u && nodes[i].SuffixLink >= i) ||
+            nodes[i].Mode2Us > h.GapSplitUs ||
+            nodes[i].Mode2Permille > 1000u ||
+            ((nodes[i].Mode2Us == 0u) != (nodes[i].Mode2Permille == 0u)) ||
             (nodes[i].Flags & ~allowed_flags) != 0u ||
             ((nodes[i].Flags & (0xFu << GBM_FLAG_ACTIVE_LOGIC_SHIFT)) != 0u &&
              (nodes[i].Flags & GBM_FLAG_ELIGIBLE) == 0u))
+            goto fail;
+        if (nodes[i].SuffixLink != 0u &&
+            (((nodes[nodes[i].SuffixLink].Flags & GBM_FLAG_DIRECTION_IN) != 0u) !=
+             ((nodes[i].Flags & GBM_FLAG_DIRECTION_IN) != 0u)))
             goto fail;
         for (j = 0; j < GBM_CHILD_BUCKETS; ++j) {
             UINT32 child = nodes[i].Child[j];
@@ -426,6 +486,7 @@ static BOOL gbm_load_database(WDNP_GB_MEMORY *m)
     return TRUE;
 fail:
     if (fp) fclose(fp);
+    if (legacy_nodes) HeapFree(GetProcessHeap(), 0, legacy_nodes);
     if (raw_records) HeapFree(GetProcessHeap(), 0, raw_records);
     if (hist_records) HeapFree(GetProcessHeap(), 0, hist_records);
     if (hist_sums) HeapFree(GetProcessHeap(), 0, hist_sums);
