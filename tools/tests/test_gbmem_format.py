@@ -47,15 +47,14 @@ class PatternMemoryFormatTests(unittest.TestCase):
         import re
         root = Path(__file__).resolve().parents[2]
         sources = (
-            "dll/np/windivert_np_gamebubble_memory.c",
-            "dll/np/windivert_np_gamebubble_trace.c",
-            "np-c/windivert_np_gamebubble_memory.c",
-            "np-c/windivert_np_gamebubble_trace.c",
-            "tests/gamebubble_memory_runtime_test.c",
+            sorted((root / "dll/np").glob("windivert_np_gamebubble*.c"))
+            + sorted((root / "np-c").glob("windivert_np_gamebubble*.c"))
+            + [root / "tests/gamebubble_memory_runtime_test.c"]
         )
         literal = re.compile(r'L"(?:\\.|[^"\\])*"')
-        for relative in sources:
-            source = (root / relative).read_text(encoding="utf-8")
+        for source_path in sources:
+            relative = source_path.relative_to(root).as_posix()
+            source = source_path.read_text(encoding="utf-8")
             for match in literal.finditer(source):
                 self.assertNotRegex(
                     match.group(0), r"(?<!%)%s",

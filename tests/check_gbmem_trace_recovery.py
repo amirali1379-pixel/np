@@ -41,12 +41,12 @@ def main() -> int:
         footer_dropped = fmt.GBTR_FOOTER.pack(
             fmt.GBTR_FOOTER_MAGIC, fmt.GBTR_FOOTER.size, 1, 1)
         dropped.write_bytes(header + record + footer_dropped)
-        try:
-            list(fmt.iter_trace(dropped))
-        except ValueError as exc:
-            assert "dropped records" in str(exc)
-        else:
-            raise AssertionError("trace with dropped records must remain ineligible")
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            rows = list(fmt.iter_trace(dropped))
+        assert len(rows) == 1, rows
+        assert rows[0].get("recovered") is True, rows
+        assert caught and "1 dropped records; recovering 1 complete records" in str(caught[0].message)
     print("GBTR recovery tests: PASS")
     return 0
 
