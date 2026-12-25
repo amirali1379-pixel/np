@@ -43,6 +43,7 @@ run_step "Production GameBubble GBTR replay with GCC Win32 stubs" bash -c '
         -Wl,--gc-sections -lm -o "$1/gamebubble_replay_all"
     "$1/gamebubble_replay_all" --self-test-idle-gap-error-guard
     "$1/gamebubble_replay_all" --self-test-tick-anchor-shift
+    "$1/gamebubble_replay_all" --self-test-eviction-deadline-cache
     for logic in 0 1 2 3; do
         "$1/gamebubble_replay_all" --config PacketConfig/np_config.ini \
             --trace "$1/traces/session-01.gbtr" --trace "$1/traces/session-02.gbtr" \
