@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import json
 import math
+import os
+import shutil
 import struct
 import sqlite3
 import tempfile
@@ -25,7 +27,7 @@ GBTR_FOOTER_MAGIC = 0x46544247
 
 GBPM_HEADER = struct.Struct("<4sHHIIIIIIIIIII")
 GBPM_MAGIC = b"GBPM"
-GBPM_VERSION = 5
+GBPM_VERSION = 6
 GAP_BUCKETS = 24
 SIZE_BUCKETS = 16
 MAX_DEPTH = 8
@@ -33,7 +35,8 @@ MAX_NODES_PER_DIRECTION = 4096
 TRAINING_BLOCK_US = 10_000_000
 GBPM_MAX_SECTION_BYTES = 0xFFFFFFFF
 CHILD_BUCKETS = GAP_BUCKETS * SIZE_BUCKETS
-GBPM_NODE = struct.Struct(f"<{CHILD_BUCKETS + 7}I")
+GBPM_NODE_V5 = struct.Struct(f"<{CHILD_BUCKETS + 7}I")
+GBPM_NODE = struct.Struct(f"<{CHILD_BUCKETS + 10}I")
 GBPM_RAW_RECORD = struct.Struct("<QIIIBBH")
 GBPM_HIST_MAGIC = b"GBMH"
 GBPM_HIST_HEADER = struct.Struct("<4sIIII")
@@ -63,6 +66,9 @@ class Node:
     p50: int = 0
     p90: int = 0
     flags: int = 0
+    suffix_link: int = 0
+    mode2_us: int = 0
+    mode2_permille: int = 0
 
 
 @dataclass
@@ -89,6 +95,40 @@ class _BuildNode:
     observed_count: int = 0
     last_block: tuple[int, int] | None = None
     last_session: int | None = None
+
+
+def _rebuild_suffix_links(db: Database) -> Database:
+    """Recompute suffix links after node selection/reindexing."""
+    index_by_key: dict[tuple[int, tuple[int, ...]], int] = {}
+    stack = [
+        (slot, root, ())
+        for slot, root in enumerate(db.roots) if root
+    ]
+    while stack:
+        root_slot, node_index, path = stack.pop()
+        if node_index <= 0 or node_index >= len(db.nodes):
+            raise ValueError("suffix-link rebuild found an invalid trie node")
+        key = (root_slot, path)
+        if key in index_by_key:
+            raise ValueError("suffix-link rebuild found a duplicate trie context")
+        index_by_key[key] = node_index
+        for edge, child in enumerate(db.nodes[node_index].children):
+            if child:
+                stack.append((root_slot, child, path + (edge,)))
+
+    for (root_slot, path), node_index in index_by_key.items():
+        node = db.nodes[node_index]
+        if not path:
+            node.suffix_link = 0
+            continue
+        suffix_root = (root_slot - (root_slot % SIZE_BUCKETS) +
+                       (path[0] % SIZE_BUCKETS))
+        suffix_key = (suffix_root, path[1:])
+        suffix_index = index_by_key.get(suffix_key, 0)
+        if not suffix_index or suffix_index >= node_index:
+            raise ValueError("suffix context is missing or is not shallower than its node")
+        node.suffix_link = suffix_index
+    return db
 
 
 def _prune_database_nodes(db: Database,
@@ -150,6 +190,9 @@ def _prune_database_nodes(db: Database,
             p50=old.p50,
             p90=old.p90,
             flags=old.flags,
+            suffix_link=0,
+            mode2_us=old.mode2_us,
+            mode2_permille=old.mode2_permille,
         ))
     for old_index in order:
         new_index = remap[old_index]
@@ -488,11 +531,12 @@ def build_database(paths: Iterable[Path], gap_split_us: int = 200_000,
 
             if len(nodes) == 1:
                 nodes.append(Node())
-            return Database(
+            result = Database(
                 gap_split_us, min_bursts, min_sessions, max_cv_permille,
                 len(paths), roots, nodes, [],
                 training_block_count=training_block_count,
             )
+            return _rebuild_suffix_links(result)
         finally:
             connection.close()
 
@@ -568,19 +612,46 @@ def merge_databases(previous: Database, incoming: Database) -> Database:
                set(incoming.processed_trace_hashes)),
         None,
     )
-    return _prune_database_nodes(merged)
+    return _rebuild_suffix_links(_prune_database_nodes(merged))
 
 
 def _node_to_bytes(node: Node) -> bytes:
     return GBPM_NODE.pack(
         *node.children, node.p10, node.p50, node.p90,
         node.bursts, node.sessions, node.sample_count, node.flags,
+        node.suffix_link, node.mode2_us, node.mode2_permille,
     )
+
+
+def _backup_legacy_database(path: Path) -> None:
+    if not path.exists():
+        return
+    with path.open("rb") as stream:
+        header = stream.read(GBPM_HEADER.size)
+    if len(header) >= GBPM_HEADER.size:
+        try:
+            magic, version, *_ = GBPM_HEADER.unpack(header)
+        except struct.error:
+            magic, version = None, 0
+        if magic == GBPM_MAGIC and version == GBPM_VERSION:
+            return
+        if magic == GBPM_MAGIC and version > GBPM_VERSION:
+            raise ValueError("refusing to overwrite a newer GBPM database")
+    backup = path.with_name(path.name + ".v5.bak")
+    if backup.exists():
+        return
+    temporary = backup.with_suffix(backup.suffix + ".tmp")
+    with path.open("rb") as source, temporary.open("wb") as target:
+        shutil.copyfileobj(source, target)
+        target.flush()
+        os.fsync(target.fileno())
+    temporary.replace(backup)
 
 
 def save_database(db: Database, path: Path) -> None:
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
+    _backup_legacy_database(path)
     roots_bytes = struct.pack(f"<{len(db.roots)}I", *db.roots)
     node_bytes = b"".join(_node_to_bytes(n) for n in db.nodes[1:])
     raw_bytes = b"".join(GBPM_RAW_RECORD.pack(*record) for record in db.raw_records)
@@ -630,6 +701,7 @@ def save_database(db: Database, path: Path) -> None:
             stream.write(hash_header)
             stream.write(hash_payload)
         stream.flush()
+        os.fsync(stream.fileno())
     tmp.replace(path)
 
 def load_database(path: Path) -> Database:
@@ -639,9 +711,11 @@ def load_database(path: Path) -> Database:
     fields = GBPM_HEADER.unpack_from(raw)
     (magic, version, hsize, node_size, node_count, gap_split, min_bursts,
      min_sessions, max_cv, root_count, training_sessions, raw_count, raw_bytes, crc) = fields
-    if magic != GBPM_MAGIC or version != GBPM_VERSION or hsize != GBPM_HEADER.size:
+    if magic != GBPM_MAGIC or version not in (4, 5, GBPM_VERSION) or hsize != GBPM_HEADER.size:
         raise ValueError("invalid GBPM magic/version/header")
-    if node_size != GBPM_NODE.size or root_count != ROOT_COUNT:
+    expected_node_size = GBPM_NODE.size if version == GBPM_VERSION else GBPM_NODE_V5.size
+    node_struct = GBPM_NODE if version == GBPM_VERSION else GBPM_NODE_V5
+    if node_size != expected_node_size or root_count != ROOT_COUNT:
         raise ValueError("GBPM layout mismatch")
     if not 1 <= node_count <= 2 * MAX_NODES_PER_DIRECTION:
         raise ValueError("invalid GBPM node count")
@@ -660,7 +734,7 @@ def load_database(path: Path) -> Database:
     nodes = [Node()]
     offset = root_count * 4
     for _ in range(node_count):
-        values = GBPM_NODE.unpack_from(payload, offset)
+        values = node_struct.unpack_from(payload, offset)
         offset += node_size
         nodes.append(Node(
             children=list(values[:CHILD_BUCKETS]),
@@ -671,6 +745,9 @@ def load_database(path: Path) -> Database:
             gaps={},
             sample_count=values[CHILD_BUCKETS + 5],
             flags=values[CHILD_BUCKETS + 6],
+            suffix_link=(values[CHILD_BUCKETS + 7] if version == GBPM_VERSION else 0),
+            mode2_us=(values[CHILD_BUCKETS + 8] if version == GBPM_VERSION else 0),
+            mode2_permille=(values[CHILD_BUCKETS + 9] if version == GBPM_VERSION else 0),
         ))
     for slot, index in enumerate(roots):
         if index > node_count:
@@ -690,6 +767,16 @@ def load_database(path: Path) -> Database:
         if (node.flags & (0xF << ACTIVE_SHIFT)) and not (node.flags & FLAG_ELIGIBLE):
             raise ValueError("GBPM Active flag set on ineligible node")
         node_direction = 1 if (node.flags & FLAG_DIRECTION_IN) else 0
+        if (node.suffix_link > node_count or
+                (node.suffix_link and node.suffix_link >= node_index)):
+            raise ValueError("GBPM suffix link is out of range or cyclic")
+        if (node.mode2_us > gap_split or node.mode2_permille > 1000 or
+                ((node.mode2_us == 0) != (node.mode2_permille == 0))):
+            raise ValueError("GBPM Mode2 fields are inconsistent")
+        if node.suffix_link:
+            suffix_direction = 1 if (nodes[node.suffix_link].flags & FLAG_DIRECTION_IN) else 0
+            if suffix_direction != node_direction:
+                raise ValueError("GBPM suffix link crosses direction boundary")
         for child in node.children:
             if child > node_count:
                 raise ValueError("GBPM child index out of range")
