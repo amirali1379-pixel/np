@@ -2530,10 +2530,6 @@ static VOID npgb_recompute_deadline_caches_locked(WDNP_GAMEBUBBLE *gb)
     InterlockedExchange64((volatile LONG64 *)&gb->EarliestNextArrivalUs,
                           (LONG64)earliest);
     gb->EarliestFlowIdx = earliest_idx;
-}rx);
-    InterlockedExchange64((volatile LONG64 *)&gb->EarliestNextArrivalUs,
-                          (LONG64)earliest);
-    gb->EarliestFlowIdx = earliest_idx;
 }
 
 /* Publish a changed per-flow deadline. A newly earlier deadline is cheap to
@@ -6394,10 +6390,11 @@ VOID WdnpGameBubbleOnCapturePacket(WDNP_GAMEBUBBLE *gb, WDNP_CORE *core,
         UINT32 memory_logic;
         UINT64 baseline_deadline = 0;
         UINT64 last_arrival = 0;
-        UINT64 old_n3_minimum = (UINT64)InterlockedCompareExchange64(
-            dir == 0u ? &gb->TxEarliestNextArrivalUs :
-                        &gb->RxEarliestNextArrivalUs, 0, 0);
+        UINT64 old_n3_minimum = 0;
         EnterCriticalSection(&gb->Lock);
+        old_n3_minimum = (UINT64)InterlockedCompareExchange64(
+            (volatile LONG64 *)(dir == 0u ?
+                &gb->TxEarliestNextArrivalUs : &gb->RxEarliestNextArrivalUs), 0, 0);
         existing = npgb_find(gb, key, FALSE);
         if (existing)
             last_arrival = dir == 0 ? existing->TxLastArrivalUs :
