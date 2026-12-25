@@ -4474,7 +4474,7 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
                     f, TRUE, model_logic, now_us, delta, idle_gap, gc) ||
                     tx_change_point;
             if (tx_change_point) {
-                if (model_logic == 2u || model_logic == 3u)
+                if (model_logic == 3u)
                     WdnpGameBubbleTechBocpdReset(&f->Tech.TxBocpd);
                 f->TxL3ResidualPreviousUs=0.0;
                 f->TxL3ResidualCovariance=0.0;
@@ -4998,7 +4998,7 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
                     f, FALSE, model_logic, now_us, delta, idle_gap, gc) ||
                     rx_change_point;
             if (rx_change_point) {
-                if (model_logic == 2u || model_logic == 3u)
+                if (model_logic == 3u)
                     WdnpGameBubbleTechBocpdReset(&f->Tech.RxBocpd);
                 f->RxL3ResidualPreviousUs=0.0;
                 f->RxL3ResidualCovariance=0.0;
