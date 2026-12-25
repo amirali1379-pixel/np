@@ -1181,6 +1181,7 @@ static VOID npgb_update_flow_schedule_l2_locked(WDNP_GAMEBUBBLE *gb,
             if (ceiling_us != 0 && window > ceiling_us) window = ceiling_us;
         }
         f->TxEffectiveWindowUs = window;
+        npgb_conformal_apply_window(f, gc, TRUE);
 
     } else {
         if (f->RxSamples >= gc->InboundConfidenceMinSamples &&
@@ -1259,6 +1260,7 @@ static VOID npgb_update_flow_schedule_l2_locked(WDNP_GAMEBUBBLE *gb,
             if (ceiling_us != 0 && window > ceiling_us) window = ceiling_us;
         }
         f->RxEffectiveWindowUs = window;
+        npgb_conformal_apply_window(f, gc, FALSE);
 
         npgb_update_rx_lead_error_for_flow_locked(gb, f);
     }
