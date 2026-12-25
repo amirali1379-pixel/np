@@ -324,6 +324,7 @@ static BOOL run_case(UINT32 selector, UINT8 direction, const TRACE *trace)
     for (i = 0; i < trace->count; ++i) {
         WDNP_GB_FLOW *flow;
         WDNP_GB_AB_COUNTERS *ab0, *ab1;
+        WDNP_GB_AB_COUNTERS zero_ab;
         double forecast;
         UINT64 next, deadline;
         UINT32 confidence;
@@ -333,6 +334,7 @@ static BOOL run_case(UINT32 selector, UINT8 direction, const TRACE *trace)
         hash_before = InterlockedCompareExchange(&g_probe_keyhash_calls, 0, 0);
         equal_before = InterlockedCompareExchange(&g_probe_keyequal_calls, 0, 0);
         now_before = InterlockedCompareExchange(&g_probe_nowms_calls, 0, 0);
+        memset(&zero_ab, 0, sizeof(zero_ab));
         WdnpGameBubbleOnPacket(gb, NULL, &key, &key, direction, 100u, trace->times[i]);
         fprintf(stderr, "PROBE call selector_arg=%u actual_selector=%u dir=%u protocol=%u enabled=%u out=%u in=%u now_us=%llu hash_delta=%ld equal_delta=%ld nowms_delta=%ld gb=%p cfg=%p cfgsize=%u cfgGBoff=%u GBenabledOff=%u GBselectorOff=%u GBcfgsize=%u GBstructSize=%u GBcfgPtrOff=%u\n",
             selector, direction == 0u ? cfg.GameBubble.OutboundUseResetBasedModelLogic :
@@ -380,13 +382,15 @@ static BOOL run_case(UINT32 selector, UINT8 direction, const TRACE *trace)
             next = flow->TxNextArrivalUs;
             deadline = flow->TxEligibleDeadlineUs;
             confidence = flow->TxConfidencePct;
-            ab0 = &gb->TxAB[0]; ab1 = &gb->TxAB[1];
+            if (selector == 2u) { ab0 = &gb->TxL2AB; ab1 = &zero_ab; }
+            else { ab0 = &gb->TxAB[0]; ab1 = &gb->TxAB[1]; }
         } else {
             forecast = flow->RxEnsemblePredIntervalUs;
             next = flow->RxNextArrivalUs;
             deadline = flow->RxEligibleDeadlineUs;
             confidence = flow->RxConfidencePct;
-            ab0 = &gb->RxAB[0]; ab1 = &gb->RxAB[1];
+            if (selector == 2u) { ab0 = &gb->RxL2AB; ab1 = &zero_ab; }
+            else { ab0 = &gb->RxAB[0]; ab1 = &gb->RxAB[1]; }
         }
         mae0 = double_bits(ab0->FinalForecastMaeEwmaUs);
         mae1 = double_bits(ab1->FinalForecastMaeEwmaUs);
