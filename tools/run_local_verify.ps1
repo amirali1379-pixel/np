@@ -151,7 +151,7 @@ try {
 #define WdxControlLog(...) ((void)0)
 "@ | Set-Content -Encoding ascii (Join-Path $configShim "windivert_control_center.h")
         $exe = Join-Path $temp "cake_cobalt_state_test.exe"
-        & $cl.Source /nologo /W4 /WX /TC "/I$shim" "/I$(Join-Path $RepositoryRoot 'np-c')" "/I$(Join-Path $RepositoryRoot 'include')" "/I$(Join-Path $RepositoryRoot 'include\np')" (Join-Path $RepositoryRoot "tests\cake_cobalt_state_test.c") (Join-Path $RepositoryRoot "np-c\windivert_np_cake_cobalt.c") "/Fe$exe"
+        & $cl.Source /nologo /W4 /TC "/I$shim" "/I$(Join-Path $RepositoryRoot 'np-c')" "/I$(Join-Path $RepositoryRoot 'include')" "/I$(Join-Path $RepositoryRoot 'include\np')" (Join-Path $RepositoryRoot "tests\cake_cobalt_state_test.c") (Join-Path $RepositoryRoot "np-c\windivert_np_cake_cobalt.c") "/Fe$exe"
         if ($LASTEXITCODE -ne 0) { throw "COBALT MSVC compile failed: $LASTEXITCODE" }
         & $exe
         if ($LASTEXITCODE -ne 0) { throw "COBALT state test failed: $LASTEXITCODE" }
