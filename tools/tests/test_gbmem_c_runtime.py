@@ -29,6 +29,19 @@ from tools.tests.test_gbmem_format import write_trace
 ROOT = Path(__file__).resolve().parents[2]
 
 
+def _write_primary_fixture_trace(path: Path, session_index: int) -> None:
+    records = []
+    for flow in range(1, 7):
+        base = 1_000_000 + session_index * 100_000_000 + flow * 1_000_000
+        first_gap = 1_000 if flow <= 4 else 10_000
+        records.extend([
+            (base, flow, 100, 0, 17, 0),
+            (base + first_gap, flow, 100, 0, 17, 0),
+            (base + first_gap + 1_000, flow, 100, 0, 17, 0),
+        ])
+    _write_packet_trace(path, records)
+
+
 def _write_fixture(path: Path, active_logic: int, traces: list[Path]) -> None:
     db = build_database(
         traces,
@@ -159,7 +172,7 @@ class GameBubbleMemoryCRuntimeTests(unittest.TestCase):
             temp = Path(temporary)
             trace_paths = [temp / "session-a.gbtr", temp / "session-b.gbtr"]
             for session_index, trace_path in enumerate(trace_paths):
-                write_trace(trace_path, session_index)
+                _write_primary_fixture_trace(trace_path, session_index)
 
             database_a = temp / "valid-a.gbpm"
             database_b = temp / "valid-b.gbpm"
