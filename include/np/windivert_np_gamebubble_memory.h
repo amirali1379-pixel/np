@@ -44,6 +44,7 @@ typedef struct _WDNP_GB_MEMORY_FLOW {
     uint8_t MemoryOverrideActive;
     uint8_t LastDirection;
     uint8_t LastProtocol;
+    uint8_t LastLogic;
     uint8_t DriftGuardActive;
 } WDNP_GB_MEMORY_FLOW;
 
