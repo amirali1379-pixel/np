@@ -120,7 +120,7 @@ class T13AcceptanceTests(unittest.TestCase):
 
     def test_acceptance_passes_held_out_sessions(self) -> None:
         report = run_acceptance(self.write_runs())
-        self.assertTrue(report["passed"])
+        self.assertTrue(report["passed"], report["failures"])
         self.assertEqual(report["held_out_test_sessions"], 2)
         self.assertTrue(report["techniques"]["N1"]["off_shadow_bit_identical"])
         self.assertTrue(report["techniques"]["N1"]["strict_improvement"])
@@ -163,7 +163,7 @@ class T13AcceptanceTests(unittest.TestCase):
             )
         manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
         report = run_acceptance(manifest_path)
-        self.assertTrue(report["passed"])
+        self.assertTrue(report["passed"], report["failures"])
         self.assertTrue(report["techniques"]["N1"]["off_shadow_bit_identical"])
 
     def test_reports_off_shadow_difference(self) -> None:
