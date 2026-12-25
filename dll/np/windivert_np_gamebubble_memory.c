@@ -1164,7 +1164,7 @@ static VOID gbm_append_training_reason(const WCHAR *trace_directory,
             L"%ls\\gbmem-status.txt", trace_directory) < 0) return;
     GetLocalTime(&now);
     length = _snprintf_s(line, sizeof(line), _TRUNCATE,
-        "time=%04u-%02u-%02uT%02u:%02u:%02u training_stage=%s reason=%s error=%lu\\r\\n",
+        "time=%04u-%02u-%02uT%02u:%02u:%02u training_stage=%s reason=%s error=%lu\r\n",
         now.wYear, now.wMonth, now.wDay, now.wHour, now.wMinute, now.wSecond,
         stage ? stage : "unknown", reason ? reason : "unspecified",
         (unsigned long)error);
