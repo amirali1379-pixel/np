@@ -27,9 +27,9 @@
 
 ## وضعیت جاری — 2026-12-25
 
-- کدهای تکمیل‌شدهٔ T3 تا T6 فعلاً روی شاخهٔ اعتبارسنجی `validation/gamebubble-anchor-tick-only` هستند؛ هنوز به شاخهٔ اصلی کار `feat/np-gamebubble-full-coexistence` منتقل نشده‌اند.
+- کدهای تکمیل‌شدهٔ T3 تا T12 و Harness پذیرش T13 فعلاً روی شاخهٔ اعتبارسنجی `validation/gamebubble-anchor-tick-only` هستند؛ هنوز به شاخهٔ اصلی کار `feat/np-gamebubble-full-coexistence` منتقل نشده‌اند.
 - T6 در commit `7b7f097d35eab131e38247c7b9784b4e33138546` تکمیل و با هر دو Workflow سبز اعتبارسنجی شد: Pattern Memory `51806627831` و Logic 3 `51806627843`.
-- T2 همچنان BLOCKED است؛ تغییر Anchor/Deadline shift بازگردانده شده و هیچ فرمول Predictor تغییر نکرده است. T3 تا T12 مستقل از T2 در CI سبز هستند. آخرین HEAD کد اعتبارسنجی‌شده `c7e59507510c8826af30156523133f21b687bf7e` است؛ Logic 3 run `51832996231` و Pattern Memory run `51832956422` هر دو `success` شدند. T11 اتصال N1/N6 و T12 اتصال Soft Blend/Drift Guard تکمیل شده‌اند. Build کامل DLL به‌علت فایل‌های محلیِ خارج از Snapshot در CI اجرا نمی‌شود؛ `LOCAL-VERIFY` باقی است. پیشرفت چک‌لیست اصلی: ۱۳ از ۱۵ مورد (۸۶٫۷٪)؛ T2 مسدود و T13 باقی است.
+- T2 همچنان BLOCKED است؛ تغییر Anchor/Deadline shift بازگردانده شده و هیچ فرمول Predictor تغییر نکرده است. T3 تا T12 مستقل از T2 در CI سبز هستند. آخرین HEAD کد T12 اعتبارسنجی‌شده `c7e59507510c8826af30156523133f21b687bf7e` است؛ Logic 3 run `51832996231` و Pattern Memory run `51832956422` هر دو `success` شدند. T11 اتصال N1/N6 و T12 اتصال Soft Blend/Drift Guard تکمیل شده‌اند. برای T13، Harness پذیرش held-out در HEAD فعلی اضافه شده؛ تست‌های Harness در CI جدید در انتظار نتیجه‌اند و اجرای دادهٔ واقعی هنوز انجام نشده است. Build کامل DLL به‌علت فایل‌های محلیِ خارج از Snapshot در CI اجرا نمی‌شود؛ `LOCAL-VERIFY` باقی است. پیشرفت چک‌لیست اصلی: ۱۳ از ۱۵ مورد (۸۶٫۷٪)؛ T2 مسدود و T13 باقی است.
 - Build کامل DLL با چیدمان محلی کاربر همچنان `LOCAL-VERIFY` است؛ GitHub Local-layout include/staging gate سبز است، اما جای Build کامل پروژهٔ محلی را نمی‌گیرد.
 
 ## یادداشت تاریخی: اصلاح تست‌های T6 در HEAD `43a0ce8b7133012b9aa7eb022ba75331954bf122` (جایگزین‌شده)
@@ -78,7 +78,7 @@
 | T10 — N2 Conformal و N3 Hazard | N3 production cache/Spin Poll و N2 production Capture/Schedule سبز؛ Build کامل DLL = LOCAL-VERIFY | N2 دو محل Schedule مشخص دارد. برای N3، شروع Spin و سقف Lead فعلی بدون تغییر می‌ماند؛ q10 فقط Shadow telemetry است. در Active فقط پایان Spin کوتاه می‌شود: `end = max(deadline, min(current_end, LastArrival + q90))`. بنابراین پایان هرگز قبل از Deadline نمی‌رود و شروع Spin هرگز جلوتر نمی‌آید. جزئیات مالکیت Flow و انتشار Cache باید با Flow صاحب earliest directional deadline سازگار باشد. |
 | T11 — اتصال N1/N6 و تکمیل Expertهای Logic 2 | تکمیل‌شده در validation branch؛ CI سبز | N1/N6 در Logic 1/3 با ۶۴ نمونهٔ paired و بهبود EWMA حداقل ۵٪؛ Logic 3 همچنان تابع Gate موجود است. در Logic 2، Candidateهای N1/N6 به Slotهای 20/21 افزوده شدند؛ Memory در Slot 19 و Fixed-Share/Union ظرفیت 22 دارند. N4، Fixed-Share و Memory Expert موجود حفظ شدند. |
 | T12 — Soft Blend و Drift Guard | تکمیل‌شده؛ Portable GCC، MSVC Regression/syntax، Windows Golden و Pattern Memory CI سبز | Blend فقط Deadline در Logic 0/1/3؛ Drift Guard با ۱۶ نمونهٔ paired و Shadow دقیقاً ۲۵۶ Packet؛ State در Manager table مستقل از Flow؛ Status JSON و Config validation تست شده‌اند. |
-| T13 — پذیرش نهایی و تحویل | در انتظار Sessionهای دیده‌نشده و Local-Verify | آزمون Off/Shadow/Active، MAE/p95/Hit/False Arm و p99 Logic 2؛ Full DLL و Runtime واقعی Windows هنوز LOCAL-VERIFY هستند. |
+| T13 — پذیرش نهایی و تحویل | Harness اضافه شد؛ تست‌های Harness در CI در انتظار؛ اجرای واقعی BLOCKED تا دریافت Sessionهای دیده‌نشده و Local-Verify | `tools/gamebubble_t13_acceptance.py` جدایی Hash آموزش/آزمون، Off=Shadow، عدم Regression در Active برای هر Logic/جهت و شرط p99 پردازش L2 را کنترل می‌کند. Full DLL و Runtime واقعی Windows هنوز LOCAL-VERIFY هستند. |
 
 ### جزئیات T1
 
@@ -410,6 +410,16 @@ f->CurrentNode = node;
 ## T13: قبولی و تحویل
 
 برای هر تکنیک × Logic × جهت، روی Sessionهای دیده‌نشده: Off در برابر Shadow (باید یکسان) و Active. شرط Active: MAE و p95 بدتر نشده و حداقل یکی بهتر؛ Hit کمتر و False Arm بیشتر نشده. در غیر این صورت پیش‌فرض Off بماند و عدد گزارش شود. برای L2 زمان پردازش p99 گزارش شود؛ اگر از Lead پیش‌بینی بیشتر است، رفع شود.
+
+### Harness پذیرش T13 — آمادهٔ اجرا، نه قبولی نهایی
+
+- فایل `tools/gamebubble_t13_acceptance.py` خروجی Replay واقعی را می‌خواند و دادهٔ مصنوعی را به‌جای Session واقعی قبول نمی‌کند. Manifest باید `train_traces` و حداقل دو `test_traces` را مشخص کند؛ SHA-256 آموزش و آزمون باید کاملاً جدا باشد.
+- برای هر تکنیک، `off`، `shadow` و `active` باید CSV تولیدی داشته باشند. `csv` و `timings` می‌توانند یک فایل ترکیبی یا آرایه‌ای از چهار فایل Logic 0..3 باشند؛ ترتیب Sessionهای GBTR در تمام اجراها باید یکسان باشد.
+- Harness ابتدا برابری کامل ردیف‌های Off و Shadow را می‌سنجد. سپس برای هر یک از ۸ گروه Logic×Direction، MAE و p95 نباید بدتر شوند، Hit داخل Window نباید کمتر و False-Arm proxy نباید بیشتر شود؛ حداقل یک معیار در حداقل یک گروه باید بهتر شود.
+- برای L2، p99 زمان پردازش از فایل timing باید از کمترین Lead مثبت پیش‌بینی کمتر باشد؛ این معیار محافظه‌کارانه است و به‌جای میانگین Lead استفاده نمی‌کند.
+- اجرا: `python tools/gamebubble_t13_acceptance.py --manifest <manifest.json> --json-out <report.json>`. همین اجرا به‌صورت اختیاری از `tools/run_local_verify.ps1 -T13Manifest <manifest.json>` نیز قابل فراخوانی است.
+- تست‌های Harness در `tools/tests/test_gamebubble_t13_acceptance.py` شامل Off/Shadow mismatch، Regression در Active، نقص گروه Logic/جهت، هم‌پوشانی Hash آموزش/آزمون، کمتر از دو Session و عبور p99 از Lead است. این تست‌ها فقط خود Harness را اعتبارسنجی می‌کنند؛ جایگزین Sessionهای واقعی T13 نیستند.
+- هنوز Sessionهای held-out واقعی و CSVهای Off/Shadow/Active برای تمام تکنیک‌ها در Repository موجود نیستند؛ بنابراین T13 همچنان PENDING است و هیچ ادعای قبولی عملکردی ثبت نمی‌شود.
 
 تست‌های نهایی (موارد ویندوزی را کاربر با `tools/run_local_verify.ps1` اجرا می‌کند): همه `tests/` و `tools/tests/`، Build MSVC x64، اجرای واقعی Windows (دو دور آموزش، Kill کردن برنامه، خواندن GBPM قدیمی).
 
