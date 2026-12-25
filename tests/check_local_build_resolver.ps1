@@ -52,6 +52,7 @@ int local_mirror_source(void) { return 7; }
         throw "Inventory must return 2 when approved local-only source/header bodies are absent; exit=$missingExit"
     }
     Write-Host "PASS: local dll project/source/include discovery and missing-file gate."
+    $global:LASTEXITCODE = 0
 }
 finally {
     Remove-Item -LiteralPath $buildRoot, $missingBuildRoot, $repoRoot -Recurse -Force -ErrorAction SilentlyContinue
