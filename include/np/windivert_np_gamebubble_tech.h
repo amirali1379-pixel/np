@@ -62,6 +62,7 @@ typedef struct _WDNP_GB_TECH_HAZARD_STATE {
     uint64_t Q90Us;
     uint32_t Samples;
     uint32_t Next;
+    uint8_t Mode;
 } WDNP_GB_TECH_HAZARD_STATE;
 
 typedef struct _WDNP_GB_TECH_FLOW_STATE {
@@ -120,6 +121,22 @@ WDNP_GB_TECH_INLINE int WdnpGameBubbleTechHazardObserve(
     state->Q10Us = sorted[rank10 - 1u];
     state->Q90Us = sorted[rank90 - 1u];
     return 1;
+}
+
+WDNP_GB_TECH_INLINE uint64_t WdnpGameBubbleTechHazardSpinEnd(
+    uint64_t deadline_us, uint64_t last_arrival_us,
+    uint64_t q90_us, uint64_t miss_timeout_us)
+{
+    uint64_t current_end, hazard_end;
+    if (deadline_us == 0u || last_arrival_us == 0u || q90_us == 0u)
+        return 0u;
+    current_end = UINT64_MAX - deadline_us < miss_timeout_us ?
+        UINT64_MAX : deadline_us + miss_timeout_us;
+    hazard_end = UINT64_MAX - last_arrival_us < q90_us ?
+        UINT64_MAX : last_arrival_us + q90_us;
+    if (hazard_end < current_end) current_end = hazard_end;
+    if (current_end < deadline_us) current_end = deadline_us;
+    return current_end;
 }
 
 WDNP_GB_TECH_INLINE int WdnpGameBubbleTechFinite(double value)

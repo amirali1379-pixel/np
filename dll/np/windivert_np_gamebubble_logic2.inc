@@ -1484,6 +1484,7 @@ static VOID WdnpGameBubbleOnPacketLogic2Post(WDNP_GAMEBUBBLE *gb, WDNP_CORE *cor
         if (!idle_gap && model_logic == 3u &&
             f->TxSamples >= dc->PredictionErrorMinSamples && delta >= idle_limit_us)
             idle_gap = TRUE;
+        npgb_hazard_observe(f, gc, TRUE, now_us, delta, idle_gap);
         if (model_logic == 2u) {
             npgb_l2_residual_score(f, TRUE, delta,
                 (gc->L2TechniqueDisableMask & WDNP_GB_L2_DISABLE_RESIDUAL_CORRECTION) == 0u);
@@ -2103,6 +2104,7 @@ static VOID WdnpGameBubbleOnPacketLogic2Post(WDNP_GAMEBUBBLE *gb, WDNP_CORE *cor
         if (!idle_gap && model_logic == 3u &&
             f->RxSamples >= dc->PredictionErrorMinSamples && delta >= idle_limit_us)
             idle_gap = TRUE;
+        npgb_hazard_observe(f, gc, FALSE, now_us, delta, idle_gap);
         if (model_logic == 2u) {
             npgb_l2_residual_score(f, FALSE, delta,
                 (gc->L2TechniqueDisableMask & WDNP_GB_L2_DISABLE_RESIDUAL_CORRECTION) == 0u);

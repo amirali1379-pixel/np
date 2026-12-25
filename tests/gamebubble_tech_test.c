@@ -260,6 +260,21 @@ static void test_hazard_quantiles_and_ring(void)
           "hazard reset clears only its bounded local state");
 }
 
+static void test_hazard_spin_end_clamp(void)
+{
+    CHECK(WdnpGameBubbleTechHazardSpinEnd(10000u, 5000u, 4000u, 3000u) == 10000u,
+          "N3 q90 before deadline clamps Spin-End to deadline");
+    CHECK(WdnpGameBubbleTechHazardSpinEnd(10000u, 5000u, 7000u, 3000u) == 12000u,
+          "N3 shortens only the Spin-End when q90 falls inside miss timeout");
+    CHECK(WdnpGameBubbleTechHazardSpinEnd(10000u, 5000u, 20000u, 3000u) == 13000u,
+          "N3 cannot extend the current deadline plus miss timeout");
+    CHECK(WdnpGameBubbleTechHazardSpinEnd(UINT64_MAX - 5u,
+              UINT64_MAX - 5u, 10u, 10u) == UINT64_MAX,
+          "N3 end arithmetic saturates safely on UINT64 overflow");
+    CHECK(WdnpGameBubbleTechHazardSpinEnd(0u, 5000u, 7000u, 3000u) == 0u,
+          "N3 has no Spin-End without an eligible deadline");
+}
+
 static void test_direction_reset(void)
 {
     WDNP_GB_TECH_FLOW_STATE state;
@@ -293,6 +308,7 @@ int main(void)
     test_conditional_cells_and_warmup();
     test_conditional_idle_gap_and_large_input();
     test_hazard_quantiles_and_ring();
+    test_hazard_spin_end_clamp();
     test_direction_reset();
     if (failures) {
         fprintf(stderr, "GameBubble N1/N6 expert tests: FAIL (%u)\n", failures);
