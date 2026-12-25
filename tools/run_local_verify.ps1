@@ -1,6 +1,7 @@
 [CmdletBinding()]
 param(
-    [string]$RepositoryRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
+    [string]$RepositoryRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path,
+    [string]$T13Manifest
 )
 
 $ErrorActionPreference = "Stop"
@@ -198,6 +199,20 @@ try {
             & $python.Source $testPath
             if ($LASTEXITCODE -ne 0) { throw "$name failed: $LASTEXITCODE" }
         }
+    }
+
+    if (-not [string]::IsNullOrWhiteSpace($T13Manifest)) {
+        Invoke-VerifyStep "T13 held-out-session Off/Shadow/Active acceptance" {
+            $manifestPath = (Resolve-Path -LiteralPath $T13Manifest).Path
+            $python = Get-Command python.exe -ErrorAction Stop
+            $reportPath = Join-Path $RepositoryRoot "t13-acceptance-report.json"
+            & $python.Source (Join-Path $RepositoryRoot "tools\gamebubble_t13_acceptance.py") --manifest $manifestPath --json-out $reportPath
+            if ($LASTEXITCODE -ne 0) { throw "T13 held-out acceptance failed: $LASTEXITCODE" }
+            Write-Host "T13_REPORT=$reportPath"
+        }
+    }
+    else {
+        Write-Host "STEP_RESULT=SKIP (T13 acceptance; pass -T13Manifest after collecting held-out production replay CSVs)"
     }
 
     Invoke-VerifyStep "Local build resolver fixture" {
