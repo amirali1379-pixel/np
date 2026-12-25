@@ -76,7 +76,7 @@ int main(int argc, char **argv)
         return 3;
     }
 
-    memory = WdnpGbMemoryStart(argv[1], 1u, 1u, 200000u, 5u, 2u, 500u);
+    memory = WdnpGbMemoryStart(argv[1], 1u, 1u, 200000u, 5u, 2u, 500u, 900u);
     if (!memory) {
         fprintf(stderr, "valid database rejected at startup\n");
         return 4;
