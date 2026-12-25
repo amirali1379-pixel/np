@@ -72,6 +72,8 @@ def main() -> int:
     parser.add_argument("--min-bursts", type=int)
     parser.add_argument("--min-sessions", type=int)
     parser.add_argument("--max-cv-permille", type=int)
+    parser.add_argument("--decay-permille", type=int, default=900,
+                        help="retained fraction of prior node statistics, 0..1000 (default 900)")
     parser.add_argument("--promotion-report", type=Path,
                         help="Replay JSON report; only individually passing prefix nodes get Active flags")
     parser.add_argument("--require-eligible", action="store_true",
@@ -86,6 +88,8 @@ def main() -> int:
                         help="move unreadable traces here after recording their reason")
     args = parser.parse_args()
 
+    if not 0 <= args.decay_permille <= 1000:
+        parser.error("--decay-permille must be in 0..1000")
     if bool(args.traces) == bool(args.from_database):
         parser.error("provide either GBTR trace files or --from-database, not both")
     if args.from_database and args.merge_database:
@@ -237,7 +241,7 @@ def main() -> int:
                             min_sessions, max_cv_permille)
         db.processed_trace_hashes = sorted(set(expected_hashes.values())) if expected_hashes else []
         if previous is not None:
-            db = merge_databases(previous, db)
+            db = merge_databases(previous, db, decay_permille=args.decay_permille)
         if expected_hashes is not None and expected_hashes != {
                 p.name: _sha256_file(p) for p in traces}:
             parser.error("a training trace changed while the GBPM database was being built")
