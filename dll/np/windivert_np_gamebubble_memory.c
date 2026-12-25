@@ -1425,16 +1425,6 @@ int WdnpGbMemoryTrainFromTraceDirectoryEx(WDNP_GB_MEMORY *m,
         gbm_set_diagnostic(m, "training-cancelled", "stop-requested", ERROR_CANCELLED);
         return FALSE;
     }
-    /* Native merge is deliberately fail-closed until the native merge path
-     * has exact Python differential coverage. Never replace an existing model
-     * with a fresh-only candidate. */
-    if (m->HasMergeStats || m->Header.NodeCount > 1u) {
-        gbm_set_diagnostic(m, "training-deferred", "native-merge-not-yet-available",
-                           ERROR_NOT_SUPPORTED);
-        gbm_append_training_reason(trace_directory, "native-merge",
-                                   "existing-database-preserved", ERROR_NOT_SUPPORTED);
-        return FALSE;
-    }
     if (_snwprintf_s(candidate_path, MAX_PATH, _TRUNCATE,
             L"%ls.training-candidate", m->Path) < 0) {
         SetLastError(ERROR_BUFFER_OVERFLOW);
@@ -1448,7 +1438,7 @@ int WdnpGbMemoryTrainFromTraceDirectoryEx(WDNP_GB_MEMORY *m,
     config.MaxCvPermille = m->ConfigMaxCvPermille;
     config.DecayPermille = m->ConfigDecayPermille;
     if (!WdnpGbMemoryTrainerBuildCandidate(trace_directory, candidate_path,
-            NULL, &config, stop_event, &result)) {
+            m->Path, &config, stop_event, &result)) {
         gbm_set_diagnostic(m, "training-failed", result.Stage, result.Win32Error);
         gbm_append_training_reason(trace_directory, result.Stage,
                                    result.Reason, result.Win32Error);
