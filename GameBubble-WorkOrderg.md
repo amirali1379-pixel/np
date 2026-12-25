@@ -642,3 +642,5 @@ Deviations from this document:
 - این تغییر فقط Harness و تست است؛ هیچ فایل Production، Pattern Memory binary یا فرمول Logic 0/1/2/3 تغییر نکرده است. CI روی HEAD کد `de0ac63b013e2742dcef7769ab70c5133ad23d7d` سبز شد: Pattern Memory run `51842627866` و Logic 3 run `51842627800`؛ Python `93 tests, OK (skipped=3)` و همهٔ Jobهای Golden/Inventory/Portable/MSVC Regression/Include/DNS موفق شدند.
 
 - CI نهایی Schema مربوط به `min_samples` روی HEAD کد `de0ac63b013e2742dcef7769ab70c5133ad23d7d`: Pattern Memory run `51842627866` و Logic 3 run `51842627800` هر دو success. Python `93 tests, OK (skipped=3))، Windows Golden چهار Logic، Inventory gate، Portable GCC، MSVC regressions، syntax/staging و DNS bridge compile همگی PASS.
+
+- CI تکراری روی HEAD مستندات `81488f1c83052a6741e99aa0bac510a971cddb69`: Pattern Memory run `51842816459` و Logic 3 run `51842816454` هر دو تمام Jobها را با `success` تمام کردند. Python `93 tests, OK (skipped=3)`، Windows Golden چهار Logic، Inventory، Portable GCC، MSVC Regression، Local-layout include/staging و DNS bridge compile همگی PASS.
