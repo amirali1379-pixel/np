@@ -1726,6 +1726,26 @@ static BOOL npgb_change_point(double sample_us, double level_us, double var_us,
         dc->ChangePointAbsoluteThresholdUs,up_count,down_count);
 }
 
+static BOOL npgb_bocpd_change_point(WDNP_GB_FLOW *flow,
+    BOOL outbound, UINT32 model_logic, UINT64 now_us, UINT64 actual_us,
+    BOOL idle_gap, const WDNP_CFG_GAME_BUBBLE *gc)
+{
+    WDNP_GB_TECH_BOCPD_STATE *state;
+    UINT32 mode;
+    double level, variance;
+    if (!flow || !gc) return FALSE;
+    state = outbound ? &flow->Tech.TxBocpd : &flow->Tech.RxBocpd;
+    if (model_logic != 2u && model_logic != 3u) {
+        WdnpGameBubbleTechBocpdReset(state);
+        return FALSE;
+    }
+    mode = outbound ? gc->TechBocpdOutboundMode : gc->TechBocpdInboundMode;
+    level = outbound ? flow->TxLevelUs : flow->RxLevelUs;
+    variance = outbound ? flow->TxVarUs : flow->RxVarUs;
+    return (BOOL)WdnpGameBubbleTechBocpdObserve(
+        state, mode, now_us, (double)actual_us, level, variance, idle_gap);
+}
+
 static UINT64 npgb_prediction_deadline(UINT64 now_us, double interval_us)
 {
     return (UINT64)WdnpGameBubblePredictionDeadline(now_us,interval_us);
@@ -4449,7 +4469,13 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
             } else {
                 f->TxShiftUpCount = f->TxShiftDownCount = 0;
             }
+            if (model_logic == 3u)
+                tx_change_point = npgb_bocpd_change_point(
+                    f, TRUE, model_logic, now_us, delta, idle_gap, gc) ||
+                    tx_change_point;
             if (tx_change_point) {
+                if (model_logic == 2u || model_logic == 3u)
+                    WdnpGameBubbleTechBocpdReset(&f->Tech.TxBocpd);
                 f->TxL3ResidualPreviousUs=0.0;
                 f->TxL3ResidualCovariance=0.0;
                 f->TxL3ResidualVariance=0.0;
@@ -4967,7 +4993,13 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
             } else {
                 f->RxShiftUpCount = f->RxShiftDownCount = 0;
             }
+            if (model_logic == 3u)
+                rx_change_point = npgb_bocpd_change_point(
+                    f, FALSE, model_logic, now_us, delta, idle_gap, gc) ||
+                    rx_change_point;
             if (rx_change_point) {
+                if (model_logic == 2u || model_logic == 3u)
+                    WdnpGameBubbleTechBocpdReset(&f->Tech.RxBocpd);
                 f->RxL3ResidualPreviousUs=0.0;
                 f->RxL3ResidualCovariance=0.0;
                 f->RxL3ResidualVariance=0.0;
