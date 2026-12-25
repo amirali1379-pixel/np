@@ -617,13 +617,17 @@ BOOL WdnpGbMemoryTrainerBuildCandidate(
     HANDLE stop_event, WDNP_GBM_TRAINER_RESULT *result)
 {
     WCHAR (*paths)[MAX_PATH] = NULL;
-    BYTE (*hashes)[32] = NULL;
+    BYTE (*hashes)[32] = NULL, *old_hashes = NULL, *merged_hashes = NULL;
     const char **ansi_paths = NULL;
-    wdnp_gbt_database db;
+    wdnp_gbt_database incoming, old_db, merged_db, empty_db;
     wdnp_gbt_config core_config;
-    uint32_t count = 0u, i;
-    BOOL ok = FALSE;
-    ZeroMemory(&db, sizeof(db));
+    uint32_t count = 0u, old_hash_count = 0u, merged_hash_count = 0u;
+    uint32_t i, kept = 0u;
+    BOOL have_old = FALSE, ok = FALSE;
+    ZeroMemory(&incoming, sizeof(incoming));
+    ZeroMemory(&old_db, sizeof(old_db));
+    ZeroMemory(&merged_db, sizeof(merged_db));
+    ZeroMemory(&empty_db, sizeof(empty_db));
     if (result) ZeroMemory(result, sizeof(*result));
     if (!trace_directory || !trace_directory[0] || !candidate_path ||
         !candidate_path[0] || !config || !result ||
@@ -636,13 +640,6 @@ BOOL WdnpGbMemoryTrainerBuildCandidate(
         SetLastError(ERROR_INVALID_PARAMETER);
         return FALSE;
     }
-    if (merge_database_path && merge_database_path[0] &&
-        GetFileAttributesW(merge_database_path) != INVALID_FILE_ATTRIBUTES) {
-        gbmt_set_result(result, "native-merge", "existing-database-merge-not-implemented",
-                        ERROR_NOT_SUPPORTED);
-        SetLastError(ERROR_NOT_SUPPORTED);
-        return FALSE;
-    }
     paths = (WCHAR (*)[MAX_PATH])calloc(4096u, sizeof(*paths));
     hashes = (BYTE (*)[32])calloc(4096u, sizeof(*hashes));
     if (!paths || !hashes) goto done;
@@ -650,53 +647,142 @@ BOOL WdnpGbMemoryTrainerBuildCandidate(
         gbmt_set_result(result, "cancelled", "stop-requested", ERROR_CANCELLED);
         goto done;
     }
+    if (merge_database_path && merge_database_path[0] &&
+        GetFileAttributesW(merge_database_path) != INVALID_FILE_ATTRIBUTES) {
+        if (!gbmt_load_database(merge_database_path, &old_db,
+                                &old_hashes, &old_hash_count)) {
+            gbmt_set_result(result, "load-previous-database",
+                            "invalid-or-non-mergeable-gbpm-v6", ERROR_INVALID_DATA);
+            goto done;
+        }
+        have_old = TRUE;
+        if (old_db.gap_split_us != config->GapSplitUs ||
+            old_db.min_bursts != config->MinBursts ||
+            old_db.min_sessions != config->MinSessions ||
+            old_db.max_cv_permille != config->MaxCvPermille) {
+            gbmt_set_result(result, "validate-previous-database",
+                            "training-configuration-mismatch", ERROR_INVALID_DATA);
+            goto done;
+        }
+    }
     if (!gbmt_collect_directory(trace_directory, paths, hashes, &count,
                                 result, config)) {
         gbmt_set_result(result, "enumerate-traces", "trace-enumeration-or-hash-failed",
                         GetLastError() ? GetLastError() : ERROR_READ_FAULT);
         goto done;
     }
-    if (count == 0u) {
-        gbmt_set_result(result, "enumerate-traces", "no-valid-traces",
+    /* Remove every trace identity already represented by the persisted model. */
+    for (i = 0u; i < count; ++i) {
+        uint32_t j;
+        BOOL duplicate = FALSE;
+        for (j = 0u; j < old_hash_count; ++j)
+            if (memcmp(hashes[i], old_hashes + (size_t)j * 32u, 32u) == 0) {
+                duplicate = TRUE; break;
+            }
+        if (duplicate) {
+            ++result->RejectedTraceFiles;
+            if (result->ValidTraceFiles) --result->ValidTraceFiles;
+            continue;
+        }
+        if (kept != i) {
+            wcscpy_s(paths[kept], MAX_PATH, paths[i]);
+            memcpy(hashes[kept], hashes[i], 32u);
+        }
+        ++kept;
+    }
+    count = kept;
+    if (!count && !have_old) {
+        gbmt_set_result(result, "enumerate-traces", "no-valid-new-traces",
                         ERROR_FILE_NOT_FOUND);
         goto done;
-    }
-    ansi_paths = (const char **)calloc(count, sizeof(*ansi_paths));
-    if (!ansi_paths) goto done;
-    for (i = 0u; i < count; ++i) {
-        static char converted[4096][MAX_PATH];
-        if (WideCharToMultiByte(CP_ACP, WC_NO_BEST_FIT_CHARS, paths[i], -1,
-                converted[i], MAX_PATH, NULL, NULL) <= 0) goto done;
-        ansi_paths[i] = converted[i];
     }
     core_config.gap_split_us = config->GapSplitUs;
     core_config.min_bursts = config->MinBursts;
     core_config.min_sessions = config->MinSessions;
     core_config.max_cv_permille = config->MaxCvPermille;
-    if (!wdnp_gbt_build_database(ansi_paths, count, &core_config, &db)) {
-        gbmt_set_result(result, "build-prefix-trie", "native-core-build-failed",
-                        ERROR_INVALID_DATA);
-        goto done;
+    if (count) {
+        ansi_paths = (const char **)calloc(count, sizeof(*ansi_paths));
+        if (!ansi_paths) goto done;
+        for (i = 0u; i < count; ++i) {
+            static char converted[4096][MAX_PATH];
+            if (WideCharToMultiByte(CP_ACP, WC_NO_BEST_FIT_CHARS, paths[i], -1,
+                    converted[i], MAX_PATH, NULL, NULL) <= 0) goto done;
+            ansi_paths[i] = converted[i];
+        }
+        if (!wdnp_gbt_build_database(ansi_paths, count, &core_config, &incoming)) {
+            gbmt_set_result(result, "build-prefix-trie", "native-core-build-failed",
+                            ERROR_INVALID_DATA);
+            goto done;
+        }
+    } else {
+        empty_db.gap_split_us = core_config.gap_split_us;
+        empty_db.min_bursts = core_config.min_bursts;
+        empty_db.min_sessions = core_config.min_sessions;
+        empty_db.max_cv_permille = core_config.max_cv_permille;
+        empty_db.roots = (uint32_t *)calloc(WDNP_GBT_ROOT_COUNT, sizeof(uint32_t));
+        empty_db.nodes = (wdnp_gbt_node *)calloc(2u, sizeof(wdnp_gbt_node));
+        if (!empty_db.roots || !empty_db.nodes) goto done;
+        empty_db.node_count = empty_db.node_capacity = 1u;
     }
     if (stop_event && WaitForSingleObject(stop_event, 0u) == WAIT_OBJECT_0) {
         gbmt_set_result(result, "cancelled", "stop-requested", ERROR_CANCELLED);
         goto done;
     }
-    if (!gbmt_write_candidate(candidate_path, config, &db, hashes, count)) {
-        gbmt_set_result(result, "write-gbpm-v6", "candidate-write-or-validation-failed",
-                        GetLastError() ? GetLastError() : ERROR_WRITE_FAULT);
-        goto done;
+    if (have_old) {
+        const wdnp_gbt_database *new_db = count ? &incoming : &empty_db;
+        if (!wdnp_gbt_merge_databases(&old_db, new_db,
+                config->DecayPermille, &merged_db)) {
+            gbmt_set_result(result, "native-merge",
+                            "merge-overflow-or-invalid-histogram", ERROR_INVALID_DATA);
+            goto done;
+        }
     }
-    result->NodesWritten = (uint32_t)(db.node_count - 1u);
-    for (i = 1u; i < db.node_count; ++i)
-        if (db.nodes[i].flags & WDNP_GBT_FLAG_ELIGIBLE) ++result->EligibleNodes;
-    gbmt_set_result(result, "complete", "native-candidate-written", ERROR_SUCCESS);
+    {
+        wdnp_gbt_database *final_db = have_old ? &merged_db : &incoming;
+        uint64_t hash_total = (uint64_t)old_hash_count + count;
+        if (hash_total == 0u || hash_total > UINT32_MAX ||
+            hash_total > SIZE_MAX / 32u) goto done;
+        merged_hash_count = (uint32_t)hash_total;
+        merged_hashes = (BYTE *)malloc((size_t)merged_hash_count * 32u);
+        if (!merged_hashes) goto done;
+        if (old_hash_count)
+            memcpy(merged_hashes, old_hashes, (size_t)old_hash_count * 32u);
+        if (count)
+            memcpy(merged_hashes + (size_t)old_hash_count * 32u,
+                   hashes, (size_t)count * 32u);
+        qsort(merged_hashes, merged_hash_count, 32u, gbmt_hash_compare);
+        for (i = 1u; i < merged_hash_count; ++i)
+            if (memcmp(merged_hashes + (size_t)(i-1u)*32u,
+                       merged_hashes + (size_t)i*32u, 32u) == 0) {
+                gbmt_set_result(result, "trace-identity",
+                                "duplicate-sha256-in-merge-input", ERROR_INVALID_DATA);
+                goto done;
+            }
+        if (!gbmt_write_candidate(candidate_path, config, final_db,
+                (BYTE (*)[32])merged_hashes, merged_hash_count)) {
+            gbmt_set_result(result, "write-gbpm-v6",
+                            "candidate-write-or-validation-failed",
+                            GetLastError() ? GetLastError() : ERROR_WRITE_FAULT);
+            goto done;
+        }
+        result->NodesWritten = (uint32_t)(final_db->node_count - 1u);
+        for (i = 1u; i < final_db->node_count; ++i)
+            if (final_db->nodes[i].flags & WDNP_GBT_FLAG_ELIGIBLE)
+                ++result->EligibleNodes;
+    }
+    gbmt_set_result(result, "complete", "native-candidate-merged-and-written",
+                    ERROR_SUCCESS);
     ok = TRUE;
 done:
     if (ansi_paths) free(ansi_paths);
     if (paths) free(paths);
     if (hashes) free(hashes);
-    wdnp_gbt_free_database(&db);
+    if (old_hashes) free(old_hashes);
+    if (merged_hashes) free(merged_hashes);
+    wdnp_gbt_free_database(&incoming);
+    wdnp_gbt_free_database(&old_db);
+    wdnp_gbt_free_database(&merged_db);
+    wdnp_gbt_free_database(&empty_db);
     if (!ok && result && result->Win32Error == ERROR_SUCCESS)
         gbmt_set_result(result, "native-build", "allocation-or-io-failure",
                         ERROR_NOT_ENOUGH_MEMORY);
