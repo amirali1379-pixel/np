@@ -2,8 +2,8 @@
 """Session-separated offline replay and promotion gate for GameBubble memory.
 
 Baseline predictions must be exported from the real production Logic 0/1/2/3
-path. This tool deliberately does not substitute a synthetic predictor for
-those baselines.
+path, with one baseline row for every packet and each of the four Logics. This
+tool deliberately does not substitute a synthetic predictor for those baselines.
 """
 from __future__ import annotations
 
@@ -55,7 +55,7 @@ def main() -> int:
     parser.add_argument("--train", nargs="+", type=Path, required=True)
     parser.add_argument("--test", nargs="+", type=Path, required=True)
     parser.add_argument("--baseline-csv", type=Path, nargs="+", required=True,
-                        help="real per-packet production forecast CSV")
+                        help="real production forecast CSV: one row per packet and Logic 0/1/2/3")
     parser.add_argument("--report", type=Path, required=True)
     parser.add_argument("--gap-split-us", type=int, default=200_000)
     parser.add_argument("--min-samples", type=int, default=100)
