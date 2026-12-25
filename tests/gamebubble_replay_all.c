@@ -594,18 +594,6 @@ static BOOL replay_session(const char *trace_path, UINT32 session_number,
         }
         prearrival_coverage_us =
             spin_metrics[event.direction].SincePacketActiveUs;
-        spin_metrics[event.direction].PacketIntervals++;
-        spin_metrics[event.direction].PrearrivalCoverageUs +=
-            prearrival_coverage_us;
-        if (prearrival_coverage_us != 0u)
-            spin_metrics[event.direction].CoveredPacketIntervals++;
-        if (previous_forecast) {
-            spin_metrics[event.direction].ForecastIntervals++;
-            spin_metrics[event.direction].ForecastCoverageUs +=
-                prearrival_coverage_us;
-            if (prearrival_coverage_us != 0u)
-                spin_metrics[event.direction].ForecastCoveredIntervals++;
-        }
         spin_metrics[event.direction].SincePacketActiveUs = 0u;
 
         QueryPerformanceCounter(&qpc);
@@ -642,6 +630,19 @@ static BOOL replay_session(const char *trace_path, UINT32 session_number,
         if (event.direction != 0u && flow->RxLastArrivalUs != event.timestamp_us) {
             capture_observer_drops++;
             continue;
+        }
+
+        spin_metrics[event.direction].PacketIntervals++;
+        spin_metrics[event.direction].PrearrivalCoverageUs +=
+            prearrival_coverage_us;
+        if (prearrival_coverage_us != 0u)
+            spin_metrics[event.direction].CoveredPacketIntervals++;
+        if (previous_forecast) {
+            spin_metrics[event.direction].ForecastIntervals++;
+            spin_metrics[event.direction].ForecastCoverageUs +=
+                prearrival_coverage_us;
+            if (prearrival_coverage_us != 0u)
+                spin_metrics[event.direction].ForecastCoveredIntervals++;
         }
 
         next_arrival_us = event.direction == 0u ?
