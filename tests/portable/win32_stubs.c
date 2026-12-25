@@ -250,6 +250,30 @@ uint64_t WdnpGbMemoryApplyDeadline(WDNP_GB_MEMORY *memory,
     (void)cold_arm; (void)cold_packets; (void)now_us;
     return incumbent_deadline_us;
 }
+
+void WdnpGbMemoryObserveEx(WDNP_GB_MEMORY *memory, WDNP_GB_MEMORY_FLOW *flow,
+    uint8_t direction, uint8_t protocol, uint32_t packet_size,
+    uint64_t timestamp_us, uint32_t logic, uint64_t base_interval_us,
+    int drift_guard_enabled, int drift_score_valid)
+{
+    (void)memory; (void)flow; (void)direction; (void)protocol;
+    (void)packet_size; (void)timestamp_us; (void)logic;
+    (void)base_interval_us; (void)drift_guard_enabled; (void)drift_score_valid;
+}
+
+uint64_t WdnpGbMemoryApplyDeadlineEx(WDNP_GB_MEMORY *memory,
+    WDNP_GB_MEMORY_FLOW *flow, uint8_t direction, uint32_t logic,
+    uint32_t mode, int predictive_enabled, int direction_enabled,
+    int prediction_allowed, int cold_arm, uint32_t cold_packets,
+    uint32_t blend_mode, int drift_guard_enabled,
+    uint64_t now_us, uint64_t incumbent_deadline_us)
+{
+    (void)memory; (void)flow; (void)direction; (void)logic; (void)mode;
+    (void)predictive_enabled; (void)direction_enabled; (void)prediction_allowed;
+    (void)cold_arm; (void)cold_packets; (void)blend_mode;
+    (void)drift_guard_enabled; (void)now_us;
+    return incumbent_deadline_us;
+}
 uint32_t WdnpGbMemoryGeneration(const WDNP_GB_MEMORY *memory) { (void)memory; return 0u; }
 char *WdnpGbMemoryStatsJson(const WDNP_GB_MEMORY *memory) { (void)memory; return NULL; }
 
