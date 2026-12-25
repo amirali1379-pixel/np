@@ -8,7 +8,7 @@ import tempfile
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 CORE = REPO / "dll" / "np"
-INCLUDE = REPO / "include"
+INCLUDE = REPO / "include" / "np"
 spec = importlib.util.spec_from_file_location("gbmem_format", REPO / "tools" / "gbmem_format.py")
 gb = importlib.util.module_from_spec(spec)
 sys.modules[spec.name] = gb
