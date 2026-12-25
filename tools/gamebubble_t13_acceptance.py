@@ -99,7 +99,7 @@ def load_replay(path: pathlib.Path) -> list[dict[str, int | str]]:
         missing = set(REPLAY_FIELDS).difference(reader.fieldnames or [])
         if missing:
             raise AcceptanceError(f"{path}: missing replay columns {sorted(missing)}")
-        rows: list[dict[str, int]] = []
+        rows: list[dict[str, int | str]] = []
         seen: set[tuple[int | str, ...]] = set()
         for line, raw in enumerate(reader, 2):
             try:
@@ -144,12 +144,18 @@ def load_timings(path: pathlib.Path, replay_rows: list[dict[str, int | str]]) ->
                 process_us = float(raw["process_us"])
                 if not math.isfinite(process_us) or process_us < 0:
                     raise ValueError("process_us must be finite and non-negative")
+                previous_forecast = int(raw["previous_forecast"])
+                if previous_forecast not in (0, 1):
+                    raise ValueError("previous_forecast must be 0 or 1")
                 rows.append({
                     "session": int(raw["session"]),
                     "flow": raw["flow"].strip().lower(),
                     "dir": 0 if direction == "OUT" else 1,
                     "logic": int(raw["logic"]),
                     "process_us": process_us,
+                    "spin_mode": int(raw["spin_mode"]),
+                    "previous_forecast": previous_forecast,
+                    "prearrival_coverage_us": int(raw["prearrival_coverage_us"]),
                 })
             except (TypeError, ValueError) as error:
                 raise AcceptanceError(f"{path}:{line}: invalid timing row: {error}") from error
