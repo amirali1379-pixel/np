@@ -1,0 +1,375 @@
+{
+  "train_traces": [
+    "traces/gbtr/train-01.gbtr",
+    "traces/gbtr/train-02.gbtr"
+  ],
+  "test_traces": [
+    "traces/gbtr/heldout-01.gbtr",
+    "traces/gbtr/heldout-02.gbtr"
+  ],
+  "pattern_memory": {
+    "train_traces": [
+      "traces/bin/train-01.bin",
+      "traces/bin/train-02.bin"
+    ],
+    "test_traces": [
+      "traces/bin/heldout-01.bin",
+      "traces/bin/heldout-02.bin"
+    ],
+    "report": "reports/gbmem-replay-report.json"
+  },
+  "techniques": {
+    "N1": {
+      "off": {
+        "csv": [
+          "results/N1/off/logic0.csv",
+          "results/N1/off/logic1.csv",
+          "results/N1/off/logic2.csv",
+          "results/N1/off/logic3.csv"
+        ],
+        "timings": [
+          "results/N1/off/logic0-timings.csv",
+          "results/N1/off/logic1-timings.csv",
+          "results/N1/off/logic2-timings.csv",
+          "results/N1/off/logic3-timings.csv"
+        ]
+      },
+      "shadow": {
+        "csv": [
+          "results/N1/shadow/logic0.csv",
+          "results/N1/shadow/logic1.csv",
+          "results/N1/shadow/logic2.csv",
+          "results/N1/shadow/logic3.csv"
+        ],
+        "timings": [
+          "results/N1/shadow/logic0-timings.csv",
+          "results/N1/shadow/logic1-timings.csv",
+          "results/N1/shadow/logic2-timings.csv",
+          "results/N1/shadow/logic3-timings.csv"
+        ]
+      },
+      "active": {
+        "csv": [
+          "results/N1/active/logic0.csv",
+          "results/N1/active/logic1.csv",
+          "results/N1/active/logic2.csv",
+          "results/N1/active/logic3.csv"
+        ],
+        "timings": [
+          "results/N1/active/logic0-timings.csv",
+          "results/N1/active/logic1-timings.csv",
+          "results/N1/active/logic2-timings.csv",
+          "results/N1/active/logic3-timings.csv"
+        ]
+      }
+    },
+    "N2": {
+      "off": {
+        "csv": [
+          "results/N2/off/logic0.csv",
+          "results/N2/off/logic1.csv",
+          "results/N2/off/logic2.csv",
+          "results/N2/off/logic3.csv"
+        ],
+        "timings": [
+          "results/N2/off/logic0-timings.csv",
+          "results/N2/off/logic1-timings.csv",
+          "results/N2/off/logic2-timings.csv",
+          "results/N2/off/logic3-timings.csv"
+        ]
+      },
+      "shadow": {
+        "csv": [
+          "results/N2/shadow/logic0.csv",
+          "results/N2/shadow/logic1.csv",
+          "results/N2/shadow/logic2.csv",
+          "results/N2/shadow/logic3.csv"
+        ],
+        "timings": [
+          "results/N2/shadow/logic0-timings.csv",
+          "results/N2/shadow/logic1-timings.csv",
+          "results/N2/shadow/logic2-timings.csv",
+          "results/N2/shadow/logic3-timings.csv"
+        ]
+      },
+      "active": {
+        "csv": [
+          "results/N2/active/logic0.csv",
+          "results/N2/active/logic1.csv",
+          "results/N2/active/logic2.csv",
+          "results/N2/active/logic3.csv"
+        ],
+        "timings": [
+          "results/N2/active/logic0-timings.csv",
+          "results/N2/active/logic1-timings.csv",
+          "results/N2/active/logic2-timings.csv",
+          "results/N2/active/logic3-timings.csv"
+        ]
+      }
+    },
+    "N3": {
+      "off": {
+        "csv": [
+          "results/N3/off/logic0.csv",
+          "results/N3/off/logic1.csv",
+          "results/N3/off/logic2.csv",
+          "results/N3/off/logic3.csv"
+        ],
+        "timings": [
+          "results/N3/off/logic0-timings.csv",
+          "results/N3/off/logic1-timings.csv",
+          "results/N3/off/logic2-timings.csv",
+          "results/N3/off/logic3-timings.csv"
+        ]
+      },
+      "shadow": {
+        "csv": [
+          "results/N3/shadow/logic0.csv",
+          "results/N3/shadow/logic1.csv",
+          "results/N3/shadow/logic2.csv",
+          "results/N3/shadow/logic3.csv"
+        ],
+        "timings": [
+          "results/N3/shadow/logic0-timings.csv",
+          "results/N3/shadow/logic1-timings.csv",
+          "results/N3/shadow/logic2-timings.csv",
+          "results/N3/shadow/logic3-timings.csv"
+        ]
+      },
+      "active": {
+        "csv": [
+          "results/N3/active/logic0.csv",
+          "results/N3/active/logic1.csv",
+          "results/N3/active/logic2.csv",
+          "results/N3/active/logic3.csv"
+        ],
+        "timings": [
+          "results/N3/active/logic0-timings.csv",
+          "results/N3/active/logic1-timings.csv",
+          "results/N3/active/logic2-timings.csv",
+          "results/N3/active/logic3-timings.csv"
+        ]
+      }
+    },
+    "N4": {
+      "off": {
+        "csv": [
+          "results/N4/off/logic0.csv",
+          "results/N4/off/logic1.csv",
+          "results/N4/off/logic2.csv",
+          "results/N4/off/logic3.csv"
+        ],
+        "timings": [
+          "results/N4/off/logic0-timings.csv",
+          "results/N4/off/logic1-timings.csv",
+          "results/N4/off/logic2-timings.csv",
+          "results/N4/off/logic3-timings.csv"
+        ]
+      },
+      "shadow": {
+        "csv": [
+          "results/N4/shadow/logic0.csv",
+          "results/N4/shadow/logic1.csv",
+          "results/N4/shadow/logic2.csv",
+          "results/N4/shadow/logic3.csv"
+        ],
+        "timings": [
+          "results/N4/shadow/logic0-timings.csv",
+          "results/N4/shadow/logic1-timings.csv",
+          "results/N4/shadow/logic2-timings.csv",
+          "results/N4/shadow/logic3-timings.csv"
+        ]
+      },
+      "active": {
+        "csv": [
+          "results/N4/active/logic0.csv",
+          "results/N4/active/logic1.csv",
+          "results/N4/active/logic2.csv",
+          "results/N4/active/logic3.csv"
+        ],
+        "timings": [
+          "results/N4/active/logic0-timings.csv",
+          "results/N4/active/logic1-timings.csv",
+          "results/N4/active/logic2-timings.csv",
+          "results/N4/active/logic3-timings.csv"
+        ]
+      }
+    },
+    "N5": {
+      "off": {
+        "csv": [
+          "results/N5/off/logic0.csv",
+          "results/N5/off/logic1.csv",
+          "results/N5/off/logic2.csv",
+          "results/N5/off/logic3.csv"
+        ],
+        "timings": [
+          "results/N5/off/logic0-timings.csv",
+          "results/N5/off/logic1-timings.csv",
+          "results/N5/off/logic2-timings.csv",
+          "results/N5/off/logic3-timings.csv"
+        ]
+      },
+      "shadow": {
+        "csv": [
+          "results/N5/shadow/logic0.csv",
+          "results/N5/shadow/logic1.csv",
+          "results/N5/shadow/logic2.csv",
+          "results/N5/shadow/logic3.csv"
+        ],
+        "timings": [
+          "results/N5/shadow/logic0-timings.csv",
+          "results/N5/shadow/logic1-timings.csv",
+          "results/N5/shadow/logic2-timings.csv",
+          "results/N5/shadow/logic3-timings.csv"
+        ]
+      },
+      "active": {
+        "csv": [
+          "results/N5/active/logic0.csv",
+          "results/N5/active/logic1.csv",
+          "results/N5/active/logic2.csv",
+          "results/N5/active/logic3.csv"
+        ],
+        "timings": [
+          "results/N5/active/logic0-timings.csv",
+          "results/N5/active/logic1-timings.csv",
+          "results/N5/active/logic2-timings.csv",
+          "results/N5/active/logic3-timings.csv"
+        ]
+      }
+    },
+    "N6": {
+      "off": {
+        "csv": [
+          "results/N6/off/logic0.csv",
+          "results/N6/off/logic1.csv",
+          "results/N6/off/logic2.csv",
+          "results/N6/off/logic3.csv"
+        ],
+        "timings": [
+          "results/N6/off/logic0-timings.csv",
+          "results/N6/off/logic1-timings.csv",
+          "results/N6/off/logic2-timings.csv",
+          "results/N6/off/logic3-timings.csv"
+        ]
+      },
+      "shadow": {
+        "csv": [
+          "results/N6/shadow/logic0.csv",
+          "results/N6/shadow/logic1.csv",
+          "results/N6/shadow/logic2.csv",
+          "results/N6/shadow/logic3.csv"
+        ],
+        "timings": [
+          "results/N6/shadow/logic0-timings.csv",
+          "results/N6/shadow/logic1-timings.csv",
+          "results/N6/shadow/logic2-timings.csv",
+          "results/N6/shadow/logic3-timings.csv"
+        ]
+      },
+      "active": {
+        "csv": [
+          "results/N6/active/logic0.csv",
+          "results/N6/active/logic1.csv",
+          "results/N6/active/logic2.csv",
+          "results/N6/active/logic3.csv"
+        ],
+        "timings": [
+          "results/N6/active/logic0-timings.csv",
+          "results/N6/active/logic1-timings.csv",
+          "results/N6/active/logic2-timings.csv",
+          "results/N6/active/logic3-timings.csv"
+        ]
+      }
+    },
+    "MemoryExpert": {
+      "off": {
+        "csv": [
+          "results/MemoryExpert/off/logic0.csv",
+          "results/MemoryExpert/off/logic1.csv",
+          "results/MemoryExpert/off/logic2.csv",
+          "results/MemoryExpert/off/logic3.csv"
+        ],
+        "timings": [
+          "results/MemoryExpert/off/logic0-timings.csv",
+          "results/MemoryExpert/off/logic1-timings.csv",
+          "results/MemoryExpert/off/logic2-timings.csv",
+          "results/MemoryExpert/off/logic3-timings.csv"
+        ]
+      },
+      "shadow": {
+        "csv": [
+          "results/MemoryExpert/shadow/logic0.csv",
+          "results/MemoryExpert/shadow/logic1.csv",
+          "results/MemoryExpert/shadow/logic2.csv",
+          "results/MemoryExpert/shadow/logic3.csv"
+        ],
+        "timings": [
+          "results/MemoryExpert/shadow/logic0-timings.csv",
+          "results/MemoryExpert/shadow/logic1-timings.csv",
+          "results/MemoryExpert/shadow/logic2-timings.csv",
+          "results/MemoryExpert/shadow/logic3-timings.csv"
+        ]
+      },
+      "active": {
+        "csv": [
+          "results/MemoryExpert/active/logic0.csv",
+          "results/MemoryExpert/active/logic1.csv",
+          "results/MemoryExpert/active/logic2.csv",
+          "results/MemoryExpert/active/logic3.csv"
+        ],
+        "timings": [
+          "results/MemoryExpert/active/logic0-timings.csv",
+          "results/MemoryExpert/active/logic1-timings.csv",
+          "results/MemoryExpert/active/logic2-timings.csv",
+          "results/MemoryExpert/active/logic3-timings.csv"
+        ]
+      }
+    },
+    "SoftBlend": {
+      "off": {
+        "csv": [
+          "results/SoftBlend/off/logic0.csv",
+          "results/SoftBlend/off/logic1.csv",
+          "results/SoftBlend/off/logic2.csv",
+          "results/SoftBlend/off/logic3.csv"
+        ],
+        "timings": [
+          "results/SoftBlend/off/logic0-timings.csv",
+          "results/SoftBlend/off/logic1-timings.csv",
+          "results/SoftBlend/off/logic2-timings.csv",
+          "results/SoftBlend/off/logic3-timings.csv"
+        ]
+      },
+      "shadow": {
+        "csv": [
+          "results/SoftBlend/shadow/logic0.csv",
+          "results/SoftBlend/shadow/logic1.csv",
+          "results/SoftBlend/shadow/logic2.csv",
+          "results/SoftBlend/shadow/logic3.csv"
+        ],
+        "timings": [
+          "results/SoftBlend/shadow/logic0-timings.csv",
+          "results/SoftBlend/shadow/logic1-timings.csv",
+          "results/SoftBlend/shadow/logic2-timings.csv",
+          "results/SoftBlend/shadow/logic3-timings.csv"
+        ]
+      },
+      "active": {
+        "csv": [
+          "results/SoftBlend/active/logic0.csv",
+          "results/SoftBlend/active/logic1.csv",
+          "results/SoftBlend/active/logic2.csv",
+          "results/SoftBlend/active/logic3.csv"
+        ],
+        "timings": [
+          "results/SoftBlend/active/logic0-timings.csv",
+          "results/SoftBlend/active/logic1-timings.csv",
+          "results/SoftBlend/active/logic2-timings.csv",
+          "results/SoftBlend/active/logic3-timings.csv"
+        ]
+      }
+    }
+  }
+}
