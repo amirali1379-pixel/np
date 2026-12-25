@@ -857,44 +857,94 @@ def set_active_masks(db: Database, report: dict) -> None:
                 node.flags |= 1 << (ACTIVE_SHIFT + logic)
 
 def predict_rows(db: Database, rows: Iterable[dict]):
-    """Yield per-flow prefix-trie priors; each input sequence must be sorted."""
+    """Yield per-flow priors with the C runtime's suffix and cooldown behavior."""
     state = {}
     for row in rows:
         direction = int(row["direction"])
         protocol = int(row["protocol"])
         flow = (row["session_id"], row["flow_id"], direction, protocol)
         ts = int(row["timestamp_us"])
+        packet_size = int(row["packet_size"])
         prior = state.get(flow)
         gap = None if prior is None else ts - prior["last_ts"]
-        if prior is None or gap is None or gap <= 0 or gap > db.gap_split_us:
-            size_bin = size_bucket(int(row["packet_size"]))
+        new_burst = (prior is None or gap is None or gap <= 0 or
+                     gap > db.gap_split_us)
+
+        cooldown_packets = 0 if prior is None else prior["cooldown_packets"]
+        cooldown_this_packet = cooldown_packets > 0
+        if cooldown_this_packet:
+            cooldown_packets -= 1
+        consecutive_misses = 0 if prior is None else prior["consecutive_misses"]
+
+        if new_burst:
+            consecutive_misses = 0
+            size_bin = size_bucket(packet_size)
             root_slot = ((direction * 256 + protocol) * SIZE_BUCKETS) + size_bin
             node_index = db.roots[root_slot]
             packet_index = 1
         else:
-            node_index = prior["node"]
+            if prior["predicted_interval_us"]:
+                if prior["p10_us"] <= gap <= prior["p90_us"]:
+                    consecutive_misses = 0
+                else:
+                    consecutive_misses = min(2, consecutive_misses + 1)
+                    if consecutive_misses >= 2 and cooldown_packets == 0:
+                        cooldown_packets = 32
+                        cooldown_this_packet = True
+                        consecutive_misses = 0
+
             packet_index = prior["packet_index"] + 1
-            if node_index:
-                gap_edge = gap_bucket(gap)
-                size_edge = size_bucket(int(row["packet_size"]))
-                edge = gap_edge * SIZE_BUCKETS + size_edge
-                parent = db.nodes[prior["node"]]
-                node_index = parent.children[edge]
-                if not node_index and gap_edge > 0:
-                    node_index = parent.children[(gap_edge - 1) * SIZE_BUCKETS + size_edge]
-                if not node_index and gap_edge + 1 < GAP_BUCKETS:
-                    node_index = parent.children[(gap_edge + 1) * SIZE_BUCKETS + size_edge]
+            node_index = 0
+            current_index = prior["node"]
+            gap_bin = gap_bucket(gap)
+            size_bin = size_bucket(packet_size)
+            for _ in range(MAX_DEPTH):
+                if not current_index or current_index >= len(db.nodes):
+                    break
+                parent = db.nodes[current_index]
+                for candidate_gap in (gap_bin, gap_bin - 1, gap_bin + 1):
+                    if candidate_gap < 0 or candidate_gap >= GAP_BUCKETS:
+                        continue
+                    edge = candidate_gap * SIZE_BUCKETS + size_bin
+                    child = parent.children[edge]
+                    if child:
+                        node_index = child
+                        break
+                if node_index:
+                    break
+                current_index = parent.suffix_link
+
+            if not node_index:
+                root_slot = ((direction * 256 + protocol) * SIZE_BUCKETS) + size_bin
+                node_index = db.roots[root_slot]
+
         pred = None
         p10 = p50 = p90 = 0
+        predicted_interval = 0
         if node_index and node_index < len(db.nodes):
             node = db.nodes[node_index]
-            if node.flags & FLAG_ELIGIBLE:
+            if node.flags & FLAG_ELIGIBLE and not cooldown_this_packet:
                 p10, p50, p90 = node.p10, node.p50, node.p90
                 pred = ts + p50
-        state[flow] = {"last_ts": ts, "node": node_index,
-                       "packet_index": min(packet_index, MAX_DEPTH)}
-        yield {**row, "packet_index": packet_index, "node_index": node_index,
-               "memory_deadline_us": pred, "p10_us": p10,
-               "p50_us": p50, "p90_us": p90,
-               "active_logic_mask": ((db.nodes[node_index].flags >> ACTIVE_SHIFT) & 0xF)
-                   if node_index else 0}
+                predicted_interval = p50
+        state[flow] = {
+            "last_ts": ts,
+            "node": node_index,
+            "packet_index": min(packet_index, MAX_DEPTH),
+            "predicted_interval_us": predicted_interval,
+            "p10_us": p10,
+            "p90_us": p90,
+            "consecutive_misses": consecutive_misses,
+            "cooldown_packets": cooldown_packets,
+        }
+        yield {
+            **row,
+            "packet_index": packet_index,
+            "node_index": node_index,
+            "memory_deadline_us": pred,
+            "p10_us": p10,
+            "p50_us": p50,
+            "p90_us": p90,
+            "active_logic_mask": ((db.nodes[node_index].flags >> ACTIVE_SHIFT) & 0xF)
+                if node_index else 0,
+        }
