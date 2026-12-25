@@ -76,7 +76,7 @@ def load_traces(manifest: dict[str, Any], base: pathlib.Path) -> tuple[list[path
     return train, test
 
 
-def load_replay(path: pathlib.Path) -> list[dict[str, int]]:
+def load_replay(path: pathlib.Path) -> list[dict[str, int | str]]:
     if not path.is_file():
         raise AcceptanceError(f"replay CSV not found: {path}")
     with path.open("r", newline="", encoding="utf-8-sig") as stream:
@@ -88,10 +88,17 @@ def load_replay(path: pathlib.Path) -> list[dict[str, int]]:
         seen: set[tuple[int, ...]] = set()
         for line, raw in enumerate(reader, 2):
             try:
-                row = {field: int(raw[field]) for field in REPLAY_FIELDS if field != "dir"}
+                row = {
+                    field: int(raw[field])
+                    for field in REPLAY_FIELDS if field not in ("dir", "flow")
+                }
                 direction = raw["dir"].strip().upper()
                 if direction not in ("OUT", "IN"):
                     raise ValueError("dir must be OUT or IN")
+                flow_id = raw["flow"].strip().lower()
+                if not flow_id:
+                    raise ValueError("flow id is empty")
+                row["flow"] = flow_id
                 row["dir"] = 0 if direction == "OUT" else 1
             except (TypeError, ValueError) as error:
                 raise AcceptanceError(f"{path}:{line}: invalid replay row: {error}") from error
@@ -105,7 +112,7 @@ def load_replay(path: pathlib.Path) -> list[dict[str, int]]:
     return rows
 
 
-def load_timings(path: pathlib.Path, replay_rows: list[dict[str, int]]) -> list[dict[str, float | int]]:
+def load_timings(path: pathlib.Path, replay_rows: list[dict[str, int | str]]) -> list[dict[str, float | int | str]]:
     if not path.is_file():
         raise AcceptanceError(f"timing CSV not found: {path}")
     with path.open("r", newline="", encoding="utf-8-sig") as stream:
@@ -113,7 +120,7 @@ def load_timings(path: pathlib.Path, replay_rows: list[dict[str, int]]) -> list[
         missing = set(TIMING_FIELDS).difference(reader.fieldnames or [])
         if missing:
             raise AcceptanceError(f"{path}: missing timing columns {sorted(missing)}")
-        rows: list[dict[str, float | int]] = []
+        rows: list[dict[str, float | int | str]] = []
         for line, raw in enumerate(reader, 2):
             try:
                 direction = raw["dir"].strip().upper()
@@ -124,7 +131,7 @@ def load_timings(path: pathlib.Path, replay_rows: list[dict[str, int]]) -> list[
                     raise ValueError("process_us must be finite and non-negative")
                 rows.append({
                     "session": int(raw["session"]),
-                    "flow": int(raw["flow"]),
+                    "flow": raw["flow"].strip().lower(),
                     "dir": 0 if direction == "OUT" else 1,
                     "logic": int(raw["logic"]),
                     "process_us": process_us,
@@ -144,7 +151,7 @@ def load_timings(path: pathlib.Path, replay_rows: list[dict[str, int]]) -> list[
     return rows
 
 
-def validate_sessions(rows: list[dict[str, int]], test_count: int, path: pathlib.Path) -> None:
+def validate_sessions(rows: list[dict[str, int | str]], test_count: int, path: pathlib.Path) -> None:
     expected = set(range(1, test_count + 1))
     actual = {row["session"] for row in rows}
     if actual != expected:
@@ -154,12 +161,12 @@ def validate_sessions(rows: list[dict[str, int]], test_count: int, path: pathlib
         )
 
 
-def row_signature(row: dict[str, int]) -> tuple[int, ...]:
+def row_signature(row: dict[str, int | str]) -> tuple[int | str, ...]:
     return tuple(row[field] for field in COMPARE_FIELDS)
 
 
-def metrics(rows: list[dict[str, int]]) -> dict[tuple[int, int], dict[str, float | int]]:
-    by_flow: dict[tuple[int, int, int, int], list[dict[str, int]]] = defaultdict(list)
+def metrics(rows: list[dict[str, int | str]]) -> dict[tuple[int, int], dict[str, float | int]]:
+    by_flow: dict[tuple[int, str, int, int], list[dict[str, int | str]]] = defaultdict(list)
     for row in rows:
         by_flow[(row["session"], row["flow"], row["dir"], row["logic"])].append(row)
 
@@ -223,8 +230,8 @@ def compare_metrics(off: dict[str, float | int],
     return no_regression, improved
 
 
-def check_l2_timing(rows: list[dict[str, int]],
-                    timings: list[dict[str, float | int]]) -> dict[str, dict[str, float]]:
+def check_l2_timing(rows: list[dict[str, int | str]],
+                    timings: list[dict[str, float | int | str]]) -> dict[str, dict[str, float]]:
     result: dict[str, dict[str, float]] = {}
     for direction, label in ((0, "out"), (1, "in")):
         process = [
@@ -281,8 +288,8 @@ def run_acceptance(manifest_path: pathlib.Path) -> dict[str, Any]:
     for technique, modes in runs.items():
         if not isinstance(modes, dict) or not all(mode in modes for mode in ("off", "shadow", "active")):
             raise AcceptanceError(f"{technique}: requires off, shadow, and active run entries")
-        loaded: dict[str, list[dict[str, int]]] = {}
-        replay_parts: dict[str, list[list[dict[str, int]]]] = {}
+        loaded: dict[str, list[dict[str, int | str]]] = {}
+        replay_parts: dict[str, list[list[dict[str, int | str]]]] = {}
         for mode in ("off", "shadow", "active"):
             entry = modes[mode]
             if not isinstance(entry, dict) or "csv" not in entry:
@@ -308,7 +315,7 @@ def run_acceptance(manifest_path: pathlib.Path) -> dict[str, Any]:
             # actual interval, and configured window must remain invariant.
             stable_fields = ("session", "flow", "dir", "logic", "pos_in_burst",
                              "timestamp_us", "actual_interval_us", "window_us")
-            def stable_signature(row: dict[str, int]) -> tuple[int, ...]:
+            def stable_signature(row: dict[str, int | str]) -> tuple[int | str, ...]:
                 return tuple(row[field] for field in stable_fields)
             if [stable_signature(row) for row in off] != [
                 stable_signature(row) for row in active
