@@ -302,6 +302,10 @@ class T13AcceptanceTests(unittest.TestCase):
         self.assertFalse(report["passed"])
         self.assertTrue(any("Pattern Memory" in failure for failure in report["failures"]))
         self.assertIn("out_logic0", report["pattern_memory"]["aggregate_promotion_eligible"])
+        self.assertEqual(
+            report["pattern_memory"]["aggregate_results"]["out_logic0"]["memory_p95_abs_error_us"],
+            400,
+        )
 
     def test_rejects_pattern_memory_report_hash_mismatch(self) -> None:
         manifest_path = self.write_runs()
