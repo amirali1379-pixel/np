@@ -264,6 +264,7 @@ class PatternMemoryFormatTests(unittest.TestCase):
             root512 = ((0 * 256 + 17) * SIZE_BUCKETS) + size_bucket(512)
             edge_x_from_512 = gap_bucket(4000) * SIZE_BUCKETS + size_bucket(1024)
             self.assertEqual(db.nodes[db.roots[root512]].children[edge_x_from_512], 0)
+            self.assertFalse(db.nodes[db.roots[root512]].flags & FLAG_ELIGIBLE)
 
             rows = []
             timestamp = 10_000_000
