@@ -80,7 +80,10 @@ class T13AcceptanceTests(unittest.TestCase):
                     logic = int(row["logic"])
                     process = 2000 if slow_logic2 and logic == 2 else 10
                     coverage = 100
-                    if mode == "active" and technique in ("N3", "SoftBlend") and not no_improvement:
+                    if mode == "active" and technique == "N3" and not no_improvement:
+                        coverage = 80
+                    elif (mode == "active" and technique == "SoftBlend" and
+                          logic in (0, 1, 3) and not no_improvement):
                         coverage = 80
                     writer.writerow({
                         "session": row["session"], "flow": row["flow"],
