@@ -228,21 +228,21 @@ def main() -> int:
     base_c=source_at(BASE,"np-c/windivert_np_gamebubble.c")
     head_c=source_at("HEAD","dll/np/windivert_np_gamebubble.c")
     def strip_logic2_union_helpers(source: str) -> str:
-    """Exclude the explicitly Logic-2-only union helpers from shared-path
-    deletion checks; their behavior is covered by the L2 production replay."""
-    ranges = (
-        ("static VOID npgb_l2_union_score(", "static VOID npgb_l2_bias_score"),
-        ("static double npgb_l2_union_predict(", "static VOID npgb_l2_residual_reset"),
-    )
-    for start_marker, end_marker in ranges:
-        start = source.find(start_marker)
-        if start < 0:
-            continue
-        end = source.find(end_marker, start)
-        if end < 0:
-            raise AssertionError(f"unterminated Logic 2 helper: {start_marker}")
-        source = source[:start] + source[end:]
-    return source
+        """Exclude the explicitly Logic-2-only union helpers from shared-path
+        deletion checks; their behavior is covered by the L2 production replay."""
+        ranges = (
+            ("static VOID npgb_l2_union_score(", "static VOID npgb_l2_bias_score"),
+            ("static double npgb_l2_union_predict(", "static VOID npgb_l2_residual_reset"),
+        )
+        for start_marker, end_marker in ranges:
+            start = source.find(start_marker)
+            if start < 0:
+                continue
+            end = source.find(end_marker, start)
+            if end < 0:
+                raise AssertionError(f"unterminated Logic 2 helper: {start_marker}")
+            source = source[:start] + source[end:]
+        return source
 
 
 def normalize_idle_gap_error_guards(body: str) -> str:
