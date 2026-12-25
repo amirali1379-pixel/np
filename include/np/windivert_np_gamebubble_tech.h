@@ -1038,7 +1038,7 @@ WDNP_GB_TECH_INLINE int WdnpGameBubbleTechMemoryExpertScore(
     if (!WdnpGameBubbleTechFinite(error)) return 0;
     if (state->Samples == 0u) state->ErrorMeanUs = error;
     else state->ErrorMeanUs +=
-        (error - state->ErrorMeanUs) / (double)(state->Samples + 1u);
+        (error - state->ErrorMeanUs) / ((double)state->Samples + 1.0);
     if (!WdnpGameBubbleTechFinite(state->ErrorMeanUs) ||
         state->ErrorMeanUs < 0.0)
         state->ErrorMeanUs = 0.0;
