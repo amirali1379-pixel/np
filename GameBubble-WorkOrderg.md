@@ -522,3 +522,11 @@ Deviations from this document:
 - Guard جدید tests/check_gamebubble_tech_reset_wiring.py در commit 1ad8813f518d7bbad6a9e308cca0191becc8e4e5 اضافه شد؛ tests/run_portable.sh آن را از مسیر موجود tests/check_*.py اجرا می‌کند.
 - وضعیت آزمون این اصلاح: در انتظار CI روی HEAD جدید. نتیجهٔ قبلی Workflowها مربوط به HEAD پیش از این اصلاح است و برای این تغییر PASS محسوب نمی‌شود.
 - Full DLL build و Runtime واقعی Windows همچنان LOCAL-VERIFY هستند؛ Inventory ناقص CI اجازهٔ ادعای Build کامل نمی‌دهد.
+---
+
+### تصحیح مالکیت Reset تکنیک‌ها — 2026-12-25
+
+- بازبینی دقیق‌تر نشان داد Reset جهتی از قبل در npgb_l3_reset برای مسیر مشترک Logic 0/1/3 و در npgb_l2_reset_direction_state برای مسیر Logic 2 وجود داشته است. بنابراین گزارش قبلی که این دو مسیر را فاقد Reset معرفی می‌کرد دقیق نبود.
+- اصلاح قبلی Reset اضافی را در npgb_reset_direction_models و npgb_l2_union_reset نیز فراخوانی می‌کرد؛ این فراخوانی‌ها تکراری بودند. در commit b36d31e3491389cb33e4fae3b41f04e188e171e1 فقط Resetهای تکراری برداشته شدند و مالک یکتای Reset در هر مسیر حفظ شد.
+- تست tests/check_gamebubble_tech_reset_wiring.py در commit af3d6313dd9a468c86b1047712efd9c54da4ef7d اصلاح شد تا مالک یکتا را در هر دو مسیر بررسی کند؛ همچنین نبود Reset سراسری و پاک‌نشدن جهت مقابل را کنترل می‌کند.
+- این تصحیح هیچ Predictor، قابلیت، فایل داده یا فرمول Logic 0/1/2/3 را حذف یا تغییر نمی‌دهد. وضعیت CI برای HEAD جدید باید جداگانه بررسی شود.
