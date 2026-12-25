@@ -81,6 +81,12 @@ def main() -> int:
     expected_removed_lines = {
         "include/np/windivert_np_config_validation.h": [
             '            npcfgv_iequals(key, "L3EnableBestExpertOverride")) {',
+            '            maximum = 0x003FFFFFu;',
+            '            range = "0..4194303 (bits 0..21)";',
+        ],
+        "include/np/windivert_np_config.h": [
+            '#define WDNP_GB_L2_TECHNIQUE_DISABLE_VALID_MASK 0x001FFFFFu',
+            '    UINT32 L2TechniqueDisableMask; /* D7 bits 0..21; bit 21 restores confidence gating */',
         ],
         "dll/np/windivert_np_config.c": [
             '#include "../include/np/windivert_np_config_validation.h"',
