@@ -99,7 +99,7 @@ def _write_legacy_compatibility_fixture(path: Path) -> None:
         records = []
         for flow in range(1, 7):
             base = 1_000_000 + session_index * 100_000_000 + flow * 1_000_000
-            first_gap = 1_000 if flow <= 5 else 10_000
+            first_gap = 1_000 if flow <= 4 else 10_000
             records.extend([
                 (base, flow, 100, 0, 17, 0),
                 (base + first_gap, flow, 100, 0, 17, 0),
