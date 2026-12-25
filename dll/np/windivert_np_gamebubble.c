@@ -2489,6 +2489,7 @@ static VOID npgb_hazard_observe(WDNP_GB_FLOW *f,
     if (state->Mode != mode) {
         WdnpGameBubbleTechHazardReset(state);
         state->Mode = mode;
+        return;
     }
     if (mode == 0u) return;
     (void)WdnpGameBubbleTechHazardObserve(state, now_us, interval_us, idle_gap);
@@ -3029,20 +3030,6 @@ static VOID npgb_update_flow_schedule_locked(WDNP_GAMEBUBBLE *gb,
     old_deadline = outbound ? f->TxEligibleDeadlineUs :
                               f->RxEligibleDeadlineUs;
     gc = &gb->Cfg->GameBubble;
-    if (outbound) {
-        if (f->TxLastIntervalUs != 0u &&
-            f->TxIntervalObservedAtUs == f->TxLastArrivalUs)
-            npgb_hazard_observe(f, gc, TRUE, f->TxLastArrivalUs,
-                f->TxLastIntervalUs,
-                gc->OutboundIdleResetMs != 0u &&
-                f->TxLastIntervalUs >= (UINT64)gc->OutboundIdleResetMs * 1000ULL);
-    } else if (f->RxLastIntervalUs != 0u && f->RxSamples != 0u &&
-               f->RxLastArrivalUs != 0u) {
-        npgb_hazard_observe(f, gc, FALSE, f->RxLastArrivalUs,
-            f->RxLastIntervalUs,
-            gc->InboundIdleResetMs != 0u &&
-            f->RxLastIntervalUs >= (UINT64)gc->InboundIdleResetMs * 1000ULL);
-    }
     if (!gc->EnablePredictiveTimer) {
         f->TxEligibleDeadlineUs = 0;
         f->RxEligibleDeadlineUs = 0;
@@ -6374,6 +6361,24 @@ VOID WdnpGameBubbleOnCapturePacket(WDNP_GAMEBUBBLE *gb, WDNP_CORE *core,
             if (memory_flow)
                 WdnpGbMemoryObserve(gb->PatternMemory, &memory_flow->PatternMemory[dir],
                     dir, key->Protocol, pkt_len, now_us, memory_logic);
+        }
+        {
+            WDNP_GB_FLOW *hazard_flow = memory_flow ? memory_flow : existing;
+            UINT32 hazard_mode = dir == 0u ?
+                gb->Cfg->GameBubble.TechHazardOutboundMode :
+                gb->Cfg->GameBubble.TechHazardInboundMode;
+            if (hazard_flow) {
+                UINT64 interval_us = last_arrival != 0u ?
+                    now_us - last_arrival : 0u;
+                UINT64 idle_limit_us = (UINT64)(dir == 0u ?
+                    gb->Cfg->GameBubble.OutboundIdleResetMs :
+                    gb->Cfg->GameBubble.InboundIdleResetMs) * 1000ULL;
+                npgb_hazard_observe(hazard_flow, &gb->Cfg->GameBubble,
+                    dir == 0u, now_us, interval_us,
+                    idle_limit_us != 0u && interval_us >= idle_limit_us);
+            } else if (hazard_mode == 0u) {
+                /* No flow state exists yet; there is nothing to retain. */
+            }
         }
         npgb_observe_tcp_rtt(gb, core, key, rtt_key, dir, raw, l4_off, pkt_len, now_us);
         WdnpGameBubbleOnPacket(gb, core, key, rtt_key, dir, pkt_len, now_us);

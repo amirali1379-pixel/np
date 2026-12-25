@@ -423,7 +423,7 @@ Deviations from this document:
 
 ### T10 — مرحلهٔ دوم N3: جمع‌آوری آنلاین و Spin-End مستقل
 
-- N3 در Scheduler هر چهار Selector و هر دو جهت (TX/RX) از آخرین interval همان Flow تغذیه می‌شود؛ Logic 2 از Scheduler جداگانهٔ خودش استفاده می‌کند. این محل جمع‌آوری خارج از توابع Packet مشترک نگه داشته شد تا Guard جداسازی Logic 2 دست‌نخورده بماند. Mode=Off فقط State خود N3 را پاک/متوقف می‌کند؛ تغییر Mode بین Off/Shadow/Active تاریخچهٔ N3 را reset می‌کند تا نمونه‌های قدیمی با تنظیم جدید مخلوط نشوند.
+- N3 در wrapper مستقل Capture، پس از بررسی timestamp و پیش از اجرای Packet/Scheduler، از فاصلهٔ واقعی بین دو Capture همان Flow تغذیه می‌شود؛ بنابراین تمام Selectorها از یک منبع زمان‌بندی‌شده و بدون دست‌کاری توابع Packet مشترک استفاده می‌کنند. این مسیر نیز قبل از Predictor تحت Lock اجرا می‌شود. Mode=Off فقط State خود N3 را پاک/متوقف می‌کند؛ تغییر Mode بین Off/Shadow/Active تاریخچهٔ N3 را reset می‌کند تا نمونه‌های قدیمی با تنظیم جدید مخلوط نشوند.
 - q10 فقط در Mode=Shadow در Status JSON به‌صورت میانگین Flowهای آموزش‌دیده گزارش می‌شود. q90 فقط در Mode=Active مصرف می‌شود.
 - Cacheهای TX/RX اکنون owner Flow جدا دارند؛ Spin-End از q90 همان Flow صاحب کمینهٔ Deadline محاسبه می‌شود. Eviction و Recompute، Deadline، Owner و Spin-End را با هم تازه‌سازی می‌کنند.
 - در Spin Poll فقط وقتی Deadline رسیده و Mode=Active است، اگر `now > SpinEnd` باشد Spin متوقف می‌شود. شرط شروع فعلی `deadline - EffectiveLead` و تمام محاسبات Lead بدون تغییر مانده‌اند؛ End با فرمول محافظه‌کارانهٔ `max(deadline, min(deadline + miss_timeout, LastArrival + q90))` محدود است.
