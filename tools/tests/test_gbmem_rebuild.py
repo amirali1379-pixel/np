@@ -97,7 +97,7 @@ class PatternMemoryRebuildTests(unittest.TestCase):
                 self.assertEqual(backup.read_bytes(), legacy_bytes)
                 retry_lines = retry_manifest.read_text(encoding="utf-8").splitlines()
                 self.assertEqual(len(retry_lines), 2)
-                self.assertTrue(retry_lines[1].startswith("duplicate\\t"))
+                self.assertTrue(retry_lines[1].startswith("duplicate\t"))
                 self.assertIn(
                     hashlib.sha256(duplicate.read_bytes()).hexdigest(),
                     retry_lines[1],
@@ -131,7 +131,7 @@ class PatternMemoryRebuildTests(unittest.TestCase):
             self.assertTrue((quarantine / dropped.name).is_file())
             lines = manifest.read_text(encoding="utf-8").splitlines()
             self.assertEqual(len(lines), 3)
-            self.assertTrue(all(line.startswith("consumed\\t") for line in lines[1:]))
+            self.assertTrue(all(line.startswith("consumed\t") for line in lines[1:]))
             recovery_path = output.with_suffix(output.suffix + ".recovered.json")
             recovery = json.loads(recovery_path.read_text(encoding="utf-8"))
             dropped_status = [
