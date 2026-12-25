@@ -294,10 +294,8 @@ static BOOL gbmt_append_trace(const WCHAR *directory, const WIN32_FIND_DATAW *en
     WDNP_GBM_TRAINER_RESULT *result, const WDNP_GBM_TRAINER_CONFIG *config)
 {
     WCHAR full[MAX_PATH];
-    char ansi[MAX_PATH];
     uint64_t records = 0u, dropped = 0u;
     DWORD error = ERROR_SUCCESS;
-    int converted;
     uint32_t i;
     if ((entry->dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0u ||
         _wcsnicmp(entry->cFileName, L"traffic-trace-", 14u) != 0)
@@ -320,9 +318,6 @@ static BOOL gbmt_append_trace(const WCHAR *directory, const WIN32_FIND_DATAW *en
         ++result->RejectedTraceFiles;
         return TRUE;
     }
-    converted = WideCharToMultiByte(CP_ACP, WC_NO_BEST_FIT_CHARS, full, -1,
-                                    ansi, MAX_PATH, NULL, NULL);
-    if (converted <= 0) return FALSE;
     if (!gbmt_sha256_file(full, hashes[*count])) return FALSE;
     for (i = 0u; i < *count; ++i) {
         if (memcmp(hashes[i], hashes[*count], 32u) == 0) {
@@ -411,15 +406,18 @@ static BOOL gbmt_write_candidate(const WCHAR *candidate_path,
         if (src->depth == 0u) roots[src->root_slot] = (uint32_t)i;
         if (src->gap_len > UINT32_MAX - hist_count) goto done;
         hist_count += src->gap_len;
+        { uint64_t node_histogram_sum = 0u;
         for (j = 0u; j < src->gap_len; ++j) {
             if (src->gap_values[j] == 0u ||
                 src->gap_values[j] > config->GapSplitUs ||
                 src->gap_counts[j] == 0u ||
                 src->gap_values[j] > UINT32_MAX ||
                 src->gap_counts[j] > UINT32_MAX) goto done;
+            node_histogram_sum += src->gap_counts[j];
             total_hist += src->gap_counts[j];
         }
-        if (total_hist < src->sample_count) goto done;
+        if (node_histogram_sum != src->sample_count) goto done;
+        }
     }
     if (hist_count > UINT32_MAX / sizeof(GBMT_HIST_RECORD) ||
         hash_count > UINT32_MAX / 32u) goto done;
