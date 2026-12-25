@@ -83,5 +83,57 @@ def main():
         print(actual[0])
 
 
+        # Native incremental merge must match the Python GBPM reference,
+        # including independent histogram decay and support-counter decay.
+        merge_exe = temp / "gbt-merge-test"
+        subprocess.run([
+            "gcc", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror",
+            "-I", str(INCLUDE), str(CORE / "windivert_np_gamebubble_trainer_core.c"),
+            str(REPO / "tests" / "portable" / "merge_test.c"), "-lm", "-o", str(merge_exe),
+        ], check=True)
+        merged_actual = subprocess.check_output(
+            [str(merge_exe), *map(str, traces)], text=True
+        ).splitlines()
+        old_db = gb.build_database([traces[0]], gap_split_us=200_000,
+                                   min_bursts=5, min_sessions=2, max_cv_permille=500)
+        new_db = gb.build_database(traces[1:], gap_split_us=200_000,
+                                   min_bursts=5, min_sessions=2, max_cv_permille=500)
+        python_merged = gb.merge_databases(old_db, new_db, decay_permille=900)
+
+        def parse_nodes(lines):
+            parsed = []
+            for line in lines[1:]:
+                f = line.split(",")
+                parsed.append((int(f[0]), int(f[1]), int(f[2]),
+                               *map(int, f[3:13]), f[13], f[14], f[15]))
+            return sorted(parsed)
+
+        def expected_nodes(database):
+            result = []
+            def visit(index, root_slot, path):
+                if not index:
+                    return
+                node = database.nodes[index]
+                gaps = ".".join(f"{gap}:{count}" for gap, count in sorted(node.gaps.items()))
+                result.append((root_slot, len(path),
+                    int(bool(node.flags & gb.FLAG_DIRECTION_IN)), node.sample_count,
+                    node.bursts, node.sessions, node.p10, node.p50, node.p90,
+                    node.mode2_us, node.mode2_permille,
+                    int(bool(node.flags & gb.FLAG_ELIGIBLE)), node.suffix_link,
+                    ".".join(map(str, path)), gaps,
+                    ".".join(f"{edge}:{child}" for edge, child in enumerate(node.children) if child)))
+                for edge, child in enumerate(node.children):
+                    if child:
+                        visit(child, root_slot, path + (edge,))
+            for root_slot, root in enumerate(database.roots):
+                visit(root, root_slot, ())
+            return sorted(result)
+
+        assert parse_nodes(merged_actual) == expected_nodes(python_merged), (
+            "native merge differs from Python merge_databases",
+            parse_nodes(merged_actual), expected_nodes(python_merged))
+        print("PASS: GCC native merge == Python merge_databases; decay=900, 3 traces")
+
+
 if __name__ == "__main__":
     main()
