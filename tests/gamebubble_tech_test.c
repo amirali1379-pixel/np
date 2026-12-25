@@ -410,6 +410,67 @@ static void test_bocpd_shadow_active_and_lifecycle(void)
         "BOCPD Off clears only its own state");
 }
 
+static void test_fixed_share_walk_forward_and_modes(void)
+{
+    WDNP_GB_TECH_FIXED_SHARE_STATE state;
+    double candidates[WDNP_GB_TECH_FIXED_SHARE_EXPERTS] = {0.0};
+    double prediction = 0.0, weight_sum = 0.0;
+    uint32_t i;
+    WdnpGameBubbleTechFixedShareReset(&state);
+    candidates[0] = 1000.0;
+    candidates[1] = 2000.0;
+    candidates[2] = 3000.0;
+    candidates[19] = 1500.0; /* Pattern Memory candidate slot. */
+    CHECK(WdnpGameBubbleTechFixedSharePublish(
+        &state, 1u, candidates, WDNP_GB_TECH_FIXED_SHARE_EXPERTS,
+        100u, 50000u, &prediction),
+        "Fixed-Share Shadow computes an available candidate portfolio");
+    CHECK(fabs(prediction - 1875.0) < 1e-9 &&
+          (state.PendingMask & (1u << 19)) != 0u,
+        "Fixed-Share starts uniformly and retains the independent Memory slot");
+    CHECK(WdnpGameBubbleTechFixedShareScore(&state, 1000.0),
+          "Fixed-Share scores the pending forecasts on the next arrival");
+    CHECK(state.Samples == 1u && state.PendingMask == 0u,
+          "Fixed-Share consumes exactly one pending score");
+    for (i = 0u; i < WDNP_GB_TECH_FIXED_SHARE_EXPERTS; ++i)
+        if (i == 0u || i == 1u || i == 2u || i == 19u)
+            weight_sum += state.Weight[i];
+    CHECK(fabs(weight_sum - 1.0) < 1e-9,
+          "Fixed-Share weights normalize after exponential loss");
+    CHECK(state.Weight[0] > state.Weight[1] &&
+          state.Weight[0] > state.Weight[2] &&
+          state.Weight[0] > state.Weight[19],
+          "Fixed-Share rewards the best walk-forward expert");
+    CHECK(state.Weight[1] >= 0.02 / 4.0 &&
+          state.Weight[2] >= 0.02 / 4.0 &&
+          state.Weight[19] >= 0.02 / 4.0,
+          "Fixed-Share preserves 2% uniform exploration share");
+    CHECK(!WdnpGameBubbleTechFixedShareScore(&state, 1000.0),
+          "Fixed-Share cannot score the same arrival twice");
+
+    CHECK(WdnpGameBubbleTechFixedSharePublish(
+        &state, 2u, candidates, WDNP_GB_TECH_FIXED_SHARE_EXPERTS,
+        100u, 50000u, &prediction),
+        "Fixed-Share Active publishes after walk-forward training");
+    CHECK(prediction < 1875.0 && prediction >= 1000.0 && prediction <= 3000.0,
+          "Fixed-Share shifts the portfolio toward the lower-error candidate");
+    CHECK(WdnpGameBubbleTechFixedShareScore(&state, 1000000.0),
+          "Fixed-Share safely scores a very large finite actual");
+    CHECK(state.Samples == 2u,
+          "Fixed-Share sample count advances once per scored packet");
+
+    CHECK(!WdnpGameBubbleTechFixedSharePublish(
+        &state, 0u, candidates, WDNP_GB_TECH_FIXED_SHARE_EXPERTS,
+        100u, 50000u, &prediction) &&
+        state.Mode == 0u && !state.Initialized && state.PendingMask == 0u,
+        "Fixed-Share Off clears only its own state");
+    candidates[0] = 0.0;
+    candidates[1] = 1e300;
+    CHECK(!WdnpGameBubbleTechFixedSharePublish(
+        &state, 2u, candidates, 2u, 100u, 50000u, &prediction),
+        "Fixed-Share rejects zero and out-of-range candidates");
+}
+
 static void test_direction_reset(void)
 {
     WDNP_GB_TECH_FLOW_STATE state;
@@ -424,24 +485,29 @@ static void test_direction_reset(void)
     state.RxHazard.Samples = 23u;
     state.TxBocpd.Initialized = 1u;
     state.RxBocpd.Initialized = 1u;
+    state.TxFixedShare.Initialized = 1u;
+    state.RxFixedShare.Initialized = 1u;
     WdnpGameBubbleTechFlowResetDirection(&state, 1);
     CHECK(state.TxKalman.Initialized == 0u &&
           state.TxConditional.Samples[1][1] == 0u &&
           state.TxConformal.Samples == 0u &&
-          state.TxBocpd.Initialized == 0u,
+          state.TxBocpd.Initialized == 0u &&
+          state.TxFixedShare.Initialized == 0u,
           "TX reset clears only TX expert state");
     CHECK(state.RxKalman.Initialized == 1u &&
           state.RxConditional.Samples[1][1] == 7u &&
           state.RxConformal.Samples == 13u &&
           state.RxHazard.Samples == 23u &&
-          state.RxBocpd.Initialized == 1u,
+          state.RxBocpd.Initialized == 1u &&
+          state.RxFixedShare.Initialized == 1u,
           "TX reset preserves RX expert state");
     WdnpGameBubbleTechFlowResetDirection(&state, 0);
     CHECK(state.RxKalman.Initialized == 0u &&
           state.RxConditional.Samples[1][1] == 0u &&
           state.RxConformal.Samples == 0u &&
           state.RxHazard.Samples == 0u &&
-          state.RxBocpd.Initialized == 0u,
+          state.RxBocpd.Initialized == 0u &&
+          state.RxFixedShare.Initialized == 0u,
           "RX reset clears RX expert state");
 }
 
@@ -456,6 +522,7 @@ int main(void)
     test_hazard_spin_end_clamp();
     test_conformal_window_and_alpha();
     test_bocpd_shadow_active_and_lifecycle();
+    test_fixed_share_walk_forward_and_modes();
     test_direction_reset();
     if (failures) {
         fprintf(stderr, "GameBubble N1/N6 expert tests: FAIL (%u)\n", failures);
