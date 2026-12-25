@@ -666,8 +666,14 @@ class PatternMemoryFormatTests(unittest.TestCase):
             merged = merge_databases(old, incoming, decay_permille=500)
             merged_root = merged.nodes[merged.roots[root_slot]]
             expected_samples = old_root.sample_count * 500 // 1000 + new_root.sample_count
-            expected_bursts = old_root.bursts * 500 // 1000 + new_root.bursts
-            expected_sessions = old_root.sessions * 500 // 1000 + new_root.sessions
+            expected_bursts = min(
+                old_root.bursts * 500 // 1000 + new_root.bursts,
+                expected_samples,
+            )
+            expected_sessions = min(
+                old_root.sessions * 500 // 1000 + new_root.sessions,
+                expected_bursts,
+            )
             self.assertEqual(merged_root.sample_count, expected_samples)
             self.assertEqual(merged_root.bursts, expected_bursts)
             self.assertEqual(merged_root.sessions, expected_sessions)
