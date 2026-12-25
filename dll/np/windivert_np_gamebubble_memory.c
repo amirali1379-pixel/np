@@ -2022,6 +2022,20 @@ static WDNP_GB_MEMORY_DRIFT_STATE *gbm_drift_state_get(
     return NULL;
 }
 
+BOOL WdnpGbMemoryIsDriftShadow(WDNP_GB_MEMORY *m,
+                                  WDNP_GB_MEMORY_FLOW *f, BOOL enabled)
+{
+    WDNP_GB_MEMORY_DRIFT_STATE *state;
+    BOOL active;
+    if (!enabled) return FALSE;
+    if (!m || !f) return TRUE;
+    AcquireSRWLockShared(&m->DatabaseLock);
+    state = gbm_drift_state_get(m, f);
+    active = (state == NULL || state->DriftGuardActive != 0u);
+    ReleaseSRWLockShared(&m->DatabaseLock);
+    return active;
+}
+
 VOID WdnpGbMemoryObserveEx(WDNP_GB_MEMORY *m, WDNP_GB_MEMORY_FLOW *f,
                          UINT8 direction, UINT8 protocol,
                          UINT32 packet_size, UINT64 timestamp_us,
