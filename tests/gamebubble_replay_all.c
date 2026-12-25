@@ -11,6 +11,11 @@
 
 #include "windivert_np_core.h"
 #include "windivert_np_gamebubble.h"
+
+BOOL WdnpGameBubbleTestEvictionDeadlineCache(
+    WDNP_GAMEBUBBLE *gb, const WDNP_FLOW_KEY *outside_key,
+    const WDNP_FLOW_KEY *collision_keys, UINT32 collision_count,
+    const WDNP_FLOW_KEY *new_key);
 #include "windivert_np_config.h"
 #include "gbtr_replay_io.h"
 
@@ -1132,12 +1137,96 @@ static BOOL run_tick_anchor_deadline_shift_test(void)
     return TRUE;
 }
 
+static BOOL run_eviction_deadline_cache_test(void)
+{
+    WDNP_CONFIG cfg;
+    WDNP_GAMEBUBBLE *gb = NULL;
+    WDNP_FLOW_KEY collision_keys[WDNP_GB_PROBE_LIMIT];
+    WDNP_FLOW_KEY outside_key, new_key, candidate;
+    UINT32 mask = WDNP_GB_BUCKETS - 1u;
+    UINT32 target_hash = 0u, found = 0u, id, i;
+    BOOL have_target = FALSE, have_outside = FALSE, have_new = FALSE;
+    BOOL ok = FALSE;
+
+    memset(&outside_key, 0, sizeof(outside_key));
+    memset(&new_key, 0, sizeof(new_key));
+
+    for (id = 1u; id < 100000u && found < WDNP_GB_PROBE_LIMIT; ++id) {
+        UINT32 hash;
+        if (!make_flow_key(id, 17u, &candidate)) return FALSE;
+        hash = WdnpKeyHash(&candidate) & mask;
+        if (!have_target) {
+            target_hash = hash;
+            have_target = TRUE;
+        }
+        if (hash == target_hash)
+            collision_keys[found++] = candidate;
+    }
+    if (found != WDNP_GB_PROBE_LIMIT) {
+        fprintf(stderr, "FAIL eviction-cache: could not build full probe collision set\n");
+        return FALSE;
+    }
+
+    for (id = 100001u; id < 200000u && (!have_outside || !have_new); ++id) {
+        UINT32 hash, distance;
+        BOOL duplicate = FALSE;
+        if (!make_flow_key(id, 17u, &candidate)) return FALSE;
+        hash = WdnpKeyHash(&candidate) & mask;
+        if (hash == target_hash && !have_new) {
+            for (i = 0u; i < WDNP_GB_PROBE_LIMIT; ++i) {
+                if (WdnpKeyEqual(&candidate, &collision_keys[i])) {
+                    duplicate = TRUE;
+                    break;
+                }
+            }
+            if (!duplicate) {
+                new_key = candidate;
+                have_new = TRUE;
+            }
+        } else if (!have_outside) {
+            distance = (hash - target_hash) & mask;
+            if (distance >= WDNP_GB_PROBE_LIMIT) {
+                outside_key = candidate;
+                have_outside = TRUE;
+            }
+        }
+    }
+    if (!have_outside || !have_new) {
+        fprintf(stderr, "FAIL eviction-cache: could not build outside/new flow keys\n");
+        return FALSE;
+    }
+
+    WdnpGameBubbleReplayInitConfig(&cfg, 0u, 0u);
+    gb = (WDNP_GAMEBUBBLE *)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*gb));
+    if (!gb || !WdnpGameBubbleInit(gb, &cfg)) {
+        fprintf(stderr, "FAIL eviction-cache: production GameBubble init failed\n");
+        goto cleanup;
+    }
+
+    ok = WdnpGameBubbleTestEvictionDeadlineCache(
+        gb, &outside_key, collision_keys, WDNP_GB_PROBE_LIMIT, &new_key);
+    if (!ok)
+        fprintf(stderr,
+            "FAIL eviction-cache: surviving Flow deadline was not republished after LRU eviction\n");
+    else
+        printf("PASS eviction-cache: surviving out-of-window deadline restored after eviction\n");
+
+cleanup:
+    if (gb) {
+        WdnpGameBubbleDestroy(gb);
+        HeapFree(GetProcessHeap(), 0, gb);
+    }
+    return ok;
+}
+
 int main(int argc, char **argv)
 {
     if (argc == 2 && strcmp(argv[1], "--self-test-idle-gap-error-guard") == 0)
         return run_idle_gap_error_guard_test() ? 0 : 1;
     if (argc == 2 && strcmp(argv[1], "--self-test-tick-anchor-shift") == 0)
         return run_tick_anchor_deadline_shift_test() ? 0 : 1;
+    if (argc == 2 && strcmp(argv[1], "--self-test-eviction-deadline-cache") == 0)
+        return run_eviction_deadline_cache_test() ? 0 : 1;
     const char *config_path = NULL;
     const char *output_path = NULL;
     const char *timing_path = NULL;
