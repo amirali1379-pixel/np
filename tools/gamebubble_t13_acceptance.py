@@ -26,6 +26,7 @@ IDENTITY_FIELDS = (
 COMPARE_FIELDS = REPLAY_FIELDS
 TIMING_FIELDS = ("session", "flow", "dir", "logic", "process_us")
 ALL_LOGICS = {0, 1, 2, 3}
+ALL_GROUPS = {(logic, direction) for logic in ALL_LOGICS for direction in (0, 1)}
 TECHNIQUE_LOGICS = {
     "PatternMemory": (0, 1, 2, 3),
     "N1": (1, 2, 3),
@@ -176,6 +177,20 @@ def validate_sessions(rows: list[dict[str, int | str]], test_count: int, path: p
         )
 
 
+def validate_full_logic_matrix(rows: list[dict[str, int | str]],
+                              test_count: int, path: pathlib.Path) -> None:
+    for session in range(1, test_count + 1):
+        actual = {
+            (row["logic"], row["dir"])
+            for row in rows if row["session"] == session
+        }
+        if actual != ALL_GROUPS:
+            missing = sorted(ALL_GROUPS.difference(actual))
+            raise AcceptanceError(
+                f"{path}: held-out session {session} missing Logic/direction groups {missing}"
+            )
+
+
 def row_signature(row: dict[str, int | str]) -> tuple[int | str, ...]:
     return tuple(row[field] for field in COMPARE_FIELDS)
 
@@ -324,6 +339,7 @@ def run_acceptance(manifest_path: pathlib.Path) -> dict[str, Any]:
                 validate_sessions(part, len(test), csv_path)
             replay_parts[mode] = parts
             loaded[mode] = [row for part in parts for row in part]
+            validate_full_logic_matrix(loaded[mode], len(test), csv_paths[0])
 
         off, shadow, active = loaded["off"], loaded["shadow"], loaded["active"]
         signatures = {
