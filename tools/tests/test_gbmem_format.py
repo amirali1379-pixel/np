@@ -7,7 +7,9 @@ import unittest
 from pathlib import Path
 
 from tools.gbmem_rebuild import _filter_trainable_traces
+import tools.gbmem_format as gbmem_format
 from tools.gbmem_format import (
+    GBPM_HEADER, GBPM_NODE_V5, GBPM_VERSION,
     GBTR_HEADER, GBTR_RECORD, GBTR_FOOTER, GBTR_MAGIC, GBTR_FOOTER_MAGIC,
     FLAG_DIRECTION_IN, FLAG_ELIGIBLE, MAX_DEPTH, MAX_NODES_PER_DIRECTION,
     ROOT_COUNT, SIZE_BUCKETS,
@@ -219,6 +221,144 @@ class PatternMemoryFormatTests(unittest.TestCase):
                     self.assertEqual(child, 0)
                 index = child
             self.assertEqual(visited, cap)
+
+    def test_suffix_link_recovers_prediction_after_unseen_middle_context(self):
+        with tempfile.TemporaryDirectory() as td:
+            traces = [Path(td) / "suffix-a.gbtr", Path(td) / "suffix-b.gbtr"]
+            for session_index, path in enumerate(traces):
+                records = []
+                for flow in range(1, 7):
+                    gaps = ((1000, 2000, 3000, 5000) if flow <= 3 else
+                            (7000, 2000, 4000, 6000))
+                    sizes = (100, 200, 300, 400, 500)
+                    timestamp = 1_000_000 + session_index * 100_000_000 + flow * 1_000_000
+                    records.append((timestamp, flow, sizes[0], 0, 17, 0))
+                    for gap, packet_size in zip(gaps, sizes[1:]):
+                        timestamp += gap
+                        records.append((timestamp, flow, packet_size, 0, 17, 0))
+                records.sort()
+                with path.open("wb") as stream:
+                    stream.write(GBTR_HEADER.pack(GBTR_MAGIC, 1, GBTR_HEADER.size,
+                                                  GBTR_RECORD.size, 0, 0, 0))
+                    for record in records:
+                        stream.write(GBTR_RECORD.pack(*record))
+                    stream.write(GBTR_FOOTER.pack(GBTR_FOOTER_MAGIC,
+                                                  GBTR_FOOTER.size, len(records), 0))
+
+            db = build_database(traces, min_bursts=5, min_sessions=2,
+                                max_cv_permille=500)
+            root100 = ((0 * 256 + 17) * SIZE_BUCKETS) + size_bucket(100)
+            root200 = ((0 * 256 + 17) * SIZE_BUCKETS) + size_bucket(200)
+            edge_a = gap_bucket(1000) * SIZE_BUCKETS + size_bucket(200)
+            edge_b = gap_bucket(2000) * SIZE_BUCKETS + size_bucket(300)
+            edge_x = gap_bucket(4000) * SIZE_BUCKETS + size_bucket(400)
+            node_a = db.nodes[db.roots[root100]].children[edge_a]
+            node_ab = db.nodes[node_a].children[edge_b]
+            node_b = db.nodes[db.roots[root200]].children[edge_b]
+            node_bx = db.nodes[node_b].children[edge_x]
+            self.assertTrue(node_a and node_ab and node_b and node_bx)
+            self.assertEqual(db.nodes[node_ab].suffix_link, node_b)
+            self.assertFalse(db.nodes[node_b].flags & FLAG_ELIGIBLE)
+            self.assertTrue(db.nodes[node_bx].flags & FLAG_ELIGIBLE)
+
+            root400 = ((0 * 256 + 17) * SIZE_BUCKETS) + size_bucket(400)
+            edge_x_from_400 = gap_bucket(4000) * SIZE_BUCKETS + size_bucket(500)
+            self.assertEqual(db.nodes[db.roots[root400]].children[edge_x_from_400], 0)
+
+            rows = []
+            timestamp = 10_000_000
+            for packet_size, delta in ((100, 0), (200, 1000), (300, 3000),
+                                       (400, 7000), (500, 13000)):
+                rows.append({
+                    "session_id": 99, "flow_id": 99, "direction": 0,
+                    "protocol": 17, "packet_size": packet_size,
+                    "timestamp_us": timestamp + delta,
+                })
+            replay = list(predict_rows(db, rows))
+            self.assertEqual(replay[3]["node_index"], node_bx)
+            self.assertEqual(replay[3]["memory_deadline_us"], 10_013_000)
+
+    def test_predict_reenables_after_exactly_32_cooldown_packets(self):
+        with tempfile.TemporaryDirectory() as td:
+            traces = [Path(td) / "stable-a.gbtr", Path(td) / "stable-b.gbtr"]
+            for session_index, path in enumerate(traces):
+                records = []
+                for flow in range(1, 4):
+                    base = 1_000_000 + session_index * 10_000_000 + flow * 100_000
+                    records.extend([
+                        (base, flow, 100, 0, 17, 0),
+                        (base + 1000, flow, 100, 0, 17, 0),
+                        (base + 2000, flow, 100, 0, 17, 0),
+                        (base + 3000, flow, 100, 0, 17, 0),
+                    ])
+                records.sort()
+                with path.open("wb") as stream:
+                    stream.write(GBTR_HEADER.pack(GBTR_MAGIC, 1, GBTR_HEADER.size,
+                                                  GBTR_RECORD.size, 0, 0, 0))
+                    for record in records:
+                        stream.write(GBTR_RECORD.pack(*record))
+                    stream.write(GBTR_FOOTER.pack(GBTR_FOOTER_MAGIC,
+                                                  GBTR_FOOTER.size, len(records), 0))
+            db = build_database(traces, min_bursts=5, min_sessions=2,
+                                max_cv_permille=500)
+            rows = []
+            timestamp = 50_000_000
+            for index in range(37):
+                if index == 0:
+                    pass
+                elif index == 1:
+                    timestamp += 1000
+                else:
+                    timestamp += 5000
+                rows.append({
+                    "session_id": 7, "flow_id": 7, "direction": 0,
+                    "protocol": 17, "packet_size": 100,
+                    "timestamp_us": timestamp,
+                })
+            replay = list(predict_rows(db, rows))
+            self.assertIsNotNone(replay[0]["memory_deadline_us"])
+            self.assertIsNotNone(replay[1]["memory_deadline_us"])
+            self.assertIsNone(replay[3]["memory_deadline_us"])
+            self.assertTrue(all(replay[i]["memory_deadline_us"] is None
+                                for i in range(4, 36)))
+            self.assertIsNotNone(replay[36]["memory_deadline_us"])
+
+    def test_v4_v5_load_as_suffix_zero_and_backup_before_v6_write(self):
+        with tempfile.TemporaryDirectory() as td:
+            trace = Path(td) / "legacy-source.gbtr"
+            write_trace(trace, 0)
+            db = build_database([trace], min_bursts=1, min_sessions=1)
+            for legacy_version in (4, 5):
+                path = Path(td) / f"legacy-v{legacy_version}.gbpm"
+                original_version = gbmem_format.GBPM_VERSION
+                original_node = gbmem_format.GBPM_NODE
+                original_writer = gbmem_format._node_to_bytes
+                try:
+                    gbmem_format.GBPM_VERSION = legacy_version
+                    gbmem_format.GBPM_NODE = GBPM_NODE_V5
+                    gbmem_format._node_to_bytes = lambda node: GBPM_NODE_V5.pack(
+                        *node.children, node.p10, node.p50, node.p90,
+                        node.bursts, node.sessions, node.sample_count, node.flags,
+                    )
+                    gbmem_format.save_database(db, path)
+                finally:
+                    gbmem_format.GBPM_VERSION = original_version
+                    gbmem_format.GBPM_NODE = original_node
+                    gbmem_format._node_to_bytes = original_writer
+
+                legacy_bytes = path.read_bytes()
+                loaded = load_database(path)
+                self.assertTrue(all(node.suffix_link == 0 and node.mode2_us == 0 and
+                                    node.mode2_permille == 0 for node in loaded.nodes[1:]))
+                self.assertEqual(loaded.nodes[1].bursts, db.nodes[1].bursts)
+
+                save_database(loaded, path)
+                backup = path.with_name(path.name + ".v5.bak")
+                self.assertEqual(backup.read_bytes(), legacy_bytes)
+                self.assertEqual(GBPM_HEADER.unpack_from(path.read_bytes())[1], GBPM_VERSION)
+                upgraded = load_database(path)
+                self.assertTrue(all(node.suffix_link == 0 and node.mode2_us == 0 and
+                                    node.mode2_permille == 0 for node in upgraded.nodes[1:]))
 
     def test_crc_and_truncation_rejected(self):
         with tempfile.TemporaryDirectory() as td:
