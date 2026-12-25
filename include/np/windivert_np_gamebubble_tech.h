@@ -371,6 +371,9 @@ typedef struct _WDNP_GB_TECH_FLOW_STATE {
     /* T11 N5 weights/pending forecasts are isolated from legacy L2 arrays. */
     WDNP_GB_TECH_FIXED_SHARE_STATE TxFixedShare;
     WDNP_GB_TECH_FIXED_SHARE_STATE RxFixedShare;
+    /* Pattern Memory candidate score is isolated from the database flow state. */
+    WDNP_GB_TECH_MEMORY_EXPERT_STATE TxMemoryExpert;
+    WDNP_GB_TECH_MEMORY_EXPERT_STATE RxMemoryExpert;
 } WDNP_GB_TECH_FLOW_STATE;
 
 WDNP_GB_TECH_INLINE void WdnpGameBubbleTechHazardReset(
@@ -972,6 +975,77 @@ WDNP_GB_TECH_INLINE int WdnpGameBubbleTechFixedShareScore(
     return 1;
 }
 
+
+typedef struct _WDNP_GB_TECH_MEMORY_EXPERT_STATE {
+    double PendingForecastUs;
+    double ErrorMeanUs;
+    uint32_t Samples;
+    uint8_t Mode;
+    uint8_t PendingValid;
+} WDNP_GB_TECH_MEMORY_EXPERT_STATE;
+
+WDNP_GB_TECH_INLINE void WdnpGameBubbleTechMemoryExpertReset(
+    WDNP_GB_TECH_MEMORY_EXPERT_STATE *state)
+{
+    if (state) memset(state, 0, sizeof(*state));
+}
+
+WDNP_GB_TECH_INLINE int WdnpGameBubbleTechMemoryExpertPublish(
+    WDNP_GB_TECH_MEMORY_EXPERT_STATE *state, uint32_t mode,
+    double candidate_us, uint32_t min_us, uint32_t max_us)
+{
+    if (!state) return 0;
+    if (mode > 2u) mode = 0u;
+    if (mode == 0u) {
+        WdnpGameBubbleTechMemoryExpertReset(state);
+        return 0;
+    }
+    if (state->Mode != mode) {
+        WdnpGameBubbleTechMemoryExpertReset(state);
+        state->Mode = (uint8_t)mode;
+    }
+    state->PendingValid = 0u;
+    state->PendingForecastUs = 0.0;
+    if (!WdnpGameBubbleTechFinite(candidate_us) || candidate_us <= 0.0 ||
+        min_us == 0u || max_us < min_us ||
+        candidate_us < (double)min_us || candidate_us > (double)max_us)
+        return 0;
+    state->PendingForecastUs = candidate_us;
+    state->PendingValid = 1u;
+    return 1;
+}
+
+/* Independent walk-forward MAE; idle gaps are excluded and the Pattern
+ * Memory database's own hit/miss counters are never written here. */
+WDNP_GB_TECH_INLINE int WdnpGameBubbleTechMemoryExpertScore(
+    WDNP_GB_TECH_MEMORY_EXPERT_STATE *state, uint32_t mode,
+    double actual_us, int idle_gap)
+{
+    double error;
+    if (!state) return 0;
+    if (mode == 0u || mode > 2u || state->Mode != mode) {
+        WdnpGameBubbleTechMemoryExpertReset(state);
+        return 0;
+    }
+    if (!state->PendingValid) return 0;
+    state->PendingValid = 0u;
+    if (idle_gap || !WdnpGameBubbleTechFinite(actual_us) || actual_us <= 0.0) {
+        state->PendingForecastUs = 0.0;
+        return 0;
+    }
+    error = fabs(actual_us - state->PendingForecastUs);
+    state->PendingForecastUs = 0.0;
+    if (!WdnpGameBubbleTechFinite(error)) return 0;
+    if (state->Samples == 0u) state->ErrorMeanUs = error;
+    else state->ErrorMeanUs +=
+        (error - state->ErrorMeanUs) / (double)(state->Samples + 1u);
+    if (!WdnpGameBubbleTechFinite(state->ErrorMeanUs) ||
+        state->ErrorMeanUs < 0.0)
+        state->ErrorMeanUs = 0.0;
+    if (state->Samples < UINT32_MAX) state->Samples++;
+    return 1;
+}
+
 WDNP_GB_TECH_INLINE void WdnpGameBubbleTechFlowResetDirection(
     WDNP_GB_TECH_FLOW_STATE *state, int outbound)
 {
@@ -983,6 +1057,7 @@ WDNP_GB_TECH_INLINE void WdnpGameBubbleTechFlowResetDirection(
         WdnpGameBubbleTechHazardReset(&state->TxHazard);
         WdnpGameBubbleTechBocpdReset(&state->TxBocpd);
         WdnpGameBubbleTechFixedShareReset(&state->TxFixedShare);
+        WdnpGameBubbleTechMemoryExpertReset(&state->TxMemoryExpert);
     } else {
         WdnpGameBubbleTechKalmanReset(&state->RxKalman);
         WdnpGameBubbleTechConditionalReset(&state->RxConditional);
@@ -990,6 +1065,7 @@ WDNP_GB_TECH_INLINE void WdnpGameBubbleTechFlowResetDirection(
         WdnpGameBubbleTechHazardReset(&state->RxHazard);
         WdnpGameBubbleTechBocpdReset(&state->RxBocpd);
         WdnpGameBubbleTechFixedShareReset(&state->RxFixedShare);
+        WdnpGameBubbleTechMemoryExpertReset(&state->RxMemoryExpert);
     }
 }
 
