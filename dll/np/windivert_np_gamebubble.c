@@ -3033,6 +3033,20 @@ static VOID npgb_update_flow_schedule_locked(WDNP_GAMEBUBBLE *gb,
     old_deadline = outbound ? f->TxEligibleDeadlineUs :
                               f->RxEligibleDeadlineUs;
     gc = &gb->Cfg->GameBubble;
+    if (outbound) {
+        if (f->TxLastIntervalUs != 0u &&
+            f->TxIntervalObservedAtUs == f->TxLastArrivalUs)
+            npgb_hazard_observe(f, gc, TRUE, f->TxLastArrivalUs,
+                f->TxLastIntervalUs,
+                gc->OutboundIdleResetMs != 0u &&
+                f->TxLastIntervalUs >= (UINT64)gc->OutboundIdleResetMs * 1000ULL);
+    } else if (f->RxLastIntervalUs != 0u && f->RxSamples != 0u &&
+               f->RxLastArrivalUs != 0u) {
+        npgb_hazard_observe(f, gc, FALSE, f->RxLastArrivalUs,
+            f->RxLastIntervalUs,
+            gc->InboundIdleResetMs != 0u &&
+            f->RxLastIntervalUs >= (UINT64)gc->InboundIdleResetMs * 1000ULL);
+    }
     if (!gc->EnablePredictiveTimer) {
         f->TxEligibleDeadlineUs = 0;
         f->RxEligibleDeadlineUs = 0;
@@ -4218,7 +4232,6 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
         if (!idle_gap && model_logic == 3u &&
             f->TxSamples >= dc->PredictionErrorMinSamples && delta >= idle_limit_us)
             idle_gap = TRUE;
-        npgb_hazard_observe(f, gc, TRUE, now_us, delta, idle_gap);
         /* Score the forecast even when this arrival is classified as an idle gap.
          * It is still the outcome of the pending deadline; discarding it prevents
          * the recurrence expert from learning whether its gap forecast was right. */
@@ -4753,7 +4766,6 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
         if (!idle_gap && model_logic == 3u &&
             f->RxSamples >= dc->PredictionErrorMinSamples && delta >= idle_limit_us)
             idle_gap = TRUE;
-        npgb_hazard_observe(f, gc, FALSE, now_us, delta, idle_gap);
         /* Inbound idle gaps are scored against the pending prediction too. */
         if (model_logic == 3u) npgb_l3_score(f, FALSE, delta, dc);
         else npgb_l3_discard_pending(f, FALSE, delta, dc, FALSE);
@@ -5358,7 +5370,6 @@ static VOID WdnpGameBubbleOnPacketPre64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *cor
         model_delta = delta;
         idle_gap = WdnpGameBubbleIsIdleGap(
             delta, now_us, f->TxNextArrivalUs, idle_limit_us);
-        npgb_hazard_observe(f, gc, TRUE, now_us, delta, idle_gap);
         npgb_ar2_observe(f, gc, TRUE, delta,
             (delta < dc->BurstIntervalThresholdUs ||
              f->TxBurstCount >= dc->BurstMinConsecutiveIntervals),
@@ -5778,7 +5789,6 @@ static VOID WdnpGameBubbleOnPacketPre64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *cor
         model_delta = delta;
         idle_gap = WdnpGameBubbleIsIdleGap(
             delta, now_us, f->RxNextArrivalUs, idle_limit_us);
-        npgb_hazard_observe(f, gc, FALSE, now_us, delta, idle_gap);
         npgb_ar2_observe(f, gc, FALSE, delta,
             (delta < dc->BurstIntervalThresholdUs ||
              f->RxBurstCount >= dc->BurstMinConsecutiveIntervals),

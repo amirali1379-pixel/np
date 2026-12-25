@@ -1095,6 +1095,20 @@ static VOID npgb_update_flow_schedule_l2_locked(WDNP_GAMEBUBBLE *gb,
     old_deadline = outbound ? f->TxEligibleDeadlineUs :
                               f->RxEligibleDeadlineUs;
     gc = config_override ? config_override : &gb->Cfg->GameBubble;
+    if (outbound) {
+        if (f->TxLastIntervalUs != 0u &&
+            f->TxIntervalObservedAtUs == f->TxLastArrivalUs)
+            npgb_hazard_observe(f, gc, TRUE, f->TxLastArrivalUs,
+                f->TxLastIntervalUs,
+                gc->OutboundIdleResetMs != 0u &&
+                f->TxLastIntervalUs >= (UINT64)gc->OutboundIdleResetMs * 1000ULL);
+    } else if (f->RxLastIntervalUs != 0u && f->RxSamples != 0u &&
+               f->RxLastArrivalUs != 0u) {
+        npgb_hazard_observe(f, gc, FALSE, f->RxLastArrivalUs,
+            f->RxLastIntervalUs,
+            gc->InboundIdleResetMs != 0u &&
+            f->RxLastIntervalUs >= (UINT64)gc->InboundIdleResetMs * 1000ULL);
+    }
     if (!gc->EnablePredictiveTimer) {
         f->TxEligibleDeadlineUs = 0;
         f->RxEligibleDeadlineUs = 0;
@@ -1484,7 +1498,6 @@ static VOID WdnpGameBubbleOnPacketLogic2Post(WDNP_GAMEBUBBLE *gb, WDNP_CORE *cor
         if (!idle_gap && model_logic == 3u &&
             f->TxSamples >= dc->PredictionErrorMinSamples && delta >= idle_limit_us)
             idle_gap = TRUE;
-        npgb_hazard_observe(f, gc, TRUE, now_us, delta, idle_gap);
         if (model_logic == 2u) {
             npgb_l2_residual_score(f, TRUE, delta,
                 (gc->L2TechniqueDisableMask & WDNP_GB_L2_DISABLE_RESIDUAL_CORRECTION) == 0u);
@@ -2104,7 +2117,6 @@ static VOID WdnpGameBubbleOnPacketLogic2Post(WDNP_GAMEBUBBLE *gb, WDNP_CORE *cor
         if (!idle_gap && model_logic == 3u &&
             f->RxSamples >= dc->PredictionErrorMinSamples && delta >= idle_limit_us)
             idle_gap = TRUE;
-        npgb_hazard_observe(f, gc, FALSE, now_us, delta, idle_gap);
         if (model_logic == 2u) {
             npgb_l2_residual_score(f, FALSE, delta,
                 (gc->L2TechniqueDisableMask & WDNP_GB_L2_DISABLE_RESIDUAL_CORRECTION) == 0u);
