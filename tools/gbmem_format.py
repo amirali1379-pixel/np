@@ -663,10 +663,13 @@ def merge_databases(previous: Database, incoming: Database,
         raise ValueError("incremental merge requires persisted trace identities for idempotence")
     if any(not node.gaps and node.sample_count for node in previous.nodes[1:]):
         raise ValueError("previous GBPM has no exact gap histogram; full trace rebuild required")
-    decayed_training_sessions = (
-        previous.training_session_count * decay_permille // 1000
+    # This is an identity/diagnostic total, not a statistical support
+    # counter. Keep it cumulative so it remains consistent with the unique
+    # processed trace hashes; only per-node sufficient statistics decay.
+    merged_training_sessions = (
+        previous.training_session_count + incoming.training_session_count
     )
-    if decayed_training_sessions + incoming.training_session_count > 0xFFFFFFFF:
+    if merged_training_sessions > 0xFFFFFFFF:
         raise ValueError("merged training session count exceeds GBPM format limit")
 
     roots = [0] * ROOT_COUNT
@@ -729,7 +732,7 @@ def merge_databases(previous: Database, incoming: Database,
     merged = Database(
         previous.gap_split_us, previous.min_bursts,
         previous.min_sessions, previous.max_cv_permille,
-        decayed_training_sessions + incoming.training_session_count,
+        merged_training_sessions,
         roots, nodes, [],
         sorted(set(previous.processed_trace_hashes) |
                set(incoming.processed_trace_hashes)),
