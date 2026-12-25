@@ -5,6 +5,7 @@
 #include <string.h>
 #include <wchar.h>
 #include <limits.h>
+#include <io.h>
 #include "windivert_np_gamebubble_memory_trainer.h"
 #include "windivert_np_gamebubble_trace_format.h"
 
@@ -303,7 +304,8 @@ static BOOL gbmt_append_trace(const WCHAR *directory, const WIN32_FIND_DATAW *en
         return TRUE;
     {
         size_t n = wcslen(entry->cFileName);
-        if (n < 4u || _wcsicmp(entry->cFileName + n - 4u, L".bin") != 0)
+        if (n < 4u || _wcsicmp(entry->cFileName + n - 4u, L".bin") != 0 ||
+            (n >= 13u && _wcsicmp(entry->cFileName + n - 13u, L".baseline.bin") == 0))
             return TRUE;
     }
     if (_snwprintf_s(full, MAX_PATH, _TRUNCATE, L"%ls\\%ls",
@@ -377,7 +379,7 @@ static BOOL gbmt_write_candidate(const WCHAR *candidate_path,
     size_t root_bytes, node_bytes, hist_count = 0u, hist_bytes, hash_bytes;
     size_t i, j, offset = 0u;
     uint64_t total_hist = 0u;
-    WCHAR temporary[MAX_PATH];
+    WCHAR temporary[MAX_PATH] = { 0 };
     FILE *fp = NULL;
     BOOL ok = FALSE;
     if (db->node_count < 2u || db->node_count - 1u > 8192u ||
