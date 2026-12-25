@@ -111,6 +111,7 @@ struct _WDNP_GB_MEMORY {
     WCHAR Path[MAX_PATH];
     UINT64 DatabaseBytes;
     SRWLOCK DatabaseLock;
+    SRWLOCK DriftLock;
     HANDLE ReloadThread;
     volatile LONG ReloadStop;
     FILETIME LastWriteTime;
@@ -1989,20 +1990,26 @@ static WDNP_GB_MEMORY_DRIFT_STATE *gbm_drift_state_get(
     WDNP_GB_MEMORY *m, const WDNP_GB_MEMORY_FLOW *flow)
 {
     UINT32 start, probe;
+    WDNP_GB_MEMORY_DRIFT_STATE *result = NULL;
     if (!m || !flow) return NULL;
     start = (UINT32)(((uintptr_t)flow >> 4) & (GBM_DRIFT_STATE_SLOTS - 1u));
+    AcquireSRWLockExclusive(&m->DriftLock);
     for (probe = 0u; probe < GBM_DRIFT_STATE_SLOTS; ++probe) {
         GBM_DRIFT_STATE_SLOT *slot =
             &m->DriftStates[(start + probe) & (GBM_DRIFT_STATE_SLOTS - 1u)];
-        if (slot->Owner == flow)
-            return &slot->State;
+        if (slot->Owner == flow) {
+            result = &slot->State;
+            break;
+        }
         if (slot->Owner == NULL) {
             slot->Owner = flow;
             ZeroMemory(&slot->State, sizeof(slot->State));
-            return &slot->State;
+            result = &slot->State;
+            break;
         }
     }
-    return NULL;
+    ReleaseSRWLockExclusive(&m->DriftLock);
+    return result;
 }
 
 VOID WdnpGbMemoryObserveEx(WDNP_GB_MEMORY *m, WDNP_GB_MEMORY_FLOW *f,
