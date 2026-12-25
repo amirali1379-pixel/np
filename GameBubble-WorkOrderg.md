@@ -466,3 +466,49 @@ Deviations from this document:
 - بخش مستقل با عنوان `۰.۲` در این نسخهٔ Work Order وجود ندارد؛ مطابق قرارداد ۰.۱، هیچ معیار یا دستور جایگزینی ساخته نشد.
 
 - اجرای N2 idle-gap guard: در آزمون Production، وقفهٔ بالاتر از IdleReset همان جهت به‌عنوان residual ثبت نشد؛ هر چهار Logic و هر دو جهت PASS شدند. این انتخاب در کد Capture پیش از Observe اعمال می‌شود و به Predictor پایه دست نمی‌زند.
+
+---
+
+### اصلاح اعتبار اندازه‌گیری T2 و جداسازی اثر Sigma — 2026-12-25
+
+**این ثبت، اعداد قدیمی Spin Poll را که در بخش قبلی با عنوان per-Flow آمده‌اند، صریحاً جایگزین می‌کند.** آن اندازه‌گیری زمان Poll سراسری هر جهت را به تمام Flowهای دارای LastArrival نسبت می‌داد؛ در نتیجه یک Poll می‌توانست به‌اشتباه به چند Flow اعتبار داده شود. آن اعداد برای تصمیم‌گیری T2 معتبر نیستند.
+
+- اصلاح فقط در ابزار Replay و فایل tests/gamebubble_replay_all.c انجام شد؛ commit: d4f5c452c6ff98e401fd9d1224d418ffa0400ba5.
+- اکنون هر نمونهٔ 100µs فقط به Flowهایی نسبت داده می‌شود که Deadline جهت آن‌ها برابر کمینهٔ سراسری همان جهت است. در حالت Tie، تمام Flowهای هم‌Deadline سهم می‌گیرند. زمان کل Poll جهت نیز جداگانه و فقط یک‌بار شمارش می‌شود.
+- هیچ فایل Production یا فرمول Logic 0/1/2/3 در این اصلاح تغییر نکرد.
+
+**Spin Poll صحیح‌شده، دو GBTR Session، هر جهت 2502 Forecast interval:**
+
+| جهت | Logic | Pre-arrival coverage | Active time در Forecast intervalها | p95 هر interval |
+|---|---:|---:|---:|---:|
+| OUT | L1 | 37.25% | 6,636,800µs | 10,300µs |
+| OUT | L3، Sigma روشن | 33.57% | 7,119,400µs | 11,900µs |
+| IN | L1 | 34.13% | 7,105,000µs | 10,500µs |
+| IN | L3، Sigma روشن | 30.86% | 7,510,000µs | 12,100µs |
+
+زمان کل Poll سراسری، جدا از مجموع Forecast intervalها: L1 برابر OUT/IN=6,673,200/7,140,600µs و L3 برابر 7,156,200/7,545,000µs است. این مقدار CPU busy-time نیست؛ مدت فعال بودن تصمیم Poll در ساعت مجازی Replay است.
+
+**آزمون Ablation برای جداسازی Sigma:**
+
+- در commit 776b73822f725d6d1835409a12311719c3ab0629 گزینهٔ test-only به نام --disable-l3-sigma اضافه شد؛ فقط L3DeadlineSigmaKPermille را برای Replay برابر صفر می‌کند. commit اجرای مقایسه و Assertionها: 8c0723d33591a71fbadf34a7b64a32d58555dd1b.
+- Config آزمون L3DeadlineSigmaKPermille=180 و L3DeadlineCvReferencePermille=88 داشت.
+- در تمام 5040 ردیف، NextArrivalUs و هویت Event/Flow بین Sigma روشن و خاموش یکسان ماند؛ در 1894 ردیف EligibleDeadlineUs تغییر کرد. بنابراین این Ablation فقط Transform بعد از Predictor را جدا کرده است.
+- MAE و Hit-in-window در هر دو حالت Logic 3 ثابت ماند: MAE=10,941.25µs و Hit=99.76%.
+
+| جهت | Sigma | Coverage | Active time در Forecast intervalها | p95 |
+|---|---|---:|---:|---:|
+| OUT | روشن | 33.57% | 7,119,400µs | 11,900µs |
+| OUT | خاموش | 35.01% | 6,480,400µs | 10,300µs |
+| IN | روشن | 30.86% | 7,510,000µs | 12,100µs |
+| IN | خاموش | 32.13% | 6,900,800µs | 10,500µs |
+
+**نتیجهٔ علّی در همین Replay:** Sigma به‌تنهایی Coverage را 1.44 واحد درصد در OUT و 1.27 واحد درصد در IN پایین آورده و Active time منتسب به Forecast intervalها را به‌ترتیب 639,000µs و 609,200µs بیشتر کرده است؛ p95 نیز در هر دو جهت 1600µs افزایش یافته است. خاموش‌کردن Sigma تمام افت را حذف نمی‌کند: L3 بدون Sigma هنوز نسبت به L1 در Coverage حدود 2.24pp در OUT و 2.00pp در IN پایین‌تر است. پس بخشی از تفاوت از مسیر پیش‌بینی/Expertهای خود Logic 3 می‌آید و بخش جداگانه‌ای از Sigma است.
+
+کد Sigma Deadline را زودتر می‌برد؛ اما در رفتار کامل Poll، تغییر Deadline سراسری، Lead و Miss timeout باعث شده اندازه‌گیری واقعی Replay با Sigma روشن، Coverage کمتری و Active time بیشتری نشان دهد. این مشاهده از Ablation است، نه استنتاج صرف از علامت ریاضی Shift.
+
+**وضعیت تصمیم:** هیچ Config یا Production behavior در این مرحله تغییر نکرد. نتیجه فقط علت را جدا می‌کند؛ T2 همچنان BLOCKED است و هیچ مجوزی برای بازگرداندن Anchor/Deadline-shift آزمایشی صادر نمی‌کند.
+
+**CI برای HEAD 8c0723d33591a71fbadf34a7b64a32d58555dd1b:**
+- Pattern Memory run 51825749234: هر سه Job سبز، از جمله Windows Golden چهار Logic.
+- Logic 3 run 51825749243: Replay تولیدی و Sigma Ablation در Job ویندوز اجرا شدند و Assertion جداسازی Sigma PASS شد؛ بااین‌حال Job کلی سبز نیست. Portable suite به‌دلیل Guard جداسازی Logic 2 که تغییر قدیمی Helper WdnpGameBubbleL3BlendWithEvidenceMinN را نسبت به baseline c6ca4a9 گزارش می‌کند، FAIL شد. Job ویندوز نیز به‌دلیل همین Guard و خطاهای syntax-check در فایل‌های staged غیر GameBubble کامل نشد. این Failها PASS محسوب نمی‌شوند و از آزمون Ablation جدا ثبت می‌شوند.
+- Local-layout include/staging و DNS cache bridge compile در همین Workflow موفق شدند.
