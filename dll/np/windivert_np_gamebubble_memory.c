@@ -220,6 +220,18 @@ static UINT32 gbm_gap_bucket(UINT64 gap)
     return WDNP_GBM_GAP_BUCKETS - 1u;
 }
 
+#ifdef WDNP_GB_TEST_HOOKS
+UINT32 WdnpGbMemoryTestGapBucket(UINT64 gap)
+{
+    return gbm_gap_bucket(gap);
+}
+
+UINT32 WdnpGbMemoryTestSizeBucket(UINT32 size)
+{
+    return gbm_size_bucket(size);
+}
+#endif
+
 static UINT32 gbm_find_child_with_neighbor_gap_bucket(
     const GBM_NODE *parent, UINT64 gap, UINT32 packet_size)
 {
