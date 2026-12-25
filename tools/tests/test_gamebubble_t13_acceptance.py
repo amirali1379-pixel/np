@@ -59,7 +59,8 @@ class T13AcceptanceTests(unittest.TestCase):
                         next_off = timestamp + predicted if position < 3 else 0
                         next_active = timestamp + active_predicted if position < 3 else 0
                         base = {
-                            "session": session, "flow": 100 + logic * 2 + (direction == "IN"),
+                            "session": session,
+                            "flow": f"{0xABC000 + logic * 2 + (direction == 'IN'):08x}",
                             "dir": direction, "logic": logic, "pos_in_burst": position,
                             "timestamp_us": timestamp, "actual_interval_us": actual_interval,
                             "eligible_deadline_us": 0, "window_us": 10,
