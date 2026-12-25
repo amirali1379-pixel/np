@@ -133,6 +133,16 @@ class T13AcceptanceTests(unittest.TestCase):
         pm_train = [self.root / "pm-train.bin"]
         pm_test = [self.root / "pm-test-a.bin", self.root / "pm-test-b.bin"]
         pm_hash = lambda path: hashlib.sha256(path.read_bytes()).hexdigest()
+        pm_sidecars = []
+        for trace in pm_test:
+            sidecar = self.root / f"{trace.stem}-baseline.csv"
+            sidecar.write_text(
+                "session_id,flow_id,direction,logic,timestamp_us,baseline_deadline_us\\n"
+                f"{trace.name},00000001,OUT,0,1000,2000\\n"
+                "#GBPM_BASELINE_FOOTER,1,0\\n",
+                encoding="utf-8",
+            )
+            pm_sidecars.append(sidecar)
         aggregate_keys = [
             f"{direction}_logic{logic}"
             for logic in range(4) for direction in ("out", "in")
@@ -166,6 +176,7 @@ class T13AcceptanceTests(unittest.TestCase):
             "test_sessions": ["pm-test-a.bin", "pm-test-b.bin"],
             "training_session_sha256": {"pm-train.bin": pm_hash(pm_train[0])},
             "test_session_sha256": {path.name: pm_hash(path) for path in pm_test},
+            "baseline_sidecar_sha256": {path.name: pm_hash(path) for path in pm_sidecars},
             "promotion_eligible": {key: True for key in aggregate_keys},
             "node_promotion_eligible": {
                 node_key: True, rejected_node_key: False,
@@ -184,6 +195,7 @@ class T13AcceptanceTests(unittest.TestCase):
             "pattern_memory": {
                 "train_traces": ["pm-train.bin"],
                 "test_traces": ["pm-test-a.bin", "pm-test-b.bin"],
+                "baseline_sidecars": [path.name for path in pm_sidecars],
                 "report": "pattern-memory-report.json",
             },
             "techniques": techniques,
@@ -377,6 +389,14 @@ class T13AcceptanceTests(unittest.TestCase):
         pm_report["training_session_order"] = ["other-order.bin"]
         report_path.write_text(json.dumps(pm_report), encoding="utf-8")
         with self.assertRaisesRegex(AcceptanceError, "training session order"):
+            run_acceptance(manifest_path)
+
+    def test_rejects_pattern_memory_baseline_sidecar_hash_mismatch(self) -> None:
+        manifest_path = self.write_runs()
+        (self.root / "pm-test-a-baseline.csv").write_text(
+            "changed after replay", encoding="utf-8"
+        )
+        with self.assertRaisesRegex(AcceptanceError, "baseline sidecar SHA-256"):
             run_acceptance(manifest_path)
 
     def test_rejects_pattern_memory_report_hash_mismatch(self) -> None:
