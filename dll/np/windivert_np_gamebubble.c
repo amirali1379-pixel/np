@@ -6762,6 +6762,8 @@ VOID WdnpGameBubbleOnCapturePacket(WDNP_GAMEBUBBLE *gb, WDNP_CORE *core,
         UINT32 memory_logic;
         UINT64 baseline_deadline = 0;
         UINT64 last_arrival = 0;
+        UINT64 memory_base_interval_us = 0;
+        BOOL memory_drift_score_valid = FALSE;
         UINT64 old_n3_minimum = 0;
         EnterCriticalSection(&gb->Lock);
         old_n3_minimum = (UINT64)InterlockedCompareExchange64(
@@ -6783,10 +6785,35 @@ VOID WdnpGameBubbleOnCapturePacket(WDNP_GAMEBUBBLE *gb, WDNP_CORE *core,
         if (gb->PatternMemory &&
             ((dir == 0u && gb->Cfg->GameBubble.PatternMemoryOutboundMode != 0u) ||
              (dir != 0u && gb->Cfg->GameBubble.PatternMemoryInboundMode != 0u))) {
+            UINT64 idle_limit_us = (UINT64)(dir == 0u ?
+                gb->Cfg->GameBubble.OutboundIdleResetMs :
+                gb->Cfg->GameBubble.InboundIdleResetMs) * 1000ULL;
             memory_flow = npgb_find(gb, key, TRUE);
+            if (existing && last_arrival != 0u && now_us > last_arrival) {
+                UINT64 actual_interval_us = now_us - last_arrival;
+                memory_drift_score_valid =
+                    (idle_limit_us == 0u || actual_interval_us < idle_limit_us);
+                if (memory_logic == 2u) {
+                    double post_interval = dir == 0u ?
+                        existing->TxL2ExpertForecastUs[9] :
+                        existing->RxL2ExpertForecastUs[9];
+                    if (post_interval > 0.0 && post_interval < 20000000.0)
+                        memory_base_interval_us = (UINT64)(post_interval + 0.5);
+                } else {
+                    UINT64 base_deadline = dir == 0u ?
+                        existing->TxNextArrivalUs : existing->RxNextArrivalUs;
+                    if (base_deadline > last_arrival)
+                        memory_base_interval_us = base_deadline - last_arrival;
+                }
+                if (memory_base_interval_us == 0u)
+                    memory_drift_score_valid = FALSE;
+            }
             if (memory_flow)
-                WdnpGbMemoryObserve(gb->PatternMemory, &memory_flow->PatternMemory[dir],
-                    dir, key->Protocol, pkt_len, now_us, memory_logic);
+                WdnpGbMemoryObserveEx(gb->PatternMemory,
+                    &memory_flow->PatternMemory[dir], dir, key->Protocol,
+                    pkt_len, now_us, memory_logic, memory_base_interval_us,
+                    gb->Cfg->GameBubble.PatternMemoryDriftGuard,
+                    memory_drift_score_valid);
         }
         hazard_flow = memory_flow ? memory_flow : existing;
         if (hazard_flow) {
