@@ -24,7 +24,10 @@ IDENTITY_FIELDS = (
     "session", "flow", "dir", "logic", "pos_in_burst", "timestamp_us",
 )
 COMPARE_FIELDS = REPLAY_FIELDS
-TIMING_FIELDS = ("session", "flow", "dir", "logic", "process_us")
+TIMING_FIELDS = (
+    "session", "flow", "dir", "logic", "process_us", "spin_mode",
+    "previous_forecast", "prearrival_coverage_us",
+)
 ALL_LOGICS = {0, 1, 2, 3}
 ALL_GROUPS = {(logic, direction) for logic in ALL_LOGICS for direction in (0, 1)}
 TECHNIQUE_LOGICS = {
@@ -149,15 +152,21 @@ def load_timings(path: pathlib.Path, replay_rows: list[dict[str, int | str]]) ->
                 previous_forecast = int(raw["previous_forecast"])
                 if previous_forecast not in (0, 1):
                     raise ValueError("previous_forecast must be 0 or 1")
+                spin_mode = int(raw["spin_mode"])
+                if spin_mode < 0:
+                    raise ValueError("spin_mode must be non-negative")
+                prearrival_coverage_us = int(raw["prearrival_coverage_us"])
+                if prearrival_coverage_us < 0:
+                    raise ValueError("prearrival_coverage_us must be non-negative")
                 rows.append({
                     "session": int(raw["session"]),
                     "flow": raw["flow"].strip().lower(),
                     "dir": 0 if direction == "OUT" else 1,
                     "logic": int(raw["logic"]),
                     "process_us": process_us,
-                    "spin_mode": int(raw["spin_mode"]),
+                    "spin_mode": spin_mode,
                     "previous_forecast": previous_forecast,
-                    "prearrival_coverage_us": int(raw["prearrival_coverage_us"]),
+                    "prearrival_coverage_us": prearrival_coverage_us,
                 })
             except (TypeError, ValueError) as error:
                 raise AcceptanceError(f"{path}:{line}: invalid timing row: {error}") from error
