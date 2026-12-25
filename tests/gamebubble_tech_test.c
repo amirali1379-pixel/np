@@ -355,6 +355,61 @@ static void test_conformal_window_and_alpha(void)
           "N2 rollback resets ring, width and alpha independently");
 }
 
+static void test_bocpd_shadow_active_and_lifecycle(void)
+{
+    WDNP_GB_TECH_BOCPD_STATE state;
+    unsigned i;
+    int triggered = 0;
+    WdnpGameBubbleTechBocpdReset(&state);
+    for (i = 1u; i <= 100u; ++i) {
+        CHECK(!WdnpGameBubbleTechBocpdObserve(
+            &state, 1u, (uint64_t)i * 1000u, 1000.0, 1000.0,
+            10000.0, 0), "BOCPD Shadow never triggers the existing reset path");
+    }
+    CHECK(state.Initialized && state.Observations == 100u &&
+          finite_value(state.ChangeProbability) &&
+          state.ChangeProbability >= 0.0 && state.ChangeProbability <= 1.0,
+          "BOCPD Shadow publishes a bounded normalized change probability");
+    CHECK(!WdnpGameBubbleTechBocpdObserve(
+        &state, 1u, 101000u, 3000.0, 1000.0, 10000.0, 0),
+        "BOCPD Shadow observes a cadence shift without changing behavior");
+    CHECK(state.ChangeProbability > 0.5,
+          "BOCPD Shadow reports the configured run-length change threshold");
+    CHECK(!WdnpGameBubbleTechBocpdObserve(
+        &state, 1u, 101000u, 9000.0, 1000.0, 10000.0, 0) &&
+        state.Observations == 101u,
+        "BOCPD duplicate timestamp cannot double-score a packet");
+
+    WdnpGameBubbleTechBocpdReset(&state);
+    for (i = 1u; i <= 100u; ++i)
+        (void)WdnpGameBubbleTechBocpdObserve(
+            &state, 2u, (uint64_t)i * 1000u, 1000.0, 1000.0,
+            10000.0, 0);
+    triggered = WdnpGameBubbleTechBocpdObserve(
+        &state, 2u, 101000u, 3000.0, 1000.0, 10000.0, 0);
+    CHECK(triggered && state.ChangeProbability > 0.5,
+          "BOCPD Active triggers only above P(run<=2)>0.5");
+
+    WdnpGameBubbleTechBocpdReset(&state);
+    (void)WdnpGameBubbleTechBocpdObserve(
+        &state, 2u, 1000u, 1000.0, 1000.0, 10000.0, 0);
+    CHECK(!WdnpGameBubbleTechBocpdObserve(
+        &state, 2u, 2000u, 1000000.0, 1000.0, 10000.0, 1) &&
+        state.Observations == 0u && state.LastObservedAtUs == 2000u,
+        "BOCPD idle gap resets its own state without producing a change trigger");
+    CHECK(!WdnpGameBubbleTechBocpdObserve(
+        &state, 2u, 1500u, 1000.0, 1000.0, 10000.0, 0) &&
+        state.Observations == 0u,
+        "BOCPD timestamp rollback resets stale history and does not score it");
+
+    (void)WdnpGameBubbleTechBocpdObserve(
+        &state, 2u, 3000u, 1000.0, 1000.0, 10000.0, 0);
+    CHECK(!WdnpGameBubbleTechBocpdObserve(
+        &state, 0u, 4000u, 1000.0, 1000.0, 10000.0, 0) &&
+        state.Mode == 0u && !state.Initialized,
+        "BOCPD Off clears only its own state");
+}
+
 static void test_direction_reset(void)
 {
     WDNP_GB_TECH_FLOW_STATE state;
@@ -367,21 +422,26 @@ static void test_direction_reset(void)
     state.RxConformal.Samples = 13u;
     state.TxHazard.Samples = 17u;
     state.RxHazard.Samples = 23u;
+    state.TxBocpd.Initialized = 1u;
+    state.RxBocpd.Initialized = 1u;
     WdnpGameBubbleTechFlowResetDirection(&state, 1);
     CHECK(state.TxKalman.Initialized == 0u &&
           state.TxConditional.Samples[1][1] == 0u &&
-          state.TxConformal.Samples == 0u,
+          state.TxConformal.Samples == 0u &&
+          state.TxBocpd.Initialized == 0u,
           "TX reset clears only TX expert state");
     CHECK(state.RxKalman.Initialized == 1u &&
           state.RxConditional.Samples[1][1] == 7u &&
           state.RxConformal.Samples == 13u &&
-          state.RxHazard.Samples == 23u,
+          state.RxHazard.Samples == 23u &&
+          state.RxBocpd.Initialized == 1u,
           "TX reset preserves RX expert state");
     WdnpGameBubbleTechFlowResetDirection(&state, 0);
     CHECK(state.RxKalman.Initialized == 0u &&
           state.RxConditional.Samples[1][1] == 0u &&
           state.RxConformal.Samples == 0u &&
-          state.RxHazard.Samples == 0u,
+          state.RxHazard.Samples == 0u &&
+          state.RxBocpd.Initialized == 0u,
           "RX reset clears RX expert state");
 }
 
@@ -395,6 +455,7 @@ int main(void)
     test_hazard_quantiles_and_ring();
     test_hazard_spin_end_clamp();
     test_conformal_window_and_alpha();
+    test_bocpd_shadow_active_and_lifecycle();
     test_direction_reset();
     if (failures) {
         fprintf(stderr, "GameBubble N1/N6 expert tests: FAIL (%u)\n", failures);
