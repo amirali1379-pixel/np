@@ -163,7 +163,7 @@ class T13AcceptanceTests(unittest.TestCase):
         report = run_acceptance(self.write_runs(active_regression=True))
         self.assertFalse(report["passed"])
         self.assertTrue(any("Active regressed" in failure for failure in report["failures"]))
-        self.assertIn("logic1_in", report["techniques"]["N1"]["groups"])
+        self.assertIn("logic2_in", report["techniques"]["N1"]["groups"])
 
     def test_reports_logic2_processing_at_or_above_prediction_lead(self) -> None:
         report = run_acceptance(self.write_runs(slow_logic2=True))
