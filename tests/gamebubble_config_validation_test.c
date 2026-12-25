@@ -91,6 +91,22 @@ static void test_numeric_ranges(void)
         "[GameBubble]\nPatternMemoryDecayPermille=900\n");
     expect_accepted("Pattern Memory decay maximum",
         "[GameBubble]\nPatternMemoryDecayPermille=1000\n");
+    expect_accepted("Pattern Memory blend Off",
+        "[GameBubble]\nPatternMemoryBlendMode=0\n");
+    expect_accepted("Pattern Memory blend Shadow",
+        "[GameBubble]\nPatternMemoryBlendMode=1\n");
+    expect_accepted("Pattern Memory blend Active",
+        "[GameBubble]\nPatternMemoryBlendMode=2\n");
+    expect_rejected("Pattern Memory blend above mode range",
+        "[GameBubble]\nPatternMemoryBlendMode=3\n",
+        "PatternMemoryBlendMode", "0..2");
+    expect_accepted("Pattern Memory drift guard disabled",
+        "[GameBubble]\nPatternMemoryDriftGuard=0\n");
+    expect_accepted("Pattern Memory drift guard enabled",
+        "[GameBubble]\nPatternMemoryDriftGuard=1\n");
+    expect_rejected("Pattern Memory drift guard above boolean range",
+        "[GameBubble]\nPatternMemoryDriftGuard=2\n",
+        "PatternMemoryDriftGuard", "0..1");
     expect_rejected("Pattern Memory decay above maximum",
         "[GameBubble]\nPatternMemoryDecayPermille=1001\n",
         "PatternMemoryDecayPermille", "0..1000");
