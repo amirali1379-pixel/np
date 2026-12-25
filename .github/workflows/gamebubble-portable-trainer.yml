@@ -32,7 +32,7 @@ jobs:
       - name: Compile native trainer and memory integration
         shell: cmd
         run: |
-          cl /nologo /TC /W3 /I include /I include\np /I include\config dll\np\windivert_np_gamebubble_trainer_core.c dll\np\windivert_np_gamebubble_memory_trainer.c tests\portable\native_trainer_test.c bcrypt.lib /Fe:%TEMP%\gbmt-native-test.exe
+          cl /nologo /TC /W3 /I include /I include\np /I include\config dll\np\windivert_np_gamebubble_trainer_core.c dll\np\windivert_np_gamebubble_memory_trainer.c tests\portable\native_trainer_test.c /Fe:%TEMP%\gbmt-native-test.exe /link bcrypt.lib
           if errorlevel 1 exit /b 1
           python tests\portable\test_native_trainer.py %TEMP%\gbmt-native-test.exe
           if errorlevel 1 exit /b 1
