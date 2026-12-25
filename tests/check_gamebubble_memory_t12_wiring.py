@@ -32,6 +32,7 @@ def require(condition: bool, message: str) -> None:
 
 observe = function_body(memory, "VOID WdnpGbMemoryObserveEx(")
 apply = function_body(memory, "UINT64 WdnpGbMemoryApplyDeadlineEx(")
+drift_lookup = function_body(memory, "BOOL WdnpGbMemoryIsDriftShadow(")
 l2_union = function_body(main, "static double npgb_l2_union_predict(")
 capture = function_body(main, "VOID WdnpGameBubbleOnCapturePacket(")
 schedule = function_body(main, "static VOID npgb_update_flow_schedule_locked(")
@@ -77,6 +78,8 @@ require("BOOL memory_drift_shadow" in l2_union and
         "Logic 2 must keep scoring Memory while suppressing only its Active candidate")
 require("WdnpGbMemoryIsDriftShadow" in logic2,
         "Logic 2 must query the manager-owned per-flow drift state, not enlarge Flow layout")
+require("state == NULL || state->DriftGuardActive" in drift_lookup,
+        "Logic 2 drift lookup must fail closed if its per-flow guard state is unavailable")
 require("drift_guard_activations" in memory and
         "drift_guard_shadowed_packets" in memory,
         "status JSON must expose Drift Guard activation and shadow packet counters")
