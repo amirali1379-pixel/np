@@ -587,6 +587,23 @@ class T13AcceptanceTests(unittest.TestCase):
         self.assertFalse(report["passed"])
         self.assertTrue(any("missing timing columns" in failure for failure in report["failures"]))
 
+    def test_accepts_gbtr_v1_extended_header_and_record_bytes(self) -> None:
+        manifest_path = self.write_runs()
+        path = self.root / "test-a.gbtr"
+        header = struct.pack("<IHHIIQQ", 0x52544247, 1, 40, 24, 0, 0, 0)
+        records = []
+        for direction in (0, 1):
+            flow_id = 100 + 1 * 100 + direction
+            for timestamp in (1000, 2000, 3000):
+                records.append(
+                    struct.pack("<QIIBBH", timestamp, flow_id, 64, direction, 17, 0)
+                    + b"RECD"
+                )
+        footer = struct.pack("<IIQQ", 0x46544247, 24, len(records), 0)
+        path.write_bytes(header + b"HEADER!!" + b"".join(records) + footer)
+        report = run_acceptance(manifest_path)
+        self.assertTrue(report["passed"], report["failures"])
+
     def test_rejects_non_gbtr_bytes_in_session_manifest(self) -> None:
         (self.root / "test-a.gbtr").write_bytes(b"not-a-production-trace")
         with self.assertRaisesRegex(AcceptanceError, "GBTR header"):
