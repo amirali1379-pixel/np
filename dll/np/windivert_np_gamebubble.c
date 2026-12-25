@@ -3064,6 +3064,17 @@ static VOID npgb_update_n3_spin_cache_locked(WDNP_GAMEBUBBLE *gb,
 
 
 
+#ifdef WDNP_GB_TEST_HOOKS
+BOOL WdnpGameBubbleTestUpdateN3SpinCache(WDNP_GAMEBUBBLE *gb,
+    BOOL outbound, UINT64 old_minimum, UINT32 flow_index)
+{
+    if (!gb || flow_index >= WDNP_GB_BUCKETS) return FALSE;
+    npgb_update_n3_spin_cache_locked(gb, outbound, old_minimum,
+        &gb->Flows[flow_index]);
+    return TRUE;
+}
+#endif
+
 static VOID npgb_conformal_observe(WDNP_GB_FLOW *f,
     const WDNP_CFG_GAME_BUBBLE *gc, BOOL outbound, UINT64 observed_at_us,
     UINT64 actual_interval_us, UINT64 predicted_interval_us)
