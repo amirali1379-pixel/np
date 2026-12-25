@@ -31,7 +31,7 @@
 | P0 — مسیرهای فایل و Build gate | تکمیل‌شده در سطح GitHub | مسیرهای GameBubble به `dll/np/` و هدرها به `include/np/` منتقل شده‌اند؛ تست Local-layout و Inventory در CI اجرا شده است. Build کامل DLL به‌علت ۳۶ فایل محلیِ خارج از Snapshot گیت‌هاب قابل تولید نیست و در `LOCAL-VERIFY` باقی می‌ماند. |
 | T0 — Replay تولیدی GBTR | تکمیل‌شده | `tests/gamebubble_replay_all.c` از کد Production لینک می‌شود؛ ساعت مجازی، اجرای Tick و خروجی CSV اضافه شده‌اند. Replay دو بار برای هر Logic اجرا و Byte-identical بودن خروجی بررسی می‌شود. |
 | T1 — Idle gap | تکمیل‌شده | ثبت Tail/Error/Jitter/Calibration نمونهٔ idle-gap از آمار خطا کنار گذاشته شد؛ شمارش Armed Hit/Miss دست‌نخورده است. تست ۳۰ Packet + وقفه ۲s + ۱۰ Packet در CI سبز شد. کامیت: `817c201`. |
-| T2 — Anchor/Deadline shift | متوقف؛ نیازمند تطبیق سند با کد | بررسی واقعی نشان داد مسیر مشترک `npgb_update_flow_schedule_locked` در نسخهٔ مبنا اصلاً L3 sigma را اعمال نمی‌کند؛ L3 sigma و empirical offset در مسیر اختصاصی `npgb_update_flow_schedule_l2_locked` داخل `windivert_np_gamebubble_logic2.inc` هستند. انتقال آزمایشی آن‌ها به مسیر مشترک، Replay سناریوی noisy مربوط به Logic 3 را بدتر کرد و CI رد شد. تغییر آزمایشی T2 از شاخهٔ اصلی کاری بازگردانده شد؛ هیچ Regression پذیرفته نشده است. قبل از اجرای دوباره T2 باید محل واقعی اعمال Shift و دامنهٔ Selectorها در این سند دقیق شود. |
+| T2 — Anchor/Deadline shift | متوقف؛ نیازمند تطبیق سند با کد | بررسی دوبارهٔ کد فعلی نشان داد Scheduler مشترک `npgb_update_flow_schedule_locked` برای `model_logic == 3` در هر دو جهت، L3 residual-sigma را اعمال می‌کند. Scheduler اختصاصی `npgb_update_flow_schedule_l2_locked` نیز شاخهٔ L3-sigma دارد، برای `model_logic == 2` empirical offset را اعمال می‌کند؛ سپس مسیر `WdnpGameBubbleOnPacketLogic2Post` برای Logic 2، `npgb_l2_apply_sigma_deadline` را جداگانه اجرا می‌کند. در مقابل، Tick Anchor فعلی هر سه مقدار `NextArrivalUs`، `EnsemblePredIntervalUs` و `EligibleDeadlineUs` را با Tick پایدار بازنویسی می‌کند. آزمایش T2 با انتقال/یکپارچه‌سازی Shiftها و تغییر Anchor، Replay سناریوی noisy مربوط به Logic 3 را بدتر کرد و CI آن آزمایش رد شد. تغییر آزمایشی بازگردانده شد. T2 تا اثبات ترتیب دقیق Shiftها و عدم حذف/تکرار آن‌ها در هر Selector و هر جهت BLOCKED می‌ماند. |
 
 ### جزئیات T1
 
@@ -42,9 +42,11 @@
 
 ### یافتهٔ مهم برای T2
 
-- در مبنای `c6ca4a9`، جست‌وجوی واقعی `npgb_l3_shift_deadline_by_residual_sigma` نشان داد دو بلوک Logic 3 و Logic 2 در Scheduler اختصاصی فایل Logic 2 قرار دارند؛ همچنین `npgb_l2_apply_sigma_deadline` یک مسیر اختصاصی دیگر برای Logic 2 است.
-- Scheduler مشترک فایل `windivert_np_gamebubble.c` در مبنای فعلی بلوک L3 sigma متناظر ندارد. بنابراین فرض اولیهٔ T2 دربارهٔ وجود Shift یکسان در هر دو Scheduler با کد واقعی منطبق نیست.
-- آزمایش انتقال به تابع مشترک، خروجی noisy را تغییر داد؛ برای نمونه در Replay گزارش شد MAE از `1485.56` به `1487.44` رسید و پوشش نیز در چند حالت افت کرد. این تغییر طبق شرط عدم بدترشدن هیچ Logic قابل قبول نیست.
+- در کد فعلی `dll/np/windivert_np_gamebubble.c`، تابع `npgb_update_flow_schedule_locked` بلوک L3 residual-sigma را برای TX و RX و فقط در `model_logic == 3` اجرا می‌کند.
+- در `windivert_np_gamebubble_logic2.inc`، تابع `npgb_update_flow_schedule_l2_locked` بلوک L3 residual-sigma را برای مسیر Logic 3 نیز دارد؛ برای Logic 2، empirical offset وابسته به `WDNP_GB_L2_DISABLE_N5_EMPIRICAL_QUANTILE` را اعمال می‌کند. پس از آن، `WdnpGameBubbleOnPacketLogic2Post` برای Logic 2، `npgb_l2_apply_sigma_deadline` را اجرا می‌کند که Sigma جداگانهٔ L2 و ماسک `WDNP_GB_L2_DISABLE_SIGMA_DEADLINE_SHIFT` را بررسی می‌کند.
+- بنابراین وجود L3-sigma در Scheduler مشترک قطعی است؛ عبارت قبلی Work Order که آن را انکار می‌کرد اشتباه بود و با این اصلاح جایگزین شد. وجود بلوک‌های مشابه در Scheduler اختصاصی L2 به‌تنهایی مجوز حذف یا ادغام آن‌ها نیست؛ مسیر فراخوانی و selector باید بررسی شود تا هیچ Shift دوبار اعمال یا حذف نشود.
+- Tick Anchor فعلی در هر جهت `NextArrivalUs`، `EnsemblePredIntervalUs` و `EligibleDeadlineUs` را بازنویسی می‌کند؛ در نتیجه می‌تواند Transform قبلی Deadline را پاک کند. اصلاح باید بدون تغییر Predictor/Ensemble و با حفظ دقیق Transformهای مجاز همان Selector انجام شود.
+- آزمایش قبلی T2 در سناریوی noisy، MAE را از `1485.56` به `1487.44` تغییر داد و پوشش نیز در برخی حالت‌ها افت کرد. این نتیجه Regression است؛ تغییر پذیرفته نمی‌شود.
 - تغییر آزمایشی T2 و تست موقت آن در کامیت بازگردانی حذف شده‌اند. وضعیت T2 عمداً BLOCKED است؛ هیچ ادعای قبولی برای آن وجود ندارد.
 
 ### تاریخچهٔ کارهای این مرحله
@@ -111,13 +113,17 @@
 
 محل: `WdnpGameBubbleTick`، بلوک `if (do_anchor)`. الان `NextArrivalUs`، `EnsemblePredIntervalUs` و `EligibleDeadlineUs` را بازنویسی می‌کند.
 
-تغییر:
+تغییر (پس از تکمیل بررسی مسیرها؛ نه با انتقال کورکورانه):
 
-1. بخش L3 sigma (و در L2، sigma و empirical offset) از دو تابع Schedule به تابع مشترک `npgb_apply_deadline_shifts(gb,f,outbound,logic,base_us,gc)` منتقل شود. خروجی Schedule باید Bit-identical بماند.
-2. Anchor فقط `EligibleDeadlineUs = npgb_apply_deadline_shifts(..., LastArrival + stable_tick)` را بنویسد و `NextArrivalUs/EnsemblePred` را دست نزند.
+1. برای هر Selector و هر جهت، ترتیب واقعی Transformهای Deadline از مسیر OnPacket تا Publish مستند شود: Logic 0/1 بدون Shiftهای اختصاصی این بخش؛ Logic 2 با empirical offset در صورت فعال بودن Bit مربوط و سپس L2 sigma در صورت فعال بودن ماسک؛ Logic 3 با L3 residual-sigma. تفاوت مسیر Scheduler مشترک و Scheduler اختصاصی Logic 2 باید حفظ شود.
+2. Anchor فقط `EligibleDeadlineUs` را با همان Transformهای معتبر برای Selector/جهت مربوط به‌روزرسانی کند. `NextArrivalUs` و `EnsemblePredIntervalUs` نباید تغییر کنند. از اجرای دوبارهٔ L2 sigma یا اعمال L2 empirical offset روی Selector دیگر جلوگیری شود.
+3. اگر طراحی یک تابع مشترک انتخاب شد، ورودی‌ها باید از Selector، جهت، State و ماسک واقعی همان Flow گرفته شوند؛ تابع مشترک باید معادل دقیق ترتیب فعلی باشد و هیچ ثابت یا مقدار جایگزین حدسی نداشته باشد. ابتدا تست برابری خروجی Schedule قبل/بعد برای همه Selectorها و جهت‌ها لازم است.
 
-تست: Flow با Logic 3، `BurstCount=0`، Level=16667، Residual variance غیرصفر؛ بعد از Tick مقدار Eligible باید کمتر از `LastArrival+16667` بماند.
-این Fix یادگیری همه Logicها را کمی عوض می‌کند. اگر Replay برای یک Logic بدتر شد، گزارش بده و Merge نکن.
+تست‌ها:
+- Anchor برای Logic 3 با residual variance غیرصفر: Deadline نهایی باید Shift معتبر را حفظ کند و `NextArrivalUs/EnsemblePredIntervalUs` دقیقاً بدون تغییر بمانند.
+- Logic 2: با Bit و ماسک‌های مربوط روشن/خاموش، اثبات شود empirical offset و L2 sigma هرکدام دقیقاً یک‌بار یا مطابق رفتار فعلی صفر بار اعمال می‌شوند.
+- Logic 0/1: Anchor نباید Shift جدیدی وارد کند.
+- Replay کامل T0 برای هر چهار Logic و هر دو جهت؛ هیچ معیار Logic نباید بدتر شود. در صورت Regression، تغییر رد و T2 مسدود می‌ماند.
 
 ## T3: Cache بعد از Eviction
 
