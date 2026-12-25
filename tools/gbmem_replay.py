@@ -2,8 +2,9 @@
 """Session-separated offline replay and promotion gate for GameBubble memory.
 
 Baseline predictions must be exported from the real production Logic 0/1/2/3
-path, with one baseline row for every packet and each of the four Logics. This
-tool deliberately does not substitute a synthetic predictor for those baselines.
+path, with one baseline row per packet carrying the configured Logic for that
+direction. Held-out sessions collectively cover all four Logics. This tool
+deliberately does not substitute a synthetic predictor for those baselines.
 """
 from __future__ import annotations
 
@@ -55,7 +56,7 @@ def main() -> int:
     parser.add_argument("--train", nargs="+", type=Path, required=True)
     parser.add_argument("--test", nargs="+", type=Path, required=True)
     parser.add_argument("--baseline-csv", type=Path, nargs="+", required=True,
-                        help="real production forecast CSV: one row per packet and Logic 0/1/2/3")
+                        help="real production forecast CSV: one row per packet with its configured Logic")
     parser.add_argument("--report", type=Path, required=True)
     parser.add_argument("--gap-split-us", type=int, default=200_000)
     parser.add_argument("--min-samples", type=int, default=100)
@@ -124,13 +125,11 @@ def main() -> int:
                 flow_id = _flow_id(row["flow_id"])
                 direction = _direction(row["direction"])
                 timestamp_us = int(row["timestamp_us"])
-                packet_key = (session, flow_id, direction, logic, timestamp_us)
+                packet_key = (session, flow_id, direction, timestamp_us)
                 if packet_key in baseline_packet_keys:
-                    parser.error(
-                        f"{baseline_path}: duplicate baseline row for one trace packet/Logic"
-                    )
+                    parser.error(f"{baseline_path}: duplicate baseline row for one trace packet")
                 baseline_packet_keys.add(packet_key)
-                key = packet_key
+                key = (session, flow_id, direction, logic, timestamp_us)
                 raw_deadline = (row.get("baseline_deadline_us") or "").strip()
                 baseline[key] = int(raw_deadline) if raw_deadline else None
                 rows_in_file += 1
@@ -144,15 +143,13 @@ def main() -> int:
     expected_packet_keys = set()
     for path in test:
         for row in iter_trace(path):
-            for logic in range(4):
-                expected_packet_keys.add((
-                    path.name, row["flow_id"], row["direction"],
-                    logic, row["timestamp_us"]))
+            expected_packet_keys.add((
+                path.name, row["flow_id"], row["direction"], row["timestamp_us"]))
     if baseline_packet_keys != expected_packet_keys:
         missing_count = len(expected_packet_keys - baseline_packet_keys)
         extra_count = len(baseline_packet_keys - expected_packet_keys)
         parser.error(
-            "baseline sidecars must contain exactly one row for every test trace packet and Logic "
+            "baseline sidecars must contain exactly one row for every test trace packet "
             f"(missing={missing_count}, extra={extra_count})")
 
     def new_stats():
