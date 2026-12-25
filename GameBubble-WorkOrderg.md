@@ -644,3 +644,5 @@ Deviations from this document:
 - CI نهایی Schema مربوط به `min_samples` روی HEAD کد `de0ac63b013e2742dcef7769ab70c5133ad23d7d`: Pattern Memory run `51842627866` و Logic 3 run `51842627800` هر دو success. Python `93 tests, OK (skipped=3))، Windows Golden چهار Logic، Inventory gate، Portable GCC، MSVC regressions، syntax/staging و DNS bridge compile همگی PASS.
 
 - CI تکراری روی HEAD مستندات `81488f1c83052a6741e99aa0bac510a971cddb69`: Pattern Memory run `51842816459` و Logic 3 run `51842816454` هر دو تمام Jobها را با `success` تمام کردند. Python `93 tests, OK (skipped=3)`، Windows Golden چهار Logic، Inventory، Portable GCC، MSVC Regression، Local-layout include/staging و DNS bridge compile همگی PASS.
+
+- Scope audit با GitHub Compare از HEAD قبلی `268252533ccf2b2ae9ea1b5e2472b3d1ae49906f` تا HEAD `0afb6d0e54b235dfc1744c3e8bda1eab82712e63` تأیید کرد فقط همین سه فایل تغییر کرده‌اند: `tools/gamebubble_t13_acceptance.py`، `tools/tests/test_gamebubble_t13_acceptance.py` و `GameBubble-WorkOrderg.md`. هیچ فایل Production C/H، فایل Config یا دادهٔ Memory تغییر نکرده است.
