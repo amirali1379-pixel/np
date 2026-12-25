@@ -3269,6 +3269,11 @@ static double npgb_tech_select_candidate(WDNP_GB_FLOW *f,
     UINT32 kalman_mode, conditional_mode;
     if (!f || !gc || (model_logic != 1u && model_logic != 3u))
         return incumbent_us;
+    /* Logic 3's incumbent/promotion gate remains authoritative: N1/N6 may
+     * only refine a Logic 3 result after that gate has promoted the L3 blend. */
+    if (model_logic == 3u &&
+        (outbound ? f->TxL3UsingIncumbent : f->RxL3UsingIncumbent))
+        return incumbent_us;
     kalman_mode = outbound ? gc->TechKalmanOutboundMode :
                              gc->TechKalmanInboundMode;
     conditional_mode = outbound ? gc->TechConditionalOutboundMode :
