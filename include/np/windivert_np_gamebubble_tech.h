@@ -174,6 +174,173 @@ WDNP_GB_TECH_INLINE uint32_t WdnpGameBubbleTechConformalSelectWindow(
 #define WDNP_GB_TECH_HAZARD_WINDOW 64u
 #define WDNP_GB_TECH_HAZARD_MIN_SAMPLES 32u
 
+#define WDNP_GB_TECH_BOCPD_MAX_RUN 32u
+#define WDNP_GB_TECH_BOCPD_HAZARD 0.01
+#define WDNP_GB_TECH_BOCPD_VARIANCE_FLOOR 10000.0
+
+typedef struct _WDNP_GB_TECH_BOCPD_STATE {
+    double RunProbability[WDNP_GB_TECH_BOCPD_MAX_RUN + 1u];
+    double RunMeanUs[WDNP_GB_TECH_BOCPD_MAX_RUN + 1u];
+    uint32_t RunSamples[WDNP_GB_TECH_BOCPD_MAX_RUN + 1u];
+    double ChangeProbability;
+    uint64_t LastObservedAtUs;
+    uint32_t Observations;
+    uint8_t Mode;
+    uint8_t Initialized;
+} WDNP_GB_TECH_BOCPD_STATE;
+
+WDNP_GB_TECH_INLINE void WdnpGameBubbleTechBocpdReset(
+    WDNP_GB_TECH_BOCPD_STATE *state)
+{
+    if (state) memset(state, 0, sizeof(*state));
+}
+
+WDNP_GB_TECH_INLINE double WdnpGameBubbleTechGaussianLikelihood(
+    double value, double mean, double variance)
+{
+    double z, exponent, denominator;
+    if (!WdnpGameBubbleTechFinite(value) ||
+        !WdnpGameBubbleTechFinite(mean) ||
+        !WdnpGameBubbleTechFinite(variance) || variance <= 0.0)
+        return 0.0;
+    z = (value - mean) / sqrt(variance);
+    if (!WdnpGameBubbleTechFinite(z) || fabs(z) > 38.6)
+        return 0.0;
+    exponent = -0.5 * z * z;
+    denominator = sqrt(6.28318530717958647692 * variance);
+    if (!WdnpGameBubbleTechFinite(denominator) || denominator <= 0.0)
+        return 0.0;
+    return exp(exponent) / denominator;
+}
+
+/* Bounded Gaussian BOCPD. The existing per-flow level/variance provide the
+ * prior mean and observation variance; no independent guessed cadence prior
+ * is introduced. Run length is capped at 32 and hazard is fixed at 1/100. */
+WDNP_GB_TECH_INLINE int WdnpGameBubbleTechBocpdObserve(
+    WDNP_GB_TECH_BOCPD_STATE *state, uint32_t mode,
+    uint64_t observed_at_us, double actual_us, double baseline_mean_us,
+    double baseline_variance_us2, int idle_gap)
+{
+    double next_probability[WDNP_GB_TECH_BOCPD_MAX_RUN + 1u] = {0.0};
+    double next_mean_sum[WDNP_GB_TECH_BOCPD_MAX_RUN + 1u] = {0.0};
+    double next_total = 0.0, cp_likelihood, cp_mass = 0.0;
+    double variance, prior_variance;
+    uint32_t next_samples[WDNP_GB_TECH_BOCPD_MAX_RUN + 1u] = {0u};
+    uint32_t r;
+    if (!state) return 0;
+    if (mode > 2u) mode = 0u;
+    if (mode == 0u) {
+        WdnpGameBubbleTechBocpdReset(state);
+        return 0;
+    }
+    if (state->Mode != mode) {
+        WdnpGameBubbleTechBocpdReset(state);
+        state->Mode = (uint8_t)mode;
+    }
+    if (observed_at_us == 0u) return 0;
+    if (state->LastObservedAtUs == observed_at_us) return 0;
+    if (state->LastObservedAtUs > observed_at_us) {
+        WdnpGameBubbleTechBocpdReset(state);
+        state->Mode = (uint8_t)mode;
+        state->LastObservedAtUs = observed_at_us;
+        return 0;
+    }
+    if (idle_gap) {
+        WdnpGameBubbleTechBocpdReset(state);
+        state->Mode = (uint8_t)mode;
+        state->LastObservedAtUs = observed_at_us;
+        return 0;
+    }
+    if (!WdnpGameBubbleTechFinite(actual_us) || actual_us <= 0.0 ||
+        !WdnpGameBubbleTechFinite(baseline_mean_us) || baseline_mean_us <= 0.0)
+        return 0;
+    variance = baseline_variance_us2;
+    if (!WdnpGameBubbleTechFinite(variance) ||
+        variance < WDNP_GB_TECH_BOCPD_VARIANCE_FLOOR)
+        variance = WDNP_GB_TECH_BOCPD_VARIANCE_FLOOR;
+
+    if (!state->Initialized) {
+        state->RunProbability[0] = 1.0;
+        state->RunMeanUs[0] = actual_us;
+        state->RunSamples[0] = 1u;
+        state->Initialized = 1u;
+        state->LastObservedAtUs = observed_at_us;
+        state->Observations = 1u;
+        state->ChangeProbability = 0.0;
+        return 0;
+    }
+
+    prior_variance = variance <= DBL_MAX / 2.0 ? variance * 2.0 : variance;
+    cp_likelihood = WdnpGameBubbleTechGaussianLikelihood(
+        actual_us, baseline_mean_us, prior_variance);
+    for (r = 0u; r <= WDNP_GB_TECH_BOCPD_MAX_RUN; ++r) {
+        double probability = state->RunProbability[r];
+        double mean = state->RunMeanUs[r];
+        uint32_t samples = state->RunSamples[r];
+        double predictive_variance, likelihood, growth_mass, updated_mean;
+        uint32_t destination;
+        if (!WdnpGameBubbleTechFinite(probability) || probability <= 0.0 ||
+            !WdnpGameBubbleTechFinite(mean) || mean <= 0.0)
+            continue;
+        if (samples == 0u) samples = 1u;
+        predictive_variance = variance *
+            (1.0 + 1.0 / (double)samples);
+        if (!WdnpGameBubbleTechFinite(predictive_variance) ||
+            predictive_variance < variance)
+            predictive_variance = variance;
+        likelihood = WdnpGameBubbleTechGaussianLikelihood(
+            actual_us, mean, predictive_variance);
+        cp_mass += probability * WDNP_GB_TECH_BOCPD_HAZARD * cp_likelihood;
+        growth_mass = probability * (1.0 - WDNP_GB_TECH_BOCPD_HAZARD) *
+            likelihood;
+        if (growth_mass <= 0.0 || !WdnpGameBubbleTechFinite(growth_mass))
+            continue;
+        destination = r < WDNP_GB_TECH_BOCPD_MAX_RUN ? r + 1u : r;
+        updated_mean = mean + (actual_us - mean) / (double)(samples + 1u);
+        if (!WdnpGameBubbleTechFinite(updated_mean) || updated_mean <= 0.0)
+            updated_mean = actual_us;
+        next_probability[destination] += growth_mass;
+        next_mean_sum[destination] += growth_mass * updated_mean;
+        next_samples[destination] = destination == WDNP_GB_TECH_BOCPD_MAX_RUN ?
+            WDNP_GB_TECH_BOCPD_MAX_RUN : destination + 1u;
+    }
+
+    next_probability[0] += cp_mass;
+    next_mean_sum[0] += cp_mass * actual_us;
+    next_samples[0] = 1u;
+    for (r = 0u; r <= WDNP_GB_TECH_BOCPD_MAX_RUN; ++r)
+        next_total += next_probability[r];
+    if (!WdnpGameBubbleTechFinite(next_total) || next_total <= DBL_MIN) {
+        WdnpGameBubbleTechBocpdReset(state);
+        state->Mode = (uint8_t)mode;
+        state->RunProbability[0] = 1.0;
+        state->RunMeanUs[0] = actual_us;
+        state->RunSamples[0] = 1u;
+        state->Initialized = 1u;
+        state->LastObservedAtUs = observed_at_us;
+        state->Observations = 1u;
+        return 0;
+    }
+
+    state->ChangeProbability = 0.0;
+    for (r = 0u; r <= WDNP_GB_TECH_BOCPD_MAX_RUN; ++r) {
+        state->RunProbability[r] = next_probability[r] / next_total;
+        if (next_probability[r] > 0.0) {
+            state->RunMeanUs[r] = next_mean_sum[r] /
+                next_probability[r];
+            state->RunSamples[r] = next_samples[r];
+        } else {
+            state->RunMeanUs[r] = 0.0;
+            state->RunSamples[r] = 0u;
+        }
+        if (r <= 2u) state->ChangeProbability += state->RunProbability[r];
+    }
+    state->LastObservedAtUs = observed_at_us;
+    if (state->Observations < UINT32_MAX) state->Observations++;
+    return mode == 2u && state->ChangeProbability > 0.5;
+}
+
+
 typedef struct _WDNP_GB_TECH_HAZARD_STATE {
     uint64_t IntervalUs[WDNP_GB_TECH_HAZARD_WINDOW];
     uint64_t LastObservedAtUs;
@@ -196,6 +363,9 @@ typedef struct _WDNP_GB_TECH_FLOW_STATE {
      * reserved for the bounded Spin-End adjustment. */
     WDNP_GB_TECH_HAZARD_STATE TxHazard;
     WDNP_GB_TECH_HAZARD_STATE RxHazard;
+    /* T11 N4 BOCPD is independent of the existing CUSUM/change-point state. */
+    WDNP_GB_TECH_BOCPD_STATE TxBocpd;
+    WDNP_GB_TECH_BOCPD_STATE RxBocpd;
 } WDNP_GB_TECH_FLOW_STATE;
 
 WDNP_GB_TECH_INLINE void WdnpGameBubbleTechHazardReset(
@@ -661,11 +831,13 @@ WDNP_GB_TECH_INLINE void WdnpGameBubbleTechFlowResetDirection(
         WdnpGameBubbleTechConditionalReset(&state->TxConditional);
         WdnpGameBubbleTechConformalReset(&state->TxConformal);
         WdnpGameBubbleTechHazardReset(&state->TxHazard);
+        WdnpGameBubbleTechBocpdReset(&state->TxBocpd);
     } else {
         WdnpGameBubbleTechKalmanReset(&state->RxKalman);
         WdnpGameBubbleTechConditionalReset(&state->RxConditional);
         WdnpGameBubbleTechConformalReset(&state->RxConformal);
         WdnpGameBubbleTechHazardReset(&state->RxHazard);
+        WdnpGameBubbleTechBocpdReset(&state->RxBocpd);
     }
 }
 
