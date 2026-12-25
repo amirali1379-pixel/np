@@ -8,7 +8,7 @@ New-Item -ItemType Directory -Force -Path $buildRoot | Out-Null
 Push-Location $repoRoot
 try {
     & git fetch origin $baseSha --depth=1
-    if ($LASTEXITCODE -ne 0) { throw "Could not fetch pinned Logic 2 isolation baseline $baseSha" }
+    if ($LASTEXITCODE -ne 0) { throw "Could not fetch pinned T6 all-Logic baseline $baseSha" }
     if (Test-Path -LiteralPath $baselineRoot) {
         & git worktree remove --force $baselineRoot
         if ($LASTEXITCODE -ne 0) { throw "Could not remove stale baseline worktree" }
