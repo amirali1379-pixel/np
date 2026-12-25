@@ -28,7 +28,7 @@
 
 - کدهای تکمیل‌شدهٔ T3 تا T6 فعلاً روی شاخهٔ اعتبارسنجی `validation/gamebubble-anchor-tick-only` هستند؛ هنوز به شاخهٔ اصلی کار `feat/np-gamebubble-full-coexistence` منتقل نشده‌اند.
 - T6 در commit `7b7f097d35eab131e38247c7b9784b4e33138546` تکمیل و با هر دو Workflow سبز اعتبارسنجی شد: Pattern Memory `51806627831` و Logic 3 `51806627843`.
-- T2 همچنان BLOCKED است؛ T7 هنوز شروع نشده است.
+- T2 همچنان BLOCKED است. T7 شروع شده: probe چهار Logic و script مبتنی بر T6 ساخته شده‌اند؛ اعتبارسنجی Windows CI در انتظار است.
 - Build کامل DLL با چیدمان محلی کاربر همچنان `LOCAL-VERIFY` است؛ GitHub Local-layout include/staging gate سبز است، اما جای Build کامل پروژهٔ محلی را نمی‌گیرد.
 
 ## یادداشت تاریخی: اصلاح تست‌های T6 در HEAD `43a0ce8b7133012b9aa7eb022ba75331954bf122` (جایگزین‌شده)
@@ -71,6 +71,7 @@
 | T4 — آموزش کل Stream | تکمیل‌شده؛ همراه T5 اعتبارسنجی شد | آموزش از تمام Startهای Stream، شمارش Blockهای ۱۰ثانیه‌ای، دو Pass با SQLite موقت و Prune پس از شمارش کامل؛ سقف 4096 برای هر جهت و Parent closure. تست 60s، High-cardinality، Tie/Depth و Merge سبز هستند. |
 | T5 — GBPM v6 و Suffix Link | تکمیل‌شده در validation branch؛ CI سبز | v6 با سه فیلد جدید؛ Loader v4/v5 با SuffixLink=0؛ Backup پیش از Atomic Publish؛ Suffix fallback؛ Cooldown سی‌ودو Packet؛ برابری Bucketهای C/Python. تست‌های C و Python سبز هستند. |
 | T6 — کیفیت داده و Merge | تکمیل‌شده در validation branch؛ CI سبز | دوخوشه‌ای، Decay قابل تنظیم، Drop gate بیش از ۱٪، SHA256 idempotence و پنج Retry بدون تغییر DB؛ Config→C Trainer→Python CLI. Pattern Memory و Logic 3 CI سبز. |
+| T7 — Golden چهار Logic | در حال اجرا؛ CI pending | Baseline ثابت T6=`7b7f097`; probe تمام بایت‌های `WDNP_GB_FLOW` را در کنار forecast/deadline/confidence و Telemetry مقایسه می‌کند؛ Pattern Memory Off و Logic 2 از Counter اختصاصی استفاده می‌کند. |
 
 ### جزئیات T1
 
@@ -292,7 +293,13 @@ f->CurrentNode = node;
 
 ## T7: Golden جدید
 
-`run_gamebubble_logic2_isolation_golden.ps1` مبنای ثابت `c6ca4a9` دارد. بعد از T1 تا T6 اسکریپت `run_gamebubble_all_logic_golden.ps1` با مبنای کامیت T6 بساز. از اینجا به بعد، با همه کلیدهای جدید Off یا Shadow، تمام فیلدهای پیش‌بینی هر چهار Logic باید Bit-identical باشند.
+**وضعیت: پیاده‌سازی اولیه انجام شده؛ Windows CI باید اجرا و نتیجه بررسی شود.**
+
+- Baseline ثابت T6: `7b7f097d35eab131e38247c7b9784b4e33138546`.
+- Probe جدید: `tests/gamebubble_all_logic_golden_probe.c`. Pattern Memory IN/OUT صریحاً Off است. Logic 2 از `TxL2AB/RxL2AB` خودش استفاده می‌کند؛ Telemetry آن با Logic 1/3 اشتباه گرفته یا صفرسازی نمی‌شود.
+- برای جلوگیری از ناقص بودن مقایسه، علاوه بر Forecast bits، NextArrival، EligibleDeadline، Confidence و A/B Telemetry، تمام بایت‌های `WDNP_GB_FLOW` به‌صورت Hex در هر Packet خروجی داده می‌شود؛ بنابراین Stateهای پیش‌بینی و padding/فیلدهای جدید نیز در Golden مقایسه می‌شوند.
+- Script: `tests/run_gamebubble_all_logic_golden.ps1`. Baseline T6 و HEAD را در دو Worktree جدا Build می‌کند و تمام سطرها را بدون استثنای Idle-gap مقایسه می‌کند: Logic 0/1/2/3، TX/RX، چهار Trace و همه Packetها.
+- Step جدید به Workflow ویندوز `.github/workflows/gamebubble-pattern-memory.yml` اضافه شده است. اجرای اول باید خطاهای احتمالی Probe/Build را رفع کند؛ تا CI سبز نشود T7 بسته نیست.
 
 ## T8: زیرساخت کلیدها
 
