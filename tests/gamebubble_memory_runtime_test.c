@@ -128,6 +128,27 @@ static BOOL launch_killed_trace_writer(const WCHAR *trace_path)
     return wait == WAIT_OBJECT_0;
 }
 
+static VOID dump_training_status(const WCHAR *directory)
+{
+    WCHAR path[MAX_PATH];
+    HANDLE file;
+    char buffer[16384];
+    DWORD read_bytes = 0;
+    if (_snwprintf_s(path, MAX_PATH, _TRUNCATE,
+            L"%ls\\gbmem-status.txt", directory) < 0) return;
+    file = CreateFileW(path, GENERIC_READ,
+        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+        NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (file == INVALID_HANDLE_VALUE) return;
+    if (ReadFile(file, buffer, sizeof(buffer) - 1u, &read_bytes, NULL) &&
+        read_bytes != 0u) {
+        buffer[read_bytes] = '\\0';
+        fprintf(stderr, "TRAINING STATUS LOG:\\n%s\\n", buffer);
+    }
+    CloseHandle(file);
+}
+
+
 static BOOL create_empty_csv(const WCHAR *path)
 {
     HANDLE file = CreateFileW(path, GENERIC_WRITE, FILE_SHARE_READ, NULL,
@@ -678,9 +699,12 @@ int main(int argc, char **argv)
         create_sparse_overflow_file(quota_path),
         "could not create sparse quota-overflow fixture");
     generation1 = WdnpGbMemoryGeneration(training_memory);
-    CHECK(WdnpGbMemoryTrainFromTraceDirectory(training_memory,
-        training_directory),
-        "second training cycle failed to recover and merge the killed capture");
+    if (!WdnpGbMemoryTrainFromTraceDirectory(training_memory,
+            training_directory)) {
+        dump_training_status(training_directory);
+        CHECK(FALSE,
+            "second training cycle failed to recover and merge the killed capture");
+    }
     CHECK(WdnpGbMemoryGeneration(training_memory) != generation1,
         "second training cycle did not publish a merged generation");
     CHECK(GetFileAttributesW(second_trace) == INVALID_FILE_ATTRIBUTES &&
