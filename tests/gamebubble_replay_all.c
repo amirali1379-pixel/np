@@ -1284,7 +1284,7 @@ static int run_n3_spin_poll_contract_test(void)
         return 0;
     }
 
-    if (WdnpGameBubbleGetSpinPollDecisionEx(&gb, 96999u, TRUE,
+    if (WdnpGameBubbleGetSpinPollDecisionEx(&gb, 96000u, TRUE,
                                              &wait_ms, &missed) ||
         wait_ms != 1u || missed) {
         printf("FAIL N3 TX pre-Lead: wait=%u missed=%u end=%llu\\n",
@@ -1311,7 +1311,7 @@ static int run_n3_spin_poll_contract_test(void)
             wait_ms, (unsigned)missed);
         return 0;
     }
-    if (WdnpGameBubbleGetSpinPollDecisionEx(&gb, 196999u, FALSE,
+    if (WdnpGameBubbleGetSpinPollDecisionEx(&gb, 196000u, FALSE,
                                              &wait_ms, &missed) ||
         wait_ms != 1u || missed) {
         printf("FAIL N3 RX pre-Lead: wait=%u missed=%u end=%llu\\n",
