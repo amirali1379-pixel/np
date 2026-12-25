@@ -1860,6 +1860,7 @@ WDNP_GB_MEMORY *WdnpGbMemoryStart(const char *database_path,
         return NULL;
     }
     InitializeSRWLock(&m->DatabaseLock);
+    InitializeSRWLock(&m->DriftLock);
     m->ConfigGapSplitUs = gap_split_us;
     m->ConfigMinBursts = min_bursts;
     m->ConfigMinSessions = min_sessions;
