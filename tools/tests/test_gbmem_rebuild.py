@@ -135,6 +135,7 @@ class PatternMemoryRebuildTests(unittest.TestCase):
                 "--min-bursts", "5",
                 "--min-sessions", "2",
                 "--max-cv-permille", "500",
+                "--decay-permille", "500",
                 "--require-training-data",
                 "--consumed-manifest", str(manifest),
                 "--quarantine-directory", str(quarantine),
