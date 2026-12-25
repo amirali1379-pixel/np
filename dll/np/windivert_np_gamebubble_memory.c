@@ -226,6 +226,23 @@ static UINT32 gbm_gap_size_bucket(UINT64 gap, UINT32 packet_size)
            gbm_size_bucket(packet_size);
 }
 
+static UINT32 gbm_find_child_with_neighbor_gap_bucket(
+    const GBM_NODE *parent, UINT64 gap, UINT32 packet_size)
+{
+    UINT32 bucket, size_bucket, first, last, candidate;
+    if (!parent || gap == 0u) return 0u;
+    bucket = gbm_gap_bucket(gap);
+    size_bucket = gbm_size_bucket(packet_size);
+    first = bucket > 0u ? bucket - 1u : bucket;
+    last = bucket + 1u < WDNP_GBM_GAP_BUCKETS ? bucket + 1u : bucket;
+    for (candidate = first; candidate <= last; ++candidate) {
+        UINT32 child = parent->Child[
+            candidate * WDNP_GBM_SIZE_BUCKETS + size_bucket];
+        if (child != 0u) return child;
+    }
+    return 0u;
+}
+
 static BOOL gbm_resolve_path(const char *database_path,
                              WCHAR out[MAX_PATH])
 {
@@ -1906,9 +1923,9 @@ VOID WdnpGbMemoryObserve(WDNP_GB_MEMORY *m, WDNP_GB_MEMORY_FLOW *f,
                          UINT32 logic)
 {
     UINT64 gap = 0;
-    UINT32 node_index = 0, root_index, size_bucket, gap_bucket;
+    UINT32 node_index = 0, root_index, search_depth, current_index;
     GBM_NODE *node;
-    BOOL new_burst = FALSE;
+    BOOL new_burst = FALSE, cooldown_this_packet = FALSE;
     if (!m || !f || direction > 1u || logic > 3u || timestamp_us == 0u)
         return;
     AcquireSRWLockShared(&m->DatabaseLock);
@@ -1921,10 +1938,12 @@ VOID WdnpGbMemoryObserve(WDNP_GB_MEMORY *m, WDNP_GB_MEMORY_FLOW *f,
         f->PacketIndex = 0u;
         f->ConsecutiveMisses = 0u;
         f->LastP10Us = f->LastP90Us = 0u;
-        f->DisabledUntilBurstEnd = 0u;
+        f->CooldownPackets = 0u;
         f->MemoryOverrideActive = 0u;
         f->DatabaseGeneration = m->Generation;
     }
+    cooldown_this_packet = (f->CooldownPackets != 0u);
+    if (cooldown_this_packet) --f->CooldownPackets;
     InterlockedIncrement64(&m->Lookups[logic][direction]);
     if (!m->Roots || !m->Nodes) {
         InterlockedIncrement64(&m->Fallbacks[logic][direction]);
@@ -1946,8 +1965,11 @@ VOID WdnpGbMemoryObserve(WDNP_GB_MEMORY *m, WDNP_GB_MEMORY_FLOW *f,
                 } else {
                     InterlockedIncrement64(&m->Misses[logic][direction]);
                     if (f->ConsecutiveMisses < 2u) ++f->ConsecutiveMisses;
-                    if (f->ConsecutiveMisses >= 2u && !f->DisabledUntilBurstEnd) {
-                        f->DisabledUntilBurstEnd = 1u;
+                    if (f->ConsecutiveMisses >= 2u &&
+                        f->CooldownPackets == 0u) {
+                        f->CooldownPackets = 32u;
+                        cooldown_this_packet = TRUE;
+                        f->ConsecutiveMisses = 0u;
                         InterlockedIncrement64(&m->DisabledBursts[logic][direction]);
                     }
                 }
@@ -1962,7 +1984,6 @@ VOID WdnpGbMemoryObserve(WDNP_GB_MEMORY *m, WDNP_GB_MEMORY_FLOW *f,
         f->CurrentNode = 0u;
         f->PacketIndex = 0u;
         f->ConsecutiveMisses = 0u;
-        f->DisabledUntilBurstEnd = 0u;
         f->PredictedIntervalUs = 0u;
         f->PredictedDeadlineUs = 0u;
         f->IncumbentDeadlineUs = 0u;
@@ -1970,20 +1991,27 @@ VOID WdnpGbMemoryObserve(WDNP_GB_MEMORY *m, WDNP_GB_MEMORY_FLOW *f,
     f->IncumbentDeadlineUs = 0u;
 
     if (f->PacketIndex == 0u) {
-        size_bucket = gbm_size_bucket(packet_size);
         root_index = (((UINT32)direction * 256u + (UINT32)protocol) *
-                      WDNP_GBM_SIZE_BUCKETS) + size_bucket;
+                      WDNP_GBM_SIZE_BUCKETS) + gbm_size_bucket(packet_size);
         node_index = m->Roots[root_index];
     } else if (f->CurrentNode != 0u && gap != 0u) {
-        GBM_NODE *parent = &m->Nodes[f->CurrentNode];
-        UINT32 child_slot = gbm_gap_size_bucket(gap, packet_size);
-        size_bucket = child_slot % WDNP_GBM_SIZE_BUCKETS;
-        gap_bucket = child_slot / WDNP_GBM_SIZE_BUCKETS;
-        node_index = parent->Child[child_slot];
-        if (node_index == 0u && gap_bucket > 0u)
-            node_index = parent->Child[(gap_bucket - 1u) * WDNP_GBM_SIZE_BUCKETS + size_bucket];
-        if (node_index == 0u && gap_bucket + 1u < WDNP_GBM_GAP_BUCKETS)
-            node_index = parent->Child[(gap_bucket + 1u) * WDNP_GBM_SIZE_BUCKETS + size_bucket];
+        current_index = f->CurrentNode;
+        for (search_depth = 0u;
+             current_index != 0u &&
+             current_index <= m->Header.NodeCount &&
+             search_depth < WDNP_GBM_MAX_DEPTH;
+             ++search_depth) {
+            node = &m->Nodes[current_index];
+            node_index = gbm_find_child_with_neighbor_gap_bucket(
+                node, gap, packet_size);
+            if (node_index != 0u) break;
+            current_index = node->SuffixLink;
+        }
+    }
+    if (node_index == 0u) {
+        root_index = (((UINT32)direction * 256u + (UINT32)protocol) *
+                      WDNP_GBM_SIZE_BUCKETS) + gbm_size_bucket(packet_size);
+        node_index = m->Roots[root_index];
     }
 
     f->LastTimestampUs = timestamp_us;
@@ -2004,7 +2032,7 @@ VOID WdnpGbMemoryObserve(WDNP_GB_MEMORY *m, WDNP_GB_MEMORY_FLOW *f,
     if (f->PacketIndex < WDNP_GBM_MAX_DEPTH) ++f->PacketIndex;
     node = &m->Nodes[node_index];
     if ((node->Flags & GBM_FLAG_ELIGIBLE) != 0u &&
-        node->P50Us != 0u && !f->DisabledUntilBurstEnd) {
+        node->P50Us != 0u && !cooldown_this_packet) {
         f->PredictedIntervalUs = node->P50Us;
         f->PredictedDeadlineUs = timestamp_us + (UINT64)node->P50Us;
         f->LastP10Us = node->P10Us;
@@ -2039,7 +2067,7 @@ UINT64 WdnpGbMemoryApplyDeadline(WDNP_GB_MEMORY *m,
     AcquireSRWLockShared(&m->DatabaseLock);
     if (f->DatabaseGeneration != m->Generation ||
         mode != 2u || !predictive_enabled || !direction_enabled ||
-        f->DisabledUntilBurstEnd || f->PredictedDeadlineUs == 0u ||
+        f->CooldownPackets != 0u || f->PredictedDeadlineUs == 0u ||
         f->PredictedDeadlineUs <= now_us || f->CurrentNode == 0u ||
         f->CurrentNode > m->Header.NodeCount ||
         f->PacketIndex > cold_packets)
