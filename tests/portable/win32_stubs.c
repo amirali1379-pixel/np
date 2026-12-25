@@ -41,7 +41,7 @@ UINT GetTempFileNameA(const char *path, const char *prefix, UINT unique, char *b
     }
     close(fd);
     (void)strncpy(buffer, pattern, MAX_PATH - 1u);
-    buffer[MAX_PATH - 1u] = '\\0';
+    buffer[MAX_PATH - 1u] = '\0';
     return 1u;
 }
 
@@ -73,7 +73,7 @@ int strcpy_s(char *destination, size_t size, const char *source)
     if (!destination || !source || size == 0u) return EINVAL;
     length = strlen(source);
     if (length >= size) {
-        destination[0] = '\\0';
+        destination[0] = '\0';
         return ERANGE;
     }
     memcpy(destination, source, length + 1u);
