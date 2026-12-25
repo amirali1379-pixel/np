@@ -250,6 +250,7 @@ f->CurrentNode = node;
 - Idempotence: SHA256 هر Trace مصرف‌شده حفظ می‌شود؛ تکرار Trace فقط به‌عنوان duplicate گزارش می‌شود و DB دوباره Merge نمی‌شود. تست پنج Retry با نام‌های متفاوت ولی بایت یکسان، برابری کامل فایل، Node count و file size را بررسی می‌کند.
 - Packetهای تکراری داخل یک Session حذف نمی‌شوند؛ فقط فایل Trace با SHA256 تکراری از چرخهٔ آموزش مجدد کنار گذاشته می‌شود.
 - Fixtureهای Prefix/Suffix و C Runtime با رفتار دوخوشه‌ای جدید سازگار شدند؛ تست‌ها برای عبور، Eligibility یا Loader را تضعیف نمی‌کنند. Rootهای چندقله‌ای ممکن است طبق قانون جدید Eligible شوند؛ Fixtureهای نیازمند Root غیر Eligible اکنون نسبت داده‌ای زیر ۲۵٪ برای خوشهٔ اقلیت دارند.
+- تشخیص خطای Trainer ویندوز: مشخص شد Handle خروجی Builder با `CreateFileW(..., lpSecurityAttributes=NULL)` ساخته شده و به Child Process ارث نمی‌رسید؛ بنابراین حتی خطای Python در `gbmem-status.txt` خالی دیده می‌شد. اکنون Handle با `SetHandleInformation(..., HANDLE_FLAG_INHERIT, ...)` قابل‌ارث شده و خط فرمان واقعی Builder نیز برای عیب‌یابی ثبت می‌شود. این تغییر فقط مسیر تشخیص/لاگ Trainer است و روی Packet یا Predictor اثری ندارد.
 
 **اعتبارسنجی CI:** در HEAD `2fa88f8`، تست‌های Python/Pattern Memory و Inventory Gate سبز شدند؛ Windows Golden به‌علت Fixture قدیمی که Root را در دادهٔ دوخوشه‌ای Eligible می‌کرد Fail شد. Fixtureهای C Runtime در commit `ba9fb9a` اصلاح شدند. نتیجهٔ نهایی Workflowهای HEAD جدید باید قبل از بستن T6 خوانده شود. Build کامل DLL روی چیدمان محلی کاربر همچنان `LOCAL-VERIFY` است.
 
