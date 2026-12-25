@@ -23,7 +23,7 @@ GBTR_FOOTER_MAGIC = 0x46544247
 
 GBPM_HEADER = struct.Struct("<4sHHIIIIIIIIIII")
 GBPM_MAGIC = b"GBPM"
-GBPM_VERSION = 4
+GBPM_VERSION = 5
 GAP_BUCKETS = 24
 SIZE_BUCKETS = 16
 MAX_DEPTH = 8
@@ -32,6 +32,12 @@ GBPM_MAX_SECTION_BYTES = 0xFFFFFFFF
 CHILD_BUCKETS = GAP_BUCKETS * SIZE_BUCKETS
 GBPM_NODE = struct.Struct(f"<{CHILD_BUCKETS + 7}I")
 GBPM_RAW_RECORD = struct.Struct("<QIIIBBH")
+GBPM_HIST_MAGIC = b"GBMH"
+GBPM_HIST_HEADER = struct.Struct("<4sIIII")
+GBPM_HIST_RECORD = struct.Struct("<III")
+GBPM_HASH_MAGIC = b"GBTH"
+GBPM_HASH_HEADER = struct.Struct("<4sIIII")
+GBPM_HASH_BYTES = 32
 ROOT_COUNT = 2 * 256 * SIZE_BUCKETS
 FLAG_ELIGIBLE = 1
 FLAG_DIRECTION_IN = 1 << 16
@@ -66,6 +72,7 @@ class Database:
     roots: list[int]
     nodes: list[Node]  # index 0 is reserved
     raw_records: list[tuple[int, int, int, int, int, int, int]] = field(default_factory=list)
+    processed_trace_hashes: list[str] = field(default_factory=list)
 
 
 def size_bucket(size: int) -> int:
@@ -254,6 +261,80 @@ def build_database(paths: Iterable[Path], gap_split_us: int = 200_000,
                     len(paths), roots, nodes, [])
 
 
+def merge_databases(previous: Database, incoming: Database) -> Database:
+    """Merge one new batch into compact sufficient statistics from prior batches."""
+    config = (previous.gap_split_us, previous.min_bursts,
+              previous.min_sessions, previous.max_cv_permille)
+    if config != (incoming.gap_split_us, incoming.min_bursts,
+                  incoming.min_sessions, incoming.max_cv_permille):
+        raise ValueError("cannot merge databases with different training configuration")
+    if not previous.processed_trace_hashes or not incoming.processed_trace_hashes:
+        raise ValueError("incremental merge requires persisted trace identities for idempotence")
+    if any(not node.gaps and node.sample_count for node in previous.nodes[1:]):
+        raise ValueError("previous GBPM has no exact gap histogram; full trace rebuild required")
+    if previous.training_session_count + incoming.training_session_count > 0xFFFFFFFF:
+        raise ValueError("merged training session count exceeds GBPM format limit")
+
+    roots = [0] * ROOT_COUNT
+    nodes = [Node()]
+    per_direction = [0, 0]
+
+    def combine(old_index: int, new_index: int) -> int:
+        if not old_index and not new_index:
+            return 0
+        old_node = previous.nodes[old_index] if old_index else None
+        new_node = incoming.nodes[new_index] if new_index else None
+        template = old_node or new_node
+        direction = 1 if template.flags & FLAG_DIRECTION_IN else 0
+        if per_direction[direction] >= MAX_NODES_PER_DIRECTION:
+            return 0
+        per_direction[direction] += 1
+        merged = Node()
+        merged.flags = template.flags & FLAG_DIRECTION_IN
+        active_flags = ((old_node.flags if old_node else 0) |
+                        (new_node.flags if new_node else 0)) & (0xF << ACTIVE_SHIFT)
+        if old_node:
+            merged.gaps.update(old_node.gaps)
+        if new_node:
+            for gap, count in new_node.gaps.items():
+                merged.gaps[gap] = merged.gaps.get(gap, 0) + count
+        merged.sample_count = sum(merged.gaps.values())
+        old_bursts = len(old_node.bursts) if old_node else 0
+        new_bursts = len(new_node.bursts) if new_node else 0
+        old_sessions = len(old_node.sessions) if old_node else 0
+        new_sessions = len(new_node.sessions) if new_node else 0
+        merged.bursts = set(range(old_bursts + new_bursts))
+        merged.sessions = set(range(old_sessions + new_sessions))
+        if merged.sample_count:
+            merged.p10 = _quantile(merged.gaps, .10)
+            merged.p50 = _quantile(merged.gaps, .50)
+            merged.p90 = _quantile(merged.gaps, .90)
+            stable = (merged.p50 > 0 and
+                      (merged.p90 - merged.p10) * 1000 <=
+                      previous.max_cv_permille * merged.p50)
+            if (old_bursts + new_bursts >= previous.min_bursts and
+                    old_sessions + new_sessions >= previous.min_sessions and stable):
+                merged.flags |= FLAG_ELIGIBLE | active_flags
+        nodes.append(merged)
+        result_index = len(nodes) - 1
+        old_children = old_node.children if old_node else [0] * CHILD_BUCKETS
+        new_children = new_node.children if new_node else [0] * CHILD_BUCKETS
+        for edge, (old_child, new_child) in enumerate(zip(old_children, new_children)):
+            child = combine(old_child, new_child)
+            merged.children[edge] = child
+        return result_index
+
+    for slot, (old_root, new_root) in enumerate(zip(previous.roots, incoming.roots)):
+        roots[slot] = combine(old_root, new_root)
+    if len(nodes) == 1:
+        nodes.append(Node())
+    return Database(previous.gap_split_us, previous.min_bursts,
+                    previous.min_sessions, previous.max_cv_permille,
+                    previous.training_session_count + incoming.training_session_count,
+                    roots, nodes, [], sorted(set(previous.processed_trace_hashes) |
+                                               set(incoming.processed_trace_hashes)))
+
+
 def _node_to_bytes(node: Node) -> bytes:
     return GBPM_NODE.pack(
         *node.children, node.p10, node.p50, node.p90,
@@ -277,10 +358,41 @@ def save_database(db: Database, path: Path) -> None:
         db.min_sessions, db.max_cv_permille, len(db.roots),
         db.training_session_count, len(db.raw_records), len(raw_bytes), crc,
     )
+    histogram = b"".join(
+        GBPM_HIST_RECORD.pack(node_index, gap, count)
+        for node_index, node in enumerate(db.nodes[1:], start=1)
+        for gap, count in sorted(node.gaps.items())
+    )
+    if len(histogram) > GBPM_MAX_SECTION_BYTES:
+        raise ValueError("GBPM gap histogram exceeds its 32-bit section limit")
+    has_exact_histogram = all(
+        not node.sample_count or sum(node.gaps.values()) == node.sample_count
+        for node in db.nodes[1:]
+    )
+    hist_header = (GBPM_HIST_HEADER.pack(
+        GBPM_HIST_MAGIC, 1, len(histogram) // GBPM_HIST_RECORD.size,
+        len(histogram), zlib.crc32(histogram) & 0xFFFFFFFF,
+    ) if has_exact_histogram else b"")
+    if not has_exact_histogram and db.processed_trace_hashes:
+        raise ValueError("cannot persist trace identities without exact mergeable histograms")
+    if any(len(value) != GBPM_HASH_BYTES * 2 for value in db.processed_trace_hashes):
+        raise ValueError("invalid processed trace SHA-256 entry")
+    hash_payload = b"".join(bytes.fromhex(value)
+                              for value in sorted(set(db.processed_trace_hashes)))
+    hash_header = (GBPM_HASH_HEADER.pack(
+        GBPM_HASH_MAGIC, 1, len(hash_payload) // GBPM_HASH_BYTES,
+        len(hash_payload), zlib.crc32(hash_payload) & 0xFFFFFFFF,
+    ) if hash_payload else b"")
     tmp = path.with_suffix(path.suffix + ".tmp")
     with tmp.open("wb") as stream:
         stream.write(header)
         stream.write(payload)
+        if hist_header:
+            stream.write(hist_header)
+            stream.write(histogram)
+        if hash_header:
+            stream.write(hash_header)
+            stream.write(hash_payload)
         stream.flush()
     tmp.replace(path)
 
@@ -306,7 +418,7 @@ def load_database(path: Path) -> Database:
         raise ValueError("GBPM raw sample section length invalid")
     payload = raw[hsize:]
     expected = root_count * 4 + node_count * node_size + raw_bytes
-    if len(payload) != expected or (zlib.crc32(payload) & 0xFFFFFFFF) != crc:
+    if len(payload) < expected or (zlib.crc32(payload[:expected]) & 0xFFFFFFFF) != crc:
         raise ValueError("GBPM length or CRC mismatch")
     roots = list(struct.unpack_from(f"<{root_count}I", payload, 0))
     nodes = [Node()]
@@ -359,8 +471,54 @@ def load_database(path: Path) -> Database:
                 record[4] > 1 or record[6] != 0):
             raise ValueError("GBPM raw sample record invalid")
         raw_records.append(record)
+    extension = payload[expected:]
+    if extension:
+        if len(extension) < GBPM_HIST_HEADER.size:
+            raise ValueError("truncated GBPM sufficient-statistics extension")
+        hist_magic, hist_version, hist_count, hist_bytes, hist_crc = \
+            GBPM_HIST_HEADER.unpack_from(extension)
+        hist_payload = extension[GBPM_HIST_HEADER.size:]
+        if (hist_magic != GBPM_HIST_MAGIC or hist_version != 1 or
+                hist_bytes != hist_count * GBPM_HIST_RECORD.size or
+                len(hist_payload) < hist_bytes):
+            raise ValueError("invalid GBPM sufficient-statistics extension length or CRC")
+        if (zlib.crc32(hist_payload[:hist_bytes]) & 0xFFFFFFFF) != hist_crc:
+            raise ValueError("GBPM sufficient-statistics CRC mismatch")
+        histogram_sums = [0] * (node_count + 1)
+        for offset in range(0, hist_bytes, GBPM_HIST_RECORD.size):
+            node_index, gap, count = GBPM_HIST_RECORD.unpack_from(hist_payload, offset)
+            if (node_index == 0 or node_index > node_count or gap == 0 or
+                    gap > gap_split or count == 0):
+                raise ValueError("invalid GBPM gap histogram record")
+            node = nodes[node_index]
+            if gap in node.gaps:
+                raise ValueError("duplicate GBPM gap histogram record")
+            node.gaps[gap] = count
+            histogram_sums[node_index] += count
+        for node_index in range(1, node_count + 1):
+            if histogram_sums[node_index] != nodes[node_index].sample_count:
+                raise ValueError("GBPM gap histogram does not match node sample count")
+    remaining_extension = hist_payload[hist_bytes:] if extension else b""
+    processed_hashes = []
+    if remaining_extension:
+        if len(remaining_extension) < GBPM_HASH_HEADER.size:
+            raise ValueError("truncated GBPM processed-trace hash extension")
+        hash_magic, hash_version, hash_count, hash_bytes, hash_crc = \
+            GBPM_HASH_HEADER.unpack_from(remaining_extension)
+        hash_payload = remaining_extension[GBPM_HASH_HEADER.size:]
+        if (hash_magic != GBPM_HASH_MAGIC or hash_version != 1 or
+                hash_bytes != hash_count * GBPM_HASH_BYTES or
+                len(hash_payload) != hash_bytes or
+                (zlib.crc32(hash_payload) & 0xFFFFFFFF) != hash_crc):
+            raise ValueError("invalid GBPM processed-trace hash extension")
+        processed_hashes = [
+            hash_payload[offset:offset + GBPM_HASH_BYTES].hex()
+            for offset in range(0, hash_bytes, GBPM_HASH_BYTES)
+        ]
+        if len(set(processed_hashes)) != len(processed_hashes):
+            raise ValueError("duplicate GBPM processed-trace hash")
     return Database(gap_split, min_bursts, min_sessions, max_cv,
-                    training_sessions, roots, nodes, raw_records)
+                    training_sessions, roots, nodes, raw_records, processed_hashes)
 
 def set_active_masks(db: Database, report: dict) -> None:
     """Promote only individual Prefix Trie nodes proven by held-out replay."""

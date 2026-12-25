@@ -16,7 +16,6 @@
 #define GBTR_VERSION 1u
 #define GBTR_RING_CAP 65536u
 #define GBTR_FILE_CAP (64ULL * 1024ULL * 1024ULL)
-#define GBTR_DIR_CAP  (256ULL * 1024ULL * 1024ULL)
 #define GBTR_FOOTER_MAGIC 0x46544247u /* GBTF */
 
 static volatile LONG g_gbtr_start_error = ERROR_SUCCESS;
@@ -63,12 +62,6 @@ typedef struct _GBTR_BASELINE_RECORD {
 } GBTR_BASELINE_RECORD;
 #pragma pack(pop)
 
-typedef struct _GBTR_FILE_INFO {
-    WCHAR Path[MAX_PATH];
-    FILETIME WriteTime;
-    UINT64 Bytes;
-} GBTR_FILE_INFO;
-
 struct _WDNP_GB_TRACE {
     HANDLE File;
     HANDLE Thread;
@@ -106,6 +99,27 @@ struct _WDNP_GB_TRACE {
     WCHAR FilePath[MAX_PATH];
     WCHAR BaselinePath[MAX_PATH];
 };
+
+/* Reserve one ring slot with a CAS loop. Packet observation is multi-producer:
+ * a load followed by an unconditional Head store lets concurrent relay workers
+ * overwrite the same slot and silently lose records. Producers keep the writer
+ * from consuming a reserved slot until its payload is fully published. */
+static BOOL gbtr_reserve_slot(volatile LONG64 *head_ptr,
+                              volatile LONG64 *tail_ptr,
+                              UINT32 capacity, LONG64 *position)
+{
+    LONG64 head, tail;
+    if (!head_ptr || !tail_ptr || !position || capacity == 0u) return FALSE;
+    for (;;) {
+        head = InterlockedCompareExchange64(head_ptr, 0, 0);
+        tail = InterlockedCompareExchange64(tail_ptr, 0, 0);
+        if ((UINT64)(head - tail) >= capacity) return FALSE;
+        if (InterlockedCompareExchange64(head_ptr, head + 1, head) == head) {
+            *position = head;
+            return TRUE;
+        }
+    }
+}
 
 static UINT64 gbtr_now_salt(void)
 {
@@ -200,7 +214,7 @@ static BOOL gbtr_resolve_directory(const WDNP_CFG_GAME_BUBBLE *cfg,
             return FALSE;
         }
         if (_snwprintf_s(expanded, MAX_PATH, _TRUNCATE,
-                         L"%ls\\NP\\GameBubble", local) < 0) return FALSE;
+                         L"%s\\NP\\GameBubble", local) < 0) return FALSE;
     }
     if (wcslen(expanded) >= MAX_PATH) return FALSE;
     {
@@ -213,76 +227,6 @@ static BOOL gbtr_resolve_directory(const WDNP_CFG_GAME_BUBBLE *cfg,
     return gbtr_make_directory(out);
 }
 
-static int gbtr_compare_oldest(const void *a, const void *b)
-{
-    const GBTR_FILE_INFO *x = (const GBTR_FILE_INFO *)a;
-    const GBTR_FILE_INFO *y = (const GBTR_FILE_INFO *)b;
-    LONG c = CompareFileTime(&x->WriteTime, &y->WriteTime);
-    return c;
-}
-
-static UINT64 gbtr_prune_folder(const WCHAR *directory, UINT64 required)
-{
-    WCHAR pattern[MAX_PATH];
-    WIN32_FIND_DATAW fd;
-    HANDLE find;
-    GBTR_FILE_INFO *items = NULL;
-    UINT32 count = 0, cap = 0, i;
-    UINT64 total = 0, freed = 0;
-    if (_snwprintf_s(pattern, MAX_PATH, _TRUNCATE, L"%ls\\traffic-trace-*.*",
-                     directory) < 0) return 0;
-    find = FindFirstFileW(pattern, &fd);
-    if (find == INVALID_HANDLE_VALUE)
-        return GetLastError() == ERROR_FILE_NOT_FOUND ? 0 : ~(UINT64)0;
-    do {
-        GBTR_FILE_INFO item;
-        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
-        ZeroMemory(&item, sizeof(item));
-        if (_snwprintf_s(item.Path, MAX_PATH, _TRUNCATE, L"%ls\\%ls",
-                         directory, fd.cFileName) < 0) {
-            FindClose(find);
-            if (items) HeapFree(GetProcessHeap(), 0, items);
-            return ~(UINT64)0;
-        }
-        item.WriteTime = fd.ftCreationTime;
-        item.Bytes = ((UINT64)fd.nFileSizeHigh << 32) | fd.nFileSizeLow;
-        total += item.Bytes;
-        if (count == cap) {
-            UINT32 next = cap ? cap * 2u : 16u;
-            GBTR_FILE_INFO *grown = items ?
-                (GBTR_FILE_INFO *)HeapReAlloc(GetProcessHeap(),
-                    HEAP_ZERO_MEMORY, items, (SIZE_T)next * sizeof(*items)) :
-                (GBTR_FILE_INFO *)HeapAlloc(GetProcessHeap(),
-                    HEAP_ZERO_MEMORY, (SIZE_T)next * sizeof(*items));
-            if (!grown) {
-                FindClose(find);
-                if (items) HeapFree(GetProcessHeap(), 0, items);
-                return ~(UINT64)0;
-            }
-            items = grown; cap = next;
-        }
-        items[count++] = item;
-    } while (FindNextFileW(find, &fd));
-    {
-        DWORD find_error = GetLastError();
-        FindClose(find);
-        if (find_error != ERROR_NO_MORE_FILES) {
-            if (items) HeapFree(GetProcessHeap(), 0, items);
-            return ~(UINT64)0;
-        }
-    }
-    if (count > 1u) qsort(items, count, sizeof(*items), gbtr_compare_oldest);
-    for (i = 0; i < count && (total + required > GBTR_DIR_CAP); ++i) {
-        if (DeleteFileW(items[i].Path)) {
-            total -= items[i].Bytes;
-            freed += items[i].Bytes;
-        }
-    }
-    if (items) HeapFree(GetProcessHeap(), 0, items);
-    if (total + required > GBTR_DIR_CAP) return ~(UINT64)0;
-    return freed;
-}
-
 static BOOL gbtr_create_unique_file(WDNP_GB_TRACE *t)
 {
     SYSTEMTIME st;
@@ -290,20 +234,37 @@ static BOOL gbtr_create_unique_file(WDNP_GB_TRACE *t)
     UINT32 suffix;
     GetLocalTime(&st);
     for (suffix = 0; suffix < 10000u; ++suffix) {
+        int path_length;
         if (suffix == 0) {
-            _snwprintf_s(candidate, MAX_PATH, _TRUNCATE,
+            path_length = _snwprintf_s(candidate, MAX_PATH, _TRUNCATE,
                 L"%ls\\traffic-trace-%04u%02u%02u-%02u%02u%02u.bin",
                 t->Directory, st.wYear, st.wMonth, st.wDay,
                 st.wHour, st.wMinute, st.wSecond);
         } else {
-            _snwprintf_s(candidate, MAX_PATH, _TRUNCATE,
+            path_length = _snwprintf_s(candidate, MAX_PATH, _TRUNCATE,
                 L"%ls\\traffic-trace-%04u%02u%02u-%02u%02u%02u-%u.bin",
                 t->Directory, st.wYear, st.wMonth, st.wDay,
                 st.wHour, st.wMinute, st.wSecond, suffix);
         }
+        if (path_length < 0) {
+            SetLastError(ERROR_BUFFER_OVERFLOW);
+            return FALSE;
+        }
+        /* Preserve the attempted path even when CreateFileW fails. The
+         * status reporter can now distinguish a bad parent from a bad name. */
+        wcscpy_s(g_gbtr_last_path, MAX_PATH, candidate);
         t->File = CreateFileW(candidate, GENERIC_WRITE, FILE_SHARE_READ,
             NULL, CREATE_NEW, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN,
             NULL);
+        if (t->File == INVALID_HANDLE_VALUE &&
+            GetLastError() == ERROR_PATH_NOT_FOUND) {
+            /* The directory may have been removed between resolution and
+             * file creation (e.g. concurrent cleanup). Recreate and retry once. */
+            if (gbtr_make_directory(t->Directory))
+                t->File = CreateFileW(candidate, GENERIC_WRITE, FILE_SHARE_READ,
+                    NULL, CREATE_NEW,
+                    FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN, NULL);
+        }
         if (t->File != INVALID_HANDLE_VALUE) {
             wcscpy_s(t->FilePath, MAX_PATH, candidate);
             return TRUE;
@@ -375,10 +336,22 @@ static DWORD WINAPI gbtr_baseline_writer_thread(LPVOID context)
     SetEvent(t->BaselineReadyEvent);
 
     for (;;) {
-        LONG64 tail = InterlockedCompareExchange64(&t->BaselineTail, 0, 0);
-        LONG64 head = InterlockedCompareExchange64(&t->BaselineHead, 0, 0);
+        LONG64 tail, head;
         UINT32 n = 0, i;
         SIZE_T used = 0;
+        /* Do not consume a slot while a producer has reserved but not yet
+         * published its payload. Recheck after the head snapshot to close the
+         * race with a producer entering immediately after the first check. */
+        if (InterlockedCompareExchange(&t->BaselineProducers, 0, 0) != 0) {
+            Sleep(0);
+            continue;
+        }
+        tail = InterlockedCompareExchange64(&t->BaselineTail, 0, 0);
+        head = InterlockedCompareExchange64(&t->BaselineHead, 0, 0);
+        if (InterlockedCompareExchange(&t->BaselineProducers, 0, 0) != 0) {
+            Sleep(0);
+            continue;
+        }
         while (tail < head && n < (UINT32)(sizeof(batch) / sizeof(batch[0]))) {
             batch[n++] = t->BaselineRing[(UINT64)tail % GBTR_RING_CAP];
             ++tail;
@@ -476,9 +449,20 @@ static DWORD WINAPI gbtr_writer_thread(LPVOID context)
     SetEvent(t->ReadyEvent);
 
     for (;;) {
-        LONG64 tail = InterlockedCompareExchange64(&t->Tail, 0, 0);
-        LONG64 head = InterlockedCompareExchange64(&t->Head, 0, 0);
+        LONG64 tail, head;
         UINT32 n = 0;
+        /* A CAS-reserved slot is not readable until all active producers
+         * have published their records. */
+        if (InterlockedCompareExchange(&t->Producers, 0, 0) != 0) {
+            Sleep(0);
+            continue;
+        }
+        tail = InterlockedCompareExchange64(&t->Tail, 0, 0);
+        head = InterlockedCompareExchange64(&t->Head, 0, 0);
+        if (InterlockedCompareExchange(&t->Producers, 0, 0) != 0) {
+            Sleep(0);
+            continue;
+        }
         while (tail < head && n < (UINT32)(sizeof(batch)/sizeof(batch[0]))) {
             batch[n++] = t->Ring[(UINT64)tail % t->RingCapacity];
             ++tail;
@@ -589,11 +573,15 @@ WDNP_GB_TRACE *WdnpGbTraceStart(const WDNP_CFG_GAME_BUBBLE *cfg)
     failure_stage = "allocate-ring-events-or-resolve-directory";
     if (!t->Ring || !t->WakeEvent || !t->ReadyEvent ||
         !gbtr_resolve_directory(cfg, t->Directory)) goto fail;
-    failure_stage = "prune-trace-folder";
-    if (gbtr_prune_folder(t->Directory, 2ULL * GBTR_FILE_CAP) == ~(UINT64)0)
-        goto fail;
+    /* Create the capture file before housekeeping.  Trace creation must not
+     * depend on directory enumeration or deletion of older trace files. */
     failure_stage = "create-trace-file";
     if (!gbtr_create_unique_file(t)) goto fail;
+    /* Never delete untrained sessions here. The trainer currently rebuilds
+     * its model from the complete trace set; pruning would silently erase
+     * previously learned traffic before it can be merged into persistent state.
+     * Disk retention is handled only after a durable incremental model exists.
+     */
     failure_stage = "create-writer-thread";
     t->Thread = CreateThread(NULL, 0, gbtr_writer_thread, t, 0, NULL);
     if (!t->Thread) goto fail;
@@ -643,7 +631,7 @@ fail:
         if (t->Directory[0])
             wcscpy_s(g_gbtr_start_directory, MAX_PATH, t->Directory);
         WdxControlLogAt(CC_LOG_ERROR,
-            "[GameBubble Trace] startup failed stage=%s error=%lu directory='%ls' file='%ls'; partial file will be removed.\n",
+            "[GameBubble Trace] startup failed stage=%s error=%lu directory='%ls' file='%ls'; partial trace is retained for diagnosis/recovery.\n",
             failure_stage, (unsigned long)error, t->Directory, t->FilePath);
         SetLastError(error);
     }
@@ -654,8 +642,10 @@ fail:
     if (t->Thread) { WaitForSingleObject(t->Thread,INFINITE); CloseHandle(t->Thread); }
     if (t->BaselineThread) { WaitForSingleObject(t->BaselineThread,INFINITE); CloseHandle(t->BaselineThread); }
     if (t->File != INVALID_HANDLE_VALUE) {
+        /* Keep partial GBTR output: deleting it hid startup failures and
+         * destroyed any header/records already written. */
         CloseHandle(t->File);
-        if (t->FilePath[0]) DeleteFileW(t->FilePath);
+        t->File = INVALID_HANDLE_VALUE;
     }
     if (t->BaselineFile != INVALID_HANDLE_VALUE) {
         CloseHandle(t->BaselineFile);
@@ -700,13 +690,13 @@ VOID WdnpGbTraceRecord(WDNP_GB_TRACE *t, const WDNP_FLOW_KEY *key,
         InterlockedDecrement(&t->Producers);
         return;
     }
-    head = InterlockedCompareExchange64(&t->Head,0,0);
-    tail = InterlockedCompareExchange64(&t->Tail,0,0);
-    if ((UINT64)(head-tail) >= t->RingCapacity) {
+    if (!gbtr_reserve_slot(&t->Head, &t->Tail,
+                           t->RingCapacity, &head)) {
         InterlockedIncrement64(&t->Dropped);
         InterlockedDecrement(&t->Producers);
         return;
     }
+    tail = InterlockedCompareExchange64(&t->Tail, 0, 0);
     r = &t->Ring[(UINT64)head % t->RingCapacity];
     r->TimestampUs = timestamp_us;
     r->FlowId = gbtr_flow_id(t,key);
@@ -715,7 +705,6 @@ VOID WdnpGbTraceRecord(WDNP_GB_TRACE *t, const WDNP_FLOW_KEY *key,
     r->Protocol = key->Protocol;
     r->Reserved = 0;
     MemoryBarrier();
-    InterlockedExchange64(&t->Head,head+1);
     if (head == tail) SetEvent(t->WakeEvent);
     InterlockedDecrement(&t->Producers);
 }
@@ -739,13 +728,13 @@ VOID WdnpGbTraceRecordBaseline(WDNP_GB_TRACE *t,
         InterlockedDecrement(&t->BaselineProducers);
         return;
     }
-    head = InterlockedCompareExchange64(&t->BaselineHead, 0, 0);
-    tail = InterlockedCompareExchange64(&t->BaselineTail, 0, 0);
-    if ((UINT64)(head - tail) >= GBTR_RING_CAP) {
+    if (!gbtr_reserve_slot(&t->BaselineHead, &t->BaselineTail,
+                           GBTR_RING_CAP, &head)) {
         InterlockedIncrement64(&t->BaselineDropped);
         InterlockedDecrement(&t->BaselineProducers);
         return;
     }
+    tail = InterlockedCompareExchange64(&t->BaselineTail, 0, 0);
     record = &t->BaselineRing[(UINT64)head % GBTR_RING_CAP];
     record->TimestampUs = timestamp_us;
     record->FlowId = gbtr_flow_id(t, key);
@@ -754,7 +743,6 @@ VOID WdnpGbTraceRecordBaseline(WDNP_GB_TRACE *t,
     record->Logic = (UINT8)logic;
     record->Reserved = 0;
     MemoryBarrier();
-    InterlockedExchange64(&t->BaselineHead, head + 1);
     if (head == tail) SetEvent(t->BaselineWakeEvent);
     InterlockedDecrement(&t->BaselineProducers);
 }
@@ -808,6 +796,16 @@ VOID WdnpGbTraceGetStartDiagnostic(char *stage, UINT stage_chars,
         else
             directory[0] = L'\0';
     }
+}
+
+BOOL WdnpGbTraceGetDirectory(const WDNP_GB_TRACE *t, WCHAR *directory, UINT directory_chars)
+{
+    size_t length;
+    if (!t || !directory || directory_chars == 0u || !t->Directory[0]) return FALSE;
+    length = wcslen(t->Directory);
+    if (length + 1u > directory_chars) return FALSE;
+    wcscpy_s(directory, directory_chars, t->Directory);
+    return TRUE;
 }
 
 DWORD WdnpGbTraceGetLastWriteError(const WDNP_GB_TRACE *t)

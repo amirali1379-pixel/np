@@ -85,6 +85,34 @@ static BOOL read_file(const char *path, BYTE **data, DWORD *bytes)
     return TRUE;
 }
 
+typedef struct _GBTR_CONCURRENT_PRODUCER {
+    WDNP_GB_TRACE *Trace;
+    WDNP_FLOW_KEY Key;
+    HANDLE StartEvent;
+    UINT32 ProducerIndex;
+    UINT32 RecordCount;
+} GBTR_CONCURRENT_PRODUCER;
+
+static DWORD WINAPI gbtr_concurrent_producer(LPVOID context)
+{
+    GBTR_CONCURRENT_PRODUCER *producer =
+        (GBTR_CONCURRENT_PRODUCER *)context;
+    UINT32 i;
+    if (WaitForSingleObject(producer->StartEvent, INFINITE) != WAIT_OBJECT_0)
+        return 1u;
+    for (i = 0; i < producer->RecordCount; ++i) {
+        UINT64 sequence = (UINT64)producer->ProducerIndex *
+            producer->RecordCount + i + 1u;
+        UINT64 timestamp = 1000000ULL + sequence * 1000ULL;
+        WdnpGbTraceRecord(producer->Trace, &producer->Key, 0u, 100u,
+                          timestamp);
+        WdnpGbTraceRecordBaseline(producer->Trace, &producer->Key, 0u,
+                                  producer->ProducerIndex % 4u, timestamp,
+                                  timestamp + 1000ULL);
+    }
+    return 0u;
+}
+
 int main(int argc, char **argv)
 {
     WDNP_CFG_GAME_BUBBLE cfg;
@@ -291,6 +319,80 @@ int main(int argc, char **argv)
     CHECK(csv_written >= 2u && csv_dropped >= 1u,
         "baseline sidecar footer did not preserve write/drop counts");
     HeapFree(GetProcessHeap(), 0, baseline_data);
+
+    /* The packet observer can be called by several relay workers at once.
+     * Verify both MPSC rings preserve every concurrently submitted sample. */
+    {
+        enum { PRODUCERS = 4, RECORDS_PER_PRODUCER = 10000 };
+        HANDLE threads[PRODUCERS], start_event;
+        GBTR_CONCURRENT_PRODUCER producers[PRODUCERS];
+        WCHAR wide_path[MAX_PATH];
+        char concurrent_path[MAX_PATH];
+        UINT64 concurrent_written = 0, concurrent_dropped = 0;
+        UINT64 concurrent_baseline_written = 0, concurrent_baseline_dropped = 0;
+        UINT64 expected = (UINT64)PRODUCERS * RECORDS_PER_PRODUCER;
+        UINT32 i;
+        trace = WdnpGbTraceStart(&cfg);
+        CHECK(trace != NULL, "concurrent trace recorder failed to start");
+        CHECK(WdnpGbTraceGetPath(trace, wide_path, MAX_PATH),
+            "concurrent trace path could not be read");
+        CHECK(WideCharToMultiByte(CP_ACP, 0, wide_path, -1,
+            concurrent_path, MAX_PATH, NULL, NULL) != 0,
+            "concurrent trace path conversion failed");
+        start_event = CreateEventW(NULL, TRUE, FALSE, NULL);
+        CHECK(start_event != NULL, "concurrent producer start event failed");
+        for (i = 0; i < PRODUCERS; ++i) {
+            ZeroMemory(&producers[i], sizeof(producers[i]));
+            producers[i].Trace = trace;
+            producers[i].Key = key;
+            producers[i].StartEvent = start_event;
+            producers[i].ProducerIndex = i;
+            producers[i].RecordCount = RECORDS_PER_PRODUCER;
+            threads[i] = CreateThread(NULL, 0, gbtr_concurrent_producer,
+                                      &producers[i], 0, NULL);
+            CHECK(threads[i] != NULL, "concurrent producer thread creation failed");
+        }
+        SetEvent(start_event);
+        CHECK(WaitForMultipleObjects(PRODUCERS, threads, TRUE, 30000u) ==
+              WAIT_OBJECT_0, "concurrent producers did not finish");
+        for (i = 0; i < PRODUCERS; ++i) CloseHandle(threads[i]);
+        CloseHandle(start_event);
+        Sleep(1000u);
+        WdnpGbTraceGetStats(trace, &enabled, &concurrent_written,
+                            &concurrent_dropped, &file_bytes);
+        WdnpGbTraceGetBaselineStats(trace, &concurrent_baseline_written,
+            &concurrent_baseline_dropped, &baseline_bytes);
+        fprintf(stderr,
+            "concurrent stats expected=%llu primary_written=%llu primary_dropped=%llu baseline_written=%llu baseline_dropped=%llu\\n",
+            (unsigned long long)expected,
+            (unsigned long long)concurrent_written,
+            (unsigned long long)concurrent_dropped,
+            (unsigned long long)concurrent_baseline_written,
+            (unsigned long long)concurrent_baseline_dropped);
+        CHECK(enabled && concurrent_written == expected &&
+              concurrent_dropped == 0u,
+            "concurrent primary producers lost or dropped records");
+        CHECK(concurrent_baseline_written == expected &&
+              concurrent_baseline_dropped == 0u,
+            "concurrent baseline producers lost or dropped records");
+        WdnpGbTraceStop(trace);
+        trace = NULL;
+        CHECK(read_file(concurrent_path, &primary_data, &primary_bytes),
+            "failed to read concurrent primary trace");
+        CHECK(primary_bytes >= sizeof(GBTR_TEST_HEADER) +
+              sizeof(GBTR_TEST_FOOTER),
+            "concurrent primary trace is truncated");
+        header = (GBTR_TEST_HEADER *)primary_data;
+        footer = (GBTR_TEST_FOOTER *)(primary_data + primary_bytes -
+            sizeof(GBTR_TEST_FOOTER));
+        CHECK(header->Magic == GBTR_TEST_MAGIC &&
+              footer->Magic == GBTR_TEST_FOOTER_MAGIC &&
+              footer->RecordsWritten == expected &&
+              footer->RecordsDropped == 0u,
+            "concurrent primary footer does not match submitted records");
+        HeapFree(GetProcessHeap(), 0, primary_data);
+        primary_data = NULL;
+    }
 
     printf("PASS GameBubble trace ring-full, resume and shutdown tests\n");
     return 0;

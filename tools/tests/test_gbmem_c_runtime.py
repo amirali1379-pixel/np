@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import os
 from pathlib import Path
 import shutil
@@ -11,6 +12,7 @@ from tools.gbmem_format import (
     ACTIVE_SHIFT,
     FLAG_ELIGIBLE,
     build_database,
+    load_database,
     save_database,
     set_active_masks,
 )
@@ -27,6 +29,9 @@ def _write_fixture(path: Path, active_logic: int, traces: list[Path]) -> None:
         min_bursts=5,
         min_sessions=2,
         max_cv_permille=500,
+    )
+    db.processed_trace_hashes = sorted(
+        hashlib.sha256(path.read_bytes()).hexdigest() for path in traces
     )
     root_slot = ((0 * 256 + 17) * 16) + 6  # OUT / UDP / 100-byte packet.
     node_index = db.roots[root_slot]
@@ -78,6 +83,11 @@ class GameBubbleMemoryCRuntimeTests(unittest.TestCase):
                 "#define WdxControlLogAt(...) ((void)0)\n",
                 encoding="ascii",
             )
+            training_directory = temp / "ten-minute-training"
+            training_directory.mkdir()
+            write_trace(training_directory / "traffic-trace-cycle-0003.bin", 2)
+            builder_script = ROOT / "tools" / "gbmem_rebuild.py"
+
             executable = temp / "gamebubble_memory_runtime_test.exe"
             command = [
                 "cl.exe",
@@ -110,6 +120,8 @@ class GameBubbleMemoryCRuntimeTests(unittest.TestCase):
                     str(database_a),
                     str(database_b),
                     str(database_bad),
+                    str(builder_script),
+                    str(training_directory),
                 ],
                 cwd=temp,
                 capture_output=True,
@@ -123,6 +135,24 @@ class GameBubbleMemoryCRuntimeTests(unittest.TestCase):
                 msg=f"GameBubble C runtime test failed:\n{executed.stdout}\n{executed.stderr}",
             )
             self.assertIn("PASS GameBubble Pattern Memory C runtime", executed.stdout)
+            trained_database = Path(str(database_a) + ".training")
+            self.assertTrue(trained_database.is_file(),
+                            "native 10-minute trainer did not publish its GBPM")
+            trained = load_database(trained_database)
+            self.assertEqual(trained.training_session_count, 3)
+            self.assertEqual(len(trained.processed_trace_hashes), 3)
+            junk_log = training_directory / "traffic-trace-junk.log"
+            self.assertTrue(junk_log.is_file(),
+                            "native trainer did not create the junk manifest")
+            junk_contents = junk_log.read_text(encoding="utf-8")
+            self.assertEqual(
+                junk_contents.count("traffic-trace-cycle-0003.bin\t"), 1,
+                "crash retry duplicated the junk manifest entry",
+            )
+            self.assertFalse(
+                (training_directory / "traffic-trace-cycle-0003.bin").exists(),
+                "native trainer left the processed raw BIN in the live directory",
+            )
 
 
 if __name__ == "__main__":

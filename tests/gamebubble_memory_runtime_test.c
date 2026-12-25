@@ -105,6 +105,7 @@ int main(int argc, char **argv)
 {
     WDNP_GB_MEMORY *memory = NULL;
     WDNP_GB_MEMORY *empty_memory = NULL;
+    WDNP_GB_MEMORY *training_memory = NULL;
     WDNP_GB_MEMORY_FLOW flow;
     WDNP_GB_MEMORY_FLOW inbound_flow;
     UINT32 generation1, generation2;
@@ -114,13 +115,17 @@ int main(int argc, char **argv)
     char missing_path[MAX_PATH];
     char *stats = NULL;
     char diagnostic_path[MAX_PATH], diagnostic_result[32], diagnostic_stage[96];
+    char training_database[MAX_PATH];
+    WCHAR builder_path[MAX_PATH], training_directory[MAX_PATH];
+    WCHAR training_trace[MAX_PATH], retry_trace[MAX_PATH], junk_log[MAX_PATH];
     UINT32 diagnostic_error, diagnostic_nodes, diagnostic_eligible;
     HANDLE threads[GBM_TEST_WORKERS];
     GBM_WORKER_CONTEXT contexts[GBM_TEST_WORKERS];
     UINT32 i;
     DWORD wait_result;
 
-    CHECK(argc == 4, "expected valid-a.gbpm valid-b.gbpm corrupt.gbpm");
+    CHECK(argc == 6,
+        "expected valid-a.gbpm valid-b.gbpm corrupt.gbpm builder.py trace-directory");
 
     CHECK(sprintf_s(missing_path, MAX_PATH, "%s.disabled", argv[1]) >= 0,
         "disabled-mode database path construction failed");
@@ -135,10 +140,10 @@ int main(int argc, char **argv)
     WdnpGbMemoryGetDiagnostic(diagnostic_path, MAX_PATH, diagnostic_result,
         sizeof(diagnostic_result), diagnostic_stage, sizeof(diagnostic_stage),
         &diagnostic_error, &diagnostic_nodes, &diagnostic_eligible);
-    CHECK(strcmp(diagnostic_result, "created-empty") == 0 &&
-          diagnostic_error == ERROR_SUCCESS && diagnostic_nodes == 1u &&
+    CHECK(strcmp(diagnostic_result, "waiting-for-training-data") == 0 &&
+          diagnostic_error == ERROR_SUCCESS && diagnostic_nodes == 0u &&
           diagnostic_eligible == 0u && strstr(diagnostic_path, ".disabled") != NULL,
-        "empty database diagnostics must report created-empty, one sentinel node and zero eligible nodes");
+        "empty runtime diagnostics must report waiting-for-training-data and zero learned nodes");
     WdnpGbMemoryStop(empty_memory);
     empty_memory = NULL;
     DeleteFileA(missing_path);
@@ -303,6 +308,57 @@ int main(int argc, char **argv)
           "memory stats JSON must include per-logic counters");
     HeapFree(GetProcessHeap(), 0, stats);
     stats = NULL;
+
+    CHECK(MultiByteToWideChar(CP_ACP, 0, argv[4], -1,
+        builder_path, MAX_PATH) != 0,
+        "trainer script path conversion failed");
+    CHECK(MultiByteToWideChar(CP_ACP, 0, argv[5], -1,
+        training_directory, MAX_PATH) != 0,
+        "training trace directory conversion failed");
+    CHECK(SetEnvironmentVariableW(L"NP_GBPM_BUILDER", builder_path),
+        "could not point runtime trainer at the repository builder");
+    CHECK(sprintf_s(training_database, MAX_PATH, "%s.training", argv[1]) >= 0,
+        "training database path construction failed");
+    DeleteFileA(training_database);
+    CHECK(CopyFileA(argv[2], training_database, FALSE),
+        "could not stage a valid prior database for incremental training");
+    training_memory = WdnpGbMemoryStart(training_database, 1u, 2u,
+        GBM_TEST_GAP_SPLIT_US, GBM_TEST_MIN_BURSTS,
+        GBM_TEST_MIN_SESSIONS, GBM_TEST_MAX_CV_PERMILLE);
+    CHECK(training_memory != NULL,
+        "incremental training memory failed to load prior GBPM");
+    CHECK(_snwprintf_s(training_trace, MAX_PATH, _TRUNCATE,
+        L"%s\\traffic-trace-cycle-0003.bin", training_directory) >= 0,
+        "live trace path construction failed");
+    CHECK(_snwprintf_s(retry_trace, MAX_PATH, _TRUNCATE,
+        L"%s\\retry-copy.bin", training_directory) >= 0,
+        "retry trace path construction failed");
+    CHECK(_snwprintf_s(junk_log, MAX_PATH, _TRUNCATE,
+        L"%s\\traffic-trace-junk.log", training_directory) >= 0,
+        "trace junk manifest path construction failed");
+    CHECK(CopyFileW(training_trace, retry_trace, FALSE),
+        "could not preserve trace bytes for crash-retry test");
+    generation1 = WdnpGbMemoryGeneration(training_memory);
+    CHECK(WdnpGbMemoryTrainFromTraceDirectory(training_memory,
+        training_directory),
+        "10-minute trainer failed to merge the completed trace batch");
+    CHECK(WdnpGbMemoryGeneration(training_memory) != generation1,
+        "successful 10-minute training did not publish a new generation");
+    CHECK(MoveFileExW(retry_trace, training_trace,
+        MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH),
+        "could not restore the same trace to simulate a post-publication retry");
+    generation1 = WdnpGbMemoryGeneration(training_memory);
+    CHECK(WdnpGbMemoryTrainFromTraceDirectory(training_memory,
+        training_directory),
+        "trainer failed to accept an already-processed trace retry");
+    CHECK(WdnpGbMemoryGeneration(training_memory) != generation1,
+        "duplicate-only retry did not validate and republish the existing model");
+    CHECK(GetFileAttributesW(junk_log) != INVALID_FILE_ATTRIBUTES &&
+          GetFileAttributesW(training_trace) == INVALID_FILE_ATTRIBUTES,
+        "successfully trained BIN was not retired into the junk manifest");
+    WdnpGbMemoryStop(training_memory);
+    training_memory = NULL;
+    SetEnvironmentVariableW(L"NP_GBPM_BUILDER", NULL);
 
     WdnpGbMemoryStop(memory);
     memory = NULL;

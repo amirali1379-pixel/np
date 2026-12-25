@@ -25,7 +25,7 @@ class PatternMemoryReplayTests(unittest.TestCase):
             sidecar = root / "test-c-baseline.csv"
             rows = []
             for flow in range(1, 4):
-                base = 1_000_000 + flow * 100_000
+                base = 1_000_000 + 2 * 10_000_000 + flow * 100_000
                 rows.extend([
                     ["test-c.bin", f"{flow:08x}", "OUT", "0", str(base), str(base + 1_000)],
                     ["test-c.bin", f"{flow:08x}", "OUT", "0", str(base + 1_000), str(base + 3_000)],

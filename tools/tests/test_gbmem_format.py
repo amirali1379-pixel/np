@@ -6,9 +6,10 @@ import warnings
 import unittest
 from pathlib import Path
 
-from tools.gbmem_rebuild import _filter_trainable_traces\n\nfrom tools.gbmem_format import (
+from tools.gbmem_rebuild import _filter_trainable_traces
+from tools.gbmem_format import (
     GBTR_HEADER, GBTR_RECORD, GBTR_FOOTER, GBTR_MAGIC, GBTR_FOOTER_MAGIC,
-    FLAG_ELIGIBLE, build_database, iter_trace, load_database, predict_rows, save_database,
+    FLAG_ELIGIBLE, build_database, iter_trace, load_database, merge_databases, predict_rows, save_database,
     set_active_masks,
 )
 
@@ -16,7 +17,7 @@ from tools.gbmem_rebuild import _filter_trainable_traces\n\nfrom tools.gbmem_for
 def write_trace(path: Path, session_index: int, direction: int = 0) -> None:
     records = []
     for flow in range(1, 4):
-        base = 1_000_000 + flow * 100_000
+        base = 1_000_000 + session_index * 10_000_000 + flow * 100_000
         for offset, ts in enumerate((base, base + 1_000, base + 3_000)):
             records.append((ts, flow, 100, direction, 17, 0))
     records.sort()
@@ -273,7 +274,53 @@ class PatternMemoryFormatTests(unittest.TestCase):
             self.assertEqual(db.training_session_count, 2)
             root_index = ((0 * 256 + 17) * 16) + 6
             root_node = db.nodes[db.roots[root_index]]
-            self.assertEqual(root_node.sample_count, 12)
+            self.assertEqual(root_node.sample_count, 6)
+
+    def test_incremental_merge_preserves_exact_histograms_and_matches_full_rebuild(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            old_traces = [root / "old-a.bin", root / "old-b.bin"]
+            new_traces = [root / "new-a.bin", root / "new-b.bin"]
+            all_traces = old_traces + new_traces
+            for index, path in enumerate(all_traces):
+                write_trace(path, index)
+            previous = build_database(old_traces, min_bursts=5, min_sessions=2)
+            incoming = build_database(new_traces, min_bursts=5, min_sessions=2)
+            previous.processed_trace_hashes = ["a" * 64, "b" * 64]
+            incoming.processed_trace_hashes = ["c" * 64, "d" * 64]
+            previous_path = root / "previous.gbpm"
+            save_database(previous, previous_path)
+            restored = load_database(previous_path)
+            self.assertTrue(any(node.gaps for node in restored.nodes[1:]))
+            merged = merge_databases(restored, incoming)
+            full = build_database(all_traces, min_bursts=5, min_sessions=2)
+            merged_path = root / "merged.gbpm"
+            save_database(merged, merged_path)
+            merged = load_database(merged_path)
+            self.assertEqual(merged.training_session_count, 4)
+            self.assertEqual(merged.processed_trace_hashes,
+                             ["a" * 64, "b" * 64, "c" * 64, "d" * 64])
+
+            def by_prefix(db):
+                result = {}
+                def visit(index, root_slot, prefix):
+                    if not index:
+                        return
+                    node = db.nodes[index]
+                    result[(root_slot, prefix)] = (
+                        dict(node.gaps), node.sample_count, len(node.bursts),
+                        len(node.sessions), node.p10, node.p50, node.p90,
+                        node.flags & FLAG_ELIGIBLE,
+                    )
+                    for edge, child in enumerate(node.children):
+                        if child:
+                            visit(child, root_slot, prefix + (edge,))
+                for slot, index in enumerate(db.roots):
+                    if index:
+                        visit(index, slot, ())
+                return result
+
+            self.assertEqual(by_prefix(merged), by_prefix(full))
 
     def test_identical_capture_content_does_not_create_packet_record_copies(self):
         with tempfile.TemporaryDirectory() as td:
@@ -286,7 +333,7 @@ class PatternMemoryFormatTests(unittest.TestCase):
             self.assertEqual(db.raw_records, [])
             self.assertEqual(db.training_session_count, 2)
             root_index = ((0 * 256 + 17) * 16) + 6
-            self.assertEqual(db.nodes[db.roots[root_index]].sample_count, 12)
+            self.assertEqual(db.nodes[db.roots[root_index]].sample_count, 6)
 
 if __name__ == "__main__":
     unittest.main()

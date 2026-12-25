@@ -39,7 +39,7 @@ WDNP_GB_MEMORY *WdnpGbMemoryStart(const char *database_path,
     uint32_t inbound_mode, uint32_t outbound_mode, uint32_t gap_split_us,
     uint32_t min_bursts, uint32_t min_sessions, uint32_t max_cv_permille);
 void WdnpGbMemoryStop(WDNP_GB_MEMORY *memory);
-/* Run the offline GBTR trainer after the trace writer has closed its files. */
+/* Rebuild from archived and completed GBTR sessions on the 10-minute worker. */
 int WdnpGbMemoryTrainFromTraceDirectory(WDNP_GB_MEMORY *memory,
                                          const wchar_t *trace_directory);
 void WdnpGbMemoryGetDiagnostic(char *path_utf8, uint32_t path_chars,

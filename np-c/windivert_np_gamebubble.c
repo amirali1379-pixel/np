@@ -2110,6 +2110,44 @@ static VOID npgb_update_aggregate(WDNP_CORE *core,
     }
 }
 
+/* Rotate the capture every ten minutes. Training runs only after the old
+ * trace has been sealed, and always on this background thread. */
+static DWORD WINAPI npgb_training_worker(LPVOID context)
+{
+    WDNP_GAMEBUBBLE *gb = (WDNP_GAMEBUBBLE *)context;
+    HANDLE stop_event;
+    if (!gb || !gb->TrainingStopEvent) return 1u;
+    stop_event = gb->TrainingStopEvent;
+    for (;;) {
+        DWORD wait = WaitForSingleObject(stop_event, 600000u);
+        WDNP_GB_TRACE *replacement, *completed;
+        WCHAR trace_directory[MAX_PATH];
+        if (wait == WAIT_OBJECT_0) break;
+        if (wait != WAIT_TIMEOUT) break;
+        if (!gb->Cfg || !gb->Cfg->GameBubble.TrafficTraceEnabled ||
+            !gb->PatternMemory) continue;
+        replacement = WdnpGbTraceStart(&gb->Cfg->GameBubble);
+        if (!replacement) {
+            WdxControlLogAt(CC_LOG_ERROR,
+                "[GameBubble Memory] 10-minute trace rotation failed; current capture retained for retry.\n");
+            continue;
+        }
+        EnterCriticalSection(&gb->Lock);
+        completed = gb->TrafficTrace;
+        gb->TrafficTrace = replacement;
+        LeaveCriticalSection(&gb->Lock);
+        trace_directory[0] = L'\0';
+        if (completed) {
+            (void)WdnpGbTraceGetDirectory(completed, trace_directory, MAX_PATH);
+            WdnpGbTraceStop(completed);
+        }
+        if (trace_directory[0] && gb->PatternMemory)
+            (void)WdnpGbMemoryTrainFromTraceDirectory(
+                gb->PatternMemory, trace_directory);
+    }
+    return 0u;
+}
+
 /* ============================================================ */
 /* Init / Destroy                                                */
 /* ============================================================ */
@@ -2200,16 +2238,10 @@ BOOL WdnpGameBubbleInit(WDNP_GAMEBUBBLE *gb, WDNP_CONFIG *cfg)
         (unsigned)cfg->GameBubble.PatternMemoryOutboundMode,
         cfg->GameBubble.PatternMemoryDatabasePath);
 
-    if (cfg->GameBubble.TrafficTraceEnabled) {
-        gb->TrafficTrace = WdnpGbTraceStart(&cfg->GameBubble);
-        if (!gb->TrafficTrace)
-            WdxControlLogAt(CC_LOG_ERROR,
-                "GameBubble trace requested but could not be started; prediction remains unchanged.\n");
-    }
-
-    /* Always let the DLL resolve/create the database during GameBubble
-     * startup. The direction modes control prediction use only; they must
-     * never suppress first-run GBPM file creation. */
+    /* Initialize the database path first. Its parent directory may also
+     * be the configured trace directory, so the trace writer must not race
+     * first-run directory creation. A missing model is a valid fail-closed
+     * sentinel on disk and remains non-predictive until training succeeds. */
     gb->PatternMemory = WdnpGbMemoryStart(
         cfg->GameBubble.PatternMemoryDatabasePath,
         cfg->GameBubble.PatternMemoryInboundMode,
@@ -2224,6 +2256,32 @@ BOOL WdnpGameBubbleInit(WDNP_GAMEBUBBLE *gb, WDNP_CONFIG *cfg)
             (unsigned)cfg->GameBubble.PatternMemoryInboundMode,
             (unsigned)cfg->GameBubble.PatternMemoryOutboundMode,
             (unsigned long)GetLastError());
+
+    /* Start capture only after database-path initialization has had a chance
+     * to create the shared first-run directory. */
+    if (cfg->GameBubble.TrafficTraceEnabled) {
+        gb->TrafficTrace = WdnpGbTraceStart(&cfg->GameBubble);
+        if (!gb->TrafficTrace)
+            WdxControlLogAt(CC_LOG_ERROR,
+                "GameBubble trace requested but could not be started; prediction remains unchanged.\n");
+    }
+
+    if (gb->TrafficTrace && gb->PatternMemory) {
+        gb->TrainingStopEvent = CreateEventW(NULL, TRUE, FALSE, NULL);
+        if (gb->TrainingStopEvent)
+            gb->TrainingThread = CreateThread(NULL, 0, npgb_training_worker,
+                                               gb, 0, NULL);
+        if (!gb->TrainingThread) {
+            WdxControlLogAt(CC_LOG_ERROR,
+                "[GameBubble Memory] periodic trainer worker could not start; shutdown training remains available.\n");
+            if (gb->TrainingStopEvent) {
+                CloseHandle(gb->TrainingStopEvent);
+                gb->TrainingStopEvent = NULL;
+            }
+        } else {
+            SetThreadPriority(gb->TrainingThread, THREAD_PRIORITY_BELOW_NORMAL);
+        }
+    }
 
     WdxControlLogAt(CC_LOG_INFO,
         "GB init: predictive timer "
@@ -2241,14 +2299,35 @@ BOOL WdnpGameBubbleInit(WDNP_GAMEBUBBLE *gb, WDNP_CONFIG *cfg)
 
 VOID WdnpGameBubbleDestroy(WDNP_GAMEBUBBLE *gb)
 {
+    WCHAR completed_trace_directory[MAX_PATH];
+    completed_trace_directory[0] = L'\0';
     if (!gb) return;
+    /* Stop and join periodic work before touching trace or memory ownership. */
+    if (gb->TrainingStopEvent) SetEvent(gb->TrainingStopEvent);
+    if (gb->TrainingThread) {
+        WaitForSingleObject(gb->TrainingThread, INFINITE);
+        CloseHandle(gb->TrainingThread);
+        gb->TrainingThread = NULL;
+    }
+    if (gb->TrainingStopEvent) {
+        CloseHandle(gb->TrainingStopEvent);
+        gb->TrainingStopEvent = NULL;
+    }
+    /* Finalize GBTR first: the trainer must never read an open/incomplete trace. */
+    if (gb->TrafficTrace) {
+        (void)WdnpGbTraceGetDirectory(gb->TrafficTrace,
+            completed_trace_directory, MAX_PATH);
+        WdnpGbTraceStop(gb->TrafficTrace);
+        gb->TrafficTrace = NULL;
+    }
+    /* Train only from closed sessions, outside the packet path. Existing GBPM
+     * is preserved by the builder unless a validated eligible model is ready. */
+    if (gb->PatternMemory && completed_trace_directory[0])
+        (void)WdnpGbMemoryTrainFromTraceDirectory(
+            gb->PatternMemory, completed_trace_directory);
     if (gb->PatternMemory) {
         WdnpGbMemoryStop(gb->PatternMemory);
         gb->PatternMemory = NULL;
-    }
-    if (gb->TrafficTrace) {
-        WdnpGbTraceStop(gb->TrafficTrace);
-        gb->TrafficTrace = NULL;
     }
     if (gb->ExecutionStateActive) {
         SetThreadExecutionState(ES_CONTINUOUS);
@@ -7086,10 +7165,14 @@ char *WdnpGameBubbleStatsJson(WDNP_GAMEBUBBLE *gb)
         BOOL trace_enabled = FALSE;
         UINT64 trace_written = 0, trace_dropped = 0, trace_bytes = 0;
         UINT64 baseline_written = 0, baseline_dropped = 0, baseline_bytes = 0;
+        /* The periodic worker swaps and closes trace objects. Snapshot
+         * trace counters while holding the same lock used for that swap. */
+        EnterCriticalSection(&gb->Lock);
         WdnpGbTraceGetStats(gb->TrafficTrace, &trace_enabled,
                             &trace_written, &trace_dropped, &trace_bytes);
         WdnpGbTraceGetBaselineStats(gb->TrafficTrace,
             &baseline_written, &baseline_dropped, &baseline_bytes);
+        LeaveCriticalSection(&gb->Lock);
         buf[n - 1] = '\0';
         n--;
         n += _snprintf_s(buf + n, cap - (SIZE_T)n, _TRUNCATE,

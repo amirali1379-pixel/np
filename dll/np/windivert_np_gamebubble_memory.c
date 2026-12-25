@@ -8,7 +8,10 @@
 #include "config/windivert_control_center.h"
 
 #define GBM_MAGIC 0x4D504247u /* GBPM */
-#define GBM_VERSION 4u
+#define GBM_VERSION 5u
+#define GBM_HIST_MAGIC 0x484D4247u /* GBMH */
+#define GBM_HASH_MAGIC 0x48544247u /* GBTH */
+#define GBM_HASH_BYTES 32u
 #define GBM_ROOT_COUNT (2u * 256u * WDNP_GBM_SIZE_BUCKETS)
 #define GBM_CHILD_BUCKETS (WDNP_GBM_GAP_BUCKETS * WDNP_GBM_SIZE_BUCKETS)
 #define GBM_FLAG_ELIGIBLE 0x00000001u
@@ -43,6 +46,28 @@ typedef struct _GBM_RAW_RECORD {
     UINT16 Reserved;
 } GBM_RAW_RECORD;
 
+typedef struct _GBM_HIST_HEADER {
+    UINT32 Magic;
+    UINT32 Version;
+    UINT32 RecordCount;
+    UINT32 RecordBytes;
+    UINT32 Crc32;
+} GBM_HIST_HEADER;
+
+typedef struct _GBM_HIST_RECORD {
+    UINT32 NodeIndex;
+    UINT32 GapUs;
+    UINT32 Count;
+} GBM_HIST_RECORD;
+
+typedef struct _GBM_HASH_HEADER {
+    UINT32 Magic;
+    UINT32 Version;
+    UINT32 RecordCount;
+    UINT32 RecordBytes;
+    UINT32 Crc32;
+} GBM_HASH_HEADER;
+
 typedef struct _GBM_NODE {
     UINT32 Child[GBM_CHILD_BUCKETS];
     UINT32 P10Us;
@@ -61,6 +86,7 @@ struct _WDNP_GB_MEMORY {
     GBM_NODE *Nodes; /* 1-based; Nodes[0] is permanently empty. */
     GBM_RAW_RECORD *RawRecords;
     UINT32 RawRecordCount;
+    BOOL HasMergeStats;
     WCHAR Path[MAX_PATH];
     UINT64 DatabaseBytes;
     SRWLOCK DatabaseLock;
@@ -217,8 +243,12 @@ static BOOL gbm_load_database(WDNP_GB_MEMORY *m)
     UINT32 *roots = NULL;
     GBM_NODE *nodes = NULL;
     GBM_RAW_RECORD *raw_records = NULL;
-    SIZE_T root_bytes, node_bytes, raw_bytes;
-    UINT32 i;
+    GBM_HIST_RECORD *hist_records = NULL;
+    UINT64 *hist_sums = NULL;
+    BYTE *hash_records = NULL;
+    SIZE_T root_bytes, node_bytes, raw_bytes, hist_bytes = 0u, hash_bytes = 0u;
+    UINT32 i, hist_count = 0u;
+    BOOL has_merge_stats = FALSE, has_trace_hashes = FALSE;
     if (!m || !m->Path[0]) return FALSE;
     if (_wfopen_s(&fp, m->Path, L"rb") != 0 || !fp) return FALSE;
     {
@@ -228,7 +258,7 @@ static BOOL gbm_load_database(WDNP_GB_MEMORY *m)
                                (UINT64)attributes.nFileSizeLow;
     }
     if (fread(&h, 1, sizeof(h), fp) != sizeof(h)) goto fail;
-    if (h.Magic != GBM_MAGIC || h.Version != GBM_VERSION ||
+    if (h.Magic != GBM_MAGIC || (h.Version != 4u && h.Version != GBM_VERSION) ||
         h.HeaderBytes != sizeof(h) || h.NodeBytes != sizeof(GBM_NODE) ||
         h.NodeCount == 0u ||
         h.NodeCount > 2u * WDNP_GBM_MAX_NODES_PER_DIRECTION ||
@@ -257,6 +287,86 @@ static BOOL gbm_load_database(WDNP_GB_MEMORY *m)
             (SIZE_T)h.NodeCount * sizeof(GBM_NODE) ||
         (raw_bytes != 0u && fread(raw_records, 1, raw_bytes, fp) != raw_bytes))
         goto fail;
+    {
+        int first = fgetc(fp);
+        if (first != EOF) {
+            GBM_HIST_HEADER hist_header;
+            UINT32 previous_node = 0u, previous_gap = 0u;
+            BYTE *header_bytes = (BYTE *)&hist_header;
+            header_bytes[0] = (BYTE)first;
+            if (fread(header_bytes + 1, 1, sizeof(hist_header) - 1u, fp) !=
+                sizeof(hist_header) - 1u)
+                goto fail;
+            if (hist_header.Magic != GBM_HIST_MAGIC ||
+                hist_header.Version != 1u ||
+                hist_header.RecordCount > UINT32_MAX / sizeof(GBM_HIST_RECORD) ||
+                hist_header.RecordBytes !=
+                    hist_header.RecordCount * sizeof(GBM_HIST_RECORD))
+                goto fail;
+            hist_count = hist_header.RecordCount;
+            hist_bytes = (SIZE_T)hist_header.RecordBytes;
+            if (hist_bytes != 0u) {
+                hist_records = (GBM_HIST_RECORD *)HeapAlloc(
+                    GetProcessHeap(), 0, hist_bytes);
+                if (!hist_records ||
+                    fread(hist_records, 1, hist_bytes, fp) != hist_bytes)
+                    goto fail;
+            }
+            hist_sums = (UINT64 *)HeapAlloc(GetProcessHeap(),
+                HEAP_ZERO_MEMORY, ((SIZE_T)h.NodeCount + 1u) * sizeof(UINT64));
+            if (!hist_sums) goto fail;
+            if ((~gbm_crc32_update(0xFFFFFFFFu,
+                    (const BYTE *)hist_records, hist_bytes)) != hist_header.Crc32)
+                goto fail;
+            for (i = 0u; i < hist_count; ++i) {
+                GBM_HIST_RECORD *record = &hist_records[i];
+                if (record->NodeIndex == 0u ||
+                    record->NodeIndex > h.NodeCount ||
+                    record->GapUs == 0u || record->GapUs > h.GapSplitUs ||
+                    record->Count == 0u ||
+                    record->NodeIndex < previous_node ||
+                    (record->NodeIndex == previous_node &&
+                     record->GapUs <= previous_gap) ||
+                    UINT64_MAX - hist_sums[record->NodeIndex] < record->Count)
+                    goto fail;
+                previous_node = record->NodeIndex;
+                previous_gap = record->GapUs;
+                hist_sums[record->NodeIndex] += record->Count;
+            }
+            for (i = 1u; i <= h.NodeCount; ++i)
+                if (hist_sums[i] != nodes[i].SampleCount) goto fail;
+            has_merge_stats = TRUE;
+        }
+    }
+    {
+        int first = fgetc(fp);
+        if (first != EOF) {
+            GBM_HASH_HEADER hash_header;
+            BYTE *header_bytes = (BYTE *)&hash_header;
+            header_bytes[0] = (BYTE)first;
+            if (fread(header_bytes + 1, 1, sizeof(hash_header) - 1u, fp) !=
+                sizeof(hash_header) - 1u)
+                goto fail;
+            if (hash_header.Magic != GBM_HASH_MAGIC ||
+                hash_header.Version != 1u ||
+                hash_header.RecordCount == 0u ||
+                hash_header.RecordCount > UINT32_MAX / GBM_HASH_BYTES ||
+                hash_header.RecordBytes !=
+                    hash_header.RecordCount * GBM_HASH_BYTES)
+                goto fail;
+            hash_bytes = (SIZE_T)hash_header.RecordBytes;
+            if (hash_bytes != 0u) {
+                hash_records = (BYTE *)HeapAlloc(GetProcessHeap(), 0, hash_bytes);
+                if (!hash_records ||
+                    fread(hash_records, 1, hash_bytes, fp) != hash_bytes)
+                    goto fail;
+            }
+            if ((~gbm_crc32_update(0xFFFFFFFFu, hash_records, hash_bytes)) !=
+                hash_header.Crc32)
+                goto fail;
+            has_trace_hashes = TRUE;
+        }
+    }
     if (fgetc(fp) != EOF) goto fail;
     for (i = 0; i < h.RawRecordCount; ++i) {
         if (raw_records[i].TimestampUs == 0u ||
@@ -307,11 +417,18 @@ static BOOL gbm_load_database(WDNP_GB_MEMORY *m)
     m->Nodes = nodes;
     m->RawRecords = raw_records;
     m->RawRecordCount = h.RawRecordCount;
+    m->HasMergeStats = has_merge_stats && has_trace_hashes;
+    if (hist_records) HeapFree(GetProcessHeap(), 0, hist_records);
+    if (hist_sums) HeapFree(GetProcessHeap(), 0, hist_sums);
+    if (hash_records) HeapFree(GetProcessHeap(), 0, hash_records);
     fclose(fp);
     return TRUE;
 fail:
     if (fp) fclose(fp);
     if (raw_records) HeapFree(GetProcessHeap(), 0, raw_records);
+    if (hist_records) HeapFree(GetProcessHeap(), 0, hist_records);
+    if (hist_sums) HeapFree(GetProcessHeap(), 0, hist_sums);
+    if (hash_records) HeapFree(GetProcessHeap(), 0, hash_records);
     if (roots) HeapFree(GetProcessHeap(), 0, roots);
     if (nodes) HeapFree(GetProcessHeap(), 0, nodes);
     return FALSE;
@@ -361,6 +478,7 @@ static DWORD WINAPI gbm_reload_thread(LPVOID context)
                 m->Nodes = candidate.Nodes;
                 m->RawRecords = candidate.RawRecords;
                 m->RawRecordCount = candidate.RawRecordCount;
+                m->HasMergeStats = candidate.HasMergeStats;
                 m->Header = candidate.Header;
                 m->DatabaseBytes = candidate.DatabaseBytes;
                 candidate.Roots = NULL;
@@ -610,20 +728,233 @@ static BOOL gbm_command_append_quoted(WCHAR *command, SIZE_T capacity,
     return TRUE;
 }
 
-/* Invoked only after WdnpGbTraceStop has flushed and closed the current GBTR.
- * This is shutdown-time work, never packet-path work. */
+#pragma pack(push, 1)
+typedef struct _GBM_TRACE_FOOTER {
+    UINT32 Magic;
+    UINT32 Bytes;
+    UINT64 RecordsWritten;
+    UINT64 RecordsDropped;
+} GBM_TRACE_FOOTER;
+#pragma pack(pop)
+
+#define GBM_TRACE_FOOTER_MAGIC 0x46544247u
+#define GBM_TRACE_HEADER_BYTES 32u
+#define GBM_TRACE_RECORD_BYTES 20u
+
+static BOOL gbm_is_primary_trace_name(const WCHAR *name)
+{
+    SIZE_T length;
+    static const WCHAR suffix[] = L".baseline.bin";
+    if (!name || _wcsnicmp(name, L"traffic-trace-", 14u) != 0)
+        return FALSE;
+    length = wcslen(name);
+    return length >= _countof(suffix) - 1u &&
+        _wcsicmp(name + length - (_countof(suffix) - 1u), suffix) != 0;
+}
+
+/* Only move a trace after its clean footer has been written. The active
+ * ten-minute capture has no footer and therefore remains in the live folder. */
+static BOOL gbm_is_complete_trace_file(const WCHAR *path)
+{
+    HANDLE file;
+    LARGE_INTEGER size, offset;
+    GBM_TRACE_FOOTER footer;
+    DWORD read_bytes = 0;
+    UINT64 payload;
+    BOOL valid = FALSE;
+    if (!path || !path[0]) return FALSE;
+    file = CreateFileW(path, GENERIC_READ,
+        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+        NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (file == INVALID_HANDLE_VALUE) return FALSE;
+    if (!GetFileSizeEx(file, &size) ||
+        size.QuadPart < (LONGLONG)(GBM_TRACE_HEADER_BYTES + sizeof(footer)))
+        goto done;
+    offset.QuadPart = size.QuadPart - sizeof(footer);
+    if (!SetFilePointerEx(file, offset, NULL, FILE_BEGIN) ||
+        !ReadFile(file, &footer, sizeof(footer), &read_bytes, NULL) ||
+        read_bytes != sizeof(footer))
+        goto done;
+    payload = (UINT64)size.QuadPart - GBM_TRACE_HEADER_BYTES - sizeof(footer);
+    valid = footer.Magic == GBM_TRACE_FOOTER_MAGIC &&
+        footer.Bytes == sizeof(footer) &&
+        footer.RecordsDropped == 0u &&
+        payload % GBM_TRACE_RECORD_BYTES == 0u &&
+        footer.RecordsWritten == payload / GBM_TRACE_RECORD_BYTES;
+done:
+    CloseHandle(file);
+    return valid;
+}
+
+static UINT32 gbm_append_trace_directory(WCHAR *command, SIZE_T capacity,
+    SIZE_T *used, const WCHAR *directory)
+{
+    WCHAR pattern[MAX_PATH], path[MAX_PATH];
+    WIN32_FIND_DATAW data;
+    HANDLE find;
+    UINT32 count = 0u;
+    if (_snwprintf_s(pattern, MAX_PATH, _TRUNCATE,
+            L"%s\\traffic-trace-*.bin", directory) < 0)
+        return UINT32_MAX;
+    find = FindFirstFileW(pattern, &data);
+    if (find == INVALID_HANDLE_VALUE)
+        return GetLastError() == ERROR_FILE_NOT_FOUND ? 0u : UINT32_MAX;
+    do {
+        if ((data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0u ||
+            !gbm_is_primary_trace_name(data.cFileName))
+            continue;
+        if (_snwprintf_s(path, MAX_PATH, _TRUNCATE, L"%s\\%s",
+                directory, data.cFileName) < 0) {
+            count = UINT32_MAX;
+            break;
+        }
+        /* Never submit the currently open ten-minute capture. */
+        if (!gbm_is_complete_trace_file(path)) continue;
+        if (!gbm_command_append_quoted(command, capacity, used, path)) {
+            count = UINT32_MAX;
+            break;
+        }
+        ++count;
+    } while (FindNextFileW(find, &data));
+    FindClose(find);
+    return count;
+}
+
+static BOOL gbm_junk_log_contains(const WCHAR *log_path,
+                                   const char *filename)
+{
+    HANDLE file;
+    LARGE_INTEGER size;
+    char *contents = NULL;
+    char needle[MAX_PATH * 4 + 8];
+    DWORD read_bytes = 0;
+    SIZE_T name_bytes;
+    BOOL found = FALSE;
+    file = CreateFileW(log_path, GENERIC_READ,
+        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+        NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (file == INVALID_HANDLE_VALUE) return FALSE;
+    if (!GetFileSizeEx(file, &size) || size.QuadPart < 0 ||
+        size.QuadPart > 16 * 1024 * 1024)
+        goto done;
+    contents = (char *)HeapAlloc(GetProcessHeap(), 0,
+                                  (SIZE_T)size.QuadPart + 1u);
+    if (!contents) goto done;
+    if (size.QuadPart != 0 &&
+        (!ReadFile(file, contents, (DWORD)size.QuadPart, &read_bytes, NULL) ||
+         read_bytes != (DWORD)size.QuadPart))
+        goto done;
+    contents[read_bytes] = '\0';
+    name_bytes = strlen(filename);
+    if (name_bytes + 3u >= sizeof(needle)) goto done;
+    if (_snprintf_s(needle, sizeof(needle), _TRUNCATE,
+                    "\n%s\t", filename) < 0)
+        goto done;
+    found = strstr(contents, needle) != NULL ||
+        (read_bytes >= name_bytes + 1u &&
+         memcmp(contents, filename, name_bytes) == 0 &&
+         contents[name_bytes] == '\t');
+done:
+    if (contents) HeapFree(GetProcessHeap(), 0, contents);
+    CloseHandle(file);
+    return found;
+}
+
+static BOOL gbm_junk_log_record(const WCHAR *log_path,
+                                const WCHAR *filename,
+                                UINT64 file_bytes)
+{
+    char utf8_name[MAX_PATH * 4], line[MAX_PATH * 4 + 96];
+    int name_length, line_length;
+    DWORD written = 0;
+    HANDLE file;
+    name_length = WideCharToMultiByte(CP_UTF8, 0, filename, -1,
+        utf8_name, (int)sizeof(utf8_name), NULL, NULL);
+    if (name_length <= 1) return FALSE;
+    if (gbm_junk_log_contains(log_path, utf8_name)) return TRUE;
+    line_length = _snprintf_s(line, sizeof(line), _TRUNCATE,
+        "%s\t%llu\r\n", utf8_name, (unsigned long long)file_bytes);
+    if (line_length <= 0) return FALSE;
+    file = CreateFileW(log_path, FILE_APPEND_DATA,
+        FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_ALWAYS,
+        FILE_ATTRIBUTE_NORMAL, NULL);
+    if (file == INVALID_HANDLE_VALUE) return FALSE;
+    if (!WriteFile(file, line, (DWORD)line_length, &written, NULL) ||
+        written != (DWORD)line_length || !FlushFileBuffers(file)) {
+        CloseHandle(file);
+        return FALSE;
+    }
+    CloseHandle(file);
+    return TRUE;
+}
+
+static UINT32 gbm_retire_trace_directory(const WCHAR *directory,
+                                         const WCHAR *junk_log)
+{
+    WCHAR pattern[MAX_PATH], path[MAX_PATH];
+    WIN32_FIND_DATAW data;
+    HANDLE find;
+    UINT32 retired = 0u;
+    if (_snwprintf_s(pattern, MAX_PATH, _TRUNCATE,
+            L"%s\\traffic-trace-*.bin", directory) < 0)
+        return 0u;
+    find = FindFirstFileW(pattern, &data);
+    if (find == INVALID_HANDLE_VALUE) return 0u;
+    do {
+        HANDLE file;
+        LARGE_INTEGER size;
+        if ((data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0u ||
+            !gbm_is_primary_trace_name(data.cFileName))
+            continue;
+        if (_snwprintf_s(path, MAX_PATH, _TRUNCATE, L"%s\\%s",
+                directory, data.cFileName) < 0 ||
+            !gbm_is_complete_trace_file(path))
+            continue;
+        file = CreateFileW(path, GENERIC_READ,
+            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+            NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+        if (file == INVALID_HANDLE_VALUE) continue;
+        if (!GetFileSizeEx(file, &size) || size.QuadPart < 0) {
+            CloseHandle(file);
+            continue;
+        }
+        CloseHandle(file);
+        if (gbm_junk_log_record(junk_log, data.cFileName,
+                                (UINT64)size.QuadPart) &&
+            DeleteFileW(path))
+            ++retired;
+    } while (FindNextFileW(find, &data));
+    FindClose(find);
+    return retired;
+}
+
+static UINT32 gbm_retire_completed_traces(const WCHAR *trace_directory,
+                                          const WCHAR *archive_directory)
+{
+    WCHAR junk_log[MAX_PATH];
+    UINT32 retired;
+    if (_snwprintf_s(junk_log, MAX_PATH, _TRUNCATE,
+            L"%s\\traffic-trace-junk.log", trace_directory) < 0)
+        return 0u;
+    retired = gbm_retire_trace_directory(trace_directory, junk_log);
+    if (archive_directory && archive_directory[0])
+        retired += gbm_retire_trace_directory(archive_directory, junk_log);
+    return retired;
+}
+
+/* Invoked by the 10-minute background worker after a GBTR session closes.
+ * It also runs at shutdown, never on the packet path. */
 int WdnpGbMemoryTrainFromTraceDirectory(WDNP_GB_MEMORY *m,
                                          const WCHAR *trace_directory)
 {
-    WCHAR python[MAX_PATH], builder[MAX_PATH], pattern[MAX_PATH];
-    WCHAR trace_path[MAX_PATH], command[32768];
-    WIN32_FIND_DATAW find_data;
-    HANDLE find = INVALID_HANDLE_VALUE;
+    WCHAR python[MAX_PATH], builder[MAX_PATH], archive[MAX_PATH];
+    WCHAR candidate_path[MAX_PATH], candidate_sidecar[MAX_PATH], live_sidecar[MAX_PATH];
+    WCHAR command[32768];
     STARTUPINFOW startup;
     PROCESS_INFORMATION process;
     SIZE_T used = 0u;
     DWORD exit_code = ERROR_GEN_FAILURE;
-    UINT32 trace_count = 0u;
+    UINT32 trace_count = 0u, archive_count = 0u, retired_count = 0u;
     BOOL ok = FALSE;
     if (!m || !trace_directory || !trace_directory[0]) return FALSE;
     if (!gbm_find_builder(builder)) {
@@ -641,22 +972,33 @@ int WdnpGbMemoryTrainFromTraceDirectory(WDNP_GB_MEMORY *m,
             "[GameBubble Memory] automatic training unavailable: neither python.exe nor py.exe is discoverable in PATH.\n");
         return FALSE;
     }
-    if (_snwprintf_s(pattern, MAX_PATH, _TRUNCATE,
-            L"%s\\traffic-trace-*.bin", trace_directory) < 0) {
-        gbm_set_diagnostic(m, "training-failed", "trace-pattern-too-long",
+    if (_snwprintf_s(archive, MAX_PATH, _TRUNCATE,
+            L"%s\\archive", trace_directory) < 0) {
+        gbm_set_diagnostic(m, "training-failed", "archive-path-too-long",
                            ERROR_BUFFER_OVERFLOW);
         return FALSE;
     }
-    find = FindFirstFileW(pattern, &find_data);
-    if (find == INVALID_HANDLE_VALUE) {
-        gbm_set_diagnostic(m, "waiting-for-traces", "no-trace-sessions",
-                           ERROR_FILE_NOT_FOUND);
+    if (!CreateDirectoryW(archive, NULL) &&
+        GetLastError() != ERROR_ALREADY_EXISTS) {
+        gbm_set_diagnostic(m, "training-failed", "create-trace-archive",
+                           GetLastError());
         return FALSE;
     }
+    if (_snwprintf_s(candidate_path, MAX_PATH, _TRUNCATE,
+            L"%s.training-candidate", m->Path) < 0 ||
+        _snwprintf_s(candidate_sidecar, MAX_PATH, _TRUNCATE,
+            L"%s.recovered.json", candidate_path) < 0 ||
+        _snwprintf_s(live_sidecar, MAX_PATH, _TRUNCATE,
+            L"%s.recovered.json", m->Path) < 0) {
+        gbm_set_diagnostic(m, "training-failed", "candidate-path-too-long",
+                           ERROR_BUFFER_OVERFLOW);
+        return FALSE;
+    }
+    DeleteFileW(candidate_path);
+    DeleteFileW(candidate_sidecar);
     ZeroMemory(command, sizeof(command));
     if (!gbm_command_append_quoted(command, _countof(command), &used, python) ||
         !gbm_command_append_quoted(command, _countof(command), &used, builder)) {
-        FindClose(find);
         gbm_set_diagnostic(m, "training-failed", "command-too-long",
                            ERROR_BUFFER_OVERFLOW);
         return FALSE;
@@ -666,7 +1008,7 @@ int WdnpGbMemoryTrainFromTraceDirectory(WDNP_GB_MEMORY *m,
     if (_n < 0) goto command_fail; used += (SIZE_T)_n; \
 } while (0)
     GBM_APPEND_TEXT(L" --output");
-    if (!gbm_command_append_quoted(command, _countof(command), &used, m->Path))
+    if (!gbm_command_append_quoted(command, _countof(command), &used, candidate_path))
         goto command_fail;
     {
         WCHAR numeric[64];
@@ -690,18 +1032,28 @@ int WdnpGbMemoryTrainFromTraceDirectory(WDNP_GB_MEMORY *m,
     }
     /* A sentinel-only, fail-closed GBPM is valid before samples accrue. */
     GBM_APPEND_TEXT(L" --require-complete-traces --require-training-data");
-    do {
-        if ((find_data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0u) {
-            if (_snwprintf_s(trace_path, MAX_PATH, _TRUNCATE,
-                    L"%s\\%s", trace_directory, find_data.cFileName) < 0 ||
-                !gbm_command_append_quoted(command, _countof(command),
-                                           &used, trace_path))
-                goto command_fail;
-            ++trace_count;
-        }
-    } while (FindNextFileW(find, &find_data));
-    FindClose(find);
-    find = INVALID_HANDLE_VALUE;
+    if (m->HasMergeStats) {
+        /* The previous GBPM contains exact per-node gap frequencies. Merge
+         * only this ten-minute batch; archived raw traces are no longer needed
+         * for training and remain isolated as diagnostic junk. */
+        GBM_APPEND_TEXT(L" --merge-database");
+        if (!gbm_command_append_quoted(command, _countof(command),
+                                       &used, m->Path))
+            goto command_fail;
+        trace_count = gbm_append_trace_directory(command, _countof(command),
+                                                  &used, trace_directory);
+    } else {
+        /* One-time migration from a legacy GBPM without mergeable histograms:
+         * rebuild from all retained sessions before switching to incremental
+         * sufficient-statistics merges. */
+        archive_count = gbm_append_trace_directory(command, _countof(command),
+                                                    &used, archive);
+        if (archive_count == UINT32_MAX) goto command_fail;
+        trace_count = gbm_append_trace_directory(command, _countof(command),
+                                                  &used, trace_directory);
+        if (trace_count != UINT32_MAX) trace_count += archive_count;
+    }
+    if (trace_count == UINT32_MAX) goto command_fail;
     if (trace_count == 0u) {
         gbm_set_diagnostic(m, "waiting-for-traces", "no-trace-files",
                            ERROR_FILE_NOT_FOUND);
@@ -726,6 +1078,8 @@ int WdnpGbMemoryTrainFromTraceDirectory(WDNP_GB_MEMORY *m,
     CloseHandle(process.hThread);
     CloseHandle(process.hProcess);
     if (exit_code != 0u) {
+        DeleteFileW(candidate_path);
+        DeleteFileW(candidate_sidecar);
         gbm_set_diagnostic(m, "training-deferred", "builder-rejected-data", exit_code);
         WdxControlLogAt(CC_LOG_INFO,
             "[GameBubble Memory] trainer rejected capture set exit=%lu; previous GBPM left intact.\n",
@@ -736,7 +1090,7 @@ int WdnpGbMemoryTrainFromTraceDirectory(WDNP_GB_MEMORY *m,
         WDNP_GB_MEMORY candidate;
         UINT32 i, eligible = 0u, pattern_observations = 0u;
         ZeroMemory(&candidate, sizeof(candidate));
-        wcscpy_s(candidate.Path, MAX_PATH, m->Path);
+        wcscpy_s(candidate.Path, MAX_PATH, candidate_path);
         if (!gbm_load_database(&candidate) ||
             candidate.Header.GapSplitUs != m->ConfigGapSplitUs ||
             candidate.Header.MinBursts != m->ConfigMinBursts ||
@@ -744,6 +1098,8 @@ int WdnpGbMemoryTrainFromTraceDirectory(WDNP_GB_MEMORY *m,
             candidate.Header.MaxCvPermille != m->ConfigMaxCvPermille) {
             gbm_free_database_parts(candidate.Roots, candidate.Nodes,
                                     candidate.RawRecords);
+            DeleteFileW(candidate_path);
+            DeleteFileW(candidate_sidecar);
             gbm_set_diagnostic(m, "training-failed", "validate-trained-database",
                                ERROR_INVALID_DATA);
             return FALSE;
@@ -758,16 +1114,29 @@ int WdnpGbMemoryTrainFromTraceDirectory(WDNP_GB_MEMORY *m,
         if (pattern_observations == 0u) {
             gbm_free_database_parts(candidate.Roots, candidate.Nodes,
                                     candidate.RawRecords);
+            DeleteFileW(candidate_path);
+            DeleteFileW(candidate_sidecar);
             gbm_set_diagnostic(m, "training-deferred", "zero-learned-pattern-observations",
                                ERROR_INVALID_DATA);
             return FALSE;
         }
+        if (!MoveFileExW(candidate_path, m->Path,
+                MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+            DWORD publish_error = GetLastError();
+            gbm_free_database_parts(candidate.Roots, candidate.Nodes,
+                                    candidate.RawRecords);
+            DeleteFileW(candidate_path);
+            DeleteFileW(candidate_sidecar);
+            gbm_set_diagnostic(m, "training-failed", "publish-validated-database",
+                               publish_error);
+            return FALSE;
+        }
+        (void)MoveFileExW(candidate_sidecar, live_sidecar,
+            MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
         {
             UINT32 *old_roots;
             GBM_NODE *old_nodes;
             GBM_RAW_RECORD *old_raw;
-            UINT32 trained_sessions = candidate.Header.TrainingSessionCount;
-            UINT32 trained_samples = pattern_observations;
             AcquireSRWLockExclusive(&m->DatabaseLock);
             old_roots = m->Roots;
             old_nodes = m->Nodes;
@@ -776,6 +1145,7 @@ int WdnpGbMemoryTrainFromTraceDirectory(WDNP_GB_MEMORY *m,
             m->Nodes = candidate.Nodes;
             m->RawRecords = candidate.RawRecords;
             m->RawRecordCount = candidate.RawRecordCount;
+            m->HasMergeStats = candidate.HasMergeStats;
             m->Header = candidate.Header;
             m->DatabaseBytes = candidate.DatabaseBytes;
             candidate.Roots = NULL;
@@ -787,17 +1157,21 @@ int WdnpGbMemoryTrainFromTraceDirectory(WDNP_GB_MEMORY *m,
                                ERROR_SUCCESS);
             ReleaseSRWLockExclusive(&m->DatabaseLock);
             gbm_free_database_parts(old_roots, old_nodes, old_raw);
+            /* Only after the staged model is validated and published may
+             * completed source traces leave the live ten-minute directory. */
+            retired_count = gbm_retire_completed_traces(
+                trace_directory, archive);
             WdxControlLogAt(CC_LOG_INFO,
-                "[GameBubble Memory] automatic training completed: sessions=%u pattern_observations=%u eligible_nodes=%u database=%ls\n",
-                (unsigned)trained_sessions, (unsigned)trained_samples,
-                (unsigned)eligible, m->Path);
+                "[GameBubble Memory] automatic 10-minute training completed: sessions=%u pattern_observations=%u eligible_nodes=%u retired_traces=%u trace_dir=%ls database=%ls\\n",
+                (unsigned)m->Header.TrainingSessionCount,
+                (unsigned)pattern_observations, (unsigned)eligible,
+                (unsigned)retired_count, trace_directory, m->Path);
         }
         ok = TRUE;
     }
     return ok;
 
 command_fail:
-    if (find != INVALID_HANDLE_VALUE) FindClose(find);
     gbm_set_diagnostic(m, "training-failed", "build-command",
                        ERROR_BUFFER_OVERFLOW);
     return FALSE;

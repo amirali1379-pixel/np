@@ -5,15 +5,16 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import shutil
 import tempfile
 import warnings
 from collections import defaultdict
 from pathlib import Path
 
 try:
-    from .gbmem_format import (FLAG_DIRECTION_IN, GBPM_RAW_RECORD, GBTR_HEADER, GBTR_RECORD, GBTR_FOOTER, GBTR_MAGIC, GBTR_FOOTER_MAGIC, build_database, iter_trace, load_database, save_database, set_active_masks)
+    from .gbmem_format import (FLAG_DIRECTION_IN, GBPM_RAW_RECORD, GBTR_HEADER, GBTR_RECORD, GBTR_FOOTER, GBTR_MAGIC, GBTR_FOOTER_MAGIC, build_database, iter_trace, load_database, merge_databases, save_database, set_active_masks)
 except ImportError:  # direct script execution
-    from gbmem_format import (FLAG_DIRECTION_IN, GBPM_RAW_RECORD, GBTR_HEADER, GBTR_RECORD, GBTR_FOOTER, GBTR_MAGIC, GBTR_FOOTER_MAGIC, build_database, iter_trace, load_database, save_database, set_active_masks)
+    from gbmem_format import (FLAG_DIRECTION_IN, GBPM_RAW_RECORD, GBTR_HEADER, GBTR_RECORD, GBTR_FOOTER, GBTR_MAGIC, GBTR_FOOTER_MAGIC, build_database, iter_trace, load_database, merge_databases, save_database, set_active_masks)
 
 
 def _sha256_file(path: Path) -> str:
@@ -50,6 +51,8 @@ def _filter_trainable_traces(traces, require_complete):
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("traces", nargs="*", type=Path, help="training GBTR trace files")
+    parser.add_argument("--merge-database", type=Path,
+                        help="merge this prior GBPM's exact sufficient statistics with the new traces")
     parser.add_argument("--from-database", type=Path,
                         help="rebuild from legacy GBPM files that still contain raw samples")
     parser.add_argument("-o", "--output", type=Path, required=True, help="output .gbpm database")
@@ -69,6 +72,8 @@ def main() -> int:
 
     if bool(args.traces) == bool(args.from_database):
         parser.error("provide either GBTR trace files or --from-database, not both")
+    if args.from_database and args.merge_database:
+        parser.error("choose either --from-database or --merge-database")
     if args.from_database and args.promotion_report:
         parser.error("Active promotion requires original ordered Train trace files, not a GBPM raw-sample rebuild")
 
@@ -136,7 +141,7 @@ def main() -> int:
                 print(json.dumps({
                     "event": "trace_filter",
                     "accepted_sessions": len(traces),
-                    "recovered_sessions": recovered_sessions,\n            "rejected_sessions": [\n                {"trace": name, "reason": reason}\n                for name, reason in rejected_sessions\n            ],
+                    "recovered_sessions": recovered_sessions,
                     "rejected_sessions": [
                         {"trace": name, "reason": reason}
                         for name, reason in rejected_sessions
@@ -145,8 +150,32 @@ def main() -> int:
             if not traces:
                 parser.error("no valid trainable trace sessions remain; output was left untouched")
             expected_hashes = {p.name: _sha256_file(p) for p in traces}
+        previous = load_database(args.merge_database) if args.merge_database else None
+        if previous is not None:
+            processed = set(previous.processed_trace_hashes)
+            unseen = [(path, digest) for path, digest in expected_hashes.items()
+                      if digest not in processed]
+            if not unseen:
+                args.output.parent.mkdir(parents=True, exist_ok=True)
+                duplicate_staging = args.output.with_name(
+                    args.output.name + ".duplicate.tmp")
+                shutil.copyfile(args.merge_database, duplicate_staging)
+                duplicate_staging.replace(args.output)
+                print(json.dumps({
+                    "database": str(args.output),
+                    "status": "duplicate-only",
+                    "skipped_duplicate_traces": len(traces),
+                    "processed_trace_count": len(processed),
+                }, indent=2))
+                return 0
+            unseen_names = {name for name, _ in unseen}
+            traces = [path for path in traces if path.name in unseen_names]
+            expected_hashes = {path.name: _sha256_file(path) for path in traces}
         db = build_database(traces, gap_split_us, min_bursts,
                             min_sessions, max_cv_permille)
+        db.processed_trace_hashes = sorted(set(expected_hashes.values())) if expected_hashes else []
+        if previous is not None:
+            db = merge_databases(previous, db)
         if expected_hashes is not None and expected_hashes != {
                 p.name: _sha256_file(p) for p in traces}:
             parser.error("a training trace changed while the GBPM database was being built")
@@ -203,6 +232,7 @@ def main() -> int:
             "database": str(args.output),
             "training_sessions": len(traces),
             "source": str(args.from_database.resolve()) if args.from_database else "trace_files",
+            "merged_previous_database": str(args.merge_database.resolve()) if args.merge_database else None,
             "nodes": len(checked.nodes) - 1,
             "bursts": burst_count,
             "recovered": bool(recovered_sessions),

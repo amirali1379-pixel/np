@@ -100,6 +100,27 @@ struct _WDNP_GB_TRACE {
     WCHAR BaselinePath[MAX_PATH];
 };
 
+/* Reserve one ring slot with a CAS loop. Packet observation is multi-producer:
+ * a load followed by an unconditional Head store lets concurrent relay workers
+ * overwrite the same slot and silently lose records. Producers keep the writer
+ * from consuming a reserved slot until its payload is fully published. */
+static BOOL gbtr_reserve_slot(volatile LONG64 *head_ptr,
+                              volatile LONG64 *tail_ptr,
+                              UINT32 capacity, LONG64 *position)
+{
+    LONG64 head, tail;
+    if (!head_ptr || !tail_ptr || !position || capacity == 0u) return FALSE;
+    for (;;) {
+        head = InterlockedCompareExchange64(head_ptr, 0, 0);
+        tail = InterlockedCompareExchange64(tail_ptr, 0, 0);
+        if ((UINT64)(head - tail) >= capacity) return FALSE;
+        if (InterlockedCompareExchange64(head_ptr, head + 1, head) == head) {
+            *position = head;
+            return TRUE;
+        }
+    }
+}
+
 static UINT64 gbtr_now_salt(void)
 {
     LARGE_INTEGER qpc;
@@ -315,10 +336,22 @@ static DWORD WINAPI gbtr_baseline_writer_thread(LPVOID context)
     SetEvent(t->BaselineReadyEvent);
 
     for (;;) {
-        LONG64 tail = InterlockedCompareExchange64(&t->BaselineTail, 0, 0);
-        LONG64 head = InterlockedCompareExchange64(&t->BaselineHead, 0, 0);
+        LONG64 tail, head;
         UINT32 n = 0, i;
         SIZE_T used = 0;
+        /* Do not consume a slot while a producer has reserved but not yet
+         * published its payload. Recheck after the head snapshot to close the
+         * race with a producer entering immediately after the first check. */
+        if (InterlockedCompareExchange(&t->BaselineProducers, 0, 0) != 0) {
+            Sleep(0);
+            continue;
+        }
+        tail = InterlockedCompareExchange64(&t->BaselineTail, 0, 0);
+        head = InterlockedCompareExchange64(&t->BaselineHead, 0, 0);
+        if (InterlockedCompareExchange(&t->BaselineProducers, 0, 0) != 0) {
+            Sleep(0);
+            continue;
+        }
         while (tail < head && n < (UINT32)(sizeof(batch) / sizeof(batch[0]))) {
             batch[n++] = t->BaselineRing[(UINT64)tail % GBTR_RING_CAP];
             ++tail;
@@ -416,9 +449,20 @@ static DWORD WINAPI gbtr_writer_thread(LPVOID context)
     SetEvent(t->ReadyEvent);
 
     for (;;) {
-        LONG64 tail = InterlockedCompareExchange64(&t->Tail, 0, 0);
-        LONG64 head = InterlockedCompareExchange64(&t->Head, 0, 0);
+        LONG64 tail, head;
         UINT32 n = 0;
+        /* A CAS-reserved slot is not readable until all active producers
+         * have published their records. */
+        if (InterlockedCompareExchange(&t->Producers, 0, 0) != 0) {
+            Sleep(0);
+            continue;
+        }
+        tail = InterlockedCompareExchange64(&t->Tail, 0, 0);
+        head = InterlockedCompareExchange64(&t->Head, 0, 0);
+        if (InterlockedCompareExchange(&t->Producers, 0, 0) != 0) {
+            Sleep(0);
+            continue;
+        }
         while (tail < head && n < (UINT32)(sizeof(batch)/sizeof(batch[0]))) {
             batch[n++] = t->Ring[(UINT64)tail % t->RingCapacity];
             ++tail;
@@ -646,13 +690,13 @@ VOID WdnpGbTraceRecord(WDNP_GB_TRACE *t, const WDNP_FLOW_KEY *key,
         InterlockedDecrement(&t->Producers);
         return;
     }
-    head = InterlockedCompareExchange64(&t->Head,0,0);
-    tail = InterlockedCompareExchange64(&t->Tail,0,0);
-    if ((UINT64)(head-tail) >= t->RingCapacity) {
+    if (!gbtr_reserve_slot(&t->Head, &t->Tail,
+                           t->RingCapacity, &head)) {
         InterlockedIncrement64(&t->Dropped);
         InterlockedDecrement(&t->Producers);
         return;
     }
+    tail = InterlockedCompareExchange64(&t->Tail, 0, 0);
     r = &t->Ring[(UINT64)head % t->RingCapacity];
     r->TimestampUs = timestamp_us;
     r->FlowId = gbtr_flow_id(t,key);
@@ -661,7 +705,6 @@ VOID WdnpGbTraceRecord(WDNP_GB_TRACE *t, const WDNP_FLOW_KEY *key,
     r->Protocol = key->Protocol;
     r->Reserved = 0;
     MemoryBarrier();
-    InterlockedExchange64(&t->Head,head+1);
     if (head == tail) SetEvent(t->WakeEvent);
     InterlockedDecrement(&t->Producers);
 }
@@ -685,13 +728,13 @@ VOID WdnpGbTraceRecordBaseline(WDNP_GB_TRACE *t,
         InterlockedDecrement(&t->BaselineProducers);
         return;
     }
-    head = InterlockedCompareExchange64(&t->BaselineHead, 0, 0);
-    tail = InterlockedCompareExchange64(&t->BaselineTail, 0, 0);
-    if ((UINT64)(head - tail) >= GBTR_RING_CAP) {
+    if (!gbtr_reserve_slot(&t->BaselineHead, &t->BaselineTail,
+                           GBTR_RING_CAP, &head)) {
         InterlockedIncrement64(&t->BaselineDropped);
         InterlockedDecrement(&t->BaselineProducers);
         return;
     }
+    tail = InterlockedCompareExchange64(&t->BaselineTail, 0, 0);
     record = &t->BaselineRing[(UINT64)head % GBTR_RING_CAP];
     record->TimestampUs = timestamp_us;
     record->FlowId = gbtr_flow_id(t, key);
@@ -700,7 +743,6 @@ VOID WdnpGbTraceRecordBaseline(WDNP_GB_TRACE *t,
     record->Logic = (UINT8)logic;
     record->Reserved = 0;
     MemoryBarrier();
-    InterlockedExchange64(&t->BaselineHead, head + 1);
     if (head == tail) SetEvent(t->BaselineWakeEvent);
     InterlockedDecrement(&t->BaselineProducers);
 }

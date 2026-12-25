@@ -13,6 +13,50 @@ from tools.tests.test_gbmem_format import write_trace
 
 
 class PatternMemoryRebuildTests(unittest.TestCase):
+    def test_incremental_batch_merge_and_retry_are_idempotent(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            old_traces = [root / "old-a.bin", root / "old-b.bin"]
+            for index, path in enumerate(old_traces):
+                write_trace(path, index)
+            old_db = build_database(old_traces, min_bursts=5, min_sessions=2)
+            old_db.processed_trace_hashes = sorted(
+                hashlib.sha256(path.read_bytes()).hexdigest()
+                for path in old_traces
+            )
+            database_path = root / "traffic-memory.gbpm"
+            save_database(old_db, database_path)
+
+            new_trace = root / "cycle-0003.bin"
+            write_trace(new_trace, 2)
+            argv = [
+                "gbmem_rebuild.py", str(new_trace),
+                "--merge-database", str(database_path),
+                "--output", str(database_path),
+                "--require-complete-traces", "--require-training-data",
+            ]
+            with patch("sys.argv", argv):
+                self.assertEqual(main(), 0)
+            merged = load_database(database_path)
+            self.assertEqual(merged.training_session_count, 3)
+            self.assertEqual(len(merged.processed_trace_hashes), 3)
+            root_slot = ((0 * 256 + 17) * 16) + 6
+            self.assertEqual(merged.nodes[merged.roots[root_slot]].sample_count, 9)
+
+            duplicate = root / "retry-after-crash.bin"
+            duplicate.write_bytes(new_trace.read_bytes())
+            before_retry = database_path.read_bytes()
+            retry_argv = [
+                "gbmem_rebuild.py", str(duplicate),
+                "--merge-database", str(database_path),
+                "--output", str(database_path),
+                "--require-complete-traces", "--require-training-data",
+            ]
+            with patch("sys.argv", retry_argv):
+                self.assertEqual(main(), 0)
+            self.assertEqual(database_path.read_bytes(), before_retry)
+            self.assertEqual(load_database(database_path).training_session_count, 3)
+
     def test_compact_database_does_not_claim_to_contain_raw_retraining_samples(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
