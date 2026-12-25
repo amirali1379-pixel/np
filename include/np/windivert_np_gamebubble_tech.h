@@ -22,6 +22,8 @@
 #define WDNP_GB_TECH_INLINE static inline
 #endif
 
+WDNP_GB_TECH_INLINE int WdnpGameBubbleTechFinite(double value);
+
 typedef struct _WDNP_GB_TECH_KALMAN_STATE {
     double LevelUs[WDNP_GB_TECH_KALMAN_MODELS];
     double TrendUs[WDNP_GB_TECH_KALMAN_MODELS];
