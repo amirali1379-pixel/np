@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Guard the two-phase CAKE shutdown: stop enqueue, drain, then stop dequeue."""
 from pathlib import Path
-np = Path("np-c/windivert_np.c").read_text(encoding="utf-8")
+np = Path("dll/np/windivert_np.c").read_text(encoding="utf-8")
 np_h = Path("np-c/windivert_np.h").read_text(encoding="utf-8")
 relay = Path("windivert_relay_core.c").read_text(encoding="utf-8")
 assert "static volatile LONG    g_np_dequeue_enabled = 0" in np

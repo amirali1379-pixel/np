@@ -4,7 +4,7 @@ from pathlib import Path
 cake = Path("np-c/windivert_np_cake.c").read_text(encoding="utf-8")
 core = Path("np-c/windivert_np_core.c").read_text(encoding="utf-8")
 core_h = Path("np-c/windivert_np_core.h").read_text(encoding="utf-8")
-api = Path("np-c/windivert_np.c").read_text(encoding="utf-8")
+api = Path("dll/np/windivert_np.c").read_text(encoding="utf-8")
 api_h = Path("np-c/windivert_np.h").read_text(encoding="utf-8")
 relay = Path("windivert_relay_core.c").read_text(encoding="utf-8")
 drop = cake.split("if (should_drop)", 1)[1].split("/* Compute pacing delay */", 1)[0]
