@@ -650,3 +650,15 @@ Deviations from this document:
 - CI نهایی روی HEAD مستندات و Scope Audit `acbac16157eb097b332abda04bf4cdb56d687ce5`: Pattern Memory run `51843067931` و Logic 3 run `51843067923` هر دو تمام Jobها را با `success` تمام کردند. Python `93 tests, OK (skipped=3))، Windows Golden چهار Logic، Inventory gate، Portable GCC، MSVC Regression، syntax-check staged sources، Local-layout include/staging و DNS bridge compile همگی PASS. بنابراین آخرین HEAD مستندات نیز CI سبز دارد.
 
 - CI روی آخرین HEAD مستندات پیش از این ثبت `b4fb75b8e17be5abf53bbb9c50ae2a4b918877c6` نیز کاملاً سبز شد: Pattern Memory run `51843337613` و Logic 3 run `51843337615` هر دو `success`؛ Python `93 tests, OK (skipped=3))، Windows Golden چهار Logic، Inventory، Portable GCC، MSVC Regression، Include/staging و DNS bridge همگی PASS.
+
+
+---
+
+### بازبینی وضعیت شاخه و CI پیش از ادامه — 2026-12-26
+
+- شاخه از GitHub به‌صورت مستقیم بررسی شد؛ HEAD فعلی `f8daadbd69b5bfcfdc4d7a98e5a0e187f85233e7` است.
+- Compare از آخرین HEAD کد T13 یعنی `de0ac63b013e2742dcef7769ab70c5133ad23d7d` تا HEAD فعلی، ۶ کامیت جلوتر و فقط شامل تغییرات همین فایل `GameBubble-WorkOrderg.md` است؛ هیچ فایل Production یا تست در این فاصله تغییر نکرده است. بنابراین کد اجرایی T13 همان نسخهٔ قبلاً اعتبارسنجی‌شده است و این بازبینی را به‌عنوان پیاده‌سازی جدید کد گزارش نمی‌کنیم.
+- CI دقیق HEAD فعلی بررسی شد: Pattern Memory run `51843555533` با هر سه Job موفق (`windows-inventory-gate`، `pattern-memory-tests`، `gamebubble-windows-golden`) و Logic 3 run `51843555485` با هر چهار Job موفق (`GameBubble regressions (MSVC)`، `Local-layout include and staging validation (MSVC)`، `Portable Logic 3 math tests (GCC)`، `DNS cache bridge compile (MSVC)`) پایان یافتند.
+- لاگ Python CI صریحاً `Ran 93 tests` و `OK (skipped=3)` را نشان می‌دهد. نتیجهٔ موفق Jobهای فوق مربوط به همین HEAD مستندات است.
+- این CIها Build کامل DLL را اثبات نمی‌کنند؛ Build کامل x64 Release و اجرای Runtime روی چیدمان محلی همچنان `LOCAL-VERIFY` باقی می‌ماند.
+- تصمیم ادامه: T2 همچنان BLOCKED می‌ماند و Anchor/Deadline-shift برنمی‌گردد. T13 نیز تا دریافت حداقل دو Session واقعیِ دیده‌نشده با دادهٔ Train/Test و sidecarهای معتبر PENDING می‌ماند؛ تست‌های مصنوعی فقط صحت Harness را می‌سنجند و جای قبولی عملکردی واقعی را نمی‌گیرند. در این بازبینی هیچ تغییر Production یا Predictor انجام نشد.
