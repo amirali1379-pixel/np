@@ -250,6 +250,41 @@ def metrics(rows: list[dict[str, int | str]], expected_groups: set[tuple[int, in
     return result
 
 
+def spin_metrics(timings: list[dict[str, float | int | str]]) -> dict[tuple[int, int], dict[str, float]]:
+    coverage_by_group: dict[tuple[int, int], list[float]] = {
+        group: [] for group in ALL_GROUPS
+    }
+    for timing in timings:
+        if not int(timing["previous_forecast"]):
+            continue
+        group = (int(timing["logic"]), int(timing["dir"]))
+        if group not in coverage_by_group:
+            continue
+        coverage_by_group[group].append(float(timing["prearrival_coverage_us"]))
+
+    result: dict[tuple[int, int], dict[str, float]] = {}
+    for group, values in coverage_by_group.items():
+        if not values:
+            raise AcceptanceError(
+                f"no Spin Poll forecast samples for Logic {group[0]} "
+                f"{'OUT' if group[1] == 0 else 'IN'}"
+            )
+        result[group] = {
+            "prearrival_coverage_pct": 100.0 * sum(value > 0 for value in values) / len(values),
+            "spin_poll_active_us_forecast": sum(values),
+            "spin_poll_p95_interval_us": percentile(values, 95),
+        }
+    return result
+
+
+def timing_spin_signature(timings: list[dict[str, float | int | str]]) -> list[tuple[int | str, ...]]:
+    fields = (
+        "session", "flow", "dir", "logic", "spin_mode",
+        "previous_forecast", "prearrival_coverage_us",
+    )
+    return [tuple(row[field] for field in fields) for row in timings]
+
+
 def compare_metrics(off: dict[str, float | int],
                     active: dict[str, float | int]) -> tuple[bool, bool]:
     no_regression = (
