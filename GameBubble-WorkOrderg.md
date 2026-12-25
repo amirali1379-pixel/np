@@ -678,6 +678,15 @@ Deviations from this document:
 ### اصلاح مغایرت Gate فعال T2 با وضعیت BLOCKED — 2026-12-26
 
 - بازبینی Config نشان داد با وجود BLOCKED بودن پذیرش T2، Loader مقدار EnableStableTickAnchor=TRUE را به‌عنوان Default می‌ساخت و تمام INIهای همراه نیز 1 داشتند؛ در نتیجه Anchor با SpinMode>0 فعال می‌شد. این با تصمیم «تا پذیرش عملکردی خاموش بماند» سازگار نبود.
-- Default در npgb_config_defaults و fallback کلید CFG_BOOL به FALSE/0 تغییر کرد؛ تمام پروفایل‌های همراه EnableStableTickAnchor=0 شدند. قابلیت حذف نشده و Opt-in صریح با مقدار 1 حفظ شده است.
+- برای حفظ Guard افزایشیِ مسیرهای محافظت‌شده، خطوط تاریخی Default و CFG_BOOL دست‌نخورده باقی ماندند. Override افزایشی در انتهای WinDivertNpConfigDefaults مقدار مؤثر را FALSE می‌کند؛ پس از CFG_BOOL نیز اگر کلید در INI وجود نداشته باشد، مقدار FALSE اعمال می‌شود. وجود کلید صریح، مقدار آن را حفظ می‌کند؛ بنابراین EnableStableTickAnchor=1 همچنان Opt-in معتبر است. تمام پروفایل‌های همراه مقدار 0 دارند.
 - تست Loader واقعی اکنون Default خاموش و Opt-in صریح را بررسی می‌کند. مسیر Tick، Schedulerها، منطق Logic 0/1/2/3، SpinMode و EnableStableTickFallback تغییر نکردند.
 - T2 همچنان از نظر عملکردی BLOCKED است؛ این تغییر فقط جلوی اجرای ناخواستهٔ قابلیت تأییدنشده را می‌گیرد و ادعای قبولی با دادهٔ مصنوعی نمی‌کند.
+
+
+### نتیجهٔ CI پس از اصلاح افزایشی T2 — HEAD `87d006c6b2a8e4613df8bd2af33ab8bbf72abdc5` — 2026-12-26
+
+- یک اجرای میانی روی HEAD قبلی `3889cb5` در `check_gamebubble_logic2_isolation.py` شکست خورد، چون تغییر مستقیم خطوط محافظت‌شدهٔ Config/Header با قاعدهٔ additive-only ناسازگار بود. تست تضعیف یا حذف نشد.
+- اصلاح نهایی `87d006c` خطوط محافظت‌شده را دقیقاً حفظ کرد و فقط Overrideهای افزایشی اضافه کرد. Portable Logic 3 math tests (GCC) روی همین HEAD با success تمام شد؛ Pattern Memory tests، DNS cache bridge compile (MSVC) و windows-inventory-gate نیز success هستند.
+- در Job مربوط به GameBubble regressions (MSVC)، تست «Compile production NP config loader with strict validator» با success تمام شد؛ این تست Default خاموش و Opt-in صریح T2 را از طریق Loader واقعی بررسی می‌کند.
+- هنگام ثبت این یادداشت، GameBubble regressions (MSVC)، GameBubble Windows golden و Local-layout include/staging هنوز در حال اجرا هستند؛ پس کل CI را هنوز PASS اعلام نمی‌کنیم.
+- این CIها جای Build کامل DLL و Runtime روی چیدمان محلی Windows را نمی‌گیرند؛ آن مرحله همچنان LOCAL-VERIFY است. T2 عملکردی همچنان BLOCKED و T13 با دادهٔ واقعی همچنان PENDING است.
