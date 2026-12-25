@@ -1536,7 +1536,27 @@ static int run_n2_capture_runtime_isolation_test(void)
                 (unsigned long long)flow[2]->Tech.RxConformal.WidthUs);
             goto cleanup;
         }
-        printf("PASS N2 production Capture/Schedule isolation logic=%u samples TX=%u RX=%u active_window TX=%u RX=%u\n",
+        /* A long idle interval must not become a conformal residual. The
+         * normal direction reset may clear the ring, but Observe must never
+         * stamp the idle packet as a scored forecast. */
+        for (dir = 0u; dir < 2u; ++dir) {
+            UINT64 idle_now = 4000000ULL + (dir ? 5000ULL : 0ULL);
+            WdnpGameBubbleReplayNowUs = idle_now;
+            for (m = 0u; m < 3u; ++m) {
+                WdnpGameBubbleOnCapturePacket(gb[m], NULL, &key, &key,
+                    (UINT8)dir, NULL, 0u, 100u, idle_now, TRUE);
+                flow[m] = find_n2_runtime_flow(gb[m], &key);
+                if (!flow[m] ||
+                    (dir == 0u ?
+                        flow[m]->Tech.TxConformal.LastObservedAtUs == idle_now :
+                        flow[m]->Tech.RxConformal.LastObservedAtUs == idle_now)) {
+                    printf("FAIL N2 scored an idle gap logic=%u mode=%u dir=%u\n",
+                        logic, modes[m], dir);
+                    goto cleanup;
+                }
+            }
+        }
+        printf("PASS N2 production Capture/Schedule isolation logic=%u samples TX=%u RX=%u active_window TX=%u RX=%u idle-gap excluded\n",
             logic, flow[2]->Tech.TxConformal.Samples,
             flow[2]->Tech.RxConformal.Samples,
             flow[2]->TxEffectiveWindowUs, flow[2]->RxEffectiveWindowUs);
