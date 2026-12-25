@@ -43,6 +43,9 @@ jobs:
       - name: Run production Logic 0/1/2/3 bit-identical golden probe
         shell: pwsh
         run: .\tests\run_gamebubble_logic2_isolation_golden.ps1
+      - name: Run all-Logic T6 baseline bit-identical golden
+        shell: pwsh
+        run: .\tests\run_gamebubble_all_logic_golden.ps1
       - name: Run Pattern Memory Python tests on Windows
         shell: pwsh
         run: python -m unittest discover -s tools/tests -p "test_*.py" -v
