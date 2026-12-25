@@ -1286,32 +1286,56 @@ static int run_n3_spin_poll_contract_test(void)
 
     if (WdnpGameBubbleGetSpinPollDecisionEx(&gb, 96999u, TRUE,
                                              &wait_ms, &missed) ||
-        wait_ms != 1u || missed ||
-        !WdnpGameBubbleGetSpinPollDecisionEx(&gb, 97000u, TRUE,
+        wait_ms != 1u || missed) {
+        printf("FAIL N3 TX pre-Lead: wait=%u missed=%u end=%llu\\n",
+            wait_ms, (unsigned)missed, (unsigned long long)gb.TxSpinEndUs);
+        return 0;
+    }
+    if (!WdnpGameBubbleGetSpinPollDecisionEx(&gb, 97000u, TRUE,
                                               &wait_ms, &missed) ||
-        wait_ms != 0u || missed ||
-        !WdnpGameBubbleGetSpinPollDecisionEx(&gb, 101999u, TRUE,
-                                              &wait_ms, &missed) ||
-        missed ||
-        WdnpGameBubbleGetSpinPollDecisionEx(&gb, 102001u, TRUE,
+        wait_ms != 0u || missed) {
+        printf("FAIL N3 TX Lead boundary: wait=%u missed=%u\\n",
+            wait_ms, (unsigned)missed);
+        return 0;
+    }
+    if (!WdnpGameBubbleGetSpinPollDecisionEx(&gb, 101999u, TRUE,
+                                              &wait_ms, &missed) || missed) {
+        printf("FAIL N3 TX q90 active interval: wait=%u missed=%u\\n",
+            wait_ms, (unsigned)missed);
+        return 0;
+    }
+    if (WdnpGameBubbleGetSpinPollDecisionEx(&gb, 102001u, TRUE,
                                              &wait_ms, &missed) ||
         wait_ms != 100u || missed) {
-        puts("FAIL N3 changed TX Lead Start or did not stop at q90 End");
+        printf("FAIL N3 TX q90 end: wait=%u missed=%u\\n",
+            wait_ms, (unsigned)missed);
         return 0;
     }
     if (WdnpGameBubbleGetSpinPollDecisionEx(&gb, 196999u, FALSE,
                                              &wait_ms, &missed) ||
-        wait_ms != 1u || missed ||
-        !WdnpGameBubbleGetSpinPollDecisionEx(&gb, 197000u, FALSE,
+        wait_ms != 1u || missed) {
+        printf("FAIL N3 RX pre-Lead: wait=%u missed=%u end=%llu\\n",
+            wait_ms, (unsigned)missed, (unsigned long long)gb.RxSpinEndUs);
+        return 0;
+    }
+    if (!WdnpGameBubbleGetSpinPollDecisionEx(&gb, 197000u, FALSE,
                                               &wait_ms, &missed) ||
-        wait_ms != 0u || missed ||
-        !WdnpGameBubbleGetSpinPollDecisionEx(&gb, 203999u, FALSE,
-                                              &wait_ms, &missed) ||
-        missed ||
-        WdnpGameBubbleGetSpinPollDecisionEx(&gb, 204001u, FALSE,
+        wait_ms != 0u || missed) {
+        printf("FAIL N3 RX Lead boundary: wait=%u missed=%u\\n",
+            wait_ms, (unsigned)missed);
+        return 0;
+    }
+    if (!WdnpGameBubbleGetSpinPollDecisionEx(&gb, 203999u, FALSE,
+                                              &wait_ms, &missed) || missed) {
+        printf("FAIL N3 RX q90 active interval: wait=%u missed=%u\\n",
+            wait_ms, (unsigned)missed);
+        return 0;
+    }
+    if (WdnpGameBubbleGetSpinPollDecisionEx(&gb, 204001u, FALSE,
                                              &wait_ms, &missed) ||
         wait_ms != 100u || missed) {
-        puts("FAIL N3 changed RX Lead Start or did not stop at q90 End");
+        printf("FAIL N3 RX q90 end: wait=%u missed=%u\\n",
+            wait_ms, (unsigned)missed);
         return 0;
     }
 
