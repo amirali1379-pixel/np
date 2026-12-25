@@ -129,7 +129,7 @@
 
 ## T3: Cache بعد از Eviction
 
-<badge color="success">تکمیل و اعتبارسنجی شد</badge>
+**وضعیت: تکمیل و اعتبارسنجی شد**
 
 محل: `npgb_find`. شاخهٔ `if (evicted)` بعد از پاک‌سازی contributionهای Flow حذف‌شده، `npgb_recompute_rx_lead_error_locked` و `npgb_recompute_deadline_caches_locked` را اجرا می‌کند. این بازسازی فقط هنگام Eviction اجرا می‌شود؛ مسیر عادی Packet اضافه‌کاری ندارد.
 
@@ -141,7 +141,7 @@
 
 ## T4: آموزش Memory از کل Stream
 
-<badge color="success">پیاده‌سازی و تست‌ها تکمیل؛ انتشار همراه T5</badge>
+**وضعیت: پیاده‌سازی و تست‌ها تکمیل؛ انتشار همراه T5**
 
 مشکل قبلی: هر Burst فقط از Packet اول آموزش می‌دید؛ Stream پیوسته یک Burst بود و برای رسیدن به `min_bursts` معمولاً Eligible نمی‌شد.
 
