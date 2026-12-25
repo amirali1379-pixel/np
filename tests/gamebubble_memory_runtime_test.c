@@ -434,10 +434,15 @@ int main(int argc, char **argv)
     ZeroMemory(&flow, sizeof(flow));
     WdnpGbMemoryObserve(memory, &flow, 0u, GBM_TEST_PROTOCOL,
         GBM_TEST_PACKET_SIZE, 3000000ULL, 1u);
+    CHECK(flow.DatabaseGeneration == generation2 &&
+          flow.CurrentNode != 0u && flow.PredictedDeadlineUs == 0u,
+        "corrupt reload must preserve the validated snapshot's ineligible root context");
+    WdnpGbMemoryObserve(memory, &flow, 0u, GBM_TEST_PROTOCOL,
+        GBM_TEST_PACKET_SIZE, 3001000ULL, 1u);
     predicted = flow.PredictedDeadlineUs;
     result = WdnpGbMemoryApplyDeadline(memory, &flow, 0u, 1u, 2u,
-        TRUE, TRUE, TRUE, FALSE, 8u, 3000000ULL, incumbent);
-    CHECK(predicted > 3000000ULL && result == predicted,
+        TRUE, TRUE, TRUE, FALSE, 8u, 3001000ULL, incumbent);
+    CHECK(predicted > 3001000ULL && result == predicted,
         "prior validated snapshot must remain active after corrupt reload");
 
     for (i = 0; i < GBM_TEST_WORKERS; ++i) {
