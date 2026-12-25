@@ -129,17 +129,6 @@ try {
         if ($LASTEXITCODE -ne 0) { throw "Python Pattern Memory tests failed: $LASTEXITCODE" }
     }
 
-    Invoke-VerifyStep "Local build resolver fixture" {
-        $pwsh = Get-Command pwsh.exe -ErrorAction SilentlyContinue
-        if (-not $pwsh) {
-            Write-Host "LOCAL-VERIFY: pwsh.exe is unavailable; the GitHub Windows workflow owns this fixture."
-        }
-        else {
-            & $pwsh.Source -NoProfile -File (Join-Path $RepositoryRoot "tests\check_local_build_resolver.ps1")
-            if ($LASTEXITCODE -ne 0) { throw "Local build resolver fixture failed: $LASTEXITCODE" }
-        }
-    }
-
     $pythonTests = @(
         "check_ipv6_flow_key.py",
         "check_gamebubble_fingerprint_bidirectional.py",
