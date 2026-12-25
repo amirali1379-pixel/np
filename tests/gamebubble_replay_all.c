@@ -1309,6 +1309,154 @@ static int run_n3_spin_poll_contract_test(void)
     return 1;
 }
 
+static WDNP_GB_FLOW *find_n2_runtime_flow(WDNP_GAMEBUBBLE *gb,
+    const WDNP_FLOW_KEY *key)
+{
+    UINT32 i;
+    if (!gb || !key) return NULL;
+    for (i = 0u; i < WDNP_GB_BUCKETS; ++i) {
+        if (gb->Flows[i].InUse &&
+            memcmp(&gb->Flows[i].Key, key, sizeof(*key)) == 0)
+            return &gb->Flows[i];
+    }
+    return NULL;
+}
+
+static int run_n2_capture_runtime_isolation_test(void)
+{
+    static const UINT32 modes[3] = { 0u, 1u, 2u };
+    UINT32 logic, i, m, dir;
+    for (logic = 0u; logic <= 3u; ++logic) {
+        WDNP_CONFIG cfg[3];
+        WDNP_GAMEBUBBLE *gb[3] = { NULL, NULL, NULL };
+        WDNP_GB_FLOW *flow[3] = { NULL, NULL, NULL };
+        WDNP_FLOW_KEY key;
+        BOOL initialized[3] = { FALSE, FALSE, FALSE };
+        BOOL ok = FALSE;
+
+        memset(&key, 0, sizeof(key));
+        key.Protocol = WDNP_IPPROTO_UDP;
+        key.Family = 4u;
+        key.SrcIP[0] = 0x0A000011u;
+        key.DstIP[0] = 0x0A000022u;
+        key.SrcPort = 41000u;
+        key.DstPort = 27015u;
+
+        for (m = 0u; m < 3u; ++m) {
+            WdnpGameBubbleReplayInitConfig(&cfg[m], logic, logic);
+            cfg[m].GameBubble.TechConformalOutboundMode = modes[m];
+            cfg[m].GameBubble.TechConformalInboundMode = modes[m];
+            cfg[m].GameBubble.EnablePredictiveTimer = TRUE;
+            cfg[m].GameBubble.EnableOutbound = TRUE;
+            cfg[m].GameBubble.EnableInbound = TRUE;
+            cfg[m].GameBubble.EnableAdaptiveWindow = FALSE;
+            cfg[m].GameBubble.OutboundPreemptWindowUs = 6000u;
+            cfg[m].GameBubble.InboundPreemptWindowUs = 6000u;
+            cfg[m].GameBubble.OutboundAdaptiveWindowMinUs = 1000u;
+            cfg[m].GameBubble.InboundAdaptiveWindowMinUs = 1000u;
+            cfg[m].GameBubble.OutboundJitterWindowCeilingUs = 20000u;
+            cfg[m].GameBubble.InboundJitterWindowCeilingUs = 20000u;
+            cfg[m].GameBubble.EnableConfidenceLead = FALSE;
+            cfg[m].GameBubble.EnableHighRttCompensation = FALSE;
+            cfg[m].GameBubble.EnableOutboundTailErrorLead = FALSE;
+            cfg[m].GameBubble.EnableInboundTailErrorLead = FALSE;
+
+            gb[m] = (WDNP_GAMEBUBBLE *)HeapAlloc(
+                GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*gb[m]));
+            if (!gb[m] || !WdnpGameBubbleInit(gb[m], &cfg[m])) {
+                printf("FAIL N2 production init logic=%u mode=%u\n",
+                    logic, modes[m]);
+                goto cleanup;
+            }
+            initialized[m] = TRUE;
+        }
+
+        for (i = 0u; i < 80u; ++i) {
+            UINT64 base = 1000000ULL + (UINT64)i * 16667ULL;
+            for (dir = 0u; dir < 2u; ++dir) {
+                UINT64 now_us = base + (dir ? 5000ULL : 0ULL);
+                WdnpGameBubbleReplayNowUs = now_us;
+                for (m = 0u; m < 3u; ++m) {
+                    WdnpGameBubbleOnCapturePacket(gb[m], NULL, &key, &key,
+                        (UINT8)dir, NULL, 0u, 100u, now_us, TRUE);
+                    flow[m] = find_n2_runtime_flow(gb[m], &key);
+                    if (!flow[m]) {
+                        printf("FAIL N2 missing production Flow logic=%u mode=%u dir=%u packet=%u\n",
+                            logic, modes[m], dir, i);
+                        goto cleanup;
+                    }
+                }
+                if (flow[0]->TxNextArrivalUs != flow[1]->TxNextArrivalUs ||
+                    flow[0]->TxNextArrivalUs != flow[2]->TxNextArrivalUs ||
+                    flow[0]->TxEligibleDeadlineUs != flow[1]->TxEligibleDeadlineUs ||
+                    flow[0]->TxEligibleDeadlineUs != flow[2]->TxEligibleDeadlineUs ||
+                    flow[0]->TxConfidencePct != flow[1]->TxConfidencePct ||
+                    flow[0]->TxConfidencePct != flow[2]->TxConfidencePct ||
+                    flow[0]->RxNextArrivalUs != flow[1]->RxNextArrivalUs ||
+                    flow[0]->RxNextArrivalUs != flow[2]->RxNextArrivalUs ||
+                    flow[0]->RxEligibleDeadlineUs != flow[1]->RxEligibleDeadlineUs ||
+                    flow[0]->RxEligibleDeadlineUs != flow[2]->RxEligibleDeadlineUs ||
+                    flow[0]->RxConfidencePct != flow[1]->RxConfidencePct ||
+                    flow[0]->RxConfidencePct != flow[2]->RxConfidencePct) {
+                    printf("FAIL N2 changed base forecast/deadline logic=%u dir=%u packet=%u\n",
+                        logic, dir, i);
+                    goto cleanup;
+                }
+                if (flow[0]->TxEffectiveWindowUs != flow[1]->TxEffectiveWindowUs ||
+                    flow[0]->RxEffectiveWindowUs != flow[1]->RxEffectiveWindowUs) {
+                    printf("FAIL N2 Shadow changed EffectiveWindow logic=%u dir=%u packet=%u\n",
+                        logic, dir, i);
+                    goto cleanup;
+                }
+            }
+        }
+
+        if (flow[0]->Tech.TxConformal.Samples != 0u ||
+            flow[0]->Tech.RxConformal.Samples != 0u ||
+            flow[0]->Tech.TxConformal.Mode != 0u ||
+            flow[0]->Tech.RxConformal.Mode != 0u ||
+            flow[0]->Tech.TxConformal.Alpha != 0.0 ||
+            flow[0]->Tech.RxConformal.Alpha != 0.0) {
+            printf("FAIL N2 Off mutated State logic=%u\n", logic);
+            goto cleanup;
+        }
+        if (flow[1]->Tech.TxConformal.Samples < WDNP_GB_TECH_CONFORMAL_MIN_SAMPLES ||
+            flow[1]->Tech.RxConformal.Samples < WDNP_GB_TECH_CONFORMAL_MIN_SAMPLES ||
+            flow[2]->Tech.TxConformal.Samples < WDNP_GB_TECH_CONFORMAL_MIN_SAMPLES ||
+            flow[2]->Tech.RxConformal.Samples < WDNP_GB_TECH_CONFORMAL_MIN_SAMPLES) {
+            printf("FAIL N2 production capture did not score enough prior forecasts logic=%u samples=%u/%u\n",
+                logic, flow[1]->Tech.TxConformal.Samples,
+                flow[2]->Tech.TxConformal.Samples);
+            goto cleanup;
+        }
+        if (flow[2]->TxEffectiveWindowUs != flow[2]->Tech.TxConformal.WidthUs ||
+            flow[2]->RxEffectiveWindowUs != flow[2]->Tech.RxConformal.WidthUs ||
+            flow[2]->TxEffectiveWindowUs == flow[0]->TxEffectiveWindowUs ||
+            flow[2]->RxEffectiveWindowUs == flow[0]->RxEffectiveWindowUs) {
+            printf("FAIL N2 Active did not apply trained directional Window logic=%u TX=%u/%llu RX=%u/%llu\n",
+                logic, flow[2]->TxEffectiveWindowUs,
+                (unsigned long long)flow[2]->Tech.TxConformal.WidthUs,
+                flow[2]->RxEffectiveWindowUs,
+                (unsigned long long)flow[2]->Tech.RxConformal.WidthUs);
+            goto cleanup;
+        }
+        printf("PASS N2 production Capture/Schedule isolation logic=%u samples TX=%u RX=%u active_window TX=%u RX=%u\n",
+            logic, flow[2]->Tech.TxConformal.Samples,
+            flow[2]->Tech.RxConformal.Samples,
+            flow[2]->TxEffectiveWindowUs, flow[2]->RxEffectiveWindowUs);
+        ok = TRUE;
+
+cleanup:
+        for (m = 0u; m < 3u; ++m) {
+            if (initialized[m]) WdnpGameBubbleDestroy(gb[m]);
+            if (gb[m]) HeapFree(GetProcessHeap(), 0, gb[m]);
+        }
+        if (!ok) return 0;
+    }
+    puts("PASS N2 production Capture/Schedule: Off/Shadow isolation and Active Window across Logic 0/1/2/3, TX/RX");
+    return 1;
+}
+
 int main(int argc, char **argv)
 {
     if (argc == 2 && strcmp(argv[1], "--self-test-idle-gap-error-guard") == 0)
@@ -1318,6 +1466,7 @@ int main(int argc, char **argv)
     if (argc == 2 && strcmp(argv[1], "--self-test-eviction-deadline-cache") == 0)
         return run_eviction_deadline_cache_test() ? 0 : 1;
     if (!run_n3_spin_poll_contract_test()) return 1;
+    if (!run_n2_capture_runtime_isolation_test()) return 1;
     const char *config_path = NULL;
     const char *output_path = NULL;
     const char *timing_path = NULL;
