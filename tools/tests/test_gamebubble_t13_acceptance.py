@@ -366,6 +366,23 @@ class T13AcceptanceTests(unittest.TestCase):
             for failure in report["failures"]
         ))
 
+    def test_reports_active_spin_poll_suppression(self) -> None:
+        manifest_path = self.write_runs()
+        timing_path = self.root / "active-N3-timings.csv"
+        with timing_path.open("r", newline="", encoding="utf-8") as stream:
+            rows = list(csv.DictReader(stream))
+        rows[0]["previous_forecast"] = "0"
+        with timing_path.open("w", newline="", encoding="utf-8") as stream:
+            writer = csv.DictWriter(stream, fieldnames=TIMING_FIELDS)
+            writer.writeheader()
+            writer.writerows(rows)
+        report = run_acceptance(manifest_path)
+        self.assertFalse(report["passed"])
+        self.assertTrue(any(
+            "Active changed Spin mode or forecast availability" in failure
+            for failure in report["failures"]
+        ))
+
     def test_reports_pattern_memory_replay_promotion_failure(self) -> None:
         manifest_path = self.write_runs()
         report_path = self.root / "pattern-memory-report.json"
