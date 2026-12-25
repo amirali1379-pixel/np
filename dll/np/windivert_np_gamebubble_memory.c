@@ -121,6 +121,8 @@ struct _WDNP_GB_MEMORY {
     volatile LONG64 Misses[4][2];
     volatile LONG64 Fallbacks[4][2];
     volatile LONG64 DisabledBursts[4][2];
+    volatile LONG64 DriftGuardActivations[4][2];
+    volatile LONG64 DriftGuardShadowedPackets[4][2];
 };
 
 /* Keep the last startup snapshot after WdnpGbMemoryStop for shutdown status. */
