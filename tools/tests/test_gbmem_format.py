@@ -689,6 +689,31 @@ class PatternMemoryFormatTests(unittest.TestCase):
             self.assertEqual(forgotten_root.sessions, new_root.sessions)
             self.assertTrue(all(node.sample_count > 0 for node in forgotten.nodes[1:]))
 
+    def test_decay_900_preserves_single_session_support(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            old_trace = root / "old.gbtr"
+            new_trace = root / "new.gbtr"
+            write_trace(old_trace, 0)
+            write_trace(new_trace, 1)
+            previous = build_database([old_trace], min_bursts=1, min_sessions=1)
+            incoming = build_database([new_trace], min_bursts=1, min_sessions=1)
+            previous.processed_trace_hashes = [
+                hashlib.sha256(old_trace.read_bytes()).hexdigest()
+            ]
+            incoming.processed_trace_hashes = [
+                hashlib.sha256(new_trace.read_bytes()).hexdigest()
+            ]
+            root_slot = ((0 * 256 + 17) * SIZE_BUCKETS) + size_bucket(100)
+            previous.nodes[previous.roots[root_slot]].sessions = 1
+            merged = merge_databases(previous, incoming, decay_permille=900)
+            merged_root = merged.nodes[merged.roots[root_slot]]
+            self.assertGreaterEqual(merged_root.sessions, 1)
+            self.assertGreaterEqual(
+                merged_root.sessions,
+                incoming.nodes[incoming.roots[root_slot]].sessions,
+            )
+
     def test_incremental_merge_preserves_exact_histograms_and_matches_full_rebuild(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
