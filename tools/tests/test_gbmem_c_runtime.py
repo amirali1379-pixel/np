@@ -11,7 +11,10 @@ import unittest
 from tools.gbmem_format import (
     ACTIVE_SHIFT,
     FLAG_ELIGIBLE,
+    SIZE_BUCKETS,
     build_database,
+    gap_bucket,
+    size_bucket,
     load_database,
     save_database,
     set_active_masks,
@@ -33,12 +36,16 @@ def _write_fixture(path: Path, active_logic: int, traces: list[Path]) -> None:
     db.processed_trace_hashes = sorted(
         hashlib.sha256(path.read_bytes()).hexdigest() for path in traces
     )
-    root_slot = ((0 * 256 + 17) * 16) + 6  # OUT / UDP / 100-byte packet.
-    node_index = db.roots[root_slot]
-    if not node_index:
+    root_slot = ((0 * 256 + 17) * SIZE_BUCKETS) + size_bucket(100)
+    root_index = db.roots[root_slot]
+    if not root_index:
         raise AssertionError("fixture did not create the expected outbound root")
+    edge = gap_bucket(1000) * SIZE_BUCKETS + size_bucket(100)
+    node_index = db.nodes[root_index].children[edge]
+    if not node_index:
+        raise AssertionError("fixture did not create the expected outbound child context")
     if not (db.nodes[node_index].flags & FLAG_ELIGIBLE):
-        raise AssertionError("fixture outbound root is not eligible")
+        raise AssertionError("fixture outbound child context is not eligible")
     set_active_masks(
         db,
         {
