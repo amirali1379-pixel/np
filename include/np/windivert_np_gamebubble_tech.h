@@ -153,6 +153,25 @@ WDNP_GB_TECH_INLINE int WdnpGameBubbleTechConformalObserve(
     return 1;
 }
 
+WDNP_GB_TECH_INLINE uint32_t WdnpGameBubbleTechConformalSelectWindow(
+    const WDNP_GB_TECH_CONFORMAL_STATE *state, uint32_t mode,
+    uint32_t current_window_us, uint32_t minimum_window_us,
+    uint32_t jitter_ceiling_us)
+{
+    uint64_t width;
+    if (!state || mode != 2u || state->Mode != 2u ||
+        state->Samples < WDNP_GB_TECH_CONFORMAL_MIN_SAMPLES ||
+        state->WidthUs == 0u)
+        return current_window_us;
+    if (minimum_window_us == 0u) minimum_window_us = 1u;
+    if (jitter_ceiling_us < minimum_window_us)
+        jitter_ceiling_us = minimum_window_us;
+    width = state->WidthUs;
+    if (width < minimum_window_us) width = minimum_window_us;
+    if (width > jitter_ceiling_us) width = jitter_ceiling_us;
+    return (uint32_t)width;
+}
+
 #define WDNP_GB_TECH_HAZARD_WINDOW 64u
 #define WDNP_GB_TECH_HAZARD_MIN_SAMPLES 32u
 
