@@ -32,6 +32,7 @@ on:
       - "QOS-c/qos_engine/wqe_core.c"
       - "QOS-c/qos_engine/wqe_gamebubble_override.h"
       - "tools/build/build_win_divert.ps1"
+      - "tools/run_local_verify.ps1"
       - "tests/check_local_build_resolver.ps1"
       - "tests/check_local_include_layout.py"
       - "windivert_relay_core.c"
@@ -210,6 +211,17 @@ jobs:
       - name: Validate NP Core to CAKE config mapping
         shell: pwsh
         run: python .\tests\check_cake_config_mapping.py
+      - name: Validate local verification runner PowerShell syntax
+        shell: pwsh
+        run: |
+          $tokens = $null
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path .\tools\run_local_verify.ps1).Path, [ref]$tokens, [ref]$errors) | Out-Null
+          if ($errors.Count -gt 0) {
+            $errors | ForEach-Object { Write-Host $_ }
+            exit 1
+          }
+          Write-Host "PASS: tools/run_local_verify.ps1 parses without PowerShell syntax errors"
       - name: Verify local dll project and include tree source discovery
         shell: pwsh
         run: .\tests\check_local_build_resolver.ps1
