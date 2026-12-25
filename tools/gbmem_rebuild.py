@@ -14,7 +14,7 @@ from pathlib import Path
 try:
     from .gbmem_format import (FLAG_DIRECTION_IN, GBPM_RAW_RECORD, GBTR_HEADER, GBTR_RECORD, GBTR_FOOTER, GBTR_MAGIC, GBTR_FOOTER_MAGIC, build_database, iter_trace, trace_drop_stats, load_database, merge_databases, save_database, set_active_masks, _backup_legacy_database)
 except ImportError:  # direct script execution
-    from gbmem_format import (FLAG_DIRECTION_IN, GBPM_RAW_RECORD, GBTR_HEADER, GBTR_RECORD, GBTR_FOOTER, GBTR_MAGIC, GBTR_FOOTER_MAGIC, build_database, iter_trace, load_database, merge_databases, save_database, set_active_masks, _backup_legacy_database)
+    from gbmem_format import (FLAG_DIRECTION_IN, GBPM_RAW_RECORD, GBTR_HEADER, GBTR_RECORD, GBTR_FOOTER, GBTR_MAGIC, GBTR_FOOTER_MAGIC, build_database, iter_trace, trace_drop_stats, load_database, merge_databases, save_database, set_active_masks, _backup_legacy_database)
 
 
 def _sha256_file(path: Path) -> str:
