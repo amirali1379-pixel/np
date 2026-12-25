@@ -3389,6 +3389,8 @@ static VOID npgb_l2_union_reset(WDNP_GB_FLOW *f, BOOL outbound)
 {
     if(!f)return;
     if(outbound) {
+        WdnpGameBubbleTechFixedShareReset(&f->Tech.TxFixedShare);
+        WdnpGameBubbleTechMemoryExpertReset(&f->Tech.TxMemoryExpert);
         WdnpZero(f->TxL2ExpertForecastUs,sizeof(f->TxL2ExpertForecastUs));
         WdnpZero(f->TxL2ExpertErrorEwmaUs,sizeof(f->TxL2ExpertErrorEwmaUs));
         WdnpZero(f->TxL2ExpertSamples,sizeof(f->TxL2ExpertSamples));
@@ -3430,6 +3432,8 @@ static VOID npgb_l2_union_reset(WDNP_GB_FLOW *f, BOOL outbound)
         WdnpZero(f->TxL2EmpiricalOffsetUs,sizeof(f->TxL2EmpiricalOffsetUs));
         f->TxL2EmpiricalPendingForecastUs=0.0; f->TxL2EmpiricalPendingRegime=0u;
     } else {
+        WdnpGameBubbleTechFixedShareReset(&f->Tech.RxFixedShare);
+        WdnpGameBubbleTechMemoryExpertReset(&f->Tech.RxMemoryExpert);
         WdnpZero(f->RxL2ExpertForecastUs,sizeof(f->RxL2ExpertForecastUs));
         WdnpZero(f->RxL2ExpertErrorEwmaUs,sizeof(f->RxL2ExpertErrorEwmaUs));
         WdnpZero(f->RxL2ExpertSamples,sizeof(f->RxL2ExpertSamples));
@@ -3474,7 +3478,8 @@ static VOID npgb_l2_union_reset(WDNP_GB_FLOW *f, BOOL outbound)
     }
 }
 
-static VOID npgb_l2_union_score(WDNP_GB_FLOW *f, BOOL outbound, UINT64 actual)
+static VOID npgb_l2_union_score(WDNP_GB_FLOW *f, BOOL outbound,
+    UINT64 actual, UINT32 memory_mode, UINT32 fixed_share_mode, BOOL idle_gap)
 {
     double *forecast,*error,(*regime_error)[WDNP_GB_L2_EXPERT_COUNT];
     UINT32 *samples,(*regime_samples)[WDNP_GB_L2_EXPERT_COUNT];
@@ -3497,6 +3502,20 @@ static VOID npgb_l2_union_score(WDNP_GB_FLOW *f, BOOL outbound, UINT64 actual)
                 &regime_error[regime][i],&regime_samples[regime][i]);
         }
         forecast[i]=0.0;
+    }
+    {
+        WDNP_GB_TECH_MEMORY_EXPERT_STATE *memory_state =
+            outbound ? &f->Tech.TxMemoryExpert : &f->Tech.RxMemoryExpert;
+        WDNP_GB_TECH_FIXED_SHARE_STATE *fixed_state =
+            outbound ? &f->Tech.TxFixedShare : &f->Tech.RxFixedShare;
+        (void)WdnpGameBubbleTechMemoryExpertScore(
+            memory_state, memory_mode, (double)actual, idle_gap);
+        if (idle_gap || fixed_share_mode == 0u ||
+            fixed_share_mode > 2u || fixed_state->Mode != fixed_share_mode)
+            WdnpGameBubbleTechFixedShareReset(fixed_state);
+        else
+            (void)WdnpGameBubbleTechFixedShareScore(
+                fixed_state, (double)actual);
     }
 }
 
