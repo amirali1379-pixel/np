@@ -406,14 +406,15 @@ def main() -> int:
     head_scheduler = extract_function(head_c, scheduler_marker)
     memory_deadline_hook = """    if (gb->PatternMemory &&
         (outbound ? gc->PatternMemoryOutboundMode : gc->PatternMemoryInboundMode) != 0u) {
-        new_deadline = WdnpGbMemoryApplyDeadline(
+        new_deadline = WdnpGbMemoryApplyDeadlineEx(
             gb->PatternMemory, &f->PatternMemory[outbound ? 0u : 1u],
             outbound ? 0u : 1u, model_logic,
             outbound ? gc->PatternMemoryOutboundMode : gc->PatternMemoryInboundMode,
             gc->EnablePredictiveTimer,
             outbound ? gc->EnableOutbound : gc->EnableInbound,
             prediction_allowed, gc->PatternMemoryColdArm,
-            gc->PatternMemoryColdPackets, WdnpNowUs(), new_deadline);
+            gc->PatternMemoryColdPackets, gc->PatternMemoryBlendMode,
+            gc->PatternMemoryDriftGuard, WdnpNowUs(), new_deadline);
         if (outbound) f->TxEligibleDeadlineUs = new_deadline;
         else f->RxEligibleDeadlineUs = new_deadline;
     }
@@ -425,7 +426,7 @@ def main() -> int:
 
     capture = extract_function(head_c, "VOID WdnpGameBubbleOnCapturePacket(")
     if (
-        capture.count("WdnpGbMemoryObserve(") != 1
+        capture.count("WdnpGbMemoryObserveEx(") != 1
         or "memory_logic = (dir == 0u) ?" not in capture
         or "PatternMemoryOutboundMode != 0u" not in capture
         or "PatternMemoryInboundMode != 0u" not in capture
@@ -433,18 +434,20 @@ def main() -> int:
         raise AssertionError("Pattern Memory observation must be mode-gated and use the selected per-direction logic")
 
     l2_source = source_at("HEAD", "dll/np/windivert_np_gamebubble_logic2.inc")
-    if l2_source.count("WdnpGbMemoryApplyDeadline(") != 1:
+    if l2_source.count("WdnpGbMemoryApplyDeadlineEx(") != 1:
         raise AssertionError("Logic 2 must use exactly one independent Pattern Memory deadline hook")
 
     config_source = source_at("HEAD", "dll/np/windivert_np_config.c")
     if (
         "out->GameBubble.PatternMemoryInboundMode = 0u;" not in config_source
         or "out->GameBubble.PatternMemoryOutboundMode = 0u;" not in config_source
+        or "out->GameBubble.PatternMemoryBlendMode = 0u;" not in config_source
+        or "out->GameBubble.PatternMemoryDriftGuard = FALSE;" not in config_source
     ):
         raise AssertionError("Pattern Memory must remain disabled by default")
 
     memory_source = source_at("HEAD", "dll/np/windivert_np_gamebubble_memory.c")
-    memory_apply = extract_function(memory_source, "UINT64 WdnpGbMemoryApplyDeadline(")
+    memory_apply = extract_function(memory_source, "UINT64 WdnpGbMemoryApplyDeadlineEx(")
     for required in (
         "mode != 2u",
         "!predictive_enabled",
@@ -470,6 +473,8 @@ def main() -> int:
     if (
         'npcfgv_iequals(key, "TrafficTraceEnabled")' not in validation_source
         or 'npcfgv_iequals(key, "PatternMemoryColdArm")' not in validation_source
+        or 'npcfgv_iequals(key, "PatternMemoryDriftGuard")' not in validation_source
+        or 'npcfgv_iequals(key, "PatternMemoryBlendMode")' not in validation_source
     ):
         raise AssertionError("Pattern Memory boolean config keys must be validated")
 
