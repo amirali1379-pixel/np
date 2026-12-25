@@ -1,6 +1,13 @@
 #ifndef __WINDIVERT_NP_CONFIG_H
 #define __WINDIVERT_NP_CONFIG_H
-#define WDNP_GB_L2_TECHNIQUE_DISABLE_VALID_MASK 0x001FFFFFu
+#define WDNP_GB_L2_TECHNIQUE_DISABLE_VALID_MASK 0x1FFFFFFFu
+#define WDNP_GB_L2_DISABLE_EXPERT_N1_KALMAN (1u << 22)
+#define WDNP_GB_L2_DISABLE_EXPERT_N2_CONFORMAL (1u << 23)
+#define WDNP_GB_L2_DISABLE_EXPERT_N3_HAZARD (1u << 24)
+#define WDNP_GB_L2_DISABLE_EXPERT_N4_BOCPD (1u << 25)
+#define WDNP_GB_L2_DISABLE_EXPERT_N5_FIXED_SHARE (1u << 26)
+#define WDNP_GB_L2_DISABLE_EXPERT_N6_CONDITIONAL (1u << 27)
+#define WDNP_GB_L2_DISABLE_MEMORY_EXPERT (1u << 28)
 #define WDNP_GB_L2_DISABLE_LONG_TIMESCALE (1u << 0)
 #define WDNP_GB_L2_DISABLE_PHASE_PLL (1u << 1)
 #define WDNP_GB_L2_DISABLE_BAYESIAN (1u << 2)
@@ -961,6 +968,19 @@ typedef struct {
     UINT32 InboundUseResetBasedModelLogic; /* 0=legacy, 1=reset-based, 2=reset-based alias, 3=hybrid */
     UINT32 OutboundUseResetBasedModelLogic; /* 0=legacy, 1=reset-based, 2=burst/change-point only, 3=hybrid */
     UINT32 L2TechniqueDisableMask; /* D7 bits 0..21; bit 21 restores confidence gating */
+    /* New per-direction expert selectors; 0=Off, 1=Shadow, 2=Active. */
+    UINT32 TechKalmanInboundMode;
+    UINT32 TechKalmanOutboundMode;
+    UINT32 TechConformalInboundMode;
+    UINT32 TechConformalOutboundMode;
+    UINT32 TechHazardInboundMode;
+    UINT32 TechHazardOutboundMode;
+    UINT32 TechBocpdInboundMode;
+    UINT32 TechBocpdOutboundMode;
+    UINT32 TechFixedShareInboundMode;
+    UINT32 TechFixedShareOutboundMode;
+    UINT32 TechConditionalInboundMode;
+    UINT32 TechConditionalOutboundMode;
     /* Selector 2 is now the isolated unrestricted union for both directions. */
     BOOL   OutboundEnablePredictionCalibration;
     UINT32 OutboundPredictionAlphaPermille;

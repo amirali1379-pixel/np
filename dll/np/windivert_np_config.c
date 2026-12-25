@@ -346,6 +346,18 @@ VOID WinDivertNpConfigDefaults(WDNP_CONFIG *out)
 
     out->GameBubble.Enabled = TRUE;
     out->GameBubble.L2TechniqueDisableMask = 0u;
+    out->GameBubble.TechKalmanInboundMode = 0u;
+    out->GameBubble.TechKalmanOutboundMode = 0u;
+    out->GameBubble.TechConformalInboundMode = 0u;
+    out->GameBubble.TechConformalOutboundMode = 0u;
+    out->GameBubble.TechHazardInboundMode = 0u;
+    out->GameBubble.TechHazardOutboundMode = 0u;
+    out->GameBubble.TechBocpdInboundMode = 0u;
+    out->GameBubble.TechBocpdOutboundMode = 0u;
+    out->GameBubble.TechFixedShareInboundMode = 0u;
+    out->GameBubble.TechFixedShareOutboundMode = 0u;
+    out->GameBubble.TechConditionalInboundMode = 0u;
+    out->GameBubble.TechConditionalOutboundMode = 0u;
     out->GameBubble.EnableRobustStatistics = FALSE;
     out->GameBubble.L3EnableRobustStatistics = FALSE;
     out->GameBubble.L3EnableBestExpertOverride = FALSE;
@@ -1688,6 +1700,18 @@ static BOOL npcfg_load_file(const char *path, WDNP_CONFIG *out)
     /* ---------------- [GameBubble] ---------------- */
     CFG_BOOL(out->GameBubble.Enabled, "GameBubble", "Enabled", 1);
     CFG_U32(out->GameBubble.L2TechniqueDisableMask, "GameBubble", "L2TechniqueDisableMask", 0u);
+    CFG_U32(out->GameBubble.TechKalmanInboundMode, "GameBubble", "TechKalmanInboundMode", 0u);
+    CFG_U32(out->GameBubble.TechKalmanOutboundMode, "GameBubble", "TechKalmanOutboundMode", 0u);
+    CFG_U32(out->GameBubble.TechConformalInboundMode, "GameBubble", "TechConformalInboundMode", 0u);
+    CFG_U32(out->GameBubble.TechConformalOutboundMode, "GameBubble", "TechConformalOutboundMode", 0u);
+    CFG_U32(out->GameBubble.TechHazardInboundMode, "GameBubble", "TechHazardInboundMode", 0u);
+    CFG_U32(out->GameBubble.TechHazardOutboundMode, "GameBubble", "TechHazardOutboundMode", 0u);
+    CFG_U32(out->GameBubble.TechBocpdInboundMode, "GameBubble", "TechBocpdInboundMode", 0u);
+    CFG_U32(out->GameBubble.TechBocpdOutboundMode, "GameBubble", "TechBocpdOutboundMode", 0u);
+    CFG_U32(out->GameBubble.TechFixedShareInboundMode, "GameBubble", "TechFixedShareInboundMode", 0u);
+    CFG_U32(out->GameBubble.TechFixedShareOutboundMode, "GameBubble", "TechFixedShareOutboundMode", 0u);
+    CFG_U32(out->GameBubble.TechConditionalInboundMode, "GameBubble", "TechConditionalInboundMode", 0u);
+    CFG_U32(out->GameBubble.TechConditionalOutboundMode, "GameBubble", "TechConditionalOutboundMode", 0u);
     CFG_BOOL(out->GameBubble.EnableRobustStatistics, "GameBubble", "EnableRobustStatistics", 0);
     CFG_BOOL(out->GameBubble.L3EnableRobustStatistics, "GameBubble", "L3EnableRobustStatistics", 0);
     CFG_BOOL(out->GameBubble.L3EnableBestExpertOverride, "GameBubble", "L3EnableBestExpertOverride", 0);
@@ -2856,6 +2880,18 @@ BOOL WinDivertNpConfigValidate(WDNP_CONFIG *io)
     if (io->GameBubble.TailErrorLeadWindowSamples < 1u) io->GameBubble.TailErrorLeadWindowSamples = 1u;
     if (io->GameBubble.TailErrorLeadWindowSamples > 64u) io->GameBubble.TailErrorLeadWindowSamples = 64u;
     if (io->GameBubble.TailErrorLeadPercentilePermille > 1000u) io->GameBubble.TailErrorLeadPercentilePermille = 1000u;
+    if (io->GameBubble.TechKalmanInboundMode > 2u) io->GameBubble.TechKalmanInboundMode = 0u;
+    if (io->GameBubble.TechKalmanOutboundMode > 2u) io->GameBubble.TechKalmanOutboundMode = 0u;
+    if (io->GameBubble.TechConformalInboundMode > 2u) io->GameBubble.TechConformalInboundMode = 0u;
+    if (io->GameBubble.TechConformalOutboundMode > 2u) io->GameBubble.TechConformalOutboundMode = 0u;
+    if (io->GameBubble.TechHazardInboundMode > 2u) io->GameBubble.TechHazardInboundMode = 0u;
+    if (io->GameBubble.TechHazardOutboundMode > 2u) io->GameBubble.TechHazardOutboundMode = 0u;
+    if (io->GameBubble.TechBocpdInboundMode > 2u) io->GameBubble.TechBocpdInboundMode = 0u;
+    if (io->GameBubble.TechBocpdOutboundMode > 2u) io->GameBubble.TechBocpdOutboundMode = 0u;
+    if (io->GameBubble.TechFixedShareInboundMode > 2u) io->GameBubble.TechFixedShareInboundMode = 0u;
+    if (io->GameBubble.TechFixedShareOutboundMode > 2u) io->GameBubble.TechFixedShareOutboundMode = 0u;
+    if (io->GameBubble.TechConditionalInboundMode > 2u) io->GameBubble.TechConditionalInboundMode = 0u;
+    if (io->GameBubble.TechConditionalOutboundMode > 2u) io->GameBubble.TechConditionalOutboundMode = 0u;
     if (io->GameBubble.PatternMemoryInboundMode > 2u) io->GameBubble.PatternMemoryInboundMode = 0u;
     if (io->GameBubble.PatternMemoryOutboundMode > 2u) io->GameBubble.PatternMemoryOutboundMode = 0u;
     if (io->GameBubble.PatternMemoryColdPackets < 1u) io->GameBubble.PatternMemoryColdPackets = 1u;
