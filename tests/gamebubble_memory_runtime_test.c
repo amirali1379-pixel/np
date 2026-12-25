@@ -193,6 +193,76 @@ done:
     return ok;
 }
 
+static BOOL check_suffix_fallback_database(const char *path)
+{
+    WDNP_GB_MEMORY *memory;
+    WDNP_GB_MEMORY_FLOW flow;
+    UINT64 base = 10000000ULL;
+    memory = WdnpGbMemoryStart(path, 1u, 2u, GBM_TEST_GAP_SPLIT_US,
+        GBM_TEST_MIN_BURSTS, GBM_TEST_MIN_SESSIONS,
+        GBM_TEST_MAX_CV_PERMILLE);
+    if (!memory) return FALSE;
+    ZeroMemory(&flow, sizeof(flow));
+    WdnpGbMemoryObserve(memory, &flow, 0u, GBM_TEST_PROTOCOL, 100u,
+        base, 0u);
+    WdnpGbMemoryObserve(memory, &flow, 0u, GBM_TEST_PROTOCOL, 200u,
+        base + 1000u, 0u);
+    WdnpGbMemoryObserve(memory, &flow, 0u, GBM_TEST_PROTOCOL, 300u,
+        base + 3000u, 0u);
+    WdnpGbMemoryObserve(memory, &flow, 0u, GBM_TEST_PROTOCOL, 400u,
+        base + 7000u, 0u);
+    {
+        BOOL ok = flow.CurrentNode != 0u &&
+                  flow.PredictedDeadlineUs == base + 13000u;
+        WdnpGbMemoryStop(memory);
+        return ok;
+    }
+}
+
+static BOOL check_cooldown_database(const char *path)
+{
+    WDNP_GB_MEMORY *memory;
+    WDNP_GB_MEMORY_FLOW flow;
+    UINT64 timestamp = 50000000ULL;
+    UINT32 i;
+    BOOL ok = FALSE;
+    memory = WdnpGbMemoryStart(path, 1u, 2u, GBM_TEST_GAP_SPLIT_US,
+        GBM_TEST_MIN_BURSTS, GBM_TEST_MIN_SESSIONS,
+        GBM_TEST_MAX_CV_PERMILLE);
+    if (!memory) return FALSE;
+    ZeroMemory(&flow, sizeof(flow));
+    WdnpGbMemoryObserve(memory, &flow, 0u, GBM_TEST_PROTOCOL,
+        GBM_TEST_PACKET_SIZE, timestamp, 0u);
+    if (flow.PredictedDeadlineUs <= timestamp) goto done;
+    timestamp += 1000u;
+    WdnpGbMemoryObserve(memory, &flow, 0u, GBM_TEST_PROTOCOL,
+        GBM_TEST_PACKET_SIZE, timestamp, 0u);
+    if (flow.PredictedDeadlineUs <= timestamp) goto done;
+    timestamp += 5000u;
+    WdnpGbMemoryObserve(memory, &flow, 0u, GBM_TEST_PROTOCOL,
+        GBM_TEST_PACKET_SIZE, timestamp, 0u);
+    if (flow.PredictedDeadlineUs <= timestamp) goto done;
+    timestamp += 5000u;
+    WdnpGbMemoryObserve(memory, &flow, 0u, GBM_TEST_PROTOCOL,
+        GBM_TEST_PACKET_SIZE, timestamp, 0u);
+    if (flow.PredictedDeadlineUs != 0u || flow.CooldownPackets != 32u)
+        goto done;
+    for (i = 0u; i < 32u; ++i) {
+        timestamp += 5000u;
+        WdnpGbMemoryObserve(memory, &flow, 0u, GBM_TEST_PROTOCOL,
+            GBM_TEST_PACKET_SIZE, timestamp, 0u);
+        if (flow.PredictedDeadlineUs != 0u) goto done;
+    }
+    if (flow.CooldownPackets != 0u) goto done;
+    timestamp += 5000u;
+    WdnpGbMemoryObserve(memory, &flow, 0u, GBM_TEST_PROTOCOL,
+        GBM_TEST_PACKET_SIZE, timestamp, 0u);
+    ok = flow.PredictedDeadlineUs > timestamp;
+done:
+    WdnpGbMemoryStop(memory);
+    return ok;
+}
+
 typedef struct _GBM_WORKER_CONTEXT {
     WDNP_GB_MEMORY *Memory;
     UINT32 WorkerId;
@@ -325,12 +395,16 @@ int main(int argc, char **argv)
     UINT32 i;
     DWORD wait_result;
 
-    CHECK(argc == 8,
-        "expected valid-a.gbpm valid-b.gbpm corrupt.gbpm builder.py trace-directory legacy-v4.gbpm legacy-v5.gbpm");
+    CHECK(argc == 10,
+        "expected valid-a.gbpm valid-b.gbpm corrupt.gbpm builder.py trace-directory legacy-v4.gbpm legacy-v5.gbpm suffix.gbpm cooldown.gbpm");
     CHECK(check_legacy_database(argv[6]),
         "GBPM v4 loader must map legacy nodes and preserve predictions");
     CHECK(check_legacy_database(argv[7]),
         "GBPM v5 loader must map legacy nodes and preserve predictions");
+    CHECK(check_suffix_fallback_database(argv[8]),
+        "suffix link must recover an eligible context after an unseen middle context");
+    CHECK(check_cooldown_database(argv[9]),
+        "packet cooldown must expire after exactly 32 subsequent packets");
 
     CHECK(sprintf_s(missing_path, MAX_PATH, "%s.disabled", argv[1]) >= 0,
         "disabled-mode database path construction failed");
