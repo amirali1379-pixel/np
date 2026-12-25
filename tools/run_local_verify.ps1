@@ -210,7 +210,9 @@ try {
             }
             $manifestPath = (Resolve-Path -LiteralPath $manifestCandidate).Path
             $python = Get-Command python.exe -ErrorAction Stop
-            $reportPath = Join-Path $RepositoryRoot "t13-acceptance-report.json"
+            $reportDirectory = Join-Path $env:TEMP "GameBubble"
+            New-Item -ItemType Directory -Force -Path $reportDirectory | Out-Null
+            $reportPath = Join-Path $reportDirectory "t13-acceptance-report.json"
             & $python.Source (Join-Path $RepositoryRoot "tools\gamebubble_t13_acceptance.py") --manifest $manifestPath --json-out $reportPath
             if ($LASTEXITCODE -ne 0) { throw "T13 held-out acceptance failed: $LASTEXITCODE" }
             Write-Host "T13_REPORT=$reportPath"
