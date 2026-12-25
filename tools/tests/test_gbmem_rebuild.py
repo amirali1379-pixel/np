@@ -120,29 +120,40 @@ class PatternMemoryRebuildTests(unittest.TestCase):
             interrupted = root / "traffic-trace-cycle-0004.bin"
             write_trace(interrupted, 2)
             interrupted.write_bytes(interrupted.read_bytes()[:-GBTR_FOOTER.size])
+            archive = root / "archive"
+            archive.mkdir()
+            quota_overflow = archive / "traffic-trace-quota-overflow.bin"
+            with quota_overflow.open("wb") as stream:
+                stream.truncate(513 * 1024 * 1024)
+            candidate = root / "memory.gbpm.training-candidate"
             manifest = root / "consumed.tsv"
+            quarantine = root / "quarantine"
             argv = [
                 "gbmem_rebuild.py",
-                "--output", str(database),
+                "--output", str(candidate),
                 "--gap-split-us", "200000",
                 "--min-bursts", "5",
                 "--min-sessions", "2",
                 "--max-cv-permille", "500",
                 "--require-training-data",
                 "--consumed-manifest", str(manifest),
-                "--quarantine-directory", str(root / "quarantine"),
+                "--quarantine-directory", str(quarantine),
                 "--merge-database", str(database),
-                str(interrupted),
+                str(quota_overflow), str(interrupted),
             ]
             with patch("sys.argv", argv):
                 self.assertEqual(main(), 0)
-            merged = load_database(database)
+            merged = load_database(candidate)
             self.assertEqual(len(merged.processed_trace_hashes), 3)
             self.assertEqual(merged.training_session_count, 2)
-            recovery_path = database.with_suffix(database.suffix + ".recovered.json")
+            recovery_path = candidate.with_suffix(candidate.suffix + ".recovered.json")
             recovery = json.loads(recovery_path.read_text(encoding="utf-8"))
             self.assertEqual(recovery["recovered_sessions"], [interrupted.name])
-            self.assertEqual(recovery["rejected_sessions"], [])
+            self.assertEqual(len(recovery["rejected_sessions"]), 1)
+            self.assertEqual(recovery["rejected_sessions"][0]["trace"],
+                             quota_overflow.name)
+            self.assertFalse(quota_overflow.exists())
+            self.assertTrue((quarantine / quota_overflow.name).exists())
             self.assertTrue(interrupted.exists())
 
     def test_unreadable_trace_is_quarantined_and_valid_traces_train(self):
