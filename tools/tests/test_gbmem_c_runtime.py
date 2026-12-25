@@ -12,6 +12,7 @@ import tools.gbmem_format as gbmem_format
 from tools.gbmem_format import (
     ACTIVE_SHIFT,
     GBPM_NODE_V5,
+    GAP_EDGES_US,
     FLAG_ELIGIBLE,
     SIZE_BUCKETS,
     build_database,
@@ -127,6 +128,7 @@ class GameBubbleMemoryCRuntimeTests(unittest.TestCase):
                 "/W4",
                 "/WX",
                 "/TC",
+                "/DWDNP_GB_TEST_HOOKS",
                 f"/I{shim_root}",
                 f"/I{ROOT / 'include' / 'np'}",
                 str(ROOT / "tests" / "gamebubble_memory_runtime_test.c"),
@@ -145,6 +147,35 @@ class GameBubbleMemoryCRuntimeTests(unittest.TestCase):
                 0,
                 msg=f"MSVC C runtime test compile failed:\n{compiled.stdout}\n{compiled.stderr}",
             )
+
+            gap_values = {0, 1, 0xFFFFFFFFFFFFFFFF}
+            for edge in GAP_EDGES_US:
+                gap_values.update((max(0, edge - 1), edge, edge + 1))
+            size_values = {0, 1, 0xFFFFFFFF}
+            for bit in range(32):
+                boundary = 1 << bit
+                size_values.update((max(0, boundary - 1), boundary,
+                                    min(0xFFFFFFFF, boundary + 1)))
+            bucket_args = (
+                [f"G:{value}" for value in sorted(gap_values)] +
+                [f"S:{value}" for value in sorted(size_values)]
+            )
+            bucket_run = subprocess.run(
+                [str(executable), "--bucket-table", *bucket_args],
+                cwd=temp, capture_output=True, text=True, check=False,
+            )
+            self.assertEqual(
+                bucket_run.returncode, 0,
+                msg=f"C bucket table failed:\n{bucket_run.stdout}\n{bucket_run.stderr}",
+            )
+            for line in bucket_run.stdout.splitlines():
+                kind, value_text, bucket_text = line.split(":")
+                value = int(value_text)
+                expected = gap_bucket(value) if kind == "G" else size_bucket(value)
+                self.assertEqual(
+                    int(bucket_text), expected,
+                    msg=f"C/Python {kind} bucket mismatch at boundary value {value}",
+                )
 
             executed = subprocess.run(
                 [
