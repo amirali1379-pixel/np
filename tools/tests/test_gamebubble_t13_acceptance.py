@@ -162,6 +162,7 @@ class T13AcceptanceTests(unittest.TestCase):
             "format": "gbmem-replay-v1",
             "sessions_disjoint": True,
             "training_sessions": ["pm-train.bin"],
+            "training_session_order": ["pm-train.bin"],
             "test_sessions": ["pm-test-a.bin", "pm-test-b.bin"],
             "training_session_sha256": {"pm-train.bin": pm_hash(pm_train[0])},
             "test_session_sha256": {path.name: pm_hash(path) for path in pm_test},
@@ -337,6 +338,15 @@ class T13AcceptanceTests(unittest.TestCase):
             report["pattern_memory"]["aggregate_results"]["out_logic0"]["memory_p95_abs_error_us"],
             400,
         )
+
+    def test_rejects_pattern_memory_report_training_order_mismatch(self) -> None:
+        manifest_path = self.write_runs()
+        report_path = self.root / "pattern-memory-report.json"
+        pm_report = json.loads(report_path.read_text(encoding="utf-8"))
+        pm_report["training_session_order"] = ["other-order.bin"]
+        report_path.write_text(json.dumps(pm_report), encoding="utf-8")
+        with self.assertRaisesRegex(AcceptanceError, "training session order"):
+            run_acceptance(manifest_path)
 
     def test_rejects_pattern_memory_report_hash_mismatch(self) -> None:
         manifest_path = self.write_runs()
