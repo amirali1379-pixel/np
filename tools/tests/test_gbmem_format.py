@@ -679,8 +679,7 @@ class PatternMemoryFormatTests(unittest.TestCase):
             self.assertEqual(merged_root.sessions, expected_sessions)
             self.assertEqual(
                 merged.training_session_count,
-                old.training_session_count * 500 // 1000 +
-                incoming.training_session_count,
+                old.training_session_count + incoming.training_session_count,
             )
 
             forgotten = merge_databases(old, incoming, decay_permille=0)
