@@ -512,3 +512,13 @@ Deviations from this document:
 - Pattern Memory run 51825749234: هر سه Job سبز، از جمله Windows Golden چهار Logic.
 - Logic 3 run 51825749243: Replay تولیدی و Sigma Ablation در Job ویندوز اجرا شدند و Assertion جداسازی Sigma PASS شد؛ بااین‌حال Job کلی سبز نیست. Portable suite به‌دلیل Guard جداسازی Logic 2 که تغییر قدیمی Helper WdnpGameBubbleL3BlendWithEvidenceMinN را نسبت به baseline c6ca4a9 گزارش می‌کند، FAIL شد. Job ویندوز نیز به‌دلیل همین Guard و خطاهای syntax-check در فایل‌های staged غیر GameBubble کامل نشد. این Failها PASS محسوب نمی‌شوند و از آزمون Ablation جدا ثبت می‌شوند.
 - Local-layout include/staging و DNS cache bridge compile در همین Workflow موفق شدند.
+---
+
+### اصلاح Reset جهت‌دار State تکنیک‌ها — 2026-12-25
+
+- نقص: WdnpGameBubbleTechFlowResetDirection در تست واحد پوشش داشت، اما دو مسیر Reset واقعی Flow آن را فراخوانی نمی‌کردند. در نتیجه State تکنیک‌های افزوده می‌توانست پس از Reset یک جهت باقی بماند.
+- اصلاح Production در commit 42eb6d040513456f7b9c49c90382255fc4f4593c: فراخوانی Reset جهت‌دار به npgb_reset_direction_models (مسیر Logic 0/1/3) و npgb_l2_union_reset (مسیر مستقل Logic 2) افزوده شد.
+- این Reset فقط State همان جهت را پاک می‌کند: Kalman، Conditional، Conformal، Hazard، BOCPD، Fixed-Share و Memory Expert. State جهت مقابل و فرمول‌ها/خروجی Predictor پایه تغییر نمی‌کنند. Resetهای قبلی و هیچ فایل یا قابلیتی حذف نشده‌اند.
+- Guard جدید tests/check_gamebubble_tech_reset_wiring.py در commit 1ad8813f518d7bbad6a9e308cca0191becc8e4e5 اضافه شد؛ tests/run_portable.sh آن را از مسیر موجود tests/check_*.py اجرا می‌کند.
+- وضعیت آزمون این اصلاح: در انتظار CI روی HEAD جدید. نتیجهٔ قبلی Workflowها مربوط به HEAD پیش از این اصلاح است و برای این تغییر PASS محسوب نمی‌شود.
+- Full DLL build و Runtime واقعی Windows همچنان LOCAL-VERIFY هستند؛ Inventory ناقص CI اجازهٔ ادعای Build کامل نمی‌دهد.
