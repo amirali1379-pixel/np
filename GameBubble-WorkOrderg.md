@@ -32,6 +32,8 @@
 | T0 — Replay تولیدی GBTR | تکمیل‌شده | `tests/gamebubble_replay_all.c` از کد Production لینک می‌شود؛ ساعت مجازی، اجرای Tick و خروجی CSV اضافه شده‌اند. Replay دو بار برای هر Logic اجرا و Byte-identical بودن خروجی بررسی می‌شود. |
 | T1 — Idle gap | تکمیل‌شده | ثبت Tail/Error/Jitter/Calibration نمونهٔ idle-gap از آمار خطا کنار گذاشته شد؛ شمارش Armed Hit/Miss دست‌نخورده است. تست ۳۰ Packet + وقفه ۲s + ۱۰ Packet در CI سبز شد. کامیت: `817c201`. |
 | T2 — Anchor/Deadline shift | متوقف؛ نیازمند تطبیق سند با کد | بررسی دوبارهٔ کد فعلی نشان داد Scheduler مشترک `npgb_update_flow_schedule_locked` برای `model_logic == 3` در هر دو جهت، L3 residual-sigma را اعمال می‌کند. Scheduler اختصاصی `npgb_update_flow_schedule_l2_locked` نیز شاخهٔ L3-sigma دارد، برای `model_logic == 2` empirical offset را اعمال می‌کند؛ سپس مسیر `WdnpGameBubbleOnPacketLogic2Post` برای Logic 2، `npgb_l2_apply_sigma_deadline` را جداگانه اجرا می‌کند. در مقابل، Tick Anchor فعلی هر سه مقدار `NextArrivalUs`، `EnsemblePredIntervalUs` و `EligibleDeadlineUs` را با Tick پایدار بازنویسی می‌کند. آزمایش T2 با انتقال/یکپارچه‌سازی Shiftها و تغییر Anchor، Replay سناریوی noisy مربوط به Logic 3 را بدتر کرد و CI آن آزمایش رد شد. تغییر آزمایشی بازگردانده شد. T2 تا اثبات ترتیب دقیق Shiftها و عدم حذف/تکرار آن‌ها در هر Selector و هر جهت BLOCKED می‌ماند. |
+| T3 — Cache پس از Eviction | تکمیل‌شده؛ CI سبز | پس از Eviction، Cacheهای TX/RX و کمینهٔ کلی Deadline از Flowهای فعال دوباره محاسبه می‌شوند. تست Production-linked پنجرهٔ Probe را پر می‌کند، Flow خارج از پنجره را نگه می‌دارد و هر سه Cache را بعد از Eviction بررسی می‌کند. |
+| T4 — آموزش کل Stream | تکمیل‌شده در validation branch؛ انتشار وابسته به T5 | آموزش از تمام Startهای Stream انجام می‌شود؛ Blockهای ۱۰ثانیه‌ای شمارش می‌شوند؛ شمارش کامل در SQLite موقت و دو Pass انجام می‌شود تا قبل از Prune حافظه با میلیون‌ها Node پر نشود. سقف 4096 Node برای هر جهت پس از شمارش کامل اعمال و Parent closure بررسی می‌شود. تست 60s، تست High-cardinality و تست tie/depth سبز هستند. GBPM v5 هنوز معنای قدیمی BurstCount را دارد؛ T4 نباید جداگانه منتشر شود و باید همراه مهاجرت v6 در T5 بسته شود. |
 
 ### جزئیات T1
 
@@ -127,34 +129,38 @@
 
 ## T3: Cache بعد از Eviction
 
-محل: `npgb_find`. بعد از مقداردهی Slot، در شاخه `if (evicted)` کنار `npgb_recompute_rx_lead_error_locked` تابع `npgb_recompute_deadline_caches_locked(gb)` هم صدا زده شود.
+<badge color="success">تکمیل و اعتبارسنجی شد</badge>
 
-تست: Probe window را پر کن؛ Flow خارج از Slot حذف‌شونده Deadline داشته باشد؛ بعد از Eviction، `EarliestNextArrivalUs` باید همان Deadline باشد.
+محل: `npgb_find`. شاخهٔ `if (evicted)` بعد از پاک‌سازی contributionهای Flow حذف‌شده، `npgb_recompute_rx_lead_error_locked` و `npgb_recompute_deadline_caches_locked` را اجرا می‌کند. این بازسازی فقط هنگام Eviction اجرا می‌شود؛ مسیر عادی Packet اضافه‌کاری ندارد.
+
+تست Production-linked:
+- ۱۶ Flow با Hash یکسان، پنجرهٔ Probe را پر می‌کنند.
+- Flow دارای Deadline خارج از پنجره باقی می‌ماند و Flow کم‌استفاده Evict می‌شود.
+- Cacheهای TX، RX و کمینهٔ کلی باید Deadline Flow باقی‌مانده را حفظ کنند؛ Slot و Key باقی‌مانده نیز بررسی می‌شوند.
+- تست در GCC و MSVC سبز شد. CI: Logic 3 و Pattern Memory در HEAD `21449e8` موفق بودند.
 
 ## T4: آموزش Memory از کل Stream
 
-مشکل فعلی در `gbmem_format.build_database`: هر Burst فقط از Packet اول آموزش داده می‌شود و در `depth >= MAX_DEPTH` با `break` تمام می‌شود. Eligibility هم `len(node.bursts) >= min_bursts` است؛ Stream پیوسته یک Burst است و تقریباً هرگز Eligible نمی‌شود.
+<badge color="success">پیاده‌سازی و تست‌ها تکمیل؛ انتشار همراه T5</badge>
 
-تغییر:
+مشکل قبلی: هر Burst فقط از Packet اول آموزش می‌دید؛ Stream پیوسته یک Burst بود و برای رسیدن به `min_bursts` معمولاً Eligible نمی‌شد.
 
-```python
-for start in range(len(rows)):
-    node = root(direction, protocol, size_bucket(rows[start].size))
-    for depth in range(1, MAX_DEPTH + 1):
-        i = start + depth - 1
-        if i + 1 >= len(rows): break
-        gap = rows[i+1].ts - rows[i].ts
-        block = (burst_id, (rows[i].ts - rows[0].ts) // 10_000_000)
-        node.observe(gap, block, session_id)
-        if depth == MAX_DEPTH: break
-        node = node.child_or_create(edge(gap, rows[i+1].size))
-```
+تغییر اجراشده در `tools/gbmem_format.py`:
+- برای هر Start در Burst، تا `MAX_DEPTH` Gap بعدی به‌عنوان Contextهای مستقل ثبت می‌شود؛ بنابراین Packetهای بعد از هشتم نیز در آمار هستند.
+- شناسهٔ Block هر مشاهده برابر `(burst_id, (rows[i].timestamp_us - rows[0].timestamp_us) // 10_000_000)` است. `Node.bursts` اکنون یک Count عددی از Blockهای ۱۰ثانیه‌ای است؛ شناسه‌های ساختگی برای DBهای Loadشده ساخته نمی‌شود.
+- Builder دو Pass دارد: Pass اول تمام Contextها را در SQLite موقت شمارش می‌کند؛ سپس Top-K هر جهت انتخاب می‌شود؛ Pass دوم Histogram و شمارش Block/Session فقط برای Nodeهای منتخب را کامل می‌کند. این کار Build کامل قبل از Prune را حفظ می‌کند، بدون نگه‌داشتن میلیون‌ها آبجکت Node در RAM.
+- سقف 4096 Node برای هر جهت با ترتیب `sample_count DESC, depth ASC` اعمال می‌شود؛ در تساوی، Node کم‌عمق‌تر نگه داشته می‌شود. Parent closure قبل از Materialize بررسی می‌شود و بعد از Prune نیز هیچ Node یتیمی باقی نمی‌ماند.
+- `merge_databases` نیز ابتدا Trie ادغام‌شده را کامل می‌سازد و سپس با همان قانون Prune می‌کند.
+- مقدار `gap_split_us` همان مقدار ورودی/تنظیم موجود است؛ مقدار ثابت جدیدی برای تقسیم Burst اضافه نشده است.
+- گزارش Rebuild، تعداد کل Blockهای ورودی را فقط وقتی دقیقاً در دسترس است گزارش می‌کند؛ در Merge، به‌جای حدس‌زدن عدد جهانی، `bursts` برابر null و `max_node_blocks` و `node_block_support` جدا ثبت می‌شوند.
 
-- تقسیم Burst همان `gap_split_us` موجود (پیش‌فرض 200000µs) بماند. Builder و Runtime باید یک مقدار داشته باشند؛ عدد ثابت دیگری ننویس.
-- `node.bursts` به معنی تعداد Blockهای ۱۰ ثانیه‌ای مستقل می‌شود.
-- سقف Node هر جهت: اول کامل بساز، بعد کم‌نمونه‌ترین‌ها حذف شوند (در تساوی، عمیق‌ترها اول). Trie نباید Node یتیم داشته باشد.
+تست‌ها:
+- Stream پیوستهٔ ۶۰ثانیه‌ای با الگوی `[7800,7800,16000]`: Node واجد شرایط ایجاد شد؛ ۶ Block مستقل شمرده شد؛ جمع Sampleها با فرمول تمام Startها برابر شد.
+- Stream با ۶۰۰۰ Packet و Contextهای پرتنوع: سقف 4096 رعایت شد، تمام Sampleهای Root ثبت شدند و همهٔ Nodeهای خروجی از Root قابل‌دسترسی بودند.
+- تست Prune با دو جهت و Sample مساوی: Node عمیق‌تر در Tie حذف شد؛ هر دو Trie بدون Orphan باقی ماندند.
+- تست‌های Incremental Merge، Replay و C Runtime نیز با semantics جدید تطبیق داده شدند.
 
-تست: یک Flow پیوسته 60s با الگوی تکراری `[7800,7800,16000]`؛ باید Node Eligible داشته باشد و موقعیت‌های بعد از Packet هشتم هم در آمار باشند.
+**قید انتشار:** فایل فعلی GBPM هنوز v5 است و `BurstCount` در فایل‌های v4/v5 با معنای قدیمی تولید شده است. T4 به‌تنهایی نباید روی Gateway منتشر شود. T5 باید v4/v5 را بدون جعل شناسهٔ Block بخواند، شمارش قدیمی را به‌عنوان حد پایین محافظه‌کارانه حفظ کند و قبل از اولین نوشتن v6 از فایل قدیمی `.v5.bak` بسازد.
 
 ## T5: GBPM v6 با Suffix Link و بدون خاموشی دائمی
 
