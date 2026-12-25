@@ -203,13 +203,13 @@ static BOOL check_suffix_fallback_database(const char *path)
         GBM_TEST_MAX_CV_PERMILLE);
     if (!memory) return FALSE;
     ZeroMemory(&flow, sizeof(flow));
-    WdnpGbMemoryObserve(memory, &flow, 0u, GBM_TEST_PROTOCOL, 100u,
+    WdnpGbMemoryObserve(memory, &flow, 0u, GBM_TEST_PROTOCOL, 64u,
         base, 0u);
-    WdnpGbMemoryObserve(memory, &flow, 0u, GBM_TEST_PROTOCOL, 200u,
+    WdnpGbMemoryObserve(memory, &flow, 0u, GBM_TEST_PROTOCOL, 128u,
         base + 1000u, 0u);
-    WdnpGbMemoryObserve(memory, &flow, 0u, GBM_TEST_PROTOCOL, 300u,
+    WdnpGbMemoryObserve(memory, &flow, 0u, GBM_TEST_PROTOCOL, 256u,
         base + 3000u, 0u);
-    WdnpGbMemoryObserve(memory, &flow, 0u, GBM_TEST_PROTOCOL, 400u,
+    WdnpGbMemoryObserve(memory, &flow, 0u, GBM_TEST_PROTOCOL, 512u,
         base + 7000u, 0u);
     {
         BOOL ok = flow.CurrentNode != 0u &&
