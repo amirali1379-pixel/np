@@ -60,15 +60,37 @@ class PatternMemoryReplayTests(unittest.TestCase):
             root = Path(td)
             train_a, train_b = root / "train-a.bin", root / "train-b.bin"
             test_trace = root / "test-slow.bin"
-            write_trace(train_a, 0)
-            write_trace(train_b, 1)
+            def write_training_pattern(path, session_offset):
+                training_records = []
+                for flow in range(1, 4):
+                    base = 2_000_000 + session_offset * 1_000_000 + flow * 100_000
+                    training_records.extend([
+                        (base, flow, 100, 0, 17, 0),
+                        (base + 5_000, flow, 100, 0, 17, 0),
+                        (base + 15_000, flow, 100, 0, 17, 0),
+                    ])
+                with path.open("wb") as stream:
+                    from tools.tests.test_gbmem_format import (
+                        GBTR_HEADER, GBTR_RECORD, GBTR_FOOTER,
+                        GBTR_MAGIC, GBTR_FOOTER_MAGIC,
+                    )
+                    training_records.sort()
+                    stream.write(GBTR_HEADER.pack(GBTR_MAGIC, 1, GBTR_HEADER.size,
+                                                  GBTR_RECORD.size, 0, 0, 0))
+                    for record in training_records:
+                        stream.write(GBTR_RECORD.pack(*record))
+                    stream.write(GBTR_FOOTER.pack(GBTR_FOOTER_MAGIC,
+                                                  GBTR_FOOTER.size, len(training_records), 0))
+
+            write_training_pattern(train_a, 0)
+            write_training_pattern(train_b, 1)
             records = []
             for flow in range(1, 4):
-                base = 2_000_000 + flow * 100_000
+                base = 4_000_000 + flow * 100_000
                 records.extend([
                     (base, flow, 100, 0, 17, 0),
                     (base + 5_000, flow, 100, 0, 17, 0),
-                    (base + 15_000, flow, 100, 0, 17, 0),
+                    (base + 25_000, flow, 100, 0, 17, 0),
                 ])
             with test_trace.open("wb") as stream:
                 from tools.tests.test_gbmem_format import (
