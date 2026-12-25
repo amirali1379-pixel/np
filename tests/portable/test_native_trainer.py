@@ -28,7 +28,7 @@ def write_trace(path, session, footer=True):
         if footer:
             stream.write(gb.GBTR_FOOTER.pack(gb.GBTR_FOOTER_MAGIC, 24, len(rows), 0))
         else:
-            stream.write(b"\\xAA\\xBB\\xCC")
+            stream.write(b"\xAA\xBB\xCC")
 
 
 def digest(path):
