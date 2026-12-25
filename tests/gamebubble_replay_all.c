@@ -927,10 +927,137 @@ static BOOL run_idle_gap_error_guard_test(void)
     return TRUE;
 }
 
+
+static BOOL run_tick_anchor_deadline_shift_test(void)
+{
+    WDNP_CONFIG cfg;
+    WDNP_GAMEBUBBLE *gb = NULL;
+    WDNP_FLOW_KEY key;
+    WDNP_GB_FLOW *flow;
+    char memory_directory[MAX_PATH] = {0};
+    char database_path[MAX_PATH] = {0};
+    UINT64 timestamp = 1000000ULL, last_timestamp, now_us, now_ms;
+    UINT64 base_deadline, next_before;
+    double ensemble_before;
+    UINT32 i;
+
+    WdnpGameBubbleReplayInitConfig(&cfg, 3u, 3u);
+    cfg.GameBubble.EnableStableTickAnchor = TRUE;
+    cfg.GameBubble.SpinMode = 1u;
+    cfg.GameBubble.EnableOutbound = TRUE;
+    cfg.GameBubble.EnableInbound = FALSE;
+    cfg.GameBubble.L3DeadlineSigmaKPermille = 800u;
+    cfg.GameBubble.L3DeadlineCvReferencePermille = 250u;
+    cfg.GameBubble.PatternMemoryOutboundMode = 0u;
+    cfg.GameBubble.PatternMemoryInboundMode = 0u;
+    cfg.GameBubble.TrafficTraceEnabled = FALSE;
+    cfg.GameBubble.EnableExecutionState = FALSE;
+    cfg.GameBubble.EnableVirtualLock = FALSE;
+    cfg.GameBubble.EnableNtTimerResolution = FALSE;
+    cfg.GameBubble.EnableSpinPollApi = FALSE;
+    cfg.GameBubble.EnableOutboundSpinPoll = FALSE;
+    cfg.GameBubble.EnableInboundSpinPoll = FALSE;
+
+    if (!make_memory_test_path(&cfg.GameBubble, 0u, 3u, 3u,
+                               memory_directory, database_path)) {
+        fprintf(stderr, "FAIL tick-anchor: cannot create isolated memory path\n");
+        return FALSE;
+    }
+    gb = (WDNP_GAMEBUBBLE *)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*gb));
+    if (!gb || !WdnpGameBubbleInit(gb, &cfg)) {
+        fprintf(stderr, "FAIL tick-anchor: production GameBubble init failed\n");
+        if (gb) HeapFree(GetProcessHeap(), 0, gb);
+        (void)DeleteFileA(database_path);
+        (void)RemoveDirectoryA(memory_directory);
+        return FALSE;
+    }
+    if (!make_flow_key(333u, 17u, &key)) {
+        fprintf(stderr, "FAIL tick-anchor: cannot construct flow key\n");
+        WdnpGameBubbleDestroy(gb);
+        HeapFree(GetProcessHeap(), 0, gb);
+        (void)DeleteFileA(database_path);
+        (void)RemoveDirectoryA(memory_directory);
+        return FALSE;
+    }
+    for (i = 0u; i < 30u; ++i) {
+        if (!send_idle_gap_test_packet(gb, &key, 0u, timestamp)) {
+            fprintf(stderr, "FAIL tick-anchor: warm-up packet rejected\n");
+            WdnpGameBubbleDestroy(gb);
+            HeapFree(GetProcessHeap(), 0, gb);
+            (void)DeleteFileA(database_path);
+            (void)RemoveDirectoryA(memory_directory);
+            return FALSE;
+        }
+        timestamp += 8000ULL;
+    }
+    last_timestamp = timestamp - 8000ULL;
+    flow = find_production_flow(gb, &key);
+    if (!flow) {
+        fprintf(stderr, "FAIL tick-anchor: production flow not found\n");
+        WdnpGameBubbleDestroy(gb);
+        HeapFree(GetProcessHeap(), 0, gb);
+        (void)DeleteFileA(database_path);
+        (void)RemoveDirectoryA(memory_directory);
+        return FALSE;
+    }
+
+    flow->TxLastArrivalUs = last_timestamp;
+    flow->TxLevelUs = 16667.0;
+    flow->TxTrendUs = 0.0;
+    flow->TxVarUs = 1.0;
+    flow->TxSamples = 30u;
+    flow->TxBurstCount = 0u;
+    flow->TxL3Regime = 0u;
+    flow->TxL3RegimeResidualVariance[0] = 25000000.0;
+    flow->TxL3RegimeResidualSamples[0] = 8u;
+    flow->TxL3RegimeMeanUs[0] = 16667.0;
+    flow->TxL3RegimeMeanSamples[0] = 8u;
+    flow->TxNextArrivalUs = last_timestamp + 9000ULL;
+    flow->TxEnsemblePredIntervalUs = 9000.0;
+    base_deadline = last_timestamp + 16667ULL;
+    flow->TxEligibleDeadlineUs = base_deadline;
+    flow->TxArmed = TRUE;
+    next_before = flow->TxNextArrivalUs;
+    ensemble_before = flow->TxEnsemblePredIntervalUs;
+
+    now_us = last_timestamp + 5000ULL;
+    now_ms = now_us / 1000ULL;
+    WdnpGameBubbleReplayNowUs = now_us;
+    gb->LastAdjustTickMs = now_ms;
+    WdnpGameBubbleTick(gb, now_ms);
+
+    if (flow->TxEligibleDeadlineUs == 0u ||
+        flow->TxEligibleDeadlineUs >= base_deadline ||
+        flow->TxNextArrivalUs != next_before ||
+        flow->TxEnsemblePredIntervalUs != ensemble_before) {
+        fprintf(stderr,
+            "FAIL tick-anchor: eligible=%llu base=%llu next=%llu/%llu ensemble=%.1f/%.1f\n",
+            (unsigned long long)flow->TxEligibleDeadlineUs,
+            (unsigned long long)base_deadline,
+            (unsigned long long)flow->TxNextArrivalUs,
+            (unsigned long long)next_before,
+            flow->TxEnsemblePredIntervalUs, ensemble_before);
+        WdnpGameBubbleDestroy(gb);
+        HeapFree(GetProcessHeap(), 0, gb);
+        (void)DeleteFileA(database_path);
+        (void)RemoveDirectoryA(memory_directory);
+        return FALSE;
+    }
+
+    WdnpGameBubbleDestroy(gb);
+    HeapFree(GetProcessHeap(), 0, gb);
+    (void)DeleteFileA(database_path);
+    (void)RemoveDirectoryA(memory_directory);
+    printf("PASS tick-anchor: Logic3 sigma remains on EligibleDeadline; NextArrival/Ensemble untouched\n");
+    return TRUE;
+}
+
 int main(int argc, char **argv)
 {
     if (argc == 2 && strcmp(argv[1], "--self-test-idle-gap-error-guard") == 0)
         return run_idle_gap_error_guard_test() ? 0 : 1;
+    if (argc == 2 && strcmp(argv[1], "--self-test-tick-anchor-shift") == 0)
+        return run_tick_anchor_deadline_shift_test() ? 0 : 1;
     const char *config_path = NULL;
     const char *output_path = NULL;
     const char *timing_path = NULL;
