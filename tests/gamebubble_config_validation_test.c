@@ -86,19 +86,19 @@ static void test_empty_and_missing_paths(void)
 static void test_numeric_ranges(void)
 {
     expect_accepted("Pattern Memory decay disabled",
-        "[GameBubble]\\nPatternMemoryDecayPermille=0\\n");
+        "[GameBubble]\nPatternMemoryDecayPermille=0\n");
     expect_accepted("Pattern Memory decay default",
-        "[GameBubble]\\nPatternMemoryDecayPermille=900\\n");
+        "[GameBubble]\nPatternMemoryDecayPermille=900\n");
     expect_accepted("Pattern Memory decay maximum",
-        "[GameBubble]\\nPatternMemoryDecayPermille=1000\\n");
+        "[GameBubble]\nPatternMemoryDecayPermille=1000\n");
     expect_rejected("Pattern Memory decay above maximum",
-        "[GameBubble]\\nPatternMemoryDecayPermille=1001\\n",
+        "[GameBubble]\nPatternMemoryDecayPermille=1001\n",
         "PatternMemoryDecayPermille", "0..1000");
     expect_rejected("Pattern Memory decay negative",
-        "[GameBubble]\\nPatternMemoryDecayPermille=-1\\n",
+        "[GameBubble]\nPatternMemoryDecayPermille=-1\n",
         "PatternMemoryDecayPermille", "invalid unsigned integer");
     expect_rejected("Pattern Memory decay malformed",
-        "[GameBubble]\\nPatternMemoryDecayPermille=9x0\\n",
+        "[GameBubble]\nPatternMemoryDecayPermille=9x0\n",
         "PatternMemoryDecayPermille", "invalid unsigned integer");
     expect_rejected("L3 best-expert override above boolean range",
         "[GameBubble]\nL3EnableBestExpertOverride=2\n",
