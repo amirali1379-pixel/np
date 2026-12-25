@@ -61,7 +61,7 @@ GBTR_FOOTER_MAGIC = 0x46544247
 
 
 def read_gbtr_packet_identity(path: pathlib.Path) -> Counter[tuple[int, int, int]]:
-    """Validate a real GBTR v1 container and return (flow, direction, timestamp) counts."""
+    """Validate GBTR v1 and return packet identities accepted by the production replay tracker."""
     if path.suffix.lower() != ".gbtr":
         raise AcceptanceError(f"{path}: held-out predictor traces must use the .gbtr format")
     try:
@@ -106,6 +106,7 @@ def read_gbtr_packet_identity(path: pathlib.Path) -> Counter[tuple[int, int, int
 
             stream.seek(header_bytes)
             identities: Counter[tuple[int, int, int]] = Counter()
+            last_timestamp_by_flow: dict[tuple[int, int, int], int] = {}
             for index in range(actual_records):
                 raw_record = stream.read(record_bytes)
                 if len(raw_record) != record_bytes:
@@ -117,9 +118,15 @@ def read_gbtr_packet_identity(path: pathlib.Path) -> Counter[tuple[int, int, int
                     raise AcceptanceError(
                         f"{path}: invalid GBTR record {index} timestamp/direction/protocol"
                     )
+                # Match gbtr_tracker_accept() in tests/portable/gbtr_replay_io.c:
+                # concurrent capture producers can interleave equal or regressing
+                # timestamps; replay intentionally drops those records per flow.
+                tracker_key = (flow_id, protocol, direction)
+                previous_timestamp = last_timestamp_by_flow.get(tracker_key)
+                if previous_timestamp is not None and timestamp_us <= previous_timestamp:
+                    continue
+                last_timestamp_by_flow[tracker_key] = timestamp_us
                 identities[(flow_id, direction, timestamp_us)] += 1
-            if any(count != 1 for count in identities.values()):
-                raise AcceptanceError(f"{path}: duplicate GBTR packet identity")
             return identities
     except OSError as error:
         raise AcceptanceError(f"{path}: cannot read GBTR trace: {error}") from error
