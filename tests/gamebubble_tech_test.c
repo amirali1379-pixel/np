@@ -597,11 +597,35 @@ static void test_expert_compare_64_sample_gate(void)
     WdnpGameBubbleTechExpertComparePublish(
         &state, 1000.0, 900.0, 1, 950.0, 1);
     WdnpGameBubbleTechExpertCompareScore(&state, 100000.0, 1);
-    CHECK(state.Base.Samples == 64u && state.Kalman.Samples == 64u &&
+    CHECK(state.BaseKalman.Samples == 64u &&
+          state.BaseConditional.Samples == 64u &&
+          state.Kalman.Samples == 64u &&
           state.Conditional.Samples == 64u &&
           !state.PendingBaseValid && !state.PendingKalmanValid &&
           !state.PendingConditionalValid,
           "idle gaps clear pending paired forecasts without entering selection evidence");
+
+    WdnpGameBubbleTechExpertCompareReset(&state);
+    for (i = 0u; i < 32u; ++i) {
+        WdnpGameBubbleTechExpertComparePublish(
+            &state, 1200.0, 1000.0, 1, 1000.0, 1);
+        WdnpGameBubbleTechExpertCompareScore(&state, 1000.0, 0);
+    }
+    for (i = 0u; i < 64u; ++i) {
+        WdnpGameBubbleTechExpertComparePublish(
+            &state, 1000.0, 0.0, 0, 0.0, 0);
+        WdnpGameBubbleTechExpertCompareScore(&state, 1000.0, 0);
+    }
+    for (i = 0u; i < 32u; ++i) {
+        WdnpGameBubbleTechExpertComparePublish(
+            &state, 1000.0, 1000.0, 1, 1000.0, 1);
+        WdnpGameBubbleTechExpertCompareScore(&state, 1000.0, 0);
+    }
+    CHECK(state.BaseKalman.Samples == 64u &&
+          state.BaseConditional.Samples == 64u &&
+          state.BaseKalman.EwmaUs > 0.0 &&
+          state.BaseConditional.EwmaUs > 0.0,
+          "each expert retains 64 incumbent errors from exactly its own paired packets");
 }
 
 static void test_direction_reset(void)
