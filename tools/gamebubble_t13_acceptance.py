@@ -296,6 +296,11 @@ def spin_metrics(timings: list[dict[str, float | int | str]]) -> dict[tuple[int,
     return result
 
 
+def timing_control_signature(timings: list[dict[str, float | int | str]]) -> list[tuple[int | str, ...]]:
+    fields = ("session", "flow", "dir", "logic", "spin_mode", "previous_forecast")
+    return [tuple(row[field] for field in fields) for row in timings]
+
+
 def timing_spin_signature(timings: list[dict[str, float | int | str]]) -> list[tuple[int | str, ...]]:
     fields = (
         "session", "flow", "dir", "logic", "spin_mode",
@@ -732,6 +737,13 @@ def run_acceptance(manifest_path: pathlib.Path) -> dict[str, Any]:
             if not off_shadow_spin_identical:
                 failures.append(
                     f"{technique}: Off and Shadow Spin Poll behavior is not identical"
+                )
+        if timings_by_mode["off"] and timings_by_mode["active"]:
+            if timing_control_signature(timings_by_mode["off"]) != timing_control_signature(
+                timings_by_mode["active"]
+            ):
+                failures.append(
+                    f"{technique}: Active changed Spin mode or forecast availability"
                 )
 
         spin_group_report: dict[str, Any] = {}
