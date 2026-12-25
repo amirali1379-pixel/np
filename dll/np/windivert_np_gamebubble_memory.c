@@ -1985,6 +1985,26 @@ VOID WdnpGbMemoryStop(WDNP_GB_MEMORY *m)
     HeapFree(GetProcessHeap(), 0, m);
 }
 
+static WDNP_GB_MEMORY_DRIFT_STATE *gbm_drift_state_get(
+    WDNP_GB_MEMORY *m, const WDNP_GB_MEMORY_FLOW *flow)
+{
+    UINT32 start, probe;
+    if (!m || !flow) return NULL;
+    start = (UINT32)(((uintptr_t)flow >> 4) & (GBM_DRIFT_STATE_SLOTS - 1u));
+    for (probe = 0u; probe < GBM_DRIFT_STATE_SLOTS; ++probe) {
+        GBM_DRIFT_STATE_SLOT *slot =
+            &m->DriftStates[(start + probe) & (GBM_DRIFT_STATE_SLOTS - 1u)];
+        if (slot->Owner == flow)
+            return &slot->State;
+        if (slot->Owner == NULL) {
+            slot->Owner = flow;
+            ZeroMemory(&slot->State, sizeof(slot->State));
+            return &slot->State;
+        }
+    }
+    return NULL;
+}
+
 VOID WdnpGbMemoryObserveEx(WDNP_GB_MEMORY *m, WDNP_GB_MEMORY_FLOW *f,
                          UINT8 direction, UINT8 protocol,
                          UINT32 packet_size, UINT64 timestamp_us,
