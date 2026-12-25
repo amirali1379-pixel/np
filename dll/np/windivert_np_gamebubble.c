@@ -7680,7 +7680,7 @@ char *WdnpGameBubbleStatsJson(WDNP_GAMEBUBBLE *gb)
     }
     if (n > 0 && n < (int)cap && buf[n - 1] == '}') {
         char *memory_json = WdnpGbMemoryStatsJson(gb->PatternMemory);
-        buf[n - 1] = '\\0';
+        buf[n - 1] = '\0';
         n--;
         n += _snprintf_s(buf + n, cap - (SIZE_T)n, _TRUNCATE,
             ",\\\"pattern_memory\\\":%s}",
