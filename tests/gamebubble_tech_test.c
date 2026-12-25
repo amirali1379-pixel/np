@@ -280,8 +280,8 @@ static void test_conformal_window_and_alpha(void)
     WDNP_GB_TECH_CONFORMAL_STATE state;
     unsigned i;
     WdnpGameBubbleTechConformalReset(&state);
-    CHECK(fabs(state.Alpha - 0.10) < 1e-12,
-          "N2 starts at target miscoverage alpha 0.10");
+    CHECK(state.Alpha == 0.0,
+          "N2 reset leaves its state byte-zero; first observation seeds alpha");
     for (i = 1u; i <= 15u; ++i)
         CHECK(WdnpGameBubbleTechConformalObserve(
             &state, (uint64_t)i * 100u, 1100u, 1000u,
@@ -351,7 +351,7 @@ static void test_conformal_window_and_alpha(void)
         &state, 100u, 9000u, 1000u, 200u, 50u, 1000u),
         "N2 timestamp rollback resets stale history without accepting the old sample");
     CHECK(state.Samples == 0u && state.LastObservedAtUs == 100u &&
-          fabs(state.Alpha - 0.10) < 1e-12,
+          state.Alpha == 0.0,
           "N2 rollback resets ring, width and alpha independently");
 }
 
