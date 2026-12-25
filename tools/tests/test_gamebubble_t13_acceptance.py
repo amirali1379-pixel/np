@@ -346,10 +346,8 @@ class T13AcceptanceTests(unittest.TestCase):
         pm_report = json.loads(report_path.read_text(encoding="utf-8"))
         pm_report["min_samples"] = 99
         report_path.write_text(json.dumps(pm_report), encoding="utf-8")
-        report = run_acceptance(manifest_path)
-        self.assertFalse(report["passed"])
-        self.assertTrue(any("min_samples must be at least 100" in failure
-                            for failure in report["failures"]))
+        with self.assertRaisesRegex(AcceptanceError, "min_samples must be at least 100"):
+            run_acceptance(manifest_path)
 
     def test_rejects_pattern_memory_aggregate_with_insufficient_paired_samples(self) -> None:
         manifest_path = self.write_runs()
