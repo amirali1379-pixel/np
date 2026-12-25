@@ -461,7 +461,7 @@ int main(int argc, char **argv)
 
     CHECK(WdnpGbMemoryStart(argv[3], 1u, 2u, GBM_TEST_GAP_SPLIT_US,
         GBM_TEST_MIN_BURSTS, GBM_TEST_MIN_SESSIONS,
-        GBM_TEST_MAX_CV_PERMILLE) == NULL,
+        GBM_TEST_MAX_CV_PERMILLE, 900u) == NULL,
         "corrupt database must fail closed at startup");
 
     CHECK(sprintf_s(missing_path, MAX_PATH, "%s.missing", argv[1]) >= 0,
