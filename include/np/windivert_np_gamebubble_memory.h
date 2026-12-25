@@ -37,7 +37,8 @@ typedef struct _WDNP_GB_MEMORY_FLOW {
 
 WDNP_GB_MEMORY *WdnpGbMemoryStart(const char *database_path,
     uint32_t inbound_mode, uint32_t outbound_mode, uint32_t gap_split_us,
-    uint32_t min_bursts, uint32_t min_sessions, uint32_t max_cv_permille);
+    uint32_t min_bursts, uint32_t min_sessions, uint32_t max_cv_permille,
+    uint32_t decay_permille);
 void WdnpGbMemoryStop(WDNP_GB_MEMORY *memory);
 /* Rebuild from archived and completed GBTR sessions on the 10-minute worker. */
 int WdnpGbMemoryTrainFromTraceDirectory(WDNP_GB_MEMORY *memory,
