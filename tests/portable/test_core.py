@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""GCC differential test against tools/gbmem_format.py."""
+"""GCC differential test against tools/gbmem_format.py (Ubuntu CI entry point)."""
 import importlib.util
 import pathlib
 import subprocess
