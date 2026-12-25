@@ -8,7 +8,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from tools.gamebubble_t13_acceptance import AcceptanceError, TECHNIQUE_LOGICS, run_acceptance
+from tools.gamebubble_t13_acceptance import (
+    AcceptanceError, TECHNIQUE_LOGICS, read_gbtr_packet_identity, run_acceptance,
+)
 
 
 REPLAY_FIELDS = [
@@ -586,6 +588,20 @@ class T13AcceptanceTests(unittest.TestCase):
         report = run_acceptance(manifest_path)
         self.assertFalse(report["passed"])
         self.assertTrue(any("missing timing columns" in failure for failure in report["failures"]))
+
+    def test_gbtr_source_identity_matches_replay_nonmonotonic_drop_policy(self) -> None:
+        path = self.root / "tracker-policy.gbtr"
+        header = struct.pack("<IHHIIQQ", 0x52544247, 1, 32, 20, 0, 0, 0)
+        timestamps = (1000, 1000, 900, 1100)
+        records = [
+            struct.pack("<QIIBBH", timestamp, 77, 64, 0, 17, 0)
+            for timestamp in timestamps
+        ]
+        footer = struct.pack("<IIQQ", 0x46544247, 24, len(records), 0)
+        path.write_bytes(header + b"".join(records) + footer)
+
+        identities = read_gbtr_packet_identity(path)
+        self.assertEqual(identities, {(77, 0, 1000): 1, (77, 0, 1100): 1})
 
     def test_accepts_gbtr_v1_extended_header_and_record_bytes(self) -> None:
         manifest_path = self.write_runs()
