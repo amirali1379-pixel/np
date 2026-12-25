@@ -240,7 +240,20 @@ f->CurrentNode = node;
 
 تست: Context دیده‌نشده در وسط Stream؛ پیش‌بینی باید حداکثر بعد از دو Packet برگردد.
 
-## T6: کیفیت داده
+## ثبت اجرای T6 — وضعیت پیاده‌سازی
+
+**پیاده‌سازی انجام شده؛ CI آخرین HEAD هنوز در حال اجراست.**
+
+- دوخوشه‌ای: `_distribution_summary` روی `log(gap)` با Weighted SSE، حداقل سهم ۲۵٪ برای هر خوشه و فاصلهٔ مرکز هندسی بیش از ۳۰٪ split را انتخاب می‌کند. Quantileهای خوشهٔ بزرگ‌تر در P10/P50/P90 و مرکز/سهم خوشهٔ دوم در Mode2Us/Mode2Permille ذخیره می‌شود؛ Stability هر دو خوشه باید برقرار باشد. در تساوی سهم، انتخاب Primary قطعی و به نفع خوشهٔ gap پایین‌تر است.
+- Decay: Merge پیش‌فرض ۹۰۰/۱۰۰۰ دارد؛ Histogram قدیمی، Block support و Session support پیش از ادغام Scale می‌شوند و Bin/Nodeهای صفر حذف می‌شوند. تست Incremental برابر Full Rebuild را با decay=1000 می‌سنجد؛ تست مستقل decay=500 و decay=0 را بررسی می‌کند.
+- Drop gate: هم `gbmem_rebuild.py` و هم خود `build_database` Session دارای Footer معتبر با نرخ Drop بیشتر از ۱٪ را رد می‌کنند. نرخ از `dropped / (complete + dropped)` محاسبه می‌شود؛ ۱٪ دقیق پذیرفته می‌شود. نام Session و دلیل عددی رد در stderr، خروجی status و فایل `.recovered.json` ثبت می‌شود؛ در صورت درخواست، Trace به Quarantine می‌رود.
+- Idempotence: SHA256 هر Trace مصرف‌شده حفظ می‌شود؛ تکرار Trace فقط به‌عنوان duplicate گزارش می‌شود و DB دوباره Merge نمی‌شود. تست پنج Retry با نام‌های متفاوت ولی بایت یکسان، برابری کامل فایل، Node count و file size را بررسی می‌کند.
+- Packetهای تکراری داخل یک Session حذف نمی‌شوند؛ فقط فایل Trace با SHA256 تکراری از چرخهٔ آموزش مجدد کنار گذاشته می‌شود.
+- Fixtureهای Prefix/Suffix و C Runtime با رفتار دوخوشه‌ای جدید سازگار شدند؛ تست‌ها برای عبور، Eligibility یا Loader را تضعیف نمی‌کنند. Rootهای چندقله‌ای ممکن است طبق قانون جدید Eligible شوند؛ Fixtureهای نیازمند Root غیر Eligible اکنون نسبت داده‌ای زیر ۲۵٪ برای خوشهٔ اقلیت دارند.
+
+**اعتبارسنجی CI:** در HEAD `2fa88f8`، تست‌های Python/Pattern Memory و Inventory Gate سبز شدند؛ Windows Golden به‌علت Fixture قدیمی که Root را در دادهٔ دوخوشه‌ای Eligible می‌کرد Fail شد. Fixtureهای C Runtime در commit `ba9fb9a` اصلاح شدند. نتیجهٔ نهایی Workflowهای HEAD جدید باید قبل از بستن T6 خوانده شود. Build کامل DLL روی چیدمان محلی کاربر همچنان `LOCAL-VERIFY` است.
+
+---
 
 - دو قله: اگر دو خوشه Histogram لگاریتمی هرکدام ≥25% نمونه و فاصله مرکزها >30% بود: `P50/P10/P90` از خوشه بزرگ‌تر، `Mode2*` از دومی. Stability داخل هر خوشه سنجیده شود.
 - فراموشی: هنگام Merge شمارش‌های قدیمی در `PatternMemoryDecayPermille` (پیش‌فرض 900) ضرب و صفرها حذف شوند.
