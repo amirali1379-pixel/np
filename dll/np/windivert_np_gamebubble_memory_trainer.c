@@ -335,6 +335,31 @@ static BOOL gbmt_load_database(const WCHAR *path, wdnp_gbt_database *db,
         if(root>h.NodeCount)goto done;
         if(root){db->nodes[root].root_slot=(uint16_t)i;db->nodes[root].direction=(uint8_t)(i/(256u*16u));}
     }
+    for(i=1u;i<=h.NodeCount;i++){
+        const wdnp_gbt_node *n=&db->nodes[i];
+        uint32_t j,allowed=WDNP_GBT_FLAG_ELIGIBLE|
+            WDNP_GBT_FLAG_DIRECTION_IN|(0xFu<<8);
+        if(n->p10>n->p50||n->p50>n->p90||n->p90>h.GapSplitUs||
+           n->sessions>n->bursts||n->bursts>n->sample_count||
+           n->suffix_link>h.NodeCount||
+           (n->suffix_link&&n->suffix_link>=i)||
+           n->mode2_us>h.GapSplitUs||n->mode2_permille>1000u||
+           ((n->mode2_us==0u)!=(n->mode2_permille==0u))||
+           (n->flags&~allowed)||
+           ((n->flags&(0xFu<<8))&&!(n->flags&WDNP_GBT_FLAG_ELIGIBLE)))
+            goto done;
+        if(n->suffix_link&&
+           db->nodes[n->suffix_link].direction!=n->direction)goto done;
+        for(j=0u;j<GBMT_CHILD_COUNT;j++){
+            uint32_t child=n->children[j];
+            if(child>h.NodeCount||(child&&child<=i)||
+               (child&&db->nodes[child].direction!=n->direction))goto done;
+        }
+    }
+    for(i=0u;i<GBMT_ROOT_COUNT;i++){
+        uint32_t root=db->roots[i];
+        if(root&&db->nodes[root].direction!=(uint8_t)(i/(256u*16u)))goto done;
+    }
     parent_map=(uint32_t*)calloc((size_t)h.NodeCount+1u,sizeof(uint32_t));
     edge_map=(uint32_t*)calloc((size_t)h.NodeCount+1u,sizeof(uint32_t));
     if(!parent_map||!edge_map)goto done;
