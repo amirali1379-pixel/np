@@ -1,7 +1,7 @@
 from pathlib import Path
 
 root = Path(__file__).resolve().parents[2]
-memory = (root / "dll/np/windivert_np_gamebubble_memory.c").read_text()
+memory = (root / "dll/np/windivert_np_gamebubble_memory.c").read_text(encoding="utf-8", errors="replace")
 worker = (root / "dll/np/windivert_np_gamebubble.c").read_text()
 trainer = (root / "dll/np/windivert_np_gamebubble_memory_trainer.c").read_text()
 for forbidden in ("python.exe", "CreateProcessW", "gbmem_rebuild"):
