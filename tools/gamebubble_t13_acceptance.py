@@ -387,6 +387,29 @@ def validate_pattern_memory_report(manifest: dict[str, Any],
         raise AcceptanceError("Pattern Memory train/test session names overlap")
     train_hashes = {path.name: sha256_file(path) for path in train_paths}
     test_hashes = {path.name: sha256_file(path) for path in test_paths}
+    baseline_values = section.get("baseline_sidecars")
+    if not isinstance(baseline_values, list) or len(baseline_values) != len(test_paths):
+        raise AcceptanceError(
+            "pattern_memory.baseline_sidecars must contain exactly one sidecar per held-out test trace"
+        )
+    baseline_paths = [resolve(base, str(value)) for value in baseline_values]
+    for path in baseline_paths:
+        if not path.is_file():
+            raise AcceptanceError(f"Pattern Memory baseline sidecar not found: {path}")
+    baseline_names = [path.name for path in baseline_paths]
+    if len(set(baseline_names)) != len(baseline_names):
+        raise AcceptanceError("Pattern Memory baseline sidecar basenames must be unique")
+    sidecar_sessions = set()
+    for name in baseline_names:
+        suffix = "-baseline.csv"
+        if not name.endswith(suffix):
+            raise AcceptanceError(f"Pattern Memory baseline sidecar has invalid name: {name}")
+        sidecar_sessions.add(name[:-len(suffix)] + ".bin")
+    if sidecar_sessions != set(test_names):
+        raise AcceptanceError(
+            "Pattern Memory baseline sidecars must map one-to-one to held-out test traces"
+        )
+    baseline_hashes = {path.name: sha256_file(path) for path in baseline_paths}
     if len(set(train_hashes.values())) != len(train_hashes):
         raise AcceptanceError("Pattern Memory train_traces contains duplicate GBTR content")
     if len(set(test_hashes.values())) != len(test_hashes):
@@ -410,6 +433,8 @@ def validate_pattern_memory_report(manifest: dict[str, Any],
         raise AcceptanceError("Pattern Memory report training SHA-256 does not match manifest traces")
     if replay_report.get("test_session_sha256") != test_hashes:
         raise AcceptanceError("Pattern Memory report test SHA-256 does not match manifest traces")
+    if replay_report.get("baseline_sidecar_sha256") != baseline_hashes:
+        raise AcceptanceError("Pattern Memory report baseline sidecar SHA-256 does not match manifest")
 
     expected = {
         f"{direction}_logic{logic}"
@@ -489,6 +514,7 @@ def validate_pattern_memory_report(manifest: dict[str, Any],
         "report": str(report_path),
         "training_sessions": train_names,
         "test_sessions": test_names,
+        "baseline_sidecar_sha256": baseline_hashes,
         "aggregate_promotion_eligible": aggregate_flags,
         "aggregate_results": aggregate_results,
         "node_promotion_eligible": node_flags,
