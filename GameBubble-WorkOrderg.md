@@ -28,7 +28,7 @@
 
 - کدهای تکمیل‌شدهٔ T3 تا T6 فعلاً روی شاخهٔ اعتبارسنجی `validation/gamebubble-anchor-tick-only` هستند؛ هنوز به شاخهٔ اصلی کار `feat/np-gamebubble-full-coexistence` منتقل نشده‌اند.
 - T6 در commit `7b7f097d35eab131e38247c7b9784b4e33138546` تکمیل و با هر دو Workflow سبز اعتبارسنجی شد: Pattern Memory `51806627831` و Logic 3 `51806627843`.
-- T2 همچنان BLOCKED است. T7 با CI سبز بسته شد. T8 در کد commit `4d3c901f22074894bca1ff8728bb5ec7e9dd3951` تکمیل شد؛ Workflowهای Pattern Memory `51808567796` و Logic 3 `51808567950` هر دو `success` هستند. T9 هنوز شروع نشده است.
+- T2 همچنان BLOCKED است. T7 و T8 با CI سبز بسته شدند. T9 در commit `0e86fd3f17f0cdfd0d158ea9c3e4ac388f826d14` پیاده‌سازی شد و اصلاحات تست/Reset در `58760a5548906b60c9c68a651c5b4c1389166fed` ثبت شد؛ Workflowهای Logic 3 `51810452213` و Pattern Memory `51810452191` هر دو `success` هستند. T10 هنوز شروع نشده است.
 - Build کامل DLL با چیدمان محلی کاربر همچنان `LOCAL-VERIFY` است؛ GitHub Local-layout include/staging gate سبز است، اما جای Build کامل پروژهٔ محلی را نمی‌گیرد.
 
 ## یادداشت تاریخی: اصلاح تست‌های T6 در HEAD `43a0ce8b7133012b9aa7eb022ba75331954bf122` (جایگزین‌شده)
@@ -73,6 +73,7 @@
 | T6 — کیفیت داده و Merge | تکمیل‌شده در validation branch؛ CI سبز | دوخوشه‌ای، Decay قابل تنظیم، Drop gate بیش از ۱٪، SHA256 idempotence و پنج Retry بدون تغییر DB؛ Config→C Trainer→Python CLI. Pattern Memory و Logic 3 CI سبز. |
 | T7 — Golden چهار Logic | تکمیل‌شده؛ CI سبز | Baseline ثابت T6=`7b7f097`; مقایسهٔ تمام بایت‌های `WDNP_GB_FLOW` به‌علاوه Forecast/Deadline/Confidence/Telemetry؛ Pattern Memory Off و Counter اختصاصی Logic 2. Workflowهای `51807737291` و `51807737286` روی HEAD `d635bec5` هر دو سبز؛ Windows Golden، Python Windows و wrapper همگی PASS. |
 | T8 — زیرساخت کلیدها | تکمیل‌شده در validation branch؛ CI سبز | ۱۲ کلید N1..N6 برای IN/OUT با پیش‌فرض ۰ و Validator بازهٔ ۰..۲؛ بیت‌های ۲۲..۲۸ برای Disable Mask؛ سه INI نمونه به‌روزرسانی شدند. هیچ Expert یا مسیر Packet فعال نشده است. هر دو Workflow `51808567796` و `51808567950` سبز؛ Portable C config validation، MSVC config compile، Logic 2 isolation و Golden چهار Logic PASS. |
+| T9 — N1 Kalman و N6 Conditional | تکمیل‌شده در validation branch؛ CI سبز | Header خالص، State جداگانهٔ TX/RX داخل Flow، Reset جهتی و تست GCC/MSVC. N1: IMM سه‌مدلی و R با alpha=0.05/floor=10000؛ N6: 16×5، alpha=0.15 و warm-up هشت نمونه؛ idle-gap یادگیری/امتیازدهی نمی‌شود. Golden چهار Logic، Logic 2 isolation، MSVC syntax و هر دو Workflow `51810452213` و `51810452191` PASS. Expertها هنوز به Predictor متصل نیستند. |
 
 ### جزئیات T1
 
@@ -320,10 +321,16 @@ f->CurrentNode = node;
 
 ## T9: N1 (IMM Kalman) و N6 (Conditional)
 
-**N1:** سه فیلتر روی `[level, trend]`: Constant (`Qlevel=0.01R`, trend=0)، Trend (`Qtrend=0.001R`)، Noisy (`Qlevel=R`). `R` = EWMA مربع Innovation با alpha=0.05 و کف 100²µs². ماتریس انتقال: ماندن 0.95، هرکدام از بقیه 0.025. گام‌ها: Mixing، Predict، Update، احتمال Model با Likelihood گاوسی، Forecast = جمع وزنی. اگر همه Likelihood صفر شد، احتمال‌ها یکنواخت.
-**N6:** جدول `[16 size bucket][5 position: 1,2,3-4,5-8,9+]`، در هر خانه EWMA interval (alpha=0.15) و تعداد. با کمتر از ۸ نمونه Forecast ندارد.
+**وضعیت: تکمیل‌شده در validation branch؛ CI سبز.**
 
-تست: ثابت، شیب‌دار، پرش Cadence، ورودی صفر و بسیار بزرگ؛ خروجی همیشه محدود به Min/Max کانفیگ و بدون NaN.
+- فایل `include/np/windivert_np_gamebubble_tech.h` اضافه شد؛ توابع Pure و Stateهای مستقل IN/OUT داخل `WDNP_GB_FLOW.Tech` قرار دارند.
+- **N1:** سه مدل IMM با انتقال ۰.۹۵ برای ماندن و ۰.۰۲۵ برای هر جابه‌جایی؛ Constant با `Qlevel=0.01R` و Trend صفر، Trend با `Qtrend=0.001R`، Noisy با `Qlevel=R`. واریانس اندازه‌گیری `R` از مربع Innovation با alpha=۰.۰۵ و کف ۱۰۰۰۰µs² به‌روز می‌شود. Mixing، Predict، Update، Gaussian likelihood و وزن‌دهی Forecast پیاده‌سازی شدند؛ در underflow کامل، وزن‌ها یکنواخت می‌شوند.
+- **N6:** جدول ۱۶×۵ با alpha=۰.۱۵ و حداقل ۸ نمونه برای انتشار Forecast. Bucket اندازه از همان نگاشت موجود GBPM یعنی `floor(log2(packet_size))` با سقف ۱۵ استفاده می‌کند؛ Bucket موقعیت ۱، ۲، ۳–۴، ۵–۸ و ۹+ است. API موقعیت ۱-based را از Caller می‌گیرد؛ محاسبه/اتصال آن به جریان Packet در T11 انجام می‌شود.
+- قرارداد `publish → score(actual) → update(actual)` رعایت شده است. Idle-gap نه امتیاز می‌گیرد و نه State آماری را به‌روز می‌کند؛ ورودی صفر رد و خروجی/نمونهٔ بزرگ به Min/Max کانفیگ محدود می‌شود.
+- Reset هر جهت از `npgb_l3_reset` و Reset اختصاصی Logic 2 پاک‌سازی می‌شود؛ Eviction نیز کل Flow را صفر می‌کند.
+- Golden چهار Logic برای حفظ بیت‌به‌بیت Prefix قدیمی Flow به‌روزرسانی شد و جداگانه صفر بودن State جدید در حالت Off را بررسی می‌کند. تست GCC/MSVC برای Constant، Trend، Cadence shift، zero/large input، warm-up، استقلال Cellها، idle-gap و Reset سبز است.
+- اندازهٔ State افزوده‌شده حدود ۲.۳ KiB برای هر Flow است (حدود ۱.۱۴ MiB برای ۵۱۲ Slot). Expertها هنوز به مسیر پیش‌بینی متصل نیستند؛ در نتیجه هیچ فرمول یا Deadline مربوط به Logic 0/1/2/3 تغییر نکرده است.
+- CI: Logic 3 `51810452213` و Pattern Memory `51810452191` هر دو `success`؛ Windows Golden، N1/N6 GCC/MSVC، Logic 2 isolation و MSVC syntax-check پاس شدند. Build کامل DLL به‌علت Inventory محلی ناقص همچنان `LOCAL-VERIFY` است.
 
 ## T10: N2 (Conformal) و N3 (Hazard) — فقط Window و زمان Spin
 
