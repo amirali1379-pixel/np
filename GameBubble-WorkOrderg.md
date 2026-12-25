@@ -75,7 +75,7 @@
 | T7 — Golden چهار Logic | تکمیل‌شده؛ CI سبز | Baseline ثابت T6=`7b7f097`; مقایسهٔ تمام بایت‌های `WDNP_GB_FLOW` به‌علاوه Forecast/Deadline/Confidence/Telemetry؛ Pattern Memory Off و Counter اختصاصی Logic 2. Workflowهای `51807737291` و `51807737286` روی HEAD `d635bec5` هر دو سبز؛ Windows Golden، Python Windows و wrapper همگی PASS. |
 | T8 — زیرساخت کلیدها | تکمیل‌شده در validation branch؛ CI سبز | ۱۲ کلید N1..N6 برای IN/OUT با پیش‌فرض ۰ و Validator بازهٔ ۰..۲؛ بیت‌های ۲۲..۲۸ برای Disable Mask؛ سه INI نمونه به‌روزرسانی شدند. هیچ Expert یا مسیر Packet فعال نشده است. هر دو Workflow `51808567796` و `51808567950` سبز؛ Portable C config validation، MSVC config compile، Logic 2 isolation و Golden چهار Logic PASS. |
 | T9 — N1 Kalman و N6 Conditional | تکمیل‌شده در validation branch؛ CI سبز | Header خالص، State جداگانهٔ TX/RX داخل Flow، Reset جهتی و تست GCC/MSVC. N1: IMM سه‌مدلی و R با alpha=0.05/floor=10000؛ N6: 16×5، alpha=0.15 و warm-up هشت نمونه؛ idle-gap یادگیری/امتیازدهی نمی‌شود. Golden چهار Logic، Logic 2 isolation، MSVC syntax و هر دو Workflow `51810452213` و `51810452191` PASS. Expertها هنوز به Predictor متصل نیستند. |
-| T10 — N2 Conformal و N3 Hazard | N3 runtime Spin-End متصل شد؛ N2 و CI این مرحله باز است | N2 دو محل Schedule مشخص دارد. برای N3، شروع Spin و سقف Lead فعلی بدون تغییر می‌ماند؛ q10 فقط Shadow telemetry است. در Active فقط پایان Spin کوتاه می‌شود: `end = max(deadline, min(current_end, LastArrival + q90))`. بنابراین پایان هرگز قبل از Deadline نمی‌رود و شروع Spin هرگز جلوتر نمی‌آید. جزئیات مالکیت Flow و انتشار Cache باید با Flow صاحب earliest directional deadline سازگار باشد. |
+| T10 — N2 Conformal و N3 Hazard | N3 runtime + production Spin Poll test تکمیل؛ N2 باز است | N2 دو محل Schedule مشخص دارد. برای N3، شروع Spin و سقف Lead فعلی بدون تغییر می‌ماند؛ q10 فقط Shadow telemetry است. در Active فقط پایان Spin کوتاه می‌شود: `end = max(deadline, min(current_end, LastArrival + q90))`. بنابراین پایان هرگز قبل از Deadline نمی‌رود و شروع Spin هرگز جلوتر نمی‌آید. جزئیات مالکیت Flow و انتشار Cache باید با Flow صاحب earliest directional deadline سازگار باشد. |
 
 ### جزئیات T1
 
@@ -428,3 +428,11 @@ Deviations from this document:
 - Cacheهای TX/RX اکنون owner Flow جدا دارند؛ Spin-End از q90 همان Flow صاحب کمینهٔ Deadline محاسبه می‌شود. Eviction و Recompute، Deadline، Owner و Spin-End را با هم تازه‌سازی می‌کنند.
 - در Spin Poll فقط وقتی Deadline رسیده و Mode=Active است، اگر `now > SpinEnd` باشد Spin متوقف می‌شود. شرط شروع فعلی `deadline - EffectiveLead` و تمام محاسبات Lead بدون تغییر مانده‌اند؛ End با فرمول محافظه‌کارانهٔ `max(deadline, min(deadline + miss_timeout, LastArrival + q90))` محدود است.
 - تست Pure برای q90 قبل از Deadline، داخل MissTimeout، بیرون MissTimeout و سرریز UINT64 افزوده شد. تست‌ها هنوز باید Spin Poll production-path را نیز با cache-owner/eviction به‌صورت end-to-end پوشش دهند؛ N2 Conformal همچنان اجرا نشده است.
+
+
+### T10 — مرحلهٔ سوم N3: آزمون Production Spin Poll
+
+- تست Production-linked در `tests/gamebubble_replay_all.c` مستقیماً `WdnpGameBubbleGetSpinPollDecisionEx` را فراخوانی می‌کند.
+- اثبات می‌کند قبل از مرز فعلی `deadline - Lead`، N3 شروع را جلو نمی‌برد؛ در مرز Lead شروع دقیقاً مثل قبل است؛ با Active، Spin تا q90 ادامه دارد و پس از End متوقف می‌شود بدون اینکه `deadline_missed` را به‌اشتباه TRUE کند.
+- Mode=Shadow و Off، همچنین q90 آموزش‌ندیده، همان پنجرهٔ قدیمی Spin را حفظ می‌کنند. Spin-End کوچک‌تر از Deadline نیز با Clamp دفاعی نمی‌تواند پیش از Deadline پایان دهد.
+- CI مرحلهٔ قبلی N3: Portable `PASS=31 FAIL=0`؛ MSVC syntax-check تمام سورس‌های staged موفق؛ Logic 2 isolation و Capture timestamp/reorder tests موفق؛ Windows golden چهار Logic و T6 موفق؛ Pattern Memory Windows tests موفق. Build کامل DLL به‌دلیل ناقص بودن Inventory پروژه در این CI عمداً Skip است و هنوز باید در محیط Windows محلی تأیید شود.

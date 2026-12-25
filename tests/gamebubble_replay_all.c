@@ -1219,6 +1219,96 @@ cleanup:
     return ok;
 }
 
+static int run_n3_spin_poll_contract_test(void)
+{
+    static WDNP_CONFIG cfg;
+    static WDNP_GAMEBUBBLE gb;
+    UINT32 wait_ms = 0u;
+    BOOL missed = TRUE;
+
+    memset(&cfg, 0, sizeof(cfg));
+    memset(&gb, 0, sizeof(gb));
+    WdnpGameBubbleReplayInitConfig(&cfg, 0u, 0u);
+    gb.Cfg = &cfg;
+    cfg.GameBubble.SpinMode = WDNP_GB_SPIN_FULL;
+    cfg.GameBubble.EnablePredictiveTimer = TRUE;
+    cfg.GameBubble.EnableSpinPollApi = TRUE;
+    cfg.GameBubble.EnableOutbound = TRUE;
+    cfg.GameBubble.EnableOutboundSpinPoll = TRUE;
+    cfg.GameBubble.OutboundSpinLeadUs = 3000u;
+    cfg.GameBubble.OutboundSpinLeadHardMaxUs = 5000u;
+    cfg.GameBubble.OutboundPreemptMissTimeoutUs = 10000u;
+    cfg.GameBubble.SpinPollMaxWaitMs = 100u;
+    cfg.GameBubble.TechHazardOutboundMode = 2u;
+    cfg.GameBubble.EnableConfidenceLead = FALSE;
+    cfg.GameBubble.EnableHighRttCompensation = FALSE;
+    cfg.GameBubble.EnableOutboundTailErrorLead = FALSE;
+    gb.TxEarliestNextArrivalUs = 100000u;
+    gb.TxSpinEndUs = 100000u;
+    gb.Flows[0].Tech.TxHazard.Q10Us = 1u;
+
+    if (WdnpGameBubbleGetSpinPollDecisionEx(&gb, 96000u, TRUE,
+                                             &wait_ms, &missed) ||
+        wait_ms != 1u || missed) {
+        puts("FAIL N3 changed Spin Start before the existing Lead boundary");
+        return 0;
+    }
+    if (!WdnpGameBubbleGetSpinPollDecisionEx(&gb, 97000u, TRUE,
+                                              &wait_ms, &missed) ||
+        wait_ms != 0u || missed) {
+        puts("FAIL N3 changed the existing deadline-minus-Lead start");
+        return 0;
+    }
+
+    gb.TxSpinEndUs = 103000u;
+    if (!WdnpGameBubbleGetSpinPollDecisionEx(&gb, 102000u, TRUE,
+                                              &wait_ms, &missed) ||
+        missed) {
+        puts("FAIL N3 stopped Spin before its q90 end");
+        return 0;
+    }
+    if (WdnpGameBubbleGetSpinPollDecisionEx(&gb, 103001u, TRUE,
+                                             &wait_ms, &missed) ||
+        wait_ms != 100u || missed) {
+        puts("FAIL N3 did not stop Spin after q90 without reporting a deadline miss");
+        return 0;
+    }
+
+    cfg.GameBubble.TechHazardOutboundMode = 1u;
+    if (!WdnpGameBubbleGetSpinPollDecisionEx(&gb, 103001u, TRUE,
+                                              &wait_ms, &missed) ||
+        missed) {
+        puts("FAIL N3 Shadow changed the existing Spin end");
+        return 0;
+    }
+    cfg.GameBubble.TechHazardOutboundMode = 0u;
+    if (!WdnpGameBubbleGetSpinPollDecisionEx(&gb, 103001u, TRUE,
+                                              &wait_ms, &missed) ||
+        missed) {
+        puts("FAIL N3 Off changed the existing Spin end");
+        return 0;
+    }
+
+    cfg.GameBubble.TechHazardOutboundMode = 2u;
+    gb.TxSpinEndUs = 0u;
+    if (!WdnpGameBubbleGetSpinPollDecisionEx(&gb, 103001u, TRUE,
+                                              &wait_ms, &missed) ||
+        missed) {
+        puts("FAIL untrained N3 changed the legacy miss window");
+        return 0;
+    }
+    gb.TxSpinEndUs = 99000u;
+    if (WdnpGameBubbleGetSpinPollDecisionEx(&gb, 100001u, TRUE,
+                                             &wait_ms, &missed) ||
+        wait_ms != 100u || missed) {
+        puts("FAIL N3 allowed Spin-End to precede the Eligible Deadline");
+        return 0;
+    }
+
+    puts("PASS N3 production Spin Poll: unchanged Lead Start, q90-only End, Shadow/Off isolation");
+    return 1;
+}
+
 int main(int argc, char **argv)
 {
     if (argc == 2 && strcmp(argv[1], "--self-test-idle-gap-error-guard") == 0)
@@ -1227,6 +1317,7 @@ int main(int argc, char **argv)
         return run_tick_anchor_deadline_shift_test() ? 0 : 1;
     if (argc == 2 && strcmp(argv[1], "--self-test-eviction-deadline-cache") == 0)
         return run_eviction_deadline_cache_test() ? 0 : 1;
+    if (!run_n3_spin_poll_contract_test()) return 1;
     const char *config_path = NULL;
     const char *output_path = NULL;
     const char *timing_path = NULL;
