@@ -532,10 +532,10 @@ def validate_pattern_memory_report(manifest: dict[str, Any],
     replay_report = json.loads(report_path.read_text(encoding="utf-8"))
     if replay_report.get("format") != "gbmem-replay-v1":
         raise AcceptanceError("Pattern Memory report format must be gbmem-replay-v1")
-    try:
-        min_samples = int(replay_report.get("min_samples"))
-    except (TypeError, ValueError):
-        raise AcceptanceError("Pattern Memory report min_samples is missing or invalid")
+    min_samples_value = replay_report.get("min_samples")
+    if not isinstance(min_samples_value, int) or isinstance(min_samples_value, bool):
+        raise AcceptanceError("Pattern Memory report min_samples must be an integer")
+    min_samples = min_samples_value
     if min_samples < 100:
         raise AcceptanceError(
             f"Pattern Memory report min_samples must be at least 100 (got {min_samples})"
