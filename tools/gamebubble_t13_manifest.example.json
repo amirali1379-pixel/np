@@ -16,7 +16,11 @@
       "traces/bin/heldout-01.bin",
       "traces/bin/heldout-02.bin"
     ],
-    "report": "reports/gbmem-replay-report.json"
+    "report": "reports/gbmem-replay-report.json",
+    "baseline_sidecars": [
+      "traces/baseline/heldout-01-baseline.csv",
+      "traces/baseline/heldout-02-baseline.csv"
+    ]
   },
   "techniques": {
     "N1": {
