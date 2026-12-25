@@ -368,6 +368,9 @@ typedef struct _WDNP_GB_TECH_FLOW_STATE {
     /* T11 N4 BOCPD is independent of the existing CUSUM/change-point state. */
     WDNP_GB_TECH_BOCPD_STATE TxBocpd;
     WDNP_GB_TECH_BOCPD_STATE RxBocpd;
+    /* T11 N5 weights/pending forecasts are isolated from legacy L2 arrays. */
+    WDNP_GB_TECH_FIXED_SHARE_STATE TxFixedShare;
+    WDNP_GB_TECH_FIXED_SHARE_STATE RxFixedShare;
 } WDNP_GB_TECH_FLOW_STATE;
 
 WDNP_GB_TECH_INLINE void WdnpGameBubbleTechHazardReset(
@@ -824,6 +827,151 @@ WDNP_GB_TECH_INLINE int WdnpGameBubbleTechConditionalUpdate(
     return 1;
 }
 
+
+#define WDNP_GB_TECH_FIXED_SHARE_EXPERTS 20u
+#define WDNP_GB_TECH_FIXED_SHARE_RATE 0.02
+#define WDNP_GB_TECH_FIXED_SHARE_LOSS_SCALE 0.5
+
+typedef struct _WDNP_GB_TECH_FIXED_SHARE_STATE {
+    double Weight[WDNP_GB_TECH_FIXED_SHARE_EXPERTS];
+    double PendingForecastUs[WDNP_GB_TECH_FIXED_SHARE_EXPERTS];
+    uint32_t PendingMask;
+    uint32_t Samples;
+    uint8_t Mode;
+    uint8_t Initialized;
+} WDNP_GB_TECH_FIXED_SHARE_STATE;
+
+WDNP_GB_TECH_INLINE void WdnpGameBubbleTechFixedShareReset(
+    WDNP_GB_TECH_FIXED_SHARE_STATE *state)
+{
+    if (state) memset(state, 0, sizeof(*state));
+}
+
+/* Publish stores one pending forecast per available expert. Shadow mode
+ * computes the same portfolio but callers must retain the incumbent output. */
+WDNP_GB_TECH_INLINE int WdnpGameBubbleTechFixedSharePublish(
+    WDNP_GB_TECH_FIXED_SHARE_STATE *state, uint32_t mode,
+    const double *candidate, uint32_t candidate_count,
+    uint32_t min_us, uint32_t max_us, double *prediction)
+{
+    double total_weight = 0.0, weighted = 0.0;
+    uint32_t valid_count = 0u, i, mask = 0u;
+    if (!state || !candidate || !prediction || candidate_count == 0u ||
+        candidate_count > WDNP_GB_TECH_FIXED_SHARE_EXPERTS)
+        return 0;
+    if (mode > 2u) mode = 0u;
+    if (mode == 0u) {
+        WdnpGameBubbleTechFixedShareReset(state);
+        return 0;
+    }
+    if (state->Mode != mode) {
+        WdnpGameBubbleTechFixedShareReset(state);
+        state->Mode = (uint8_t)mode;
+    }
+    if (min_us == 0u) min_us = 1u;
+    if (max_us < min_us) max_us = min_us;
+    memset(state->PendingForecastUs, 0, sizeof(state->PendingForecastUs));
+    state->PendingMask = 0u;
+    for (i = 0u; i < candidate_count; ++i) {
+        if (!WdnpGameBubbleTechFinite(candidate[i]) ||
+            candidate[i] < (double)min_us ||
+            candidate[i] > (double)max_us)
+            continue;
+        mask |= (1u << i);
+        state->PendingForecastUs[i] = candidate[i];
+        valid_count++;
+    }
+    if (valid_count == 0u) return 0;
+    if (!state->Initialized) {
+        for (i = 0u; i < candidate_count; ++i)
+            state->Weight[i] = (mask & (1u << i)) ?
+                1.0 / (double)valid_count : 0.0;
+        state->Initialized = 1u;
+    } else {
+        for (i = 0u; i < candidate_count; ++i) {
+            if ((mask & (1u << i)) == 0u) continue;
+            if (!WdnpGameBubbleTechFinite(state->Weight[i]) ||
+                state->Weight[i] <= 0.0)
+                state->Weight[i] = 1.0 / (double)valid_count;
+        }
+    }
+    for (i = 0u; i < candidate_count; ++i) {
+        if ((mask & (1u << i)) == 0u) continue;
+        total_weight += state->Weight[i];
+    }
+    if (!WdnpGameBubbleTechFinite(total_weight) || total_weight <= DBL_MIN) {
+        for (i = 0u; i < candidate_count; ++i)
+            if (mask & (1u << i))
+                state->Weight[i] = 1.0 / (double)valid_count;
+        total_weight = 1.0;
+    }
+    for (i = 0u; i < candidate_count; ++i) {
+        if ((mask & (1u << i)) == 0u) continue;
+        weighted += (state->Weight[i] / total_weight) * candidate[i];
+    }
+    if (!WdnpGameBubbleTechFinite(weighted) || weighted <= 0.0) {
+        state->PendingMask = 0u;
+        return 0;
+    }
+    if (weighted < (double)min_us) weighted = (double)min_us;
+    if (weighted > (double)max_us) weighted = (double)max_us;
+    *prediction = weighted;
+    state->PendingMask = mask;
+    return 1;
+}
+
+/* Prequential Fixed-Share update: exponential relative loss, normalize,
+ * then reserve 2% total probability mass for uniform exploration. */
+WDNP_GB_TECH_INLINE int WdnpGameBubbleTechFixedShareScore(
+    WDNP_GB_TECH_FIXED_SHARE_STATE *state, double actual_us)
+{
+    double total_weight = 0.0;
+    uint32_t i, valid_count = 0u;
+    if (!state || state->PendingMask == 0u) return 0;
+    if (!WdnpGameBubbleTechFinite(actual_us) || actual_us <= 0.0) {
+        state->PendingMask = 0u;
+        memset(state->PendingForecastUs, 0, sizeof(state->PendingForecastUs));
+        return 0;
+    }
+    for (i = 0u; i < WDNP_GB_TECH_FIXED_SHARE_EXPERTS; ++i) {
+        double forecast, loss, factor;
+        if ((state->PendingMask & (1u << i)) == 0u) continue;
+        forecast = state->PendingForecastUs[i];
+        if (!WdnpGameBubbleTechFinite(forecast) || forecast <= 0.0) continue;
+        loss = fabs(actual_us - forecast) / forecast;
+        if (!WdnpGameBubbleTechFinite(loss) || loss > 1.0) loss = 1.0;
+        factor = exp(-WDNP_GB_TECH_FIXED_SHARE_LOSS_SCALE * loss);
+        state->Weight[i] *= factor;
+        if (!WdnpGameBubbleTechFinite(state->Weight[i]) ||
+            state->Weight[i] < 0.0)
+            state->Weight[i] = 0.0;
+        total_weight += state->Weight[i];
+        valid_count++;
+    }
+    if (valid_count == 0u) {
+        state->PendingMask = 0u;
+        memset(state->PendingForecastUs, 0, sizeof(state->PendingForecastUs));
+        return 0;
+    }
+    if (!WdnpGameBubbleTechFinite(total_weight) || total_weight <= DBL_MIN) {
+        for (i = 0u; i < WDNP_GB_TECH_FIXED_SHARE_EXPERTS; ++i)
+            if (state->PendingMask & (1u << i))
+                state->Weight[i] = 1.0 / (double)valid_count;
+        total_weight = 1.0;
+    }
+    for (i = 0u; i < WDNP_GB_TECH_FIXED_SHARE_EXPERTS; ++i) {
+        if (state->PendingMask & (1u << i)) {
+            state->Weight[i] = (1.0 - WDNP_GB_TECH_FIXED_SHARE_RATE) *
+                (state->Weight[i] / total_weight) +
+                WDNP_GB_TECH_FIXED_SHARE_RATE / (double)valid_count;
+        }
+    }
+    if (state->Samples < UINT32_MAX) state->Samples++;
+    state->PendingMask = 0u;
+    memset(state->PendingForecastUs, 0, sizeof(state->PendingForecastUs));
+    return 1;
+}
+
 WDNP_GB_TECH_INLINE void WdnpGameBubbleTechFlowResetDirection(
     WDNP_GB_TECH_FLOW_STATE *state, int outbound)
 {
@@ -834,12 +982,14 @@ WDNP_GB_TECH_INLINE void WdnpGameBubbleTechFlowResetDirection(
         WdnpGameBubbleTechConformalReset(&state->TxConformal);
         WdnpGameBubbleTechHazardReset(&state->TxHazard);
         WdnpGameBubbleTechBocpdReset(&state->TxBocpd);
+        WdnpGameBubbleTechFixedShareReset(&state->TxFixedShare);
     } else {
         WdnpGameBubbleTechKalmanReset(&state->RxKalman);
         WdnpGameBubbleTechConditionalReset(&state->RxConditional);
         WdnpGameBubbleTechConformalReset(&state->RxConformal);
         WdnpGameBubbleTechHazardReset(&state->RxHazard);
         WdnpGameBubbleTechBocpdReset(&state->RxBocpd);
+        WdnpGameBubbleTechFixedShareReset(&state->RxFixedShare);
     }
 }
 
