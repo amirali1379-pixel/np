@@ -1991,26 +1991,35 @@ static WDNP_GB_MEMORY_DRIFT_STATE *gbm_drift_state_get(
     WDNP_GB_MEMORY *m, const WDNP_GB_MEMORY_FLOW *flow)
 {
     UINT32 start, probe;
-    WDNP_GB_MEMORY_DRIFT_STATE *result = NULL;
     if (!m || !flow) return NULL;
     start = (UINT32)(((uintptr_t)flow >> 4) & (GBM_DRIFT_STATE_SLOTS - 1u));
-    AcquireSRWLockExclusive(&m->DriftLock);
     for (probe = 0u; probe < GBM_DRIFT_STATE_SLOTS; ++probe) {
         GBM_DRIFT_STATE_SLOT *slot =
             &m->DriftStates[(start + probe) & (GBM_DRIFT_STATE_SLOTS - 1u)];
-        if (slot->Owner == flow) {
-            result = &slot->State;
-            break;
-        }
-        if (slot->Owner == NULL) {
-            slot->Owner = flow;
-            ZeroMemory(&slot->State, sizeof(slot->State));
-            result = &slot->State;
-            break;
+        const WDNP_GB_MEMORY_FLOW *owner =
+            (const WDNP_GB_MEMORY_FLOW *)InterlockedCompareExchangePointer(
+                (PVOID volatile *)&slot->Owner, NULL, NULL);
+        if (owner == flow)
+            return &slot->State;
+        if (owner == NULL) {
+            AcquireSRWLockExclusive(&m->DriftLock);
+            owner = (const WDNP_GB_MEMORY_FLOW *)InterlockedCompareExchangePointer(
+                (PVOID volatile *)&slot->Owner, NULL, NULL);
+            if (owner == NULL) {
+                ZeroMemory(&slot->State, sizeof(slot->State));
+                InterlockedExchangePointer((PVOID volatile *)&slot->Owner,
+                                            (PVOID)flow);
+                ReleaseSRWLockExclusive(&m->DriftLock);
+                return &slot->State;
+            }
+            if (owner == flow) {
+                ReleaseSRWLockExclusive(&m->DriftLock);
+                return &slot->State;
+            }
+            ReleaseSRWLockExclusive(&m->DriftLock);
         }
     }
-    ReleaseSRWLockExclusive(&m->DriftLock);
-    return result;
+    return NULL;
 }
 
 VOID WdnpGbMemoryObserveEx(WDNP_GB_MEMORY *m, WDNP_GB_MEMORY_FLOW *f,
