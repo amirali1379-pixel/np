@@ -48,7 +48,8 @@ require("PatternMemoryBlendMode > 2u" in config and
         "PatternMemoryDriftGuard" in config_h,
         "blend mode must be validated and both settings declared")
 
-require("WdnpGbMemoryDriftObserveStep(f, gap, base_interval_us" in observe and
+require("WdnpGbMemoryDriftObserveStep(drift_state," in observe and
+        "base_interval_us" in observe and
         "DriftGuardActivations" in observe and
         "DriftGuardShadowedPackets" in observe,
         "drift scoring must compare paired base/Memory forecasts and count status")
@@ -77,5 +78,8 @@ require("BOOL memory_drift_shadow" in l2_union and
 require("drift_guard_activations" in memory and
         "drift_guard_shadowed_packets" in memory,
         "status JSON must expose Drift Guard activation and shadow packet counters")
+require("DriftStates[GBM_DRIFT_STATE_SLOTS]" in memory and
+        "Kept outside WDNP_GB_FLOW" in memory_h,
+        "T12 runtime state must not change the T6 Golden-protected Flow layout")
 
 print("PASS: T12 soft blend and per-flow drift guard are Off by default and wired without altering the database.")
