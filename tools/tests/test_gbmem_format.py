@@ -8,6 +8,7 @@ from pathlib import Path
 
 from tools.gbmem_rebuild import _filter_trainable_traces
 import tools.gbmem_format as gbmem_format
+import tools.gbmem_format as gbmem_format
 from tools.gbmem_format import (
     GBPM_HEADER, GBPM_NODE_V5, GBPM_VERSION,
     GBTR_HEADER, GBTR_RECORD, GBTR_FOOTER, GBTR_MAGIC, GBTR_FOOTER_MAGIC,
@@ -567,6 +568,71 @@ class PatternMemoryFormatTests(unittest.TestCase):
             root_index = ((0 * 256 + 17) * 16) + 6
             root_node = db.nodes[db.roots[root_index]]
             self.assertEqual(root_node.sample_count, 12)
+
+    def test_two_mode_summary_requires_separation_share_and_cluster_stability(self):
+        p10, p50, p90, mode2, share, stable = (
+            gbmem_format._distribution_summary({1000: 60, 5000: 40}, 500)
+        )
+        self.assertEqual((p10, p50, p90, mode2, share, stable),
+                         (1000, 1000, 1000, 5000, 400, True))
+
+        p10, p50, p90, mode2, share, stable = (
+            gbmem_format._distribution_summary({1000: 50, 5000: 50}, 500)
+        )
+        self.assertEqual((p10, p50, p90, mode2, share, stable),
+                         (1000, 1000, 1000, 5000, 500, True))
+
+        _, _, _, mode2, share, _ = (
+            gbmem_format._distribution_summary({1000: 50, 1200: 50}, 500)
+        )
+        self.assertEqual((mode2, share), (0, 0))
+        _, _, _, mode2, share, _ = (
+            gbmem_format._distribution_summary({1000: 80, 5000: 20}, 500)
+        )
+        self.assertEqual((mode2, share), (0, 0))
+
+        p10, p50, p90, mode2, share, stable = (
+            gbmem_format._distribution_summary(
+                {1000: 60, 5000: 20, 20000: 20}, 500
+            )
+        )
+        self.assertEqual((p10, p50, p90, mode2, share),
+                         (1000, 1000, 1000, 10000, 400))
+        self.assertFalse(stable)
+
+    def test_merge_decay_scales_old_histogram_and_removes_zero_nodes(self):
+        with tempfile.TemporaryDirectory() as td:
+            old_paths = [Path(td) / "old-a.gbtr", Path(td) / "old-b.gbtr"]
+            new_path = Path(td) / "new.gbtr"
+            for index, path in enumerate(old_paths):
+                write_trace(path, index)
+            write_trace(new_path, 2)
+            old = build_database(old_paths, min_bursts=5, min_sessions=2)
+            incoming = build_database([new_path], min_bursts=5, min_sessions=2)
+            root_slot = ((0 * 256 + 17) * SIZE_BUCKETS) + size_bucket(100)
+            old_root = old.nodes[old.roots[root_slot]]
+            new_root = incoming.nodes[incoming.roots[root_slot]]
+
+            merged = merge_databases(old, incoming, decay_permille=500)
+            merged_root = merged.nodes[merged.roots[root_slot]]
+            expected_samples = old_root.sample_count * 500 // 1000 + new_root.sample_count
+            expected_bursts = old_root.bursts * 500 // 1000 + new_root.bursts
+            expected_sessions = old_root.sessions * 500 // 1000 + new_root.sessions
+            self.assertEqual(merged_root.sample_count, expected_samples)
+            self.assertEqual(merged_root.bursts, expected_bursts)
+            self.assertEqual(merged_root.sessions, expected_sessions)
+            self.assertEqual(
+                merged.training_session_count,
+                old.training_session_count * 500 // 1000 +
+                incoming.training_session_count,
+            )
+
+            forgotten = merge_databases(old, incoming, decay_permille=0)
+            forgotten_root = forgotten.nodes[forgotten.roots[root_slot]]
+            self.assertEqual(forgotten_root.sample_count, new_root.sample_count)
+            self.assertEqual(forgotten_root.bursts, new_root.bursts)
+            self.assertEqual(forgotten_root.sessions, new_root.sessions)
+            self.assertTrue(all(node.sample_count > 0 for node in forgotten.nodes[1:]))
 
     def test_incremental_merge_preserves_exact_histograms_and_matches_full_rebuild(self):
         with tempfile.TemporaryDirectory() as td:
