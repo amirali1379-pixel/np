@@ -31,6 +31,7 @@ on:
       - "QOS-c/qos_engine/wqe_core.c"
       - "QOS-c/qos_engine/wqe_gamebubble_override.h"
       - "tools/build/build_win_divert.ps1"
+      - "tests/check_local_build_resolver.ps1"
       - "tests/check_local_include_layout.py"
       - "windivert_relay_core.c"
       - "windivert_relay_dns_async.h"
@@ -203,6 +204,9 @@ jobs:
       - name: Validate NP Core to CAKE config mapping
         shell: pwsh
         run: python .\tests\check_cake_config_mapping.py
+      - name: Verify local dll project and include tree source discovery
+        shell: pwsh
+        run: .\tests\check_local_build_resolver.ps1
       - name: Report local-only project inventory
         shell: pwsh
         run: |

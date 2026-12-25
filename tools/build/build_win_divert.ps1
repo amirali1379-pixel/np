@@ -9,16 +9,26 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
-$projectPath = Join-Path $RepositoryRoot "windivert.vcxproj"
-if (-not (Test-Path -LiteralPath $projectPath)) {
-    throw "windivert.vcxproj not found under RepositoryRoot: $RepositoryRoot"
+$RepositoryRoot = (Resolve-Path -LiteralPath $RepositoryRoot).Path
+if ((Split-Path -Leaf $RepositoryRoot) -ieq "dll" -and
+    (Test-Path -LiteralPath (Join-Path $RepositoryRoot "windivert.vcxproj"))) {
+    $RepositoryRoot = Split-Path -Parent $RepositoryRoot
+}
+$localProjectPath = Join-Path $RepositoryRoot "dll\windivert.vcxproj"
+$mirrorProjectPath = Join-Path $RepositoryRoot "windivert.vcxproj"
+if (Test-Path -LiteralPath $localProjectPath -PathType Leaf) {
+    $projectPath = $localProjectPath
+} elseif (Test-Path -LiteralPath $mirrorProjectPath -PathType Leaf) {
+    $projectPath = $mirrorProjectPath
+} else {
+    throw "windivert.vcxproj not found under RepositoryRoot or its dll directory: $RepositoryRoot"
 }
 
 $sourceStage = Join-Path $BuildRoot "src"
 $includeStage = Join-Path $BuildRoot "include"
 New-Item -ItemType Directory -Force -Path $sourceStage, $includeStage | Out-Null
 Copy-Item -LiteralPath $projectPath -Destination (Join-Path $sourceStage "windivert.vcxproj") -Force
-$filters = Join-Path $RepositoryRoot "windivert.vcxproj.filters"
+$filters = Join-Path (Split-Path -Parent $projectPath) "windivert.vcxproj.filters"
 if (Test-Path -LiteralPath $filters) {
     Copy-Item -LiteralPath $filters -Destination (Join-Path $sourceStage "windivert.vcxproj.filters") -Force
 }
@@ -51,21 +61,21 @@ foreach ($entry in $localOnlyHeaders) { [void]$localOnlyHeaderSet.Add($entry.Rep
 function Get-RepoCandidates([string]$Kind, [string]$ProjectItem) {
     $p = $ProjectItem.Replace('\', '/')
     if ($Kind -eq "ClCompile") {
-        if ($p -match '^config/dns_mux/(.+)$') { return @("DNSM-C/dns_mux/$($Matches[1])") }
-        if ($p -match '^config/(.+)$') { return @("DNSM-C/$($Matches[1])") }
-        if ($p -match '^relay/qos_engine/(.+)$') { return @("QOS-c/qos_engine/$($Matches[1])") }
-        if ($p -eq "relay/windivert_qos_engine.c") { return @("QOS-c/windivert_qos_engine.c") }
-        if ($p -eq "relay/windivert_relay_core.c") { return @("windivert_relay_core.c") }
+        if ($p -match '^config/dns_mux/(.+)$') { return @("dll/config/dns_mux/$($Matches[1])", "DNSM-C/dns_mux/$($Matches[1])") }
+        if ($p -match '^config/(.+)$') { return @("dll/config/$($Matches[1])", "DNSM-C/$($Matches[1])") }
+        if ($p -match '^relay/qos_engine/(.+)$') { return @("dll/relay/qos_engine/$($Matches[1])", "QOS-c/qos_engine/$($Matches[1])") }
+        if ($p -eq "relay/windivert_qos_engine.c") { return @("dll/relay/windivert_qos_engine.c", "QOS-c/windivert_qos_engine.c") }
+        if ($p -eq "relay/windivert_relay_core.c") { return @("dll/relay/windivert_relay_core.c", "windivert_relay_core.c") }
         if ($p -match '^np/(.+)$') { return @("dll/np/$($Matches[1])", "np-c/$($Matches[1])") }
-        return @($p)
+        return @("dll/$p", $p)
     }
 
-    if ($p -match '^\.\./include/config/dns_mux/(.+)$') { return @("DNSM-C/dns_mux/$($Matches[1])") }
-    if ($p -match '^\.\./include/config/(.+)$') { return @("DNSM-C/$($Matches[1])") }
-    if ($p -match '^\.\./include/relay/qos_engine/(.+)$') { return @("QOS-c/qos_engine/$($Matches[1])") }
+    if ($p -match '^\.\./include/config/dns_mux/(.+)$') { return @("include/config/dns_mux/$($Matches[1])", "DNSM-C/dns_mux/$($Matches[1])") }
+    if ($p -match '^\.\./include/config/(.+)$') { return @("include/config/$($Matches[1])", "DNSM-C/$($Matches[1])") }
+    if ($p -match '^\.\./include/relay/qos_engine/(.+)$') { return @("include/relay/qos_engine/$($Matches[1])", "QOS-c/qos_engine/$($Matches[1])") }
     if ($p -match '^\.\./include/relay/(.+)$') {
         $tail = $Matches[1]
-        return @($tail, "QOS-c/$tail")
+        return @("include/relay/$tail", $tail, "QOS-c/$tail")
     }
     if ($p -match '^\.\./include/np/(.+)$') {
         $tail = $Matches[1]
@@ -81,6 +91,8 @@ function Get-RepoCandidates([string]$Kind, [string]$ProjectItem) {
 [xml]$project = Get-Content -LiteralPath $projectPath -Raw
 $items = $project.SelectNodes("//*[local-name()='ClCompile' or local-name()='ClInclude'][@Include]")
 $missing = New-Object System.Collections.Generic.List[string]
+$localOnlyCompileMissing = New-Object System.Collections.Generic.List[string]
+$localOnlyHeadersMissing = New-Object System.Collections.Generic.List[string]
 $staged = 0
 foreach ($item in $items) {
     $kind = $item.LocalName
@@ -97,6 +109,7 @@ foreach ($item in $items) {
     }
     if (-not $source) {
         if ($kind -eq "ClCompile" -and $localOnlyCompileSet.Contains($normalized)) {
+            $localOnlyCompileMissing.Add($normalized)
             $destination = Join-Path $sourceStage $normalized
             New-Item -ItemType Directory -Force -Path (Split-Path -Parent $destination) | Out-Null
             Set-Content -LiteralPath $destination -Value "" -NoNewline
@@ -107,6 +120,7 @@ foreach ($item in $items) {
         if ($kind -eq "ClInclude" -and $normalized.StartsWith("../include/")) {
             $headerRelative = $normalized.Substring("../include/".Length)
             if ($localOnlyHeaderSet.Contains($headerRelative.Replace('\', '/'))) {
+                $localOnlyHeadersMissing.Add($headerRelative.Replace('\', '/'))
                 $destination = Join-Path $includeStage $headerRelative
                 New-Item -ItemType Directory -Force -Path (Split-Path -Parent $destination) | Out-Null
                 Set-Content -LiteralPath $destination -Value "" -NoNewline
@@ -136,7 +150,9 @@ foreach ($item in $items) {
 foreach ($mapping in @(
     @{ Source = "DNSM-C"; Destination = (Join-Path $sourceStage "config") },
     @{ Source = "QOS-c"; Destination = (Join-Path $sourceStage "relay") },
-    @{ Source = "np-c"; Destination = (Join-Path $sourceStage "np") }
+    @{ Source = "np-c"; Destination = (Join-Path $sourceStage "np") },
+    @{ Source = "dll/config"; Destination = (Join-Path $sourceStage "config") },
+    @{ Source = "dll/relay"; Destination = (Join-Path $sourceStage "relay") },
     @{ Source = "dll/np"; Destination = (Join-Path $sourceStage "np") }
 )) {
     $sourceDir = Join-Path $RepositoryRoot $mapping.Source
@@ -172,7 +188,10 @@ foreach ($mapping in @(
     $sourceDir = Join-Path $RepositoryRoot $mapping.Source
     if (Test-Path -LiteralPath $sourceDir) {
         Get-ChildItem -LiteralPath $sourceDir -Filter "*.h" -File | ForEach-Object {
-            Copy-Item -LiteralPath $_.FullName -Destination $mapping.Destination -Force
+            $destination = Join-Path $mapping.Destination $_.Name
+            if (-not (Test-Path -LiteralPath $destination -PathType Leaf)) {
+                Copy-Item -LiteralPath $_.FullName -Destination $destination -Force
+            }
         }
     }
 }
@@ -187,18 +206,30 @@ New-Item -ItemType Directory -Force -Path $relayQosSourceStage, $relayQosInclude
 $qosHeaderRoot = Join-Path $RepositoryRoot "QOS-c\qos_engine"
 if (Test-Path -LiteralPath $qosHeaderRoot) {
     Get-ChildItem -LiteralPath $qosHeaderRoot -Filter "*.h" -File | ForEach-Object {
-        Copy-Item -LiteralPath $_.FullName -Destination $relayQosSourceStage -Force
-        Copy-Item -LiteralPath $_.FullName -Destination $relayQosIncludeStage -Force
+        $sourceDestination = Join-Path $relayQosSourceStage $_.Name
+        $includeDestination = Join-Path $relayQosIncludeStage $_.Name
+        if (-not (Test-Path -LiteralPath $sourceDestination -PathType Leaf)) {
+            Copy-Item -LiteralPath $_.FullName -Destination $sourceDestination -Force
+        }
+        if (-not (Test-Path -LiteralPath $includeDestination -PathType Leaf)) {
+            Copy-Item -LiteralPath $_.FullName -Destination $includeDestination -Force
+        }
     }
 }
 $qosBridgeHeader = Join-Path $RepositoryRoot "QOS-c\windivert_qos_engine.h"
 if (Test-Path -LiteralPath $qosBridgeHeader) {
-    Copy-Item -LiteralPath $qosBridgeHeader -Destination $relayIncludeStage -Force
+    $qosBridgeDestination = Join-Path $relayIncludeStage (Split-Path -Leaf $qosBridgeHeader)
+    if (-not (Test-Path -LiteralPath $qosBridgeDestination -PathType Leaf)) {
+        Copy-Item -LiteralPath $qosBridgeHeader -Destination $qosBridgeDestination -Force
+    }
 }
 foreach ($npHeaderRoot in @((Join-Path $RepositoryRoot "include\np"), (Join-Path $RepositoryRoot "np-c"))) {
     if (Test-Path -LiteralPath $npHeaderRoot) {
         Get-ChildItem -LiteralPath $npHeaderRoot -Filter "*.h" -File | ForEach-Object {
-            Copy-Item -LiteralPath $_.FullName -Destination $npIncludeStage -Force
+            $destination = Join-Path $npIncludeStage $_.Name
+            if (-not (Test-Path -LiteralPath $destination -PathType Leaf)) {
+                Copy-Item -LiteralPath $_.FullName -Destination $npIncludeStage -Force
+            }
         }
     }
 }
@@ -232,10 +263,13 @@ if ($missing.Count -gt 0) {
     foreach ($entry in $missing) { Write-Host "  $entry" }
     exit 3
 }
+$localOnlyMissingCount = $localOnlyCompileMissing.Count + $localOnlyHeadersMissing.Count
 if ($InventoryOnly) {
-    if ($localOnlyCompile.Count + $localOnlyHeaders.Count -gt 0) {
-        Write-Host "LOCAL ONLY manifest: $($localOnlyCompile.Count + $localOnlyHeaders.Count) files."
-        Write-Host "BUILD IMPOSSIBLE from this GitHub snapshot: local-only source/header bodies are intentionally not present."
+    if ($localOnlyMissingCount -gt 0) {
+        Write-Host "LOCAL ONLY files unavailable: $localOnlyMissingCount of $($localOnlyCompile.Count + $localOnlyHeaders.Count) manifest entries."
+        foreach ($entry in $localOnlyCompileMissing) { Write-Host "  missing source: $entry" }
+        foreach ($entry in $localOnlyHeadersMissing) { Write-Host "  missing header: $entry" }
+        Write-Host "BUILD IMPOSSIBLE: full link is blocked until the actual local files are present."
         exit 2
     }
     Write-Host "Inventory complete: every project source/header resolved."
@@ -254,9 +288,8 @@ if ($SyntaxOnly) {
     if ($defaultIncludeNode) {
         $defaultIncludeText = ([string]$defaultIncludeNode.InnerText) -replace ';?%\(\s*AdditionalIncludeDirectories\s*\)', ''
     }
-    $localOnlyHeaderNames = @($localOnlyHeaders | ForEach-Object { Split-Path $_ -Leaf })
     $localOnlyHeaderPaths = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
-    foreach ($entry in $localOnlyHeaders) {
+    foreach ($entry in $localOnlyHeadersMissing) {
         [void]$localOnlyHeaderPaths.Add([IO.Path]::GetFullPath((Join-Path $includeStage ($entry.Replace('/', '\')))))
     }
 
@@ -353,8 +386,8 @@ if ($SyntaxOnly) {
     exit 0
 }
 
-if ($localOnlyCompile.Count + $localOnlyHeaders.Count -gt 0) {
-    Write-Host "BUILD IMPOSSIBLE: refusing to link a DLL with empty placeholders for user-local-only files."
+if ($localOnlyMissingCount -gt 0) {
+    Write-Host "BUILD IMPOSSIBLE: refusing to link a DLL with empty placeholders for $localOnlyMissingCount unavailable local-only files."
     exit 2
 }
 
