@@ -143,6 +143,8 @@ class T13AcceptanceTests(unittest.TestCase):
         self.assertTrue(report["techniques"]["N1"]["strict_improvement"])
         self.assertTrue(report["techniques"]["N3"]["strict_improvement"])
         self.assertTrue(report["techniques"]["N3"]["spin_groups"]["logic0_out"]["improved"])
+        self.assertTrue(report["techniques"]["SoftBlend"]["strict_improvement"])
+        self.assertTrue(report["techniques"]["SoftBlend"]["spin_groups"]["logic0_out"]["improved"])
         self.assertGreater(
             report["techniques"]["N2"]["groups"]["logic0_out"]["active"]["hit_inside_window_pct"],
             report["techniques"]["N2"]["groups"]["logic0_out"]["off"]["hit_inside_window_pct"],
