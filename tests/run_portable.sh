@@ -37,7 +37,7 @@ run_step "Production GameBubble GBTR replay with GCC Win32 stubs" bash -c '
     gcc -D_GNU_SOURCE -std=c11 -O2 -ffunction-sections -fdata-sections \
         -Wno-unused-function -Wno-unused-variable -Wno-unknown-pragmas \
         -Itests/portable/win32-stubs -Itests/portable -Iinclude/np -Inp-c -Idll/np \
-        -DWDNP_GB_REPLAY_ALL tests/gamebubble_production_link_probe.c \
+        -DWDNP_GB_REPLAY_ALL -DWDNP_GB_TEST_HOOKS tests/gamebubble_production_link_probe.c \
         tests/gamebubble_replay_all.c tests/portable/gbtr_replay_io.c \
         tests/portable/win32_stubs.c dll/np/windivert_np_gamebubble.c \
         -Wl,--gc-sections -lm -o "$1/gamebubble_replay_all"
