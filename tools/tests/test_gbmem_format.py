@@ -230,7 +230,7 @@ class PatternMemoryFormatTests(unittest.TestCase):
                 for flow in range(1, 7):
                     gaps = ((1000, 2000, 1000, 1000) if flow <= 3 else
                             (7000, 2000, 4000, 6000))
-                    sizes = (100, 200, 300, 400, 500)
+                    sizes = (64, 128, 256, 512, 1024)
                     timestamp = 1_000_000 + session_index * 100_000_000 + flow * 1_000_000
                     records.append((timestamp, flow, sizes[0], 0, 17, 0))
                     for gap, packet_size in zip(gaps, sizes[1:]):
@@ -247,28 +247,28 @@ class PatternMemoryFormatTests(unittest.TestCase):
 
             db = build_database(traces, min_bursts=5, min_sessions=2,
                                 max_cv_permille=500)
-            root100 = ((0 * 256 + 17) * SIZE_BUCKETS) + size_bucket(100)
-            root200 = ((0 * 256 + 17) * SIZE_BUCKETS) + size_bucket(200)
-            edge_a = gap_bucket(1000) * SIZE_BUCKETS + size_bucket(200)
-            edge_b = gap_bucket(2000) * SIZE_BUCKETS + size_bucket(300)
-            edge_x = gap_bucket(4000) * SIZE_BUCKETS + size_bucket(400)
-            node_a = db.nodes[db.roots[root100]].children[edge_a]
+            root64 = ((0 * 256 + 17) * SIZE_BUCKETS) + size_bucket(64)
+            root128 = ((0 * 256 + 17) * SIZE_BUCKETS) + size_bucket(128)
+            edge_a = gap_bucket(1000) * SIZE_BUCKETS + size_bucket(128)
+            edge_b = gap_bucket(2000) * SIZE_BUCKETS + size_bucket(256)
+            edge_x = gap_bucket(4000) * SIZE_BUCKETS + size_bucket(512)
+            node_a = db.nodes[db.roots[root64]].children[edge_a]
             node_ab = db.nodes[node_a].children[edge_b]
-            node_b = db.nodes[db.roots[root200]].children[edge_b]
+            node_b = db.nodes[db.roots[root128]].children[edge_b]
             node_bx = db.nodes[node_b].children[edge_x]
             self.assertTrue(node_a and node_ab and node_b and node_bx)
             self.assertEqual(db.nodes[node_ab].suffix_link, node_b)
             self.assertFalse(db.nodes[node_b].flags & FLAG_ELIGIBLE)
             self.assertTrue(db.nodes[node_bx].flags & FLAG_ELIGIBLE)
 
-            root400 = ((0 * 256 + 17) * SIZE_BUCKETS) + size_bucket(400)
-            edge_x_from_400 = gap_bucket(4000) * SIZE_BUCKETS + size_bucket(500)
-            self.assertEqual(db.nodes[db.roots[root400]].children[edge_x_from_400], 0)
+            root512 = ((0 * 256 + 17) * SIZE_BUCKETS) + size_bucket(512)
+            edge_x_from_512 = gap_bucket(4000) * SIZE_BUCKETS + size_bucket(1024)
+            self.assertEqual(db.nodes[db.roots[root512]].children[edge_x_from_512], 0)
 
             rows = []
             timestamp = 10_000_000
-            for packet_size, delta in ((100, 0), (200, 1000), (300, 3000),
-                                       (400, 7000), (500, 13000)):
+            for packet_size, delta in ((64, 0), (128, 1000), (256, 3000),
+                                       (512, 7000), (1024, 13000)):
                 rows.append({
                     "session_id": 99, "flow_id": 99, "direction": 0,
                     "protocol": 17, "packet_size": packet_size,
