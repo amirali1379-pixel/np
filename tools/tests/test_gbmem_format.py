@@ -228,7 +228,7 @@ class PatternMemoryFormatTests(unittest.TestCase):
             for session_index, path in enumerate(traces):
                 records = []
                 for flow in range(1, 7):
-                    gaps = ((1000, 2000, 1000, 3000) if flow <= 3 else
+                    gaps = ((1000, 2000, 1000, 1000) if flow <= 3 else
                             (7000, 2000, 4000, 6000))
                     sizes = (100, 200, 300, 400, 500)
                     timestamp = 1_000_000 + session_index * 100_000_000 + flow * 1_000_000
