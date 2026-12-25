@@ -251,6 +251,37 @@ class T13AcceptanceTests(unittest.TestCase):
         self.assertTrue(report["passed"], report["failures"])
         self.assertTrue(report["techniques"]["N1"]["off_shadow_bit_identical"])
 
+    def test_acceptance_accepts_combined_replay_with_per_logic_timings(self) -> None:
+        manifest_path = self.write_runs()
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+
+        def split_timing(source_name: str, prefix: str) -> list[str]:
+            with (self.root / source_name).open("r", newline="", encoding="utf-8") as stream:
+                rows = list(csv.DictReader(stream))
+            outputs = []
+            for logic in range(4):
+                name = f"{prefix}-logic{logic}.csv"
+                with (self.root / name).open("w", newline="", encoding="utf-8") as stream:
+                    writer = csv.DictWriter(stream, fieldnames=TIMING_FIELDS)
+                    writer.writeheader()
+                    writer.writerows(row for row in rows if int(row["logic"]) == logic)
+                outputs.append(name)
+            return outputs
+
+        for technique in TECHNIQUE_LOGICS:
+            manifest["techniques"][technique]["off"]["timings"] = split_timing(
+                "off-timings.csv", f"{technique}-off-timing"
+            )
+            manifest["techniques"][technique]["shadow"]["timings"] = split_timing(
+                "shadow-timings.csv", f"{technique}-shadow-timing"
+            )
+            manifest["techniques"][technique]["active"]["timings"] = split_timing(
+                f"active-{technique}-timings.csv", f"{technique}-active-timing"
+            )
+        manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+        report = run_acceptance(manifest_path)
+        self.assertTrue(report["passed"])
+
     def test_reports_off_shadow_difference(self) -> None:
         report = run_acceptance(self.write_runs(shadow_mismatch=True))
         self.assertFalse(report["passed"])
