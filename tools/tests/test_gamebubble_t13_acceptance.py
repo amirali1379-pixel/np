@@ -209,6 +209,11 @@ class T13AcceptanceTests(unittest.TestCase):
         example = json.loads(example_path.read_text(encoding="utf-8"))
         self.assertEqual(set(example["techniques"]), set(TECHNIQUE_LOGICS))
         self.assertIn("pattern_memory", example)
+        self.assertTrue(example["pattern_memory"]["baseline_sidecars"])
+        self.assertEqual(
+            len(example["pattern_memory"]["baseline_sidecars"]),
+            len(example["pattern_memory"]["test_traces"]),
+        )
         for technique, modes in example["techniques"].items():
             self.assertEqual(set(modes), {"off", "shadow", "active"}, technique)
             for mode, entry in modes.items():
