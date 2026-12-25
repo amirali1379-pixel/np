@@ -12,7 +12,7 @@ from collections import defaultdict
 from pathlib import Path
 
 try:
-    from .gbmem_format import (FLAG_DIRECTION_IN, GBPM_RAW_RECORD, GBTR_HEADER, GBTR_RECORD, GBTR_FOOTER, GBTR_MAGIC, GBTR_FOOTER_MAGIC, build_database, iter_trace, load_database, merge_databases, save_database, set_active_masks)
+    from .gbmem_format import (FLAG_DIRECTION_IN, GBPM_RAW_RECORD, GBTR_HEADER, GBTR_RECORD, GBTR_FOOTER, GBTR_MAGIC, GBTR_FOOTER_MAGIC, build_database, iter_trace, load_database, merge_databases, save_database, set_active_masks, _backup_legacy_database)
 except ImportError:  # direct script execution
     from gbmem_format import (FLAG_DIRECTION_IN, GBPM_RAW_RECORD, GBTR_HEADER, GBTR_RECORD, GBTR_FOOTER, GBTR_MAGIC, GBTR_FOOTER_MAGIC, build_database, iter_trace, load_database, merge_databases, save_database, set_active_masks)
 
@@ -256,6 +256,8 @@ def main() -> int:
             # Validate the staged GBPM before the atomic replacement of the
             # current database. A malformed build must never destroy a good DB.
             load_database(staging)
+            # Preserve a legacy v4/v5 file before the validated v6 image replaces it.
+            _backup_legacy_database(args.output)
             staging.replace(args.output)
         except Exception:
             try:
