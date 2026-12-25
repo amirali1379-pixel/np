@@ -51,5 +51,47 @@ foreach ($case in $cases) {
     if ($LASTEXITCODE -ne 0) { throw "$($case.Name) forecast/deadline summary failed: $LASTEXITCODE" }
     Write-Host "PASS: $($case.Name) byte-identical=$hash1"
 }
+$t2Summaries = @{}
+foreach ($case in @(
+    @{ Name = "logic1"; In = 1; Out = 1 },
+    @{ Name = "logic3"; In = 3; Out = 3 }
+)) {
+    $name = "t2-$($case.Name)-spin"
+    $csv = Join-Path $workRoot "$name.csv"
+    $timing = Join-Path $workRoot "$name-timing.csv"
+    $summary = Join-Path $baselineRoot "$name-summary.json"
+    $spinArgs = @(
+        "--config", $ConfigPath,
+        "--trace", $traceA, "--trace", $traceB,
+        "--logic-in", [string]$case.In,
+        "--logic-out", [string]$case.Out,
+        "--spin-mode", "2"
+    )
+    & $ReplayExecutable @spinArgs "--output" $csv "--timings" $timing
+    if ($LASTEXITCODE -ne 0) { throw "$name production Spin Poll replay failed: $LASTEXITCODE" }
+    & python $summaryTool --csv $csv --timings $timing --json-out $summary --require-deadlines --require-spin-metrics
+    if ($LASTEXITCODE -ne 0) { throw "$name Spin Poll summary failed: $LASTEXITCODE" }
+    $data = Get-Content -LiteralPath $summary -Raw | ConvertFrom-Json
+    if ($data.spin_mode_values -notcontains 2) { throw "$name did not run with SpinMode=FULL" }
+    $t2Summaries[$case.Name] = $data
+}
+$l1 = $t2Summaries["logic1"]
+$l3 = $t2Summaries["logic3"]
+foreach ($direction in @("out", "in")) {
+    Write-Host ("T2_SPIN_BEFORE_AFTER dir={0} " +
+        "L1_coverage_pct={1:N2} L3_coverage_pct={2:N2} " +
+        "L1_active_us={3} L3_active_us={4} " +
+        "L1_p95_interval_us={5} L3_p95_interval_us={6} " +
+        "L1_forecast_intervals={7} L3_forecast_intervals={8}" -f
+        $direction.ToUpperInvariant(),
+        $l1.("prearrival_coverage_pct_$direction"),
+        $l3.("prearrival_coverage_pct_$direction"),
+        $l1.("spin_poll_active_us_$direction"),
+        $l3.("spin_poll_active_us_$direction"),
+        $l1.("spin_poll_p95_interval_us_$direction"),
+        $l3.("spin_poll_p95_interval_us_$direction"),
+        $l1.("forecast_intervals_$direction"),
+        $l3.("forecast_intervals_$direction"))
+}
 Write-Host "PASS: T0 production GBTR replay; two unseen sessions; selectors 0/1/2/3 plus mixed IN0/OUT3; both directions must forecast."
 Write-Host "BASELINE=$baselineRoot"
