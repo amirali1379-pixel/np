@@ -263,6 +263,20 @@ def main() -> int:
         raise AssertionError("Tick must contain exactly one known selector-aware anchor replacement per direction")
     normalized_tick = head_tick.replace(new_tx_anchor, old_tx_anchor, 1)
     normalized_tick = normalized_tick.replace(new_rx_anchor, old_rx_anchor, 1)
+    l2_tick_declarations = """    WDNP_CFG_GAME_BUBBLE l2_effective_gc;
+    BOOL l2_effective_gc_ready = FALSE;
+"""
+    l2_tick_setup = """    if (do_anchor &&
+        (gc->OutboundUseResetBasedModelLogic == 2u ||
+         gc->InboundUseResetBasedModelLogic == 2u)) {
+        npgb_l2_make_effective_config(gc, &l2_effective_gc);
+        l2_effective_gc_ready = TRUE;
+    }
+"""
+    if normalized_tick.count(l2_tick_declarations) != 1 or normalized_tick.count(l2_tick_setup) != 1:
+        raise AssertionError("Tick must prepare the Logic 2 effective deadline config exactly once per Tick")
+    normalized_tick = normalized_tick.replace(l2_tick_declarations, "", 1)
+    normalized_tick = normalized_tick.replace(l2_tick_setup, "", 1)
     if normalized_tick != base_tick:
         raise AssertionError("WdnpGameBubbleTick changed beyond the exact EligibleDeadline-only anchor replacement")
 
