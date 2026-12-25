@@ -163,7 +163,8 @@ def _prune_database_nodes(db: Database,
     for direction in (0, 1):
         candidates = [
             index for index in depths
-            if bool(db.nodes[index].flags & FLAG_DIRECTION_IN) == bool(direction)
+            if db.nodes[index].sample_count > 0 and
+            bool(db.nodes[index].flags & FLAG_DIRECTION_IN) == bool(direction)
         ]
         candidates.sort(key=lambda index: (
             -db.nodes[index].sample_count, depths[index], index
@@ -234,6 +235,83 @@ def _quantile(counts: dict[int, int], fraction: float) -> int:
         if cumulative >= target:
             return value
     raise ValueError("cannot calculate a quantile from an empty pattern")
+
+
+def _distribution_summary(counts: dict[int, int], max_cv_permille: int):
+    """Return dominant-cluster quantiles, secondary-mode metadata and stability.
+
+    A two-cluster split is selected by minimum weighted squared error in log
+    gap space. Both clusters must contain at least 25% of samples and their
+    geometric-mean centers must differ by strictly more than 30%. Equal-size
+    clusters use the lower-gap cluster as the primary cluster.
+    """
+    points = [(int(gap), int(count)) for gap, count in sorted(counts.items())
+              if int(gap) > 0 and int(count) > 0]
+    total = sum(count for _, count in points)
+    if not total:
+        return 0, 0, 0, 0, 0, False
+
+    def cluster_summary(cluster):
+        p10 = _quantile(cluster, 0.10)
+        p50 = _quantile(cluster, 0.50)
+        p90 = _quantile(cluster, 0.90)
+        stable = (p50 > 0 and
+                  (p90 - p10) * 1000 <= max_cv_permille * p50)
+        return p10, p50, p90, stable
+
+    best = None
+    if len(points) >= 2:
+        logs = [math.log(gap) for gap, _ in points]
+        prefix_weight = [0]
+        prefix_sum = [0.0]
+        prefix_square = [0.0]
+        for value, (_, weight) in zip(logs, points):
+            prefix_weight.append(prefix_weight[-1] + weight)
+            prefix_sum.append(prefix_sum[-1] + value * weight)
+            prefix_square.append(prefix_square[-1] + value * value * weight)
+        total_sum = prefix_sum[-1]
+        total_square = prefix_square[-1]
+        separation_log = math.log(1.30)
+        for split in range(1, len(points)):
+            left_count = prefix_weight[split]
+            right_count = total - left_count
+            if left_count * 4 < total or right_count * 4 < total:
+                continue
+            left_sum = prefix_sum[split]
+            right_sum = total_sum - left_sum
+            left_center_log = left_sum / left_count
+            right_center_log = right_sum / right_count
+            if right_center_log - left_center_log <= separation_log:
+                continue
+            left_cost = prefix_square[split] - left_sum * left_sum / left_count
+            right_square = total_square - prefix_square[split]
+            right_cost = right_square - right_sum * right_sum / right_count
+            candidate = (left_cost + right_cost, split, left_count,
+                         right_count, left_center_log, right_center_log)
+            if best is None or candidate[:2] < best[:2]:
+                best = candidate
+
+    if best is None:
+        p10, p50, p90, stable = cluster_summary(dict(points))
+        return p10, p50, p90, 0, 0, stable
+
+    _, split, left_count, right_count, left_center_log, right_center_log = best
+    left_hist = dict(points[:split])
+    right_hist = dict(points[split:])
+    if left_count >= right_count:
+        primary, secondary = left_hist, right_hist
+        secondary_center = math.exp(right_center_log)
+        secondary_count = right_count
+    else:
+        primary, secondary = right_hist, left_hist
+        secondary_center = math.exp(left_center_log)
+        secondary_count = left_count
+    p10, p50, p90, primary_stable = cluster_summary(primary)
+    _, _, _, secondary_stable = cluster_summary(secondary)
+    mode2_us = int(math.floor(secondary_center + 0.5))
+    mode2_permille = (secondary_count * 1000 + total // 2) // total
+    return (p10, p50, p90, mode2_us, mode2_permille,
+            primary_stable and secondary_stable)
 
 
 def iter_trace(path: Path) -> Iterator[dict]:
@@ -507,12 +585,10 @@ def build_database(paths: Iterable[Path], gap_split_us: int = 200_000,
                     sessions=values.sessions,
                     flags=FLAG_DIRECTION_IN if direction == 1 else 0,
                 )
-                node.p10 = _quantile(node.gaps, .10)
-                node.p50 = _quantile(node.gaps, .50)
-                node.p90 = _quantile(node.gaps, .90)
-                stable = (node.p50 > 0 and
-                          (node.p90 - node.p10) * 1000 <=
-                          max_cv_permille * node.p50)
+                (node.p10, node.p50, node.p90,
+                 node.mode2_us, node.mode2_permille, stable) = (
+                    _distribution_summary(node.gaps, max_cv_permille)
+                )
                 if (node.bursts >= min_bursts and
                         node.sessions >= min_sessions and stable):
                     node.flags |= FLAG_ELIGIBLE
@@ -544,8 +620,11 @@ def build_database(paths: Iterable[Path], gap_split_us: int = 200_000,
             connection.close()
 
 
-def merge_databases(previous: Database, incoming: Database) -> Database:
-    """Merge one new batch into compact sufficient statistics from prior batches."""
+def merge_databases(previous: Database, incoming: Database,
+                    decay_permille: int = 900) -> Database:
+    """Decay old sufficient statistics, then merge one new batch."""
+    if not 0 <= decay_permille <= 1000:
+        raise ValueError("decay_permille must be in 0..1000")
     config = (previous.gap_split_us, previous.min_bursts,
               previous.min_sessions, previous.max_cv_permille)
     if config != (incoming.gap_split_us, incoming.min_bursts,
@@ -555,7 +634,10 @@ def merge_databases(previous: Database, incoming: Database) -> Database:
         raise ValueError("incremental merge requires persisted trace identities for idempotence")
     if any(not node.gaps and node.sample_count for node in previous.nodes[1:]):
         raise ValueError("previous GBPM has no exact gap histogram; full trace rebuild required")
-    if previous.training_session_count + incoming.training_session_count > 0xFFFFFFFF:
+    decayed_training_sessions = (
+        previous.training_session_count * decay_permille // 1000
+    )
+    if decayed_training_sessions + incoming.training_session_count > 0xFFFFFFFF:
         raise ValueError("merged training session count exceeds GBPM format limit")
 
     roots = [0] * ROOT_COUNT
@@ -569,29 +651,34 @@ def merge_databases(previous: Database, incoming: Database) -> Database:
         template = old_node or new_node
         merged = Node()
         merged.flags = template.flags & FLAG_DIRECTION_IN
-        active_flags = ((old_node.flags if old_node else 0) |
+        old_gaps = ({
+            gap: count * decay_permille // 1000
+            for gap, count in old_node.gaps.items()
+            if count * decay_permille // 1000 > 0
+        } if old_node else {})
+        old_sample_count = sum(old_gaps.values())
+        active_flags = ((old_node.flags if old_node and old_sample_count else 0) |
                         (new_node.flags if new_node else 0)) & (0xF << ACTIVE_SHIFT)
-        if old_node:
-            merged.gaps.update(old_node.gaps)
+        merged.gaps.update(old_gaps)
         if new_node:
             for gap, count in new_node.gaps.items():
                 merged.gaps[gap] = merged.gaps.get(gap, 0) + count
         merged.sample_count = sum(merged.gaps.values())
-        old_bursts = old_node.bursts if old_node else 0
+        old_bursts = (old_node.bursts * decay_permille // 1000
+                      if old_node else 0)
         new_bursts = new_node.bursts if new_node else 0
-        old_sessions = old_node.sessions if old_node else 0
+        old_sessions = (old_node.sessions * decay_permille // 1000
+                        if old_node else 0)
         new_sessions = new_node.sessions if new_node else 0
         merged.bursts = old_bursts + new_bursts
         merged.sessions = old_sessions + new_sessions
         if merged.sample_count:
-            merged.p10 = _quantile(merged.gaps, .10)
-            merged.p50 = _quantile(merged.gaps, .50)
-            merged.p90 = _quantile(merged.gaps, .90)
-            stable = (merged.p50 > 0 and
-                      (merged.p90 - merged.p10) * 1000 <=
-                      previous.max_cv_permille * merged.p50)
-            if (old_bursts + new_bursts >= previous.min_bursts and
-                    old_sessions + new_sessions >= previous.min_sessions and stable):
+            (merged.p10, merged.p50, merged.p90,
+             merged.mode2_us, merged.mode2_permille, stable) = (
+                _distribution_summary(merged.gaps, previous.max_cv_permille)
+            )
+            if (merged.bursts >= previous.min_bursts and
+                    merged.sessions >= previous.min_sessions and stable):
                 merged.flags |= FLAG_ELIGIBLE | active_flags
         nodes.append(merged)
         result_index = len(nodes) - 1
@@ -609,7 +696,7 @@ def merge_databases(previous: Database, incoming: Database) -> Database:
     merged = Database(
         previous.gap_split_us, previous.min_bursts,
         previous.min_sessions, previous.max_cv_permille,
-        previous.training_session_count + incoming.training_session_count,
+        decayed_training_sessions + incoming.training_session_count,
         roots, nodes, [],
         sorted(set(previous.processed_trace_hashes) |
                set(incoming.processed_trace_hashes)),
