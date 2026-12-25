@@ -353,6 +353,115 @@ def path_values(base: pathlib.Path, value: Any, label: str) -> list[pathlib.Path
     return [resolve(base, str(item)) for item in values]
 
 
+def validate_pattern_memory_report(manifest: dict[str, Any],
+                                   base: pathlib.Path) -> tuple[dict[str, Any], list[str]]:
+    section = manifest.get("pattern_memory")
+    if not isinstance(section, dict):
+        raise AcceptanceError("manifest must include a pattern_memory replay report section")
+    train_values = section.get("train_traces")
+    test_values = section.get("test_traces")
+    if not isinstance(train_values, list) or not train_values:
+        raise AcceptanceError("pattern_memory.train_traces must be a non-empty .bin list")
+    if not isinstance(test_values, list) or len(test_values) < 2:
+        raise AcceptanceError("Pattern Memory T13 requires at least two held-out .bin sessions")
+    train_paths = [resolve(base, str(value)) for value in train_values]
+    test_paths = [resolve(base, str(value)) for value in test_values]
+    for label, paths in (("pattern_memory train", train_paths),
+                         ("pattern_memory test", test_paths)):
+        for path in paths:
+            if not path.is_file():
+                raise AcceptanceError(f"{label} trace not found: {path}")
+    train_names = [path.name for path in train_paths]
+    test_names = [path.name for path in test_paths]
+    if len(set(train_names)) != len(train_names) or len(set(test_names)) != len(test_names):
+        raise AcceptanceError("Pattern Memory train/test trace basenames must be unique")
+    if set(train_names).intersection(test_names):
+        raise AcceptanceError("Pattern Memory train/test session names overlap")
+    train_hashes = {path.name: sha256_file(path) for path in train_paths}
+    test_hashes = {path.name: sha256_file(path) for path in test_paths}
+    if set(train_hashes.values()).intersection(test_hashes.values()):
+        raise AcceptanceError("Pattern Memory train/test GBPM session hashes overlap")
+
+    report_path = resolve(base, str(section.get("report", "")))
+    if not report_path.is_file():
+        raise AcceptanceError(f"Pattern Memory gbmem-replay report not found: {report_path}")
+    replay_report = json.loads(report_path.read_text(encoding="utf-8"))
+    if replay_report.get("format") != "gbmem-replay-v1":
+        raise AcceptanceError("Pattern Memory report format must be gbmem-replay-v1")
+    if replay_report.get("training_session_sha256") != train_hashes:
+        raise AcceptanceError("Pattern Memory report training SHA-256 does not match manifest traces")
+    if replay_report.get("test_session_sha256") != test_hashes:
+        raise AcceptanceError("Pattern Memory report test SHA-256 does not match manifest traces")
+
+    expected = {
+        f"{direction}_logic{logic}"
+        for logic in range(4) for direction in ("out", "in")
+    }
+    aggregate_flags = replay_report.get("promotion_eligible")
+    aggregate_results = replay_report.get("results")
+    node_flags = replay_report.get("node_promotion_eligible")
+    node_results = replay_report.get("node_results")
+    if not isinstance(aggregate_flags, dict) or not expected.issubset(aggregate_flags):
+        raise AcceptanceError("Pattern Memory report is missing aggregate Logic/direction gates")
+    if not isinstance(aggregate_results, dict) or not expected.issubset(aggregate_results):
+        raise AcceptanceError("Pattern Memory report is missing aggregate Logic/direction metrics")
+    if not isinstance(node_flags, dict) or not node_flags:
+        raise AcceptanceError("Pattern Memory report has no prefix-node promotion gates")
+    if not isinstance(node_results, dict) or set(node_results) != set(node_flags):
+        raise AcceptanceError("Pattern Memory node promotion flags/results are inconsistent")
+
+    failures: list[str] = []
+    if replay_report.get("sessions_disjoint") is not True:
+        failures.append("Pattern Memory replay report does not confirm disjoint sessions")
+
+    def check_stats(label: str, stats: dict[str, Any]) -> None:
+        checks = (
+            ("memory_p50_abs_error_us", "baseline_p50_abs_error_us", "P50"),
+            ("memory_p95_abs_error_us", "baseline_p95_abs_error_us", "P95"),
+        )
+        if stats.get("promotion_eligible") is not True:
+            failures.append(f"Pattern Memory {label}: promotion_eligible is false")
+        for memory_key, baseline_key, metric_name in checks:
+            memory_value = stats.get(memory_key)
+            baseline_value = stats.get(baseline_key)
+            if (memory_value is None or baseline_value is None or
+                    memory_value >= baseline_value):
+                failures.append(
+                    f"Pattern Memory {label}: {metric_name} did not improve "
+                    f"(memory={memory_value}, baseline={baseline_value})"
+                )
+        for memory_key, baseline_key, metric_name in (
+            ("memory_misses", "baseline_misses", "misses"),
+            ("memory_false_arms", "baseline_false_arms", "false arms"),
+        ):
+            memory_value = stats.get(memory_key)
+            baseline_value = stats.get(baseline_key)
+            if memory_value is None or baseline_value is None or memory_value > baseline_value:
+                failures.append(
+                    f"Pattern Memory {label}: {metric_name} regressed "
+                    f"(memory={memory_value}, baseline={baseline_value})"
+                )
+
+    for key in sorted(expected):
+        if aggregate_flags.get(key) is not True:
+            failures.append(f"Pattern Memory aggregate gate failed: {key}")
+        check_stats(key, aggregate_results[key])
+    for key, passed in node_flags.items():
+        if passed is not True:
+            failures.append(f"Pattern Memory prefix-node gate failed: {key}")
+        check_stats(key, node_results[key])
+
+    summary = {
+        "report": str(report_path),
+        "training_sessions": train_names,
+        "test_sessions": test_names,
+        "aggregate_promotion_eligible": aggregate_flags,
+        "node_promotion_eligible": node_flags,
+        "passed": not failures,
+    }
+    return summary, failures
+
+
 def run_acceptance(manifest_path: pathlib.Path) -> dict[str, Any]:
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     base = manifest_path.resolve().parent
