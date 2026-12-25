@@ -612,7 +612,7 @@ def run_acceptance(manifest_path: pathlib.Path) -> dict[str, Any]:
             )
             if not mode_effect:
                 failures.append(f"{technique}: Active did not change Window on an applicable Logic")
-        elif technique in DEADLINE_TECHNIQUES and technique != "PatternMemory":
+        elif technique in DEADLINE_TECHNIQUES:
             mode_effect = any(
                 off_row["logic"] in applicable_logics and
                 off_row["eligible_deadline_us"] != active_row["eligible_deadline_us"]
