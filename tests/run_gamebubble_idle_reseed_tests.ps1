@@ -52,7 +52,7 @@ try {
     $probeObj = Join-Path $buildDir "gamebubble_production_link_probe.obj"
     $productionLinkExe = Join-Path $buildDir "gamebubble_production_link_probe.exe"
     $productionLinkSource = Join-Path $PSScriptRoot "gamebubble_production_link_probe.c"
-    & cl.exe /nologo /W4 /TC /DWDNP_GB_TEST_HOOKS /c "/I$productionShimRoot" "/I$repoRoot\np-c" "/I$repoRoot\include" "/I$repoRoot\include\np" "$repoRoot\np-c\windivert_np_gamebubble.c" "/Fo$productionObj"
+    & cl.exe /nologo /W4 /TC /DWDNP_GB_TEST_HOOKS /c "/I$productionShimRoot" "/I$repoRoot\np-c" "/I$repoRoot\include" "/I$repoRoot\include\np" "$repoRoot\dll\np\windivert_np_gamebubble.c" "/Fo$productionObj"
     if ($LASTEXITCODE -ne 0) {
         throw "Production GameBubble translation-unit compilation failed with exit code $LASTEXITCODE"
     }
@@ -62,7 +62,7 @@ try {
     }
     $productionLinkObjects = @($probeObj, $productionObj)
     foreach ($helper in @("windivert_np_gamebubble_memory.c", "windivert_np_gamebubble_trace.c")) {
-        $helperSource = Join-Path $repoRoot "np-c\$helper"
+        $helperSource = Join-Path $repoRoot "dll\np\$helper"
         if (Test-Path -LiteralPath $helperSource) {
             $helperObject = Join-Path $buildDir ([IO.Path]::GetFileNameWithoutExtension($helper) + "_link.obj")
             & cl.exe /nologo /W4 /TC /DWIN32_LEAN_AND_MEAN /c "/I$productionShimRoot" "/I$repoRoot\np-c" "/I$repoRoot\include" "/I$repoRoot\include\np" $helperSource "/Fo$helperObject"
@@ -117,7 +117,7 @@ BOOL WinDivertConfigLoad(WINDIVERT_CONFIG *config);
 BOOL WinDivertPortInRanges(unsigned short port, const void *ranges, unsigned int count);
 "@ | Set-Content -Encoding ascii $windivertConfigStub
     try {
-        & cl.exe /nologo /TC /Gy "/I$repoRoot\np-c" "/I$repoRoot\include" "$repoRoot\np-c\windivert_np_config.c" "$loaderSource" "/Fe$loaderExe" /link advapi32.lib /OPT:REF
+        & cl.exe /nologo /TC /Gy "/I$repoRoot\np-c" "/I$repoRoot\include" "/I$repoRoot\include\np" "$repoRoot\dll\np\windivert_np_config.c" "$loaderSource" "/Fe$loaderExe" /link advapi32.lib /OPT:REF
         if ($LASTEXITCODE -ne 0) {
             throw "Production config loader integration test compilation failed with exit code $LASTEXITCODE"
         }

@@ -9,13 +9,17 @@ on:
       - "windivert_mt_lane.h"
       - "windivert_relay_core.h"
       - "include/np/windivert_np_tcp_rtt.h"
-      - "np-c/windivert_np_gamebubble.c"
-      - "np-c/windivert_np_gamebubble_logic2.inc"
-      - "np-c/windivert_np_gamebubble.h"
-      - "np-c/windivert_np_config.c"
-      - "np-c/windivert_np_config.h"
+      - "dll/np/windivert_np_gamebubble.c"
+      - "dll/np/windivert_np_gamebubble_logic2.inc"
+      - "dll/np/windivert_np_gamebubble_memory.c"
+      - "dll/np/windivert_np_gamebubble_trace.c"
+      - "include/np/windivert_np_gamebubble_memory.h"
+      - "include/np/windivert_np_gamebubble_trace.h"
+      - "include/np/windivert_np_gamebubble.h"
+      - "dll/np/windivert_np_config.c"
+      - "include/np/windivert_np_config.h"
       - "include/np/windivert_np_config_validation.h"
-      - "np-c/windivert_np.c"
+      - "dll/np/windivert_np.c"
       - "np-c/windivert_np_core.c"
       - "np-c/windivert_np_core.h"
       - "np-c/windivert_np_cake_drr.c"
@@ -51,10 +55,16 @@ on:
       - "windivert_mt_runtime.c"
       - "windivert_mt_lane.h"
       - "windivert_relay_core.h"
-      - "np-c/windivert_np_gamebubble.c"
-      - "np-c/windivert_np_gamebubble.h"
-      - "np-c/windivert_np_config.c"
-      - "np-c/windivert_np.c"
+      - "dll/np/windivert_np_gamebubble.c"
+      - "dll/np/windivert_np_gamebubble_logic2.inc"
+      - "dll/np/windivert_np_gamebubble_memory.c"
+      - "dll/np/windivert_np_gamebubble_trace.c"
+      - "include/np/windivert_np_gamebubble_memory.h"
+      - "include/np/windivert_np_gamebubble_trace.h"
+      - "include/np/windivert_np_config.h"
+      - "include/np/windivert_np_gamebubble.h"
+      - "dll/np/windivert_np_config.c"
+      - "dll/np/windivert_np.c"
       - "np-c/windivert_np_core.c"
       - "np-c/windivert_np_core.h"
       - "np-c/windivert_np.h"
@@ -335,7 +345,7 @@ jobs:
           BOOL WinDivertConfigLoad(WINDIVERT_CONFIG *config);
           BOOL WinDivertPortInRanges(unsigned short port, const void *ranges, unsigned int count);
           "@ | Set-Content -Encoding ascii (Join-Path $env:GITHUB_WORKSPACE "windivert_config.h")
-          cl.exe /nologo /W4 /TC /c "/I$env:GITHUB_WORKSPACE\np-c" "/I$env:GITHUB_WORKSPACE\include" "$env:GITHUB_WORKSPACE\np-c\windivert_np_config.c" "/Fo$env:TEMP\windivert_np_config.obj"
+          cl.exe /nologo /W4 /TC /c "/I$env:GITHUB_WORKSPACE\np-c" "/I$env:GITHUB_WORKSPACE\include" "/I$env:GITHUB_WORKSPACE\include\np" "$env:GITHUB_WORKSPACE\dll\np\windivert_np_config.c" "/Fo$env:TEMP\windivert_np_config.obj"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Remove-Item (Join-Path $env:GITHUB_WORKSPACE "windivert_config.h")
       - name: Compile QoS bridge translation unit (MSVC)
@@ -356,7 +366,7 @@ jobs:
           #define CC_LOG_TRACE 3
           #define WdxControlLogAt(...) ((void)0)
           "@ | Set-Content -Encoding ascii (Join-Path $shimConfig "windivert_control_center.h")
-          cl.exe /nologo /W4 /TC /c "/I$shimRoot" "/I$env:GITHUB_WORKSPACE\np-c" "/I$env:GITHUB_WORKSPACE\include" "$env:GITHUB_WORKSPACE\np-c\windivert_np_gamebubble.c" "/Fo$env:TEMP\windivert_np_gamebubble.obj"
+          cl.exe /nologo /W4 /TC /c "/I$shimRoot" "/I$env:GITHUB_WORKSPACE\np-c" "/I$env:GITHUB_WORKSPACE\include" "/I$env:GITHUB_WORKSPACE\include\np" "$env:GITHUB_WORKSPACE\dll\np\windivert_np_gamebubble.c" "/Fo$env:TEMP\windivert_np_gamebubble.obj"
       - name: Compile NP entry translation unit with IPv6 flow-key constructor (MSVC)
         shell: pwsh
         run: |
@@ -370,7 +380,7 @@ jobs:
           #define WdxControlLogAt(...) ((void)0)
           #define WdxControlLog(...) ((void)0)
           "@ | Set-Content -Encoding ascii (Join-Path $npShimConfig "windivert_control_center.h")
-          cl.exe /nologo /W4 /TC /c "/I$npShimRoot" "/I$env:GITHUB_WORKSPACE\\np-c" "/I$env:GITHUB_WORKSPACE\\include" "/I$env:GITHUB_WORKSPACE\\include\\np" "$env:GITHUB_WORKSPACE\\np-c\\windivert_np.c" "/Fo:$env:TEMP\\windivert_np.obj"
+          cl.exe /nologo /W4 /TC /c "/I$npShimRoot" "/I$env:GITHUB_WORKSPACE\\np-c" "/I$env:GITHUB_WORKSPACE\\include" "/I$env:GITHUB_WORKSPACE\include\np" "/I$env:GITHUB_WORKSPACE\\include\\np" "$env:GITHUB_WORKSPACE\\dll\np\windivert_np.c" "/Fo:$env:TEMP\\windivert_np.obj"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Compile and run production COBALT state tests (MSVC)
         shell: pwsh
@@ -435,7 +445,7 @@ jobs:
               } Mt;
           } WINDIVERT_CONFIG;
           "@ | Set-Content -Encoding ascii (Join-Path $env:GITHUB_WORKSPACE "windivert_config.h")
-          cl.exe /nologo /W4 /TC /c "/I$coreShimRoot" "/I$env:GITHUB_WORKSPACE" "/I$env:GITHUB_WORKSPACE\\np-c" "/I$env:GITHUB_WORKSPACE\\include" "/I$env:GITHUB_WORKSPACE\\include\\np" "/I$env:GITHUB_WORKSPACE\\QOS-c" "$env:GITHUB_WORKSPACE\\np-c\\windivert_np_core.c" "/Fo:$env:TEMP\\windivert_np_core.obj"
+          cl.exe /nologo /W4 /TC /c "/I$coreShimRoot" "/I$env:GITHUB_WORKSPACE" "/I$env:GITHUB_WORKSPACE\\np-c" "/I$env:GITHUB_WORKSPACE\\include" "/I$env:GITHUB_WORKSPACE\include\np" "/I$env:GITHUB_WORKSPACE\\include\\np" "/I$env:GITHUB_WORKSPACE\\QOS-c" "$env:GITHUB_WORKSPACE\\np-c\\windivert_np_core.c" "/Fo:$env:TEMP\\windivert_np_core.obj"
           $compileExit = $LASTEXITCODE
           Remove-Item (Join-Path $env:GITHUB_WORKSPACE "windivert_config.h") -ErrorAction SilentlyContinue
           if ($compileExit -ne 0) { exit $compileExit }
@@ -443,7 +453,7 @@ jobs:
         shell: pwsh
         run: |
           $shimRoot = Join-Path $env:RUNNER_TEMP "gamebubble-logger-shim"
-          cl.exe /nologo /W4 /TC /DWDNP_GB_TRACE_ARRIVALS /c "/I$shimRoot" "/I$env:GITHUB_WORKSPACE\np-c" "/I$env:GITHUB_WORKSPACE\include" "$env:GITHUB_WORKSPACE\np-c\windivert_np_gamebubble.c" "/Fo$env:TEMP\windivert_np_gamebubble_trace.obj"
+          cl.exe /nologo /W4 /TC /DWDNP_GB_TRACE_ARRIVALS /c "/I$shimRoot" "/I$env:GITHUB_WORKSPACE\np-c" "/I$env:GITHUB_WORKSPACE\include" "/I$env:GITHUB_WORKSPACE\include\np" "$env:GITHUB_WORKSPACE\dll\np\windivert_np_gamebubble.c" "/Fo$env:TEMP\windivert_np_gamebubble_trace.obj"
 
       - name: Verify Logic 2 production-path isolation
         shell: pwsh

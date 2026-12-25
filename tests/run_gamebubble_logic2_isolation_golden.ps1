@@ -40,8 +40,11 @@ try {
         $probeObj = Join-Path $outDir "gamebubble_logic2_isolation_golden_probe.obj"
         $exe = Join-Path $outDir "gamebubble_logic2_isolation_golden_probe.exe"
         $output = Join-Path $outDir "golden.txt"
-        $productionSource = Join-Path $Root "np-c\windivert_np_gamebubble.c"
-        $instrumentedSource = Join-Path $Root "np-c\windivert_np_gamebubble_golden_diag.c"
+        $productionSource = Join-Path $Root "dll\np\windivert_np_gamebubble.c"
+        if (-not (Test-Path -LiteralPath $productionSource -PathType Leaf)) {
+            $productionSource = Join-Path $Root "np-c\windivert_np_gamebubble.c"
+        }
+        $instrumentedSource = Join-Path (Split-Path -Parent $productionSource) "windivert_np_gamebubble_golden_diag.c"
         if (Test-Path -LiteralPath $instrumentedSource) {
             throw "Refusing to overwrite stale diagnostic source $instrumentedSource"
         }
@@ -129,7 +132,7 @@ try {
         # buildable without stubbing or changing production symbols.
         $linkObjects = @($probeObj, $productionObj)
         foreach ($helper in @("windivert_np_gamebubble_memory.c", "windivert_np_gamebubble_trace.c")) {
-            $helperSource = Join-Path $Root "np-c\$helper"
+            $helperSource = Join-Path (Split-Path -Parent $productionSource) $helper
             if (Test-Path -LiteralPath $helperSource) {
                 $helperObject = Join-Path $outDir ([IO.Path]::GetFileNameWithoutExtension($helper) + ".obj")
                 & cl.exe /nologo /W4 /TC /DWIN32_LEAN_AND_MEAN /c "/I$shimRoot" "/I$npInclude" "/I$includeRoot" "/I$includeNp" $helperSource "/Fo$helperObject" | Out-Host

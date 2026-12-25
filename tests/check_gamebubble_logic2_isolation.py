@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Guard Logic 2 isolation from the pinned production baseline."""
 from __future__ import annotations
+import difflib
 import re
 import subprocess
 import sys
@@ -65,26 +66,27 @@ def main() -> int:
     print("=== git diff --stat ==="); print(stat, end="")
     print("=== git diff --numstat ==="); print(numstat, end="")
     print("=== protected path diff --stat ===")
-    paths = ("np-c/windivert_np_gamebubble.c","np-c/windivert_np_gamebubble.h","np-c/windivert_np_config.c","np-c/windivert_np_config.h","include/np/windivert_np_gamebubble_math.h","include/np/windivert_np_config_validation.h","tests/gamebubble_logic3_replay_test.c")
-    for path in paths: print(run("git","diff","--stat",base_tree,head_tree,"--",path),end="")
-    protected_paths = {
-        "np-c/windivert_np_gamebubble.c",
-        "np-c/windivert_np_gamebubble.h",
-        "np-c/windivert_np_config.c",
-        "np-c/windivert_np_config.h",
-        "include/np/windivert_np_gamebubble_math.h",
-        "include/np/windivert_np_config_validation.h",
-        "tests/gamebubble_logic3_replay_test.c",
+    protected_sources = {
+        "dll/np/windivert_np_gamebubble.c": ("np-c/windivert_np_gamebubble.c", "dll/np/windivert_np_gamebubble.c"),
+        "include/np/windivert_np_gamebubble.h": ("np-c/windivert_np_gamebubble.h", "include/np/windivert_np_gamebubble.h"),
+        "dll/np/windivert_np_config.c": ("np-c/windivert_np_config.c", "dll/np/windivert_np_config.c"),
+        "include/np/windivert_np_config.h": ("np-c/windivert_np_config.h", "include/np/windivert_np_config.h"),
+        "include/np/windivert_np_gamebubble_math.h": ("include/np/windivert_np_gamebubble_math.h", "include/np/windivert_np_gamebubble_math.h"),
+        "include/np/windivert_np_config_validation.h": ("include/np/windivert_np_config_validation.h", "include/np/windivert_np_config_validation.h"),
+        "tests/gamebubble_logic3_replay_test.c": ("tests/gamebubble_logic3_replay_test.c", "tests/gamebubble_logic3_replay_test.c"),
     }
+    for path in protected_sources:
+        print(f"{path}: baseline -> current")
+    protected_paths = protected_sources
     expected_removed_lines = {
         "include/np/windivert_np_config_validation.h": [
             '            npcfgv_iequals(key, "L3EnableBestExpertOverride")) {',
         ],
-        "np-c/windivert_np_config.c": [
+        "dll/np/windivert_np_config.c": [
             '#include "../include/np/windivert_np_config_validation.h"',
             '#include "../windivert_config.h"',
         ],
-        "np-c/windivert_np_gamebubble.c": [
+        "dll/np/windivert_np_gamebubble.c": [
             r'#include "..\include\np\windivert_np_gamebubble_math.h"',
             '    UINT32 armed = 0, i;',
             '                if (gc->EnableOutbound && f->TxBurstCount == 0 &&',
@@ -93,7 +95,7 @@ def main() -> int:
             '                    f->RxLastArrivalUs != 0 && f->RxEligibleDeadlineUs != 0) {',
             '    SIZE_T cap = 14000;',
         ],
-        "np-c/windivert_np_gamebubble.h": [
+        "include/np/windivert_np_gamebubble.h": [
             '#include "../include/np/windivert_np_gamebubble_math.h"',
         ],
         "tests/gamebubble_logic3_replay_test.c": [
@@ -102,11 +104,12 @@ def main() -> int:
         ],
     }
     deletions = []
-    for path in protected_paths:
-        diff = run("git", "diff", "--unified=0", base_tree, head_tree, "--", path)
+    for path, (base_path, head_path) in protected_paths.items():
+        before = source_at(BASE, base_path)
+        after = source_at("HEAD", head_path)
         actual_removed = [
-            line[1:] for line in diff.splitlines()
-            if line.startswith("-") and not line.startswith("---")
+            line[2:] for line in difflib.ndiff(before.splitlines(), after.splitlines())
+            if line.startswith("- ")
         ]
         expected = expected_removed_lines.get(path, [])
         if sorted(actual_removed) != sorted(expected):
@@ -181,7 +184,7 @@ def main() -> int:
             print(f"{path}: actual={actual!r} expected={expected!r}")
 
     base_c=source_at(BASE,"np-c/windivert_np_gamebubble.c")
-    head_c=source_at("HEAD","np-c/windivert_np_gamebubble.c")
+    head_c=source_at("HEAD","dll/np/windivert_np_gamebubble.c")
     for marker in ("static VOID WdnpGameBubbleOnPacketPost64641ad(","static VOID WdnpGameBubbleOnPacketPre64641ad("):
         if extract_function(base_c,marker)!=extract_function(head_c,marker):
             raise AssertionError(f"protected shared production function changed: {marker}")
@@ -220,18 +223,18 @@ def main() -> int:
     ):
         raise AssertionError("Pattern Memory observation must be mode-gated and use the selected per-direction logic")
 
-    l2_source = source_at("HEAD", "np-c/windivert_np_gamebubble_logic2.inc")
+    l2_source = source_at("HEAD", "dll/np/windivert_np_gamebubble_logic2.inc")
     if l2_source.count("WdnpGbMemoryApplyDeadline(") != 1:
         raise AssertionError("Logic 2 must use exactly one independent Pattern Memory deadline hook")
 
-    config_source = source_at("HEAD", "np-c/windivert_np_config.c")
+    config_source = source_at("HEAD", "dll/np/windivert_np_config.c")
     if (
         "out->GameBubble.PatternMemoryInboundMode = 0u;" not in config_source
         or "out->GameBubble.PatternMemoryOutboundMode = 0u;" not in config_source
     ):
         raise AssertionError("Pattern Memory must remain disabled by default")
 
-    memory_source = source_at("HEAD", "np-c/windivert_np_gamebubble_memory.c")
+    memory_source = source_at("HEAD", "dll/np/windivert_np_gamebubble_memory.c")
     memory_apply = extract_function(memory_source, "UINT64 WdnpGbMemoryApplyDeadline(")
     for required in (
         "mode != 2u",
@@ -281,10 +284,10 @@ def main() -> int:
     for name,body in old_l3.items():
         if new_l3.get(name)!=body: raise AssertionError(f"pre-existing Logic 3 math helper changed: {name}")
 
-    header=source_at("HEAD","np-c/windivert_np_gamebubble.h")
+    header=source_at("HEAD","include/np/windivert_np_gamebubble.h")
     if "WDNP_GB_AB_COUNTERS TxAB[2], RxAB[2];" not in header or "WDNP_GB_AB_COUNTERS TxL2AB, RxL2AB;" not in header:
         raise AssertionError("Logic 2 A/B counters are not independent")
-    inc=source_at("HEAD","np-c/windivert_np_gamebubble_logic2.inc")
+    inc=source_at("HEAD","dll/np/windivert_np_gamebubble_logic2.inc")
     if "npgb_update_flow_schedule_l2_locked(gb, f, dir == 0, model_logic, gc);" not in inc:
         raise AssertionError("Logic 2 Post does not use dedicated scheduler")
     if "npgb_update_flow_schedule_locked(gb, f, dir == 0, model_logic, gc);" in inc:

@@ -4,9 +4,9 @@ from pathlib import Path
 cake_h = Path("np-c/windivert_np_cake.h").read_text(encoding="utf-8")
 cake_c = Path("np-c/windivert_np_cake.c").read_text(encoding="utf-8")
 core = Path("np-c/windivert_np_core.c").read_text(encoding="utf-8")
-config_h = Path("np-c/windivert_np_config.h").read_text(encoding="utf-8")
-config_c = Path("np-c/windivert_np_config.c").read_text(encoding="utf-8")
-gb = Path("np-c/windivert_np_gamebubble.c").read_text(encoding="utf-8")
+config_h = Path("include/np/windivert_np_config.h").read_text(encoding="utf-8")
+config_c = Path("dll/np/windivert_np_config.c").read_text(encoding="utf-8")
+gb = Path("dll/np/windivert_np_gamebubble.c").read_text(encoding="utf-8")
 assert "WdnpCakeAccountBytes" in cake_h
 account = cake_c.split("VOID WdnpCakeAccountBytes", 1)[1].split("/* Compatibility wrapper", 1)[0]
 assert "EnterCriticalSection(&c->Lock)" in account

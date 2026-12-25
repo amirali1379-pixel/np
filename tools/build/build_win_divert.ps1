@@ -56,7 +56,7 @@ function Get-RepoCandidates([string]$Kind, [string]$ProjectItem) {
         if ($p -match '^relay/qos_engine/(.+)$') { return @("QOS-c/qos_engine/$($Matches[1])") }
         if ($p -eq "relay/windivert_qos_engine.c") { return @("QOS-c/windivert_qos_engine.c") }
         if ($p -eq "relay/windivert_relay_core.c") { return @("windivert_relay_core.c") }
-        if ($p -match '^np/(.+)$') { return @("np-c/$($Matches[1])") }
+        if ($p -match '^np/(.+)$') { return @("dll/np/$($Matches[1])", "np-c/$($Matches[1])") }
         return @($p)
     }
 
