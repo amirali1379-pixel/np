@@ -85,7 +85,7 @@ def load_replay(path: pathlib.Path) -> list[dict[str, int | str]]:
         if missing:
             raise AcceptanceError(f"{path}: missing replay columns {sorted(missing)}")
         rows: list[dict[str, int]] = []
-        seen: set[tuple[int, ...]] = set()
+        seen: set[tuple[int | str, ...]] = set()
         for line, raw in enumerate(reader, 2):
             try:
                 row = {
