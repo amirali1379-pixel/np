@@ -620,7 +620,7 @@ def run_acceptance(manifest_path: pathlib.Path) -> dict[str, Any]:
             )
             if not mode_effect:
                 failures.append(f"{technique}: Active did not change Deadline on an applicable Logic")
-        elif technique not in SPIN_TECHNIQUES and technique != "PatternMemory":
+        elif technique not in SPIN_TECHNIQUES:
             mode_effect = any(
                 off_row["logic"] in applicable_logics and
                 off_row["next_arrival_us"] != active_row["next_arrival_us"]
