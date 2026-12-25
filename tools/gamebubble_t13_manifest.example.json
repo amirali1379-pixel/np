@@ -13,13 +13,17 @@
       "traces/bin/train-02.bin"
     ],
     "test_traces": [
-      "traces/bin/heldout-01.bin",
-      "traces/bin/heldout-02.bin"
+      "traces/bin/heldout-logic0.bin",
+      "traces/bin/heldout-logic1.bin",
+      "traces/bin/heldout-logic2.bin",
+      "traces/bin/heldout-logic3.bin"
     ],
     "report": "reports/gbmem-replay-report.json",
     "baseline_sidecars": [
-      "traces/baseline/heldout-01-baseline.csv",
-      "traces/baseline/heldout-02-baseline.csv"
+      "traces/baseline/heldout-logic0-baseline.csv",
+      "traces/baseline/heldout-logic1-baseline.csv",
+      "traces/baseline/heldout-logic2-baseline.csv",
+      "traces/baseline/heldout-logic3-baseline.csv"
     ]
   },
   "techniques": {
