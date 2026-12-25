@@ -9,9 +9,10 @@ $LogPath = Join-Path $RepositoryRoot "local-verify.log"
 $BuildScript = Join-Path $RepositoryRoot "tools\build\build_win_divert.ps1"
 $Failed = 0
 
-Start-Transcript -LiteralPath $LogPath -Force | Out-Null
+Start-Transcript -Path $LogPath -Force | Out-Null
 
 function Invoke-VerifyStep([string]$Name, [scriptblock]$Action) {
+    $global:LASTEXITCODE = 0
     Write-Host "\`n========== $Name =========="
     try {
         & $Action
