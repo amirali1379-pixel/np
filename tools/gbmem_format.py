@@ -699,8 +699,12 @@ def merge_databases(previous: Database, incoming: Database,
         old_sessions = (old_node.sessions * decay_permille // 1000
                         if old_node else 0)
         new_sessions = new_node.sessions if new_node else 0
-        merged.bursts = old_bursts + new_bursts
-        merged.sessions = old_sessions + new_sessions
+        # Histogram bins are decayed independently. Their integer floors can
+        # retain fewer samples than the independently decayed support counts;
+        # clamp support to the observations that actually survived so GBPM
+        # invariants hold without inventing samples or eligibility evidence.
+        merged.bursts = min(old_bursts + new_bursts, merged.sample_count)
+        merged.sessions = min(old_sessions + new_sessions, merged.bursts)
         if merged.sample_count:
             (merged.p10, merged.p50, merged.p90,
              merged.mode2_us, merged.mode2_permille, stable) = (
