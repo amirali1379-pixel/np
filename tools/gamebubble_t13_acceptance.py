@@ -520,6 +520,8 @@ def run_acceptance(manifest_path: pathlib.Path) -> dict[str, Any]:
     report: dict[str, Any] = {
         "train_sessions": len(train),
         "held_out_test_sessions": len(test),
+        "train_trace_sha256": {str(path): sha256_file(path) for path in train},
+        "test_trace_sha256": {str(path): sha256_file(path) for path in test},
         "pattern_memory": pattern_memory_summary,
         "techniques": {},
         "failures": list(pattern_memory_failures),
