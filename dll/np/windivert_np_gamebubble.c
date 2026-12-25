@@ -6452,6 +6452,72 @@ static VOID npgb_clear_outbound_state_locked(WDNP_GAMEBUBBLE *gb)
                            gb->TxAdaptiveWindowUs : gb->RxAdaptiveWindowUs;
 }
 
+/* Rebuild only the Tick anchor's eligible deadline using the exact
+ * selector-specific transforms already used by the packet schedulers.
+ * The predictor's NextArrival/Ensemble state is deliberately not modified. */
+static VOID npgb_apply_tick_anchor_deadline(
+    WDNP_GAMEBUBBLE *gb, WDNP_GB_FLOW *f, BOOL outbound,
+    UINT32 model_logic, UINT64 base_deadline,
+    const WDNP_CFG_GAME_BUBBLE *gc)
+{
+    UINT64 deadline_us = base_deadline;
+
+    if (!gb || !f || !gc || deadline_us == 0u)
+        return;
+
+    if (model_logic == 3u) {
+        UINT32 regime = outbound ? f->TxL3Regime : f->RxL3Regime;
+        if (regime < 4u && gc->L3DeadlineSigmaKPermille != 0u &&
+            gc->L3DeadlineCvReferencePermille != 0u) {
+            deadline_us = npgb_l3_shift_deadline_by_residual_sigma(
+                deadline_us, WdnpNowUs(),
+                outbound ? f->TxL3RegimeResidualVariance[regime] :
+                           f->RxL3RegimeResidualVariance[regime],
+                outbound ? f->TxL3RegimeResidualSamples[regime] :
+                           f->RxL3RegimeResidualSamples[regime],
+                outbound ? f->TxL3RegimeMeanUs[regime] :
+                           f->RxL3RegimeMeanUs[regime],
+                outbound ? f->TxL3RegimeMeanSamples[regime] :
+                           f->RxL3RegimeMeanSamples[regime],
+                gc->L3DeadlineSigmaKPermille,
+                gc->L3DeadlineCvReferencePermille);
+        }
+    } else if (model_logic == 2u) {
+        WDNP_CFG_GAME_BUBBLE l2_gc;
+        UINT32 regime;
+        double empirical_shift;
+        UINT64 now_us, max_shift_us;
+
+        npgb_l2_make_effective_config(gc, &l2_gc);
+        if ((l2_gc.L2TechniqueDisableMask &
+             WDNP_GB_L2_DISABLE_N5_EMPIRICAL_QUANTILE) == 0u) {
+            regime = outbound ? f->TxL2Regime : f->RxL2Regime;
+            empirical_shift = regime < 4u ?
+                (outbound ? f->TxL2EmpiricalOffsetUs[regime] :
+                            f->RxL2EmpiricalOffsetUs[regime]) : 0.0;
+            if (empirical_shift > 0.0) {
+                now_us = WdnpNowUs();
+                if (deadline_us > now_us + 1u) {
+                    max_shift_us = deadline_us - now_us - 1u;
+                    if (empirical_shift > (double)max_shift_us)
+                        empirical_shift = (double)max_shift_us;
+                    deadline_us -= (UINT64)empirical_shift;
+                }
+            }
+        }
+
+        if (outbound) f->TxEligibleDeadlineUs = deadline_us;
+        else f->RxEligibleDeadlineUs = deadline_us;
+        /* Reuse the existing Logic 2 sigma implementation and its private
+         * effective defaults/mask; it applies after the empirical offset. */
+        npgb_l2_apply_sigma_deadline(gb, f, outbound, &l2_gc);
+        return;
+    }
+
+    if (outbound) f->TxEligibleDeadlineUs = deadline_us;
+    else f->RxEligibleDeadlineUs = deadline_us;
+}
+
 VOID WdnpGameBubbleTick(WDNP_GAMEBUBBLE *gb, UINT64 now_ms)
 {
     UINT64 now_us, now_seen_ms, grace_ms, tx_miss_us, rx_miss_us;
@@ -6636,10 +6702,11 @@ VOID WdnpGameBubbleTick(WDNP_GAMEBUBBLE *gb, UINT64 now_ms)
                         f->TxLevelUs, f->TxVarUs, f->TxSamples);
                     if (stable_tick >= gc->OutboundPredictionMinIntervalUs &&
                         stable_tick <= gc->OutboundPredictionMaxIntervalUs) {
-                        f->TxNextArrivalUs = npgb_prediction_deadline(
+                        UINT64 base_deadline = npgb_prediction_deadline(
                             f->TxLastArrivalUs, (double)stable_tick);
-                        f->TxEnsemblePredIntervalUs = (double)stable_tick;
-                        f->TxEligibleDeadlineUs = f->TxNextArrivalUs;
+                        npgb_apply_tick_anchor_deadline(gb, f, TRUE,
+                            gc->OutboundUseResetBasedModelLogic,
+                            base_deadline, gc);
                     }
                 }
                 if (gc->EnableInbound &&
@@ -6649,10 +6716,11 @@ VOID WdnpGameBubbleTick(WDNP_GAMEBUBBLE *gb, UINT64 now_ms)
                         f->RxLevelUs, f->RxVarUs, f->RxSamples);
                     if (stable_tick >= gc->InboundPredictionMinIntervalUs &&
                         stable_tick <= gc->InboundPredictionMaxIntervalUs) {
-                        f->RxNextArrivalUs = npgb_prediction_deadline(
+                        UINT64 base_deadline = npgb_prediction_deadline(
                             f->RxLastArrivalUs, (double)stable_tick);
-                        f->RxEnsemblePredIntervalUs = (double)stable_tick;
-                        f->RxEligibleDeadlineUs = f->RxNextArrivalUs;
+                        npgb_apply_tick_anchor_deadline(gb, f, FALSE,
+                            gc->InboundUseResetBasedModelLogic,
+                            base_deadline, gc);
                     }
                 }
             }
