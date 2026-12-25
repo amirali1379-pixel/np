@@ -928,7 +928,8 @@ static BOOL run_idle_gap_error_guard_test(void)
 }
 
 static BOOL run_tick_anchor_case(UINT32 logic, BOOL outbound,
-    UINT32 disable_mask, UINT64 expected_shift)
+    UINT32 disable_mask, UINT32 sigma_k, UINT32 sigma_cv,
+    UINT64 expected_shift)
 {
     WDNP_CONFIG cfg;
     WDNP_GAMEBUBBLE *gb = NULL;
@@ -949,8 +950,8 @@ static BOOL run_tick_anchor_case(UINT32 logic, BOOL outbound,
     cfg.GameBubble.SpinMode = 1u;
     cfg.GameBubble.EnableOutbound = outbound;
     cfg.GameBubble.EnableInbound = !outbound;
-    cfg.GameBubble.L3DeadlineSigmaKPermille = 800u;
-    cfg.GameBubble.L3DeadlineCvReferencePermille = 250u;
+    cfg.GameBubble.L3DeadlineSigmaKPermille = sigma_k;
+    cfg.GameBubble.L3DeadlineCvReferencePermille = sigma_cv;
     cfg.GameBubble.L2TechniqueDisableMask = disable_mask;
     cfg.GameBubble.PatternMemoryOutboundMode = 0u;
     cfg.GameBubble.PatternMemoryInboundMode = 0u;
@@ -1106,13 +1107,24 @@ static BOOL run_tick_anchor_deadline_shift_test(void)
         BOOL outbound = direction == 0u;
         for (logic = 0u; logic <= 3u; ++logic) {
             if (logic == 2u) continue;
-            if (!run_tick_anchor_case(logic, outbound, 0u,
+            if (!run_tick_anchor_case(logic, outbound, 0u, 800u, 250u,
                     logic == 3u ? 4000ULL : 0ULL))
                 return FALSE;
         }
+        /* L2's private config must supply its documented 180/88 defaults
+         * when the shared keys are unset, without changing the source config. */
+        for (logic = 0u; logic < 4u; ++logic) {
+            const UINT64 default_l2_shifts[4] = {
+                1000ULL, 900ULL, 100ULL, 0ULL
+            };
+            if (!run_tick_anchor_case(2u, outbound, l2_masks[logic],
+                                      0u, 0u, default_l2_shifts[logic]))
+                return FALSE;
+        }
+        /* Explicit nonzero L2 sigma values must remain authoritative. */
         for (logic = 0u; logic < 4u; ++logic) {
             if (!run_tick_anchor_case(2u, outbound, l2_masks[logic],
-                                      l2_shifts[logic]))
+                                      800u, 250u, l2_shifts[logic]))
                 return FALSE;
         }
     }
