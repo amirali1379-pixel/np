@@ -2160,13 +2160,14 @@ VOID WdnpGbMemoryObserve(WDNP_GB_MEMORY *m, WDNP_GB_MEMORY_FLOW *f,
         timestamp_us, logic, 0u, FALSE, FALSE);
 }
 
-UINT64 WdnpGbMemoryApplyDeadline(WDNP_GB_MEMORY *m,
+UINT64 WdnpGbMemoryApplyDeadlineEx(WDNP_GB_MEMORY *m,
                                   WDNP_GB_MEMORY_FLOW *f,
                                   UINT8 direction, UINT32 logic,
                                   UINT32 mode, BOOL predictive_enabled,
                                   BOOL direction_enabled,
                                   BOOL prediction_allowed,
                                   BOOL cold_arm, UINT32 cold_packets,
+                                  UINT32 blend_mode, BOOL drift_guard_enabled,
                                   UINT64 now_us,
                                   UINT64 incumbent_deadline_us)
 {
@@ -2176,11 +2177,21 @@ UINT64 WdnpGbMemoryApplyDeadline(WDNP_GB_MEMORY *m,
     if (f) {
         f->MemoryOverrideActive = 0u;
         f->IncumbentDeadlineUs = incumbent_deadline_us;
+        if (!drift_guard_enabled) {
+            f->DriftGuardActive = 0u;
+            f->DriftShadowPacketsRemaining = 0u;
+            f->DriftSamples = 0u;
+            f->DriftMemoryErrorSumUs = 0u;
+            f->DriftBaseErrorSumUs = 0u;
+        }
     }
     if (!m || !f || direction > 1u || logic > 3u)
         return result;
+    if (blend_mode > 2u) blend_mode = 0u;
 
     AcquireSRWLockShared(&m->DatabaseLock);
+    if (drift_guard_enabled && f->DriftGuardActive)
+        goto done;
     if (f->DatabaseGeneration != m->Generation ||
         mode != 2u || !predictive_enabled || !direction_enabled ||
         f->CooldownPackets != 0u || f->PredictedDeadlineUs == 0u ||
@@ -2203,13 +2214,41 @@ UINT64 WdnpGbMemoryApplyDeadline(WDNP_GB_MEMORY *m,
         goto done;
     }
 
+    /* BlendMode=1 is shadow-only. BlendMode=2 softens only non-L2 deadlines;
+     * Logic 2 keeps its existing expert-weighted prediction path. A zero
+     * incumbent still uses the existing ColdArm gate without blending. */
+    if (blend_mode == 1u)
+        goto done;
+    if (blend_mode == 2u && logic != 2u && !cold_eligible) {
+        result = WdnpGbMemoryBlendDeadline(incumbent_deadline_us,
+            f->PredictedDeadlineUs, f->PredictionSampleCount);
+        if (result == incumbent_deadline_us)
+            goto done;
+    } else {
+        result = f->PredictedDeadlineUs;
+    }
+
     f->MemoryOverrideActive = 1u;
     InterlockedIncrement64(&m->Overrides[logic][direction]);
-    result = f->PredictedDeadlineUs;
 
 done:
     ReleaseSRWLockShared(&m->DatabaseLock);
     return result;
+}
+
+UINT64 WdnpGbMemoryApplyDeadline(WDNP_GB_MEMORY *m,
+                                  WDNP_GB_MEMORY_FLOW *f,
+                                  UINT8 direction, UINT32 logic,
+                                  UINT32 mode, BOOL predictive_enabled,
+                                  BOOL direction_enabled,
+                                  BOOL prediction_allowed,
+                                  BOOL cold_arm, UINT32 cold_packets,
+                                  UINT64 now_us,
+                                  UINT64 incumbent_deadline_us)
+{
+    return WdnpGbMemoryApplyDeadlineEx(m, f, direction, logic, mode,
+        predictive_enabled, direction_enabled, prediction_allowed,
+        cold_arm, cold_packets, 0u, FALSE, now_us, incumbent_deadline_us);
 }
 
 UINT32 WdnpGbMemoryGeneration(const WDNP_GB_MEMORY *m)
