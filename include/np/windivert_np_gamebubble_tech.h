@@ -52,12 +52,75 @@ typedef struct _WDNP_GB_TECH_CONDITIONAL_STATE {
     uint8_t PendingForecastValid;
 } WDNP_GB_TECH_CONDITIONAL_STATE;
 
+#define WDNP_GB_TECH_HAZARD_WINDOW 64u
+#define WDNP_GB_TECH_HAZARD_MIN_SAMPLES 32u
+
+typedef struct _WDNP_GB_TECH_HAZARD_STATE {
+    uint64_t IntervalUs[WDNP_GB_TECH_HAZARD_WINDOW];
+    uint64_t LastObservedAtUs;
+    uint64_t Q10Us;
+    uint64_t Q90Us;
+    uint32_t Samples;
+    uint32_t Next;
+} WDNP_GB_TECH_HAZARD_STATE;
+
 typedef struct _WDNP_GB_TECH_FLOW_STATE {
     WDNP_GB_TECH_KALMAN_STATE TxKalman;
     WDNP_GB_TECH_KALMAN_STATE RxKalman;
     WDNP_GB_TECH_CONDITIONAL_STATE TxConditional;
     WDNP_GB_TECH_CONDITIONAL_STATE RxConditional;
+    /* N3 is independent per direction; q10 is diagnostic-only, q90 is
+     * reserved for the bounded Spin-End adjustment. */
+    WDNP_GB_TECH_HAZARD_STATE TxHazard;
+    WDNP_GB_TECH_HAZARD_STATE RxHazard;
 } WDNP_GB_TECH_FLOW_STATE;
+
+WDNP_GB_TECH_INLINE void WdnpGameBubbleTechHazardReset(
+    WDNP_GB_TECH_HAZARD_STATE *state)
+{
+    if (state) memset(state, 0, sizeof(*state));
+}
+
+/* Nearest-rank quantiles over a fixed 64-sample ring. Idle gaps are
+ * deliberately excluded so a pause cannot inflate the Spin tail. */
+WDNP_GB_TECH_INLINE int WdnpGameBubbleTechHazardObserve(
+    WDNP_GB_TECH_HAZARD_STATE *state, uint64_t observed_at_us,
+    uint64_t interval_us, int idle_gap)
+{
+    uint64_t sorted[WDNP_GB_TECH_HAZARD_WINDOW], value;
+    uint32_t i, j, n, rank10, rank90;
+    if (!state || observed_at_us == 0u) return 0;
+    if (state->LastObservedAtUs == observed_at_us) return 0;
+    if (state->LastObservedAtUs > observed_at_us)
+        WdnpGameBubbleTechHazardReset(state);
+    state->LastObservedAtUs = observed_at_us;
+    if (idle_gap || interval_us == 0u) return 0;
+    state->IntervalUs[state->Next] = interval_us;
+    state->Next = (state->Next + 1u) % WDNP_GB_TECH_HAZARD_WINDOW;
+    if (state->Samples < WDNP_GB_TECH_HAZARD_WINDOW) state->Samples++;
+    if (state->Samples < WDNP_GB_TECH_HAZARD_MIN_SAMPLES) {
+        state->Q10Us = state->Q90Us = 0u;
+        return 1;
+    }
+    n = state->Samples;
+    for (i = 0u; i < n; ++i) sorted[i] = state->IntervalUs[i];
+    for (i = 1u; i < n; ++i) {
+        value = sorted[i]; j = i;
+        while (j > 0u && sorted[j - 1u] > value) {
+            sorted[j] = sorted[j - 1u]; --j;
+        }
+        sorted[j] = value;
+    }
+    rank10 = (n + 9u) / 10u;
+    rank90 = (9u * n + 9u) / 10u;
+    if (rank10 == 0u) rank10 = 1u;
+    if (rank90 == 0u) rank90 = 1u;
+    if (rank10 > n) rank10 = n;
+    if (rank90 > n) rank90 = n;
+    state->Q10Us = sorted[rank10 - 1u];
+    state->Q90Us = sorted[rank90 - 1u];
+    return 1;
+}
 
 WDNP_GB_TECH_INLINE int WdnpGameBubbleTechFinite(double value)
 {
@@ -457,9 +520,11 @@ WDNP_GB_TECH_INLINE void WdnpGameBubbleTechFlowResetDirection(
     if (outbound) {
         WdnpGameBubbleTechKalmanReset(&state->TxKalman);
         WdnpGameBubbleTechConditionalReset(&state->TxConditional);
+        WdnpGameBubbleTechHazardReset(&state->TxHazard);
     } else {
         WdnpGameBubbleTechKalmanReset(&state->RxKalman);
         WdnpGameBubbleTechConditionalReset(&state->RxConditional);
+        WdnpGameBubbleTechHazardReset(&state->RxHazard);
     }
 }
 

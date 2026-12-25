@@ -75,7 +75,7 @@
 | T7 — Golden چهار Logic | تکمیل‌شده؛ CI سبز | Baseline ثابت T6=`7b7f097`; مقایسهٔ تمام بایت‌های `WDNP_GB_FLOW` به‌علاوه Forecast/Deadline/Confidence/Telemetry؛ Pattern Memory Off و Counter اختصاصی Logic 2. Workflowهای `51807737291` و `51807737286` روی HEAD `d635bec5` هر دو سبز؛ Windows Golden، Python Windows و wrapper همگی PASS. |
 | T8 — زیرساخت کلیدها | تکمیل‌شده در validation branch؛ CI سبز | ۱۲ کلید N1..N6 برای IN/OUT با پیش‌فرض ۰ و Validator بازهٔ ۰..۲؛ بیت‌های ۲۲..۲۸ برای Disable Mask؛ سه INI نمونه به‌روزرسانی شدند. هیچ Expert یا مسیر Packet فعال نشده است. هر دو Workflow `51808567796` و `51808567950` سبز؛ Portable C config validation، MSVC config compile، Logic 2 isolation و Golden چهار Logic PASS. |
 | T9 — N1 Kalman و N6 Conditional | تکمیل‌شده در validation branch؛ CI سبز | Header خالص، State جداگانهٔ TX/RX داخل Flow، Reset جهتی و تست GCC/MSVC. N1: IMM سه‌مدلی و R با alpha=0.05/floor=10000؛ N6: 16×5، alpha=0.15 و warm-up هشت نمونه؛ idle-gap یادگیری/امتیازدهی نمی‌شود. Golden چهار Logic، Logic 2 isolation، MSVC syntax و هر دو Workflow `51810452213` و `51810452191` PASS. Expertها هنوز به Predictor متصل نیستند. |
-| T10 — N2 Conformal و N3 Hazard | N3 قرارداد مشخص شد؛ پیاده‌سازی T10 باز است | N2 دو محل Schedule مشخص دارد. برای N3، شروع Spin و سقف Lead فعلی بدون تغییر می‌ماند؛ q10 فقط Shadow telemetry است. در Active فقط پایان Spin کوتاه می‌شود: `end = max(deadline, min(current_end, LastArrival + q90))`. بنابراین پایان هرگز قبل از Deadline نمی‌رود و شروع Spin هرگز جلوتر نمی‌آید. جزئیات مالکیت Flow و انتشار Cache باید با Flow صاحب earliest directional deadline سازگار باشد. |
+| T10 — N2 Conformal و N3 Hazard | N3 state/quantile core افزوده شد؛ runtime wiring و N2 باز است | N2 دو محل Schedule مشخص دارد. برای N3، شروع Spin و سقف Lead فعلی بدون تغییر می‌ماند؛ q10 فقط Shadow telemetry است. در Active فقط پایان Spin کوتاه می‌شود: `end = max(deadline, min(current_end, LastArrival + q90))`. بنابراین پایان هرگز قبل از Deadline نمی‌رود و شروع Spin هرگز جلوتر نمی‌آید. جزئیات مالکیت Flow و انتشار Cache باید با Flow صاحب earliest directional deadline سازگار باشد. |
 
 ### جزئیات T1
 
@@ -409,3 +409,13 @@ Deviations from this document:
 - معیار عدم‌بدترشدن موجود در `tests/gamebubble_logic3_replay_test.c`: `L3 MAE <= L1 MAE * 1.001`، به‌علاوه `Coverage >= L1 - 0.5pp`، `Early <= L1 + 0.2pp` و `Late <= L1 + 0.2pp`. اگر Alternate منتشر نشده باشد، برابری دقیق معیارها نیز مطالبه می‌شود.
 - در noisy، MAE از `1485.56` به `1487.44µs` رفت؛ سقف مجاز `1487.04556µs` بود، پس به‌اندازهٔ `0.39444µs` از سقف عبور کرد. Coverage از `65.00%` به `65.88%` و Early از `33.72%` به `32.84%` رفت؛ Late هر دو `0.00%` بود. بنابراین رد T2 بر اساس MAE بوده، نه اینکه Coverage/Early در این سناریو بدتر شده باشند.
 - معیار فعلی Spin-duration در این تست وجود ندارد. در Replay عمومی مقدار `estimated_spin_us=0` ثبت شده، پس آن را زمان Spin واقعی تلقی نمی‌کنیم. پیش از بازگشت به T2 باید تستی اضافه شود که زمان Spin واقعی/شبیه‌سازی‌شده را مستقل از خطای Eligible اندازه بگیرد و Coverage قبل از رسیدن Packet را نیز حفظ کند.
+
+
+### T10 — مرحلهٔ اول N3: State و Quantile core (بدون تغییر زمان‌بندی)
+
+- State مستقل TX/RX برای N3 به `WDNP_GB_TECH_FLOW_STATE` افزوده شد: ring ثابت ۶۴ interval، حداقل ۳۲ نمونه، Q10 و Q90 با nearest-rank quantile و timestamp آخرین نمونه.
+- q10 صرفاً diagnostic است؛ هیچ مسیر Start/End/Deadline آن را مصرف نمی‌کند. q90 فعلاً فقط محاسبه و نگهداری می‌شود؛ هنوز به Spin-End cache متصل نشده است.
+- idle gapها وارد ring نمی‌شوند تا وقفهٔ طولانی بازی q90 را به‌طور مصنوعی بالا نبرد. Timestamp تکراری duplicate ایجاد نمی‌کند؛ rollback تاریخچهٔ N3 همان جهت را reset می‌کند.
+- Reset جهت TX/RX، State N3 همان جهت را نیز پاک می‌کند و State جهت مقابل دست‌نخورده می‌ماند.
+- تست جدید در `tests/gamebubble_tech_test.c`: warm-up مرز ۳۲، q10/q90، duplicate timestamp، idle-gap exclusion، ring rollover تا ۶۴، rollback و reset جهت‌دار. این مرحله هیچ Scheduler یا Spin behavior را تغییر نمی‌دهد.
+- ادامهٔ T10: جمع‌آوری State در هر مسیر Packet/Selector، گزارش q10 Shadow و اتصال q90 فقط به Spin-End cache صاحب کمینهٔ Deadline؛ سپس تست تضمین عدم تغییر Spin Start/Lead و عدم عبور End از Deadline. N2 Conformal هنوز اجرا نشده است.

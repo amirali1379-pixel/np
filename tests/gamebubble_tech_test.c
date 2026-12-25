@@ -221,6 +221,45 @@ static void test_conditional_idle_gap_and_large_input(void)
           "conditional output remains bounded after large input");
 }
 
+static void test_hazard_quantiles_and_ring(void)
+{
+    WDNP_GB_TECH_HAZARD_STATE state;
+    unsigned i;
+    WdnpGameBubbleTechHazardReset(&state);
+    for (i = 1u; i <= 31u; ++i)
+        CHECK(WdnpGameBubbleTechHazardObserve(
+            &state, (uint64_t)i * 100u, (uint64_t)i, 0),
+            "hazard accepts a distinct positive interval");
+    CHECK(state.Samples == 31u && state.Q10Us == 0u && state.Q90Us == 0u,
+          "hazard stays unpublished below 32 samples");
+    CHECK(WdnpGameBubbleTechHazardObserve(&state, 3200u, 32u, 0),
+          "hazard accepts its 32nd sample");
+    CHECK(state.Samples == 32u && state.Q10Us == 4u && state.Q90Us == 29u,
+          "hazard uses nearest-rank q10/q90 after warm-up");
+    CHECK(!WdnpGameBubbleTechHazardObserve(&state, 3200u, 999u, 0),
+          "duplicate packet timestamp cannot duplicate an interval");
+    CHECK(!WdnpGameBubbleTechHazardObserve(&state, 3250u, 100000u, 1),
+          "idle gap is excluded from hazard interval support");
+    CHECK(state.Samples == 32u && state.Q90Us == 29u,
+          "idle gap cannot inflate the q90 tail");
+    for (i = 33u; i <= 96u; ++i)
+        CHECK(WdnpGameBubbleTechHazardObserve(
+            &state, (uint64_t)i * 100u, (uint64_t)i, 0),
+            "hazard accepts ring replacement sample");
+    CHECK(state.Samples == 64u && state.Next == 32u,
+          "hazard ring remains fixed at 64 entries");
+    CHECK(state.Q10Us == 39u && state.Q90Us == 90u,
+          "quantiles are recomputed from the latest 64 intervals");
+    CHECK(WdnpGameBubbleTechHazardObserve(&state, 100u, 1u, 0),
+          "timestamp rollback resets stale hazard history before accepting data");
+    CHECK(state.Samples == 1u && state.Q10Us == 0u && state.Q90Us == 0u,
+          "rollback cannot preserve a stale high-tail distribution");
+    WdnpGameBubbleTechHazardReset(&state);
+    CHECK(state.Samples == 0u && state.LastObservedAtUs == 0u &&
+          state.Q10Us == 0u && state.Q90Us == 0u,
+          "hazard reset clears only its bounded local state");
+}
+
 static void test_direction_reset(void)
 {
     WDNP_GB_TECH_FLOW_STATE state;
@@ -229,16 +268,20 @@ static void test_direction_reset(void)
     state.RxKalman.Initialized = 1u;
     state.TxConditional.Samples[1][1] = 9u;
     state.RxConditional.Samples[1][1] = 7u;
+    state.TxHazard.Samples = 17u;
+    state.RxHazard.Samples = 23u;
     WdnpGameBubbleTechFlowResetDirection(&state, 1);
     CHECK(state.TxKalman.Initialized == 0u &&
           state.TxConditional.Samples[1][1] == 0u,
           "TX reset clears only TX expert state");
     CHECK(state.RxKalman.Initialized == 1u &&
-          state.RxConditional.Samples[1][1] == 7u,
+          state.RxConditional.Samples[1][1] == 7u &&
+          state.RxHazard.Samples == 23u,
           "TX reset preserves RX expert state");
     WdnpGameBubbleTechFlowResetDirection(&state, 0);
     CHECK(state.RxKalman.Initialized == 0u &&
-          state.RxConditional.Samples[1][1] == 0u,
+          state.RxConditional.Samples[1][1] == 0u &&
+          state.RxHazard.Samples == 0u,
           "RX reset clears RX expert state");
 }
 
@@ -249,6 +292,7 @@ int main(void)
     test_kalman_invalid_and_large_input();
     test_conditional_cells_and_warmup();
     test_conditional_idle_gap_and_large_input();
+    test_hazard_quantiles_and_ring();
     test_direction_reset();
     if (failures) {
         fprintf(stderr, "GameBubble N1/N6 expert tests: FAIL (%u)\n", failures);
