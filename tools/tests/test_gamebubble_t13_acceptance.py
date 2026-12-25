@@ -149,6 +149,15 @@ class T13AcceptanceTests(unittest.TestCase):
             "baseline_false_arms": 1,
         }
         node_key = "out_logic0_node0"
+        rejected_node_key = "out_logic0_node1"
+        rejected_stats = {
+            **good_stats,
+            "promotion_eligible": False,
+            "memory_p50_abs_error_us": 300,
+            "baseline_p50_abs_error_us": 200,
+            "memory_p95_abs_error_us": 400,
+            "baseline_p95_abs_error_us": 300,
+        }
         pm_report = {
             "format": "gbmem-replay-v1",
             "sessions_disjoint": True,
@@ -157,9 +166,13 @@ class T13AcceptanceTests(unittest.TestCase):
             "training_session_sha256": {"pm-train.bin": pm_hash(pm_train[0])},
             "test_session_sha256": {path.name: pm_hash(path) for path in pm_test},
             "promotion_eligible": {key: True for key in aggregate_keys},
-            "node_promotion_eligible": {node_key: True},
+            "node_promotion_eligible": {
+                node_key: True, rejected_node_key: False,
+            },
             "results": {key: dict(good_stats) for key in aggregate_keys},
-            "node_results": {node_key: dict(good_stats)},
+            "node_results": {
+                node_key: dict(good_stats), rejected_node_key: rejected_stats,
+            },
         }
         (self.root / "pattern-memory-report.json").write_text(
             json.dumps(pm_report), encoding="utf-8"
@@ -259,6 +272,24 @@ class T13AcceptanceTests(unittest.TestCase):
         self.assertFalse(report["passed"])
         self.assertTrue(any("processing p99" in failure for failure in report["failures"]))
         self.assertIn("error", report["techniques"]["N1"]["logic2_timing"])
+
+    def test_accepts_unpromoted_prefix_nodes_without_regression(self) -> None:
+        report = run_acceptance(self.write_runs())
+        self.assertTrue(report["passed"], report["failures"])
+        self.assertEqual(report["pattern_memory"]["eligible_prefix_node_count"], 1)
+        self.assertEqual(report["pattern_memory"]["unpromoted_prefix_node_count"], 1)
+
+    def test_rejects_pattern_memory_report_with_no_eligible_prefix_nodes(self) -> None:
+        manifest_path = self.write_runs()
+        report_path = self.root / "pattern-memory-report.json"
+        pm_report = json.loads(report_path.read_text(encoding="utf-8"))
+        for key in pm_report["node_promotion_eligible"]:
+            pm_report["node_promotion_eligible"][key] = False
+            pm_report["node_results"][key]["promotion_eligible"] = False
+        report_path.write_text(json.dumps(pm_report), encoding="utf-8")
+        report = run_acceptance(manifest_path)
+        self.assertFalse(report["passed"])
+        self.assertTrue(any("no eligible prefix node" in failure for failure in report["failures"]))
 
     def test_reports_pattern_memory_replay_promotion_failure(self) -> None:
         manifest_path = self.write_runs()
