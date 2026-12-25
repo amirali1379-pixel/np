@@ -181,30 +181,408 @@ static uint32_t gbmt_crc32(const BYTE *data, size_t bytes)
 }
 
 /*
- * Fail closed until the complete two-pass native trie builder and GBPM v6
- * publisher are available. This prevents a partially trained/sentinel model
- * from replacing a working database. The validator above is independently
- * usable by the directory worker and tests.
+ * Native GBPM v6 candidate builder.  The portable core owns the exact trie,
+ * histogram, suffix-link and eligibility math; this Windows adapter owns
+ * trace discovery, SHA-256 identities and atomic GBPM serialization.
  */
+#include "windivert_np_gamebubble_trainer_core.h"
+#include <bcrypt.h>
+
+#pragma pack(push, 1)
+typedef struct _GBMT_FILE_HEADER {
+    BYTE Magic[4];
+    uint16_t Version, HeaderBytes;
+    uint32_t NodeBytes, NodeCount, GapSplitUs, MinBursts, MinSessions;
+    uint32_t MaxCvPermille, RootCount, TrainingSessionCount;
+    uint32_t RawRecordCount, RawRecordBytes, Crc32;
+} GBMT_FILE_HEADER;
+typedef struct _GBMT_NODE {
+    uint32_t Child[384];
+    uint32_t P10Us, P50Us, P90Us, BurstCount, SessionCount, SampleCount;
+    uint32_t Flags, SuffixLink, Mode2Us, Mode2Permille;
+} GBMT_NODE;
+typedef struct _GBMT_HIST_HEADER {
+    BYTE Magic[4];
+    uint32_t Version, RecordCount, RecordBytes, Crc32;
+} GBMT_HIST_HEADER;
+typedef struct _GBMT_HIST_RECORD {
+    uint32_t NodeIndex, GapUs, Count;
+} GBMT_HIST_RECORD;
+typedef struct _GBMT_HASH_HEADER {
+    BYTE Magic[4];
+    uint32_t Version, RecordCount, RecordBytes, Crc32;
+} GBMT_HASH_HEADER;
+#pragma pack(pop)
+
+#define GBMT_ROOT_COUNT (2u * 256u * 16u)
+#define GBMT_CHILD_COUNT 384u
+#define GBMT_NODE_BYTES ((GBMT_CHILD_COUNT + 10u) * 4u)
+#define GBMT_HIST_MAGIC 0x484D4247u
+#define GBMT_HASH_MAGIC 0x48544247u
+
+static uint32_t gbmt_crc_update(uint32_t crc, const BYTE *data, size_t bytes)
+{
+    size_t i;
+    for (i = 0; i < bytes; ++i) {
+        unsigned bit;
+        crc ^= data[i];
+        for (bit = 0; bit < 8u; ++bit)
+            crc = (crc >> 1) ^ (0xEDB88320u & (uint32_t)-(int32_t)(crc & 1u));
+    }
+    return crc;
+}
+
+static uint32_t gbmt_crc_parts(const BYTE *a, size_t an,
+                               const BYTE *b, size_t bn,
+                               const BYTE *c, size_t cn)
+{
+    uint32_t crc = 0xFFFFFFFFu;
+    if (an) crc = gbmt_crc_update(crc, a, an);
+    if (bn) crc = gbmt_crc_update(crc, b, bn);
+    if (cn) crc = gbmt_crc_update(crc, c, cn);
+    return ~crc;
+}
+
+static BOOL gbmt_sha256_file(const WCHAR *path, BYTE digest[32])
+{
+    BCRYPT_ALG_HANDLE algorithm = NULL;
+    BCRYPT_HASH_HANDLE hash = NULL;
+    BYTE *object = NULL, buffer[64u * 1024u];
+    DWORD object_bytes = 0u, returned = 0u;
+    HANDLE file = INVALID_HANDLE_VALUE;
+    BOOL ok = FALSE;
+    if (BCryptOpenAlgorithmProvider(&algorithm, BCRYPT_SHA256_ALGORITHM,
+                                    NULL, 0u) < 0) goto done;
+    if (BCryptGetProperty(algorithm, BCRYPT_OBJECT_LENGTH,
+            (PUCHAR)&object_bytes, sizeof(object_bytes), &returned, 0u) < 0 ||
+        object_bytes == 0u) goto done;
+    object = (BYTE *)HeapAlloc(GetProcessHeap(), 0, object_bytes);
+    if (!object || BCryptCreateHash(algorithm, &hash, object, object_bytes,
+                                    NULL, 0u, 0u) < 0) goto done;
+    file = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ, NULL,
+                       OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (file == INVALID_HANDLE_VALUE) goto done;
+    for (;;) {
+        DWORD got = 0u;
+        if (!ReadFile(file, buffer, sizeof(buffer), &got, NULL)) goto done;
+        if (got == 0u) break;
+        if (BCryptHashData(hash, buffer, got, 0u) < 0) goto done;
+    }
+    if (BCryptFinishHash(hash, digest, 32u, 0u) < 0) goto done;
+    ok = TRUE;
+done:
+    if (file != INVALID_HANDLE_VALUE) CloseHandle(file);
+    if (hash) BCryptDestroyHash(hash);
+    if (algorithm) BCryptCloseAlgorithmProvider(algorithm, 0u);
+    if (object) HeapFree(GetProcessHeap(), 0, object);
+    return ok;
+}
+
+static int gbmt_hash_compare(const void *a, const void *b)
+{
+    return memcmp(a, b, 32u);
+}
+
+static BOOL gbmt_write_all(FILE *fp, const void *data, size_t bytes)
+{
+    return bytes == 0u || fwrite(data, 1u, bytes, fp) == bytes;
+}
+
+static BOOL gbmt_append_trace(const WCHAR *directory, const WIN32_FIND_DATAW *entry,
+    WCHAR paths[][MAX_PATH], BYTE hashes[][32], uint32_t *count,
+    WDNP_GBM_TRAINER_RESULT *result, const WDNP_GBM_TRAINER_CONFIG *config)
+{
+    WCHAR full[MAX_PATH];
+    char ansi[MAX_PATH];
+    uint64_t records = 0u, dropped = 0u;
+    DWORD error = ERROR_SUCCESS;
+    int converted;
+    uint32_t i;
+    if ((entry->dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0u ||
+        _wcsnicmp(entry->cFileName, L"traffic-trace-", 14u) != 0)
+        return TRUE;
+    {
+        size_t n = wcslen(entry->cFileName);
+        if (n < 4u || _wcsicmp(entry->cFileName + n - 4u, L".bin") != 0)
+            return TRUE;
+    }
+    if (_snwprintf_s(full, MAX_PATH, _TRUNCATE, L"%ls\\%ls",
+                     directory, entry->cFileName) < 0) return FALSE;
+    ++result->TraceFiles;
+    if (!WdnpGbMemoryTrainerValidateTrace(full, config->GapSplitUs,
+            &records, &dropped, &error)) {
+        ++result->RejectedTraceFiles;
+        return TRUE;
+    }
+    if (records == 0u || *count >= 4096u) {
+        ++result->RejectedTraceFiles;
+        return TRUE;
+    }
+    converted = WideCharToMultiByte(CP_ACP, WC_NO_BEST_FIT_CHARS, full, -1,
+                                    ansi, MAX_PATH, NULL, NULL);
+    if (converted <= 0) return FALSE;
+    if (!gbmt_sha256_file(full, hashes[*count])) return FALSE;
+    for (i = 0u; i < *count; ++i) {
+        if (memcmp(hashes[i], hashes[*count], 32u) == 0) {
+            /* A repeated capture is counted once, never merged twice. */
+            ++result->RejectedTraceFiles;
+            return TRUE;
+        }
+    }
+    wcscpy_s(paths[*count], MAX_PATH, full);
+    ++*count;
+    ++result->ValidTraceFiles;
+    result->RecordsRead += records;
+    result->RecordsDropped += dropped;
+    return TRUE;
+}
+
+static BOOL gbmt_collect_directory(const WCHAR *directory,
+    WCHAR paths[][MAX_PATH], BYTE hashes[][32], uint32_t *count,
+    WDNP_GBM_TRAINER_RESULT *result, const WDNP_GBM_TRAINER_CONFIG *config)
+{
+    WCHAR pattern[MAX_PATH];
+    WIN32_FIND_DATAW entry;
+    HANDLE find;
+    if (_snwprintf_s(pattern, MAX_PATH, _TRUNCATE,
+            L"%ls\\traffic-trace-*.bin", directory) < 0) return FALSE;
+    find = FindFirstFileW(pattern, &entry);
+    if (find == INVALID_HANDLE_VALUE)
+        return GetLastError() == ERROR_FILE_NOT_FOUND;
+    do {
+        if (!gbmt_append_trace(directory, &entry, paths, hashes, count,
+                               result, config)) {
+            FindClose(find);
+            return FALSE;
+        }
+    } while (FindNextFileW(find, &entry));
+    {
+        DWORD error = GetLastError();
+        FindClose(find);
+        return error == ERROR_NO_MORE_FILES;
+    }
+}
+
+static BOOL gbmt_write_candidate(const WCHAR *candidate_path,
+    const WDNP_GBM_TRAINER_CONFIG *config, const wdnp_gbt_database *db,
+    BYTE hashes[][32], uint32_t hash_count)
+{
+    GBMT_FILE_HEADER header;
+    GBMT_HIST_HEADER hist_header;
+    GBMT_HASH_HEADER hash_header;
+    GBMT_NODE *nodes = NULL;
+    GBMT_HIST_RECORD *hist = NULL;
+    BYTE *hash_payload = NULL;
+    uint32_t *roots = NULL;
+    size_t root_bytes, node_bytes, hist_count = 0u, hist_bytes, hash_bytes;
+    size_t i, j, offset = 0u;
+    uint64_t total_hist = 0u;
+    WCHAR temporary[MAX_PATH];
+    FILE *fp = NULL;
+    BOOL ok = FALSE;
+    if (db->node_count < 2u || db->node_count - 1u > 8192u ||
+        db->node_count - 1u > UINT32_MAX) return FALSE;
+    root_bytes = GBMT_ROOT_COUNT * sizeof(uint32_t);
+    node_bytes = (db->node_count - 1u) * sizeof(GBMT_NODE);
+    roots = (uint32_t *)calloc(GBMT_ROOT_COUNT, sizeof(uint32_t));
+    nodes = (GBMT_NODE *)calloc(db->node_count - 1u, sizeof(GBMT_NODE));
+    if (!roots || !nodes) goto done;
+    for (i = 1u; i < db->node_count; ++i) {
+        const wdnp_gbt_node *src = &db->nodes[i];
+        GBMT_NODE *dst = &nodes[i - 1u];
+        if (src->sample_count > UINT32_MAX || src->bursts > UINT32_MAX ||
+            src->sessions > UINT32_MAX || src->p10 > UINT32_MAX ||
+            src->p50 > UINT32_MAX || src->p90 > UINT32_MAX ||
+            src->mode2_us > UINT32_MAX) goto done;
+        for (j = 0u; j < GBMT_CHILD_COUNT; ++j)
+            dst->Child[j] = src->children[j];
+        dst->P10Us = (uint32_t)src->p10;
+        dst->P50Us = (uint32_t)src->p50;
+        dst->P90Us = (uint32_t)src->p90;
+        dst->BurstCount = (uint32_t)src->bursts;
+        dst->SessionCount = (uint32_t)src->sessions;
+        dst->SampleCount = (uint32_t)src->sample_count;
+        dst->Flags = src->flags;
+        dst->SuffixLink = src->suffix_link;
+        dst->Mode2Us = (uint32_t)src->mode2_us;
+        dst->Mode2Permille = src->mode2_permille;
+        if (src->depth == 0u) roots[src->root_slot] = (uint32_t)i;
+        if (src->gap_len > UINT32_MAX - hist_count) goto done;
+        hist_count += src->gap_len;
+        for (j = 0u; j < src->gap_len; ++j) {
+            if (src->gap_values[j] == 0u ||
+                src->gap_values[j] > config->GapSplitUs ||
+                src->gap_counts[j] == 0u ||
+                src->gap_values[j] > UINT32_MAX ||
+                src->gap_counts[j] > UINT32_MAX) goto done;
+            total_hist += src->gap_counts[j];
+        }
+        if (total_hist < src->sample_count) goto done;
+    }
+    if (hist_count > UINT32_MAX / sizeof(GBMT_HIST_RECORD) ||
+        hash_count > UINT32_MAX / 32u) goto done;
+    hist_bytes = hist_count * sizeof(GBMT_HIST_RECORD);
+    hash_bytes = (size_t)hash_count * 32u;
+    hist = hist_count ? (GBMT_HIST_RECORD *)malloc(hist_bytes) : NULL;
+    hash_payload = hash_bytes ? (BYTE *)malloc(hash_bytes) : NULL;
+    if ((hist_count && !hist) || (hash_bytes && !hash_payload)) goto done;
+    for (i = 1u; i < db->node_count; ++i) {
+        const wdnp_gbt_node *src = &db->nodes[i];
+        for (j = 0u; j < src->gap_len; ++j) {
+            hist[offset].NodeIndex = (uint32_t)i;
+            hist[offset].GapUs = (uint32_t)src->gap_values[j];
+            hist[offset].Count = (uint32_t)src->gap_counts[j];
+            ++offset;
+        }
+    }
+    qsort(hashes, hash_count, 32u, gbmt_hash_compare);
+    if (hash_bytes) memcpy(hash_payload, hashes, hash_bytes);
+    ZeroMemory(&header, sizeof(header));
+    CopyMemory(header.Magic, "GBPM", 4u);
+    header.Version = 6u;
+    header.HeaderBytes = (uint16_t)sizeof(header);
+    header.NodeBytes = sizeof(GBMT_NODE);
+    header.NodeCount = (uint32_t)(db->node_count - 1u);
+    header.GapSplitUs = config->GapSplitUs;
+    header.MinBursts = config->MinBursts;
+    header.MinSessions = config->MinSessions;
+    header.MaxCvPermille = config->MaxCvPermille;
+    header.RootCount = GBMT_ROOT_COUNT;
+    header.TrainingSessionCount = hash_count;
+    header.RawRecordCount = 0u;
+    header.RawRecordBytes = 0u;
+    header.Crc32 = gbmt_crc_parts((const BYTE *)roots, root_bytes,
+        (const BYTE *)nodes, node_bytes, NULL, 0u);
+    ZeroMemory(&hist_header, sizeof(hist_header));
+    hist_header.Magic[0] = 'G'; hist_header.Magic[1] = 'B';
+    hist_header.Magic[2] = 'M'; hist_header.Magic[3] = 'H';
+    hist_header.Version = 1u;
+    hist_header.RecordCount = (uint32_t)hist_count;
+    hist_header.RecordBytes = (uint32_t)hist_bytes;
+    hist_header.Crc32 = gbmt_crc_parts((const BYTE *)hist, hist_bytes, NULL, 0u, NULL, 0u);
+    ZeroMemory(&hash_header, sizeof(hash_header));
+    hash_header.Magic[0] = 'G'; hash_header.Magic[1] = 'B';
+    hash_header.Magic[2] = 'T'; hash_header.Magic[3] = 'H';
+    hash_header.Version = 1u;
+    hash_header.RecordCount = hash_count;
+    hash_header.RecordBytes = (uint32_t)hash_bytes;
+    hash_header.Crc32 = gbmt_crc_parts(hash_payload, hash_bytes, NULL, 0u, NULL, 0u);
+    if (_snwprintf_s(temporary, MAX_PATH, _TRUNCATE, L"%ls.tmp",
+                     candidate_path) < 0) goto done;
+    _wfopen_s(&fp, temporary, L"wb");
+    if (!fp) goto done;
+    if (!gbmt_write_all(fp, &header, sizeof(header)) ||
+        !gbmt_write_all(fp, roots, root_bytes) ||
+        !gbmt_write_all(fp, nodes, node_bytes) ||
+        !gbmt_write_all(fp, &hist_header, sizeof(hist_header)) ||
+        !gbmt_write_all(fp, hist, hist_bytes) ||
+        !gbmt_write_all(fp, &hash_header, sizeof(hash_header)) ||
+        !gbmt_write_all(fp, hash_payload, hash_bytes) ||
+        fflush(fp) != 0 || _commit(_fileno(fp)) != 0) goto done;
+    if (fclose(fp) != 0) { fp = NULL; goto done; }
+    fp = NULL;
+    if (!MoveFileExW(temporary, candidate_path,
+            MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) goto done;
+    ok = TRUE;
+done:
+    if (fp) fclose(fp);
+    if (!ok && temporary[0]) DeleteFileW(temporary);
+    free(roots);
+    free(nodes);
+    free(hist);
+    free(hash_payload);
+    return ok;
+}
+
 BOOL WdnpGbMemoryTrainerBuildCandidate(
     const WCHAR *trace_directory, const WCHAR *candidate_path,
     const WCHAR *merge_database_path,
     const WDNP_GBM_TRAINER_CONFIG *config,
     HANDLE stop_event, WDNP_GBM_TRAINER_RESULT *result)
 {
-    (void)trace_directory;
-    (void)candidate_path;
-    (void)merge_database_path;
-    (void)config;
-    (void)stop_event;
-    (void)gbmt_size_bucket;
-    (void)gbmt_gap_bucket;
-    (void)gbmt_crc32;
-    if (result) {
-        ZeroMemory(result, sizeof(*result));
-        gbmt_set_result(result, "native-build", "native-prefix-trie-builder-not-yet-implemented",
-                        ERROR_CALL_NOT_IMPLEMENTED);
+    WCHAR (*paths)[MAX_PATH] = NULL;
+    BYTE (*hashes)[32] = NULL;
+    const char **ansi_paths = NULL;
+    wdnp_gbt_database db;
+    wdnp_gbt_config core_config;
+    uint32_t count = 0u, i;
+    BOOL ok = FALSE;
+    ZeroMemory(&db, sizeof(db));
+    if (result) ZeroMemory(result, sizeof(*result));
+    if (!trace_directory || !trace_directory[0] || !candidate_path ||
+        !candidate_path[0] || !config || !result ||
+        config->GapSplitUs < 1000u || config->GapSplitUs > 20000000u ||
+        config->MinBursts == 0u || config->MinSessions == 0u ||
+        config->MaxCvPermille == 0u || config->MaxCvPermille > 1000u ||
+        config->DecayPermille > 1000u) {
+        if (result) gbmt_set_result(result, "arguments", "invalid-config-or-path",
+                                    ERROR_INVALID_PARAMETER);
+        SetLastError(ERROR_INVALID_PARAMETER);
+        return FALSE;
     }
-    SetLastError(ERROR_CALL_NOT_IMPLEMENTED);
-    return FALSE;
+    if (merge_database_path && merge_database_path[0] &&
+        GetFileAttributesW(merge_database_path) != INVALID_FILE_ATTRIBUTES) {
+        gbmt_set_result(result, "native-merge", "existing-database-merge-not-implemented",
+                        ERROR_NOT_SUPPORTED);
+        SetLastError(ERROR_NOT_SUPPORTED);
+        return FALSE;
+    }
+    paths = (WCHAR (*)[MAX_PATH])calloc(4096u, sizeof(*paths));
+    hashes = (BYTE (*)[32])calloc(4096u, sizeof(*hashes));
+    if (!paths || !hashes) goto done;
+    if (stop_event && WaitForSingleObject(stop_event, 0u) == WAIT_OBJECT_0) {
+        gbmt_set_result(result, "cancelled", "stop-requested", ERROR_CANCELLED);
+        goto done;
+    }
+    if (!gbmt_collect_directory(trace_directory, paths, hashes, &count,
+                                result, config)) {
+        gbmt_set_result(result, "enumerate-traces", "trace-enumeration-or-hash-failed",
+                        GetLastError() ? GetLastError() : ERROR_READ_FAULT);
+        goto done;
+    }
+    if (count == 0u) {
+        gbmt_set_result(result, "enumerate-traces", "no-valid-traces",
+                        ERROR_FILE_NOT_FOUND);
+        goto done;
+    }
+    ansi_paths = (const char **)calloc(count, sizeof(*ansi_paths));
+    if (!ansi_paths) goto done;
+    for (i = 0u; i < count; ++i) {
+        static char converted[4096][MAX_PATH];
+        if (WideCharToMultiByte(CP_ACP, WC_NO_BEST_FIT_CHARS, paths[i], -1,
+                converted[i], MAX_PATH, NULL, NULL) <= 0) goto done;
+        ansi_paths[i] = converted[i];
+    }
+    core_config.gap_split_us = config->GapSplitUs;
+    core_config.min_bursts = config->MinBursts;
+    core_config.min_sessions = config->MinSessions;
+    core_config.max_cv_permille = config->MaxCvPermille;
+    if (!wdnp_gbt_build_database(ansi_paths, count, &core_config, &db)) {
+        gbmt_set_result(result, "build-prefix-trie", "native-core-build-failed",
+                        ERROR_INVALID_DATA);
+        goto done;
+    }
+    if (stop_event && WaitForSingleObject(stop_event, 0u) == WAIT_OBJECT_0) {
+        gbmt_set_result(result, "cancelled", "stop-requested", ERROR_CANCELLED);
+        goto done;
+    }
+    if (!gbmt_write_candidate(candidate_path, config, &db, hashes, count)) {
+        gbmt_set_result(result, "write-gbpm-v6", "candidate-write-or-validation-failed",
+                        GetLastError() ? GetLastError() : ERROR_WRITE_FAULT);
+        goto done;
+    }
+    result->NodesWritten = (uint32_t)(db.node_count - 1u);
+    for (i = 1u; i < db.node_count; ++i)
+        if (db.nodes[i].flags & WDNP_GBT_FLAG_ELIGIBLE) ++result->EligibleNodes;
+    gbmt_set_result(result, "complete", "native-candidate-written", ERROR_SUCCESS);
+    ok = TRUE;
+done:
+    if (ansi_paths) free(ansi_paths);
+    if (paths) free(paths);
+    if (hashes) free(hashes);
+    wdnp_gbt_free_database(&db);
+    if (!ok && result && result->Win32Error == ERROR_SUCCESS)
+        gbmt_set_result(result, "native-build", "allocation-or-io-failure",
+                        ERROR_NOT_ENOUGH_MEMORY);
+    return ok;
 }
