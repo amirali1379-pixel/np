@@ -221,6 +221,48 @@ class T13AcceptanceTests(unittest.TestCase):
         with self.assertRaisesRegex(AcceptanceError, "missing Logic/direction groups"):
             run_acceptance(self.write_runs(omit_group=(3, "IN")))
 
+    def test_n2_active_may_change_window_but_not_forecast(self) -> None:
+        manifest_path = self.write_runs()
+        path = self.root / "active-N2.csv"
+        with path.open("r", newline="", encoding="utf-8") as stream:
+            rows = list(csv.DictReader(stream))
+        rows[0]["next_arrival_us"] = str(int(rows[0]["next_arrival_us"]) + 1)
+        with path.open("w", newline="", encoding="utf-8") as stream:
+            writer = csv.DictWriter(stream, fieldnames=REPLAY_FIELDS)
+            writer.writeheader()
+            writer.writerows(rows)
+        report = run_acceptance(manifest_path)
+        self.assertFalse(report["passed"])
+        self.assertTrue(any("N2 may adjust Window only" in failure for failure in report["failures"]))
+
+    def test_n3_active_may_change_spin_end_not_forecast_or_window(self) -> None:
+        manifest_path = self.write_runs()
+        path = self.root / "active-N3.csv"
+        with path.open("r", newline="", encoding="utf-8") as stream:
+            rows = list(csv.DictReader(stream))
+        rows[0]["window_us"] = str(int(rows[0]["window_us"]) + 1)
+        with path.open("w", newline="", encoding="utf-8") as stream:
+            writer = csv.DictWriter(stream, fieldnames=REPLAY_FIELDS)
+            writer.writeheader()
+            writer.writerows(rows)
+        report = run_acceptance(manifest_path)
+        self.assertFalse(report["passed"])
+        self.assertTrue(any("N3 is Spin-End only" in failure for failure in report["failures"]))
+
+    def test_rejects_timing_csv_without_spin_poll_columns(self) -> None:
+        manifest_path = self.write_runs()
+        path = self.root / "off-timings.csv"
+        with path.open("r", newline="", encoding="utf-8") as stream:
+            rows = list(csv.DictReader(stream))
+        legacy_fields = ["session", "flow", "dir", "logic", "process_us"]
+        with path.open("w", newline="", encoding="utf-8") as stream:
+            writer = csv.DictWriter(stream, fieldnames=legacy_fields)
+            writer.writeheader()
+            writer.writerows({key: row[key] for key in legacy_fields} for row in rows)
+        report = run_acceptance(manifest_path)
+        self.assertFalse(report["passed"])
+        self.assertTrue(any("missing timing columns" in failure for failure in report["failures"]))
+
     def test_rejects_train_test_hash_overlap(self) -> None:
         manifest_path = self.write_runs()
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
