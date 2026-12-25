@@ -61,6 +61,7 @@ try {
         throw "Production GameBubble link-probe source compilation failed with exit code $LASTEXITCODE"
     }
     $productionLinkObjects = @($probeObj, $productionObj)
+    $productionHelperObjects = @()
     foreach ($helper in @("windivert_np_gamebubble_memory.c", "windivert_np_gamebubble_trace.c")) {
         $helperSource = Join-Path $repoRoot "dll\np\$helper"
         if (Test-Path -LiteralPath $helperSource) {
@@ -70,6 +71,7 @@ try {
                 throw "Production GameBubble helper compilation failed ($helper) with exit code $LASTEXITCODE"
             }
             $productionLinkObjects += $helperObject
+            $productionHelperObjects += $helperObject
         }
     }
     & link.exe $productionLinkObjects /OUT:"$productionLinkExe" winmm.lib
@@ -256,6 +258,30 @@ BOOL WinDivertPortInRanges(unsigned short port, const void *ranges, unsigned int
     if ($LASTEXITCODE -ne 0) {
         throw "Logic 2 production-path golden differential failed with exit code $LASTEXITCODE"
     }
+
+    # T0: replay GBTR metadata through the actual Capture/OnPacket/Tick path.
+    $replayProbeObj = Join-Path $buildDir "gamebubble_replay_probe.obj"
+    $replayHarnessObj = Join-Path $buildDir "gamebubble_replay_all.obj"
+    $replayIoObj = Join-Path $buildDir "gbtr_replay_io.obj"
+    $gameFlowObj = Join-Path $buildDir "windivert_np_flow_game_port.obj"
+    $replayExe = Join-Path $buildDir "gamebubble_replay_all.exe"
+    $replayHarnessSource = Join-Path $PSScriptRoot "gamebubble_replay_all.c"
+    $replayIoSource = Join-Path $PSScriptRoot "portable\gbtr_replay_io.c"
+
+    & cl.exe /nologo /W4 /TC /DWDNP_GB_REPLAY_ALL /c "/I$repoRoot\np-c" "/I$repoRoot\include" "/I$repoRoot\include\np" "$productionLinkSource" "/Fo$replayProbeObj"
+    if ($LASTEXITCODE -ne 0) { throw "Replay probe compile failed: $LASTEXITCODE" }
+    & cl.exe /nologo /W4 /TC /c "/I$repoRoot\np-c" "/I$repoRoot\include" "/I$repoRoot\include\np" "/I$PSScriptRoot\portable" "$replayHarnessSource" "/Fo$replayHarnessObj"
+    if ($LASTEXITCODE -ne 0) { throw "Production GBTR replay harness compile failed: $LASTEXITCODE" }
+    & cl.exe /nologo /W4 /TC /c "/I$repoRoot\include\np" "/I$PSScriptRoot\portable" "$replayIoSource" "/Fo$replayIoObj"
+    if ($LASTEXITCODE -ne 0) { throw "Portable GBTR reader compile failed: $LASTEXITCODE" }
+    & cl.exe /nologo /W4 /Gy /TC /c "/I$repoRoot\np-c" "/I$repoRoot\include" "/I$repoRoot\include\np" "$repoRoot\np-c\windivert_np_flow.c" "/Fo$gameFlowObj"
+    if ($LASTEXITCODE -ne 0) { throw "Production Gaming-port predicate compile failed: $LASTEXITCODE" }
+
+    $replayObjects = @($replayProbeObj, $replayHarnessObj, $replayIoObj, $gameFlowObj, $productionObj) + $productionHelperObjects
+    & link.exe $replayObjects /OPT:REF /OUT:"$replayExe" winmm.lib
+    if ($LASTEXITCODE -ne 0) { throw "Production GBTR replay link failed: $LASTEXITCODE" }
+    & (Join-Path $PSScriptRoot "run_gamebubble_replay_all.ps1") -ReplayExecutable $replayExe -ConfigPath $defaultConfig
+    if ($LASTEXITCODE -ne 0) { throw "T0 production replay acceptance failed: $LASTEXITCODE" }
 
     # User captures: --csv trace.csv --config <absolute-profile.ini>.
 

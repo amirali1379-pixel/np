@@ -24,9 +24,14 @@ VOID WdnpRttOnSample(WDNP_RTT_TRACKER *tracker, const WDNP_FLOW_KEY *key,
     (void)tracker; (void)key; (void)rtt_ms; (void)now_ms;
 }
 VOID WdnpZero(PVOID p, SIZE_T n) { memset(p, 0, n); }
-UINT64 WdnpNowMs(VOID) { return 1; }
-UINT64 WdnpNowUs(VOID) { return 1; }
-UINT64 WDNPNowUs(VOID) { return 1; }
+/* Virtual clock shared by the production-linked deterministic replay. */
+UINT64 WdnpGameBubbleReplayNowUs = 1;
+UINT64 WdnpNowMs(VOID) {
+    return WdnpGameBubbleReplayNowUs == 1u ? 1u :
+           WdnpGameBubbleReplayNowUs / 1000ULL;
+}
+UINT64 WdnpNowUs(VOID) { return WdnpGameBubbleReplayNowUs; }
+UINT64 WDNPNowUs(VOID) { return WdnpGameBubbleReplayNowUs; }
 UINT32 WdnpKeyHash(const WDNP_FLOW_KEY *key) {
     const unsigned char *p = (const unsigned char *)key;
     UINT32 h = 2166136261u;
@@ -40,6 +45,12 @@ BOOL WdnpKeyEqual(const WDNP_FLOW_KEY *a, const WDNP_FLOW_KEY *b) {
 BOOL WdnpRttGet(WDNP_RTT_TRACKER *tracker, const WDNP_FLOW_KEY *key,
                 WDNP_RTT_ENTRY *out) {
     (void)tracker; (void)key; (void)out;
+    return FALSE;
+}
+/* Shared configurable port ranges are disabled in this isolated fixture;
+ * the production hard-coded Gaming-port predicate still classifies 27015. */
+BOOL WinDivertNpConfigIsGamePort(UINT16 port) {
+    (void)port;
     return FALSE;
 }
 
@@ -2020,6 +2031,7 @@ cleanup:
     return ok;
 }
 
+#ifndef WDNP_GB_REPLAY_ALL
 int main(void)
 {
     UINT64 l2_dispatch_before = WdnpGameBubbleTestL2DispatchCount();
@@ -2088,4 +2100,18 @@ int main(void)
     printf("PASS: raw-config Logic 0 vs independent legacy shadow; comparisons=%llu\n",
         (unsigned long long)comparisons);
     return 0;
+}
+
+#endif /* !WDNP_GB_REPLAY_ALL */
+
+/* Replay-only entry point over the existing test defaults; production
+ * predictor logic remains linked from dll/np/windivert_np_gamebubble.c. */
+VOID WdnpGameBubbleReplayInitConfig(WDNP_CONFIG *cfg,
+                                    UINT32 inbound_logic,
+                                    UINT32 outbound_logic)
+{
+    if (!cfg) return;
+    init_config(cfg, outbound_logic, -1);
+    cfg->GameBubble.InboundUseResetBasedModelLogic = inbound_logic;
+    cfg->GameBubble.OutboundUseResetBasedModelLogic = outbound_logic;
 }

@@ -15,6 +15,7 @@ on:
       - "dll/np/windivert_np_gamebubble_trace.c"
       - "include/np/windivert_np_gamebubble_memory.h"
       - "include/np/windivert_np_gamebubble_trace.h"
+      - "include/np/windivert_np_gamebubble_trace_format.h"
       - "include/np/windivert_np_gamebubble.h"
       - "dll/np/windivert_np_config.c"
       - "include/np/windivert_np_config.h"
@@ -62,6 +63,7 @@ on:
       - "dll/np/windivert_np_gamebubble_trace.c"
       - "include/np/windivert_np_gamebubble_memory.h"
       - "include/np/windivert_np_gamebubble_trace.h"
+      - "include/np/windivert_np_gamebubble_trace_format.h"
       - "include/np/windivert_np_config.h"
       - "include/np/windivert_np_gamebubble.h"
       - "dll/np/windivert_np_config.c"
@@ -94,6 +96,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Run the complete portable suite (GCC/Linux)
+        run: bash tests/run_portable.sh
       - name: Compile and run GameBubble-aware MT lane promotion tests
         run: gcc -I. -Iinclude/np -Inp-c -IQOS-c/qos_engine -IDNSM-C/dns_mux -std=c11 -O2 -Wall -Wextra -Werror -pedantic tests/gamebubble_mt_lane_priority_test.c -o gamebubble_mt_lane_priority_test && ./gamebubble_mt_lane_priority_test
       - name: Compile and run production CAKE arithmetic tests (GCC)
@@ -333,6 +337,13 @@ jobs:
       - name: Run idle/reseed and Logic 3 tests
         shell: pwsh
         run: .\tests\run_gamebubble_idle_reseed_tests.ps1
+      - name: Upload deterministic T0 replay baseline
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gamebubble-replay-baseline
+          path: ${{ runner.temp }}/gamebubble-replay-baseline/
+          if-no-files-found: warn
       - name: Compile production NP config loader with strict validator
         shell: pwsh
         run: |

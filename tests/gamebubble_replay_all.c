@@ -1,0 +1,725 @@
+#define _CRT_SECURE_NO_WARNINGS
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <winsock2.h>
+#include <windows.h>
+#include <stdio.h>
+#include <stdint.h>
+#include <stddef.h>
+#include <string.h>
+
+#include "windivert_np_core.h"
+#include "windivert_np_gamebubble.h"
+#include "windivert_np_config.h"
+#include "gbtr_replay_io.h"
+
+extern UINT64 WdnpGameBubbleReplayNowUs;
+VOID WdnpGameBubbleReplayInitConfig(WDNP_CONFIG *cfg,
+                                    UINT32 inbound_logic,
+                                    UINT32 outbound_logic);
+
+typedef struct CFG_FIELD {
+    const char *name;
+    size_t offset;
+} CFG_FIELD;
+
+#define PROFILE_FIELD(member) { #member, offsetof(WDNP_CFG_GAME_BUBBLE, member) }
+static const CFG_FIELD g_profile_fields[] = {
+    PROFILE_FIELD(PatternMemoryTrainingIntervalSeconds),
+    PROFILE_FIELD(Enabled),
+    PROFILE_FIELD(IntervalEwmaAlphaPermille),
+    PROFILE_FIELD(JitterEwmaAlphaPermille),
+    PROFILE_FIELD(IdleResetMs),
+    PROFILE_FIELD(MinIntervalUs),
+    PROFILE_FIELD(MaxIntervalUs),
+    PROFILE_FIELD(EnablePredictiveTimer),
+    PROFILE_FIELD(PreemptWindowUs),
+    PROFILE_FIELD(PreemptMissTimeoutUs),
+    PROFILE_FIELD(PreemptGraceMs),
+    PROFILE_FIELD(MinConfidencePct),
+    PROFILE_FIELD(EnableExecutionState),
+    PROFILE_FIELD(EnableAdaptiveWindow),
+    PROFILE_FIELD(EnableInbound),
+    PROFILE_FIELD(EnableOutbound),
+    PROFILE_FIELD(InboundInfluencePercent),
+    PROFILE_FIELD(OutboundInfluencePercent),
+    PROFILE_FIELD(InboundPreemptWindowUs),
+    PROFILE_FIELD(OutboundPreemptWindowUs),
+    PROFILE_FIELD(InboundAdaptiveWindowMinUs),
+    PROFILE_FIELD(InboundAdaptiveWindowMaxUs),
+    PROFILE_FIELD(InboundAdaptiveAdjustIntervalMs),
+    PROFILE_FIELD(InboundAdaptiveTargetHitRatePct),
+    PROFILE_FIELD(InboundAdaptiveMinObservations),
+    PROFILE_FIELD(InboundAdaptiveIncreasePct),
+    PROFILE_FIELD(InboundAdaptiveDecreasePct),
+    PROFILE_FIELD(InboundAdaptiveDecreaseMarginPct),
+    PROFILE_FIELD(OutboundAdaptiveWindowMinUs),
+    PROFILE_FIELD(OutboundAdaptiveWindowMaxUs),
+    PROFILE_FIELD(OutboundAdaptiveAdjustIntervalMs),
+    PROFILE_FIELD(OutboundAdaptiveTargetHitRatePct),
+    PROFILE_FIELD(OutboundAdaptiveMinObservations),
+    PROFILE_FIELD(OutboundAdaptiveIncreasePct),
+    PROFILE_FIELD(OutboundAdaptiveDecreasePct),
+    PROFILE_FIELD(OutboundAdaptiveDecreaseMarginPct),
+    PROFILE_FIELD(AdaptiveWindowMinUs),
+    PROFILE_FIELD(AdaptiveWindowMaxUs),
+    PROFILE_FIELD(AdaptiveAdjustIntervalMs),
+    PROFILE_FIELD(AdaptiveTargetHitRatePct),
+    PROFILE_FIELD(EnableSpinPollApi),
+    PROFILE_FIELD(SpinPollLeadUs),
+    PROFILE_FIELD(EnableVirtualLock),
+    PROFILE_FIELD(PredictionMinIntervalUs),
+    PROFILE_FIELD(PredictionMaxIntervalUs),
+    PROFILE_FIELD(VarianceEwmaAlphaPermille),
+    PROFILE_FIELD(PredictionErrorEwmaAlphaPermille),
+    PROFILE_FIELD(ArmJitterEwmaAlphaPermille),
+    PROFILE_FIELD(ConfidenceMinSamples),
+    PROFILE_FIELD(PredictionErrorMinSamples),
+    PROFILE_FIELD(ConfidenceMinPredictionErrors),
+    PROFILE_FIELD(EnablePredictionCalibration),
+    PROFILE_FIELD(CalibrationMinSamples),
+    PROFILE_FIELD(CalibrationToleranceFloorUs),
+    PROFILE_FIELD(CalibrationTolerancePermille),
+    PROFILE_FIELD(CalibrationEwmaAlphaPermille),
+    PROFILE_FIELD(EnableWilsonConfidenceCalibration),
+    PROFILE_FIELD(CalibrationWilsonZPermille),
+    PROFILE_FIELD(CalibrationWilsonMinEffectiveSamples),
+    PROFILE_FIELD(EnablePredictionErrorRecovery),
+    PROFILE_FIELD(RecoveryWarmupSamples),
+    PROFILE_FIELD(RecoveryErrorThresholdUs),
+    PROFILE_FIELD(RecoveryErrorTolerancePermille),
+    PROFILE_FIELD(RecoveryMaxConfidencePermille),
+    PROFILE_FIELD(EnableChangePointDetection),
+    PROFILE_FIELD(ChangePointMinConsecutiveSamples),
+    PROFILE_FIELD(ChangePointRelativeThresholdPermille),
+    PROFILE_FIELD(ChangePointSigmaMultiplierPermille),
+    PROFILE_FIELD(ChangePointAbsoluteThresholdUs),
+    PROFILE_FIELD(FastEwmaAlphaFloorPermille),
+    PROFILE_FIELD(ConfidenceWindowThresholdPct),
+    PROFILE_FIELD(LowConfidenceWindowMultiplier),
+    PROFILE_FIELD(BurstIntervalThresholdUs),
+    PROFILE_FIELD(BurstMinConsecutiveIntervals),
+    PROFILE_FIELD(AdaptiveMinObservations),
+    PROFILE_FIELD(AdaptiveIncreasePct),
+    PROFILE_FIELD(AdaptiveDecreasePct),
+    PROFILE_FIELD(AdaptiveDecreaseMarginPct),
+    PROFILE_FIELD(TimerResolutionMs),
+    PROFILE_FIELD(SpinPollMaxWaitMs),
+    PROFILE_FIELD(SpinPollMaxIter),
+    PROFILE_FIELD(SpinPollMaxDurationUs),
+    PROFILE_FIELD(EnableHighRttCompensation),
+    PROFILE_FIELD(RttBaselineAlphaPermille),
+    PROFILE_FIELD(RttCompensationThresholdMs),
+    PROFILE_FIELD(HighRttExtraWindowPermille),
+    PROFILE_FIELD(HighRttExtraLeadUs),
+    PROFILE_FIELD(HighRttEnterStreak),
+    PROFILE_FIELD(HighRttExitStreak),
+    PROFILE_FIELD(HighRttHitRateLowPct),
+    PROFILE_FIELD(HighRttHitRateHighPct),
+    PROFILE_FIELD(HighRttAggPredErrThresholdUs),
+    PROFILE_FIELD(EnableNtTimerResolution),
+    PROFILE_FIELD(NtTimerResolution100ns),
+    PROFILE_FIELD(EnablePreciseTimerWake),
+    PROFILE_FIELD(PreciseTimerLeadUs),
+    PROFILE_FIELD(PreciseTimerMaxWaitMs),
+    PROFILE_FIELD(EnableOutboundSpinPoll),
+    PROFILE_FIELD(OutboundSpinLeadUs),
+    PROFILE_FIELD(EnableJitterWindow),
+    PROFILE_FIELD(JitterWindowKPermille),
+    PROFILE_FIELD(JitterWindowFloorUs),
+    PROFILE_FIELD(JitterWindowCeilingUs),
+    PROFILE_FIELD(ConfidenceHighThresholdPct),
+    PROFILE_FIELD(ConfidenceMediumThresholdPct),
+    PROFILE_FIELD(MediumConfidenceWindowMultPermille),
+    PROFILE_FIELD(EnableLagCorrelation),
+    PROFILE_FIELD(EnableLagPatternCorrelation),
+    PROFILE_FIELD(LagPatternMinPairs),
+    PROFILE_FIELD(LagPatternMaxPairSkewUs),
+    PROFILE_FIELD(LagPatternMinAbsCorrelationPermille),
+    PROFILE_FIELD(LagPatternErrorAlphaPermille),
+    PROFILE_FIELD(LagPatternMaxWeightPermille),
+    PROFILE_FIELD(LagPatternMinErrorImprovementPermille),
+    PROFILE_FIELD(LagEwmaAlphaPermille),
+    PROFILE_FIELD(EnableRttAdaptiveLead),
+    PROFILE_FIELD(PingEstimateMs),
+    PROFILE_FIELD(RttLeadScalePermille),
+    PROFILE_FIELD(RttLeadCapUs),
+    PROFILE_FIELD(RttLeadFloorUs),
+    PROFILE_FIELD(TxLeadBoostUs),
+    PROFILE_FIELD(InboundEnablePredictionCalibration),
+    PROFILE_FIELD(InboundPredictionAlphaPermille),
+    PROFILE_FIELD(InboundTrendBetaPermille),
+    PROFILE_FIELD(InboundVarianceEwmaAlphaPermille),
+    PROFILE_FIELD(InboundPredictionErrorEwmaAlphaPermille),
+    PROFILE_FIELD(InboundFastEwmaAlphaFloorPermille),
+    PROFILE_FIELD(InboundPredictionMinIntervalUs),
+    PROFILE_FIELD(InboundPredictionMaxIntervalUs),
+    PROFILE_FIELD(InboundPredictionErrorMinSamples),
+    PROFILE_FIELD(InboundConfidenceMinSamples),
+    PROFILE_FIELD(InboundConfidenceMinPredictionErrors),
+    PROFILE_FIELD(InboundCalibrationMinSamples),
+    PROFILE_FIELD(InboundCalibrationToleranceFloorUs),
+    PROFILE_FIELD(InboundCalibrationTolerancePermille),
+    PROFILE_FIELD(InboundCalibrationEwmaAlphaPermille),
+    PROFILE_FIELD(InboundEnableChangePointDetection),
+    PROFILE_FIELD(InboundChangePointMinConsecutiveSamples),
+    PROFILE_FIELD(InboundChangePointRelativeThresholdPermille),
+    PROFILE_FIELD(InboundChangePointSigmaMultiplierPermille),
+    PROFILE_FIELD(InboundChangePointAbsoluteThresholdUs),
+    PROFILE_FIELD(OutboundEnablePredictionCalibration),
+    PROFILE_FIELD(OutboundPredictionAlphaPermille),
+    PROFILE_FIELD(OutboundTrendBetaPermille),
+    PROFILE_FIELD(OutboundVarianceEwmaAlphaPermille),
+    PROFILE_FIELD(OutboundPredictionErrorEwmaAlphaPermille),
+    PROFILE_FIELD(OutboundFastEwmaAlphaFloorPermille),
+    PROFILE_FIELD(OutboundPredictionMinIntervalUs),
+    PROFILE_FIELD(OutboundPredictionMaxIntervalUs),
+    PROFILE_FIELD(OutboundPredictionErrorMinSamples),
+    PROFILE_FIELD(OutboundConfidenceMinSamples),
+    PROFILE_FIELD(OutboundConfidenceMinPredictionErrors),
+    PROFILE_FIELD(OutboundCalibrationMinSamples),
+    PROFILE_FIELD(OutboundCalibrationToleranceFloorUs),
+    PROFILE_FIELD(OutboundCalibrationTolerancePermille),
+    PROFILE_FIELD(OutboundCalibrationEwmaAlphaPermille),
+    PROFILE_FIELD(OutboundEnableChangePointDetection),
+    PROFILE_FIELD(OutboundChangePointMinConsecutiveSamples),
+    PROFILE_FIELD(OutboundChangePointRelativeThresholdPermille),
+    PROFILE_FIELD(OutboundChangePointSigmaMultiplierPermille),
+    PROFILE_FIELD(OutboundChangePointAbsoluteThresholdUs),
+    PROFILE_FIELD(InboundEnableJitterWindow),
+    PROFILE_FIELD(InboundJitterWindowKPermille),
+    PROFILE_FIELD(InboundJitterWindowFloorUs),
+    PROFILE_FIELD(InboundJitterWindowCeilingUs),
+    PROFILE_FIELD(InboundConfidenceHighThresholdPct),
+    PROFILE_FIELD(InboundConfidenceMediumThresholdPct),
+    PROFILE_FIELD(InboundMediumConfidenceWindowMultPermille),
+    PROFILE_FIELD(InboundConfidenceWindowThresholdPct),
+    PROFILE_FIELD(InboundLowConfidenceWindowMultiplier),
+    PROFILE_FIELD(OutboundEnableJitterWindow),
+    PROFILE_FIELD(OutboundJitterWindowKPermille),
+    PROFILE_FIELD(OutboundJitterWindowFloorUs),
+    PROFILE_FIELD(OutboundJitterWindowCeilingUs),
+    PROFILE_FIELD(OutboundConfidenceHighThresholdPct),
+    PROFILE_FIELD(OutboundConfidenceMediumThresholdPct),
+    PROFILE_FIELD(OutboundMediumConfidenceWindowMultPermille),
+    PROFILE_FIELD(OutboundConfidenceWindowThresholdPct),
+    PROFILE_FIELD(OutboundLowConfidenceWindowMultiplier),
+    PROFILE_FIELD(InboundSpinLeadUs),
+    PROFILE_FIELD(InboundHighRttExtraLeadUs),
+    PROFILE_FIELD(InboundEnableRttAdaptiveLead),
+    PROFILE_FIELD(InboundRttLeadScalePermille),
+    PROFILE_FIELD(InboundRttLeadFloorUs),
+    PROFILE_FIELD(InboundRttLeadCapUs),
+    PROFILE_FIELD(OutboundHighRttExtraLeadUs),
+    PROFILE_FIELD(OutboundEnableRttAdaptiveLead),
+    PROFILE_FIELD(OutboundRttLeadScalePermille),
+    PROFILE_FIELD(OutboundRttLeadFloorUs),
+    PROFILE_FIELD(OutboundRttLeadCapUs),
+    PROFILE_FIELD(InboundHighRttExtraWindowPermille),
+    PROFILE_FIELD(OutboundHighRttExtraWindowPermille),
+    PROFILE_FIELD(InboundIdleResetMs),
+    PROFILE_FIELD(InboundPreemptMissTimeoutUs),
+    PROFILE_FIELD(InboundBurstIntervalThresholdUs),
+    PROFILE_FIELD(InboundBurstMinConsecutiveIntervals),
+    PROFILE_FIELD(OutboundIdleResetMs),
+    PROFILE_FIELD(OutboundPreemptMissTimeoutUs),
+    PROFILE_FIELD(OutboundBurstIntervalThresholdUs),
+    PROFILE_FIELD(OutboundBurstMinConsecutiveIntervals),
+    PROFILE_FIELD(InboundMinConfidencePct),
+    PROFILE_FIELD(OutboundMinConfidencePct),
+    PROFILE_FIELD(EnableRobustStatistics),
+    PROFILE_FIELD(RobustStatisticsWindowSamples),
+    PROFILE_FIELD(RobustOutlierMadMultiplierPermille),
+    PROFILE_FIELD(EnableConfidenceLead),
+    PROFILE_FIELD(ConfidenceLeadHysteresisTicks),
+    PROFILE_FIELD(EnableLongTimescalePrediction),
+    PROFILE_FIELD(L3EnableLongTimescaleExpert),
+    PROFILE_FIELD(L3EnableRobustStatistics),
+    PROFILE_FIELD(L3EnableBestExpertOverride),
+    PROFILE_FIELD(L3EnableCycleExpert),
+    PROFILE_FIELD(InboundL3UseFastFirst8Fallback),
+    PROFILE_FIELD(OutboundL3UseFastFirst8Fallback),
+    PROFILE_FIELD(L3DeadlineSigmaKPermille),
+    PROFILE_FIELD(L3DeadlineCvReferencePermille),
+    PROFILE_FIELD(LongTimescaleAlphaPermille),
+    PROFILE_FIELD(LongTimescaleMinSamples),
+    PROFILE_FIELD(LongTimescaleMaxWeightPermille),
+    PROFILE_FIELD(EnablePhaseLockedPrediction),
+    PROFILE_FIELD(PhasePllFrequencyAlphaPermille),
+    PROFILE_FIELD(PhasePllPhaseAlphaPermille),
+    PROFILE_FIELD(PhasePllMaxCorrectionUs),
+    PROFILE_FIELD(PhasePllMinSamples),
+    PROFILE_FIELD(EnableAr2Prediction),
+    PROFILE_FIELD(Ar2AlphaPermille),
+    PROFILE_FIELD(Ar2MinSamples),
+    PROFILE_FIELD(Ar2MinErrorSamples),
+    PROFILE_FIELD(Ar2MaxWeightPermille),
+    PROFILE_FIELD(Ar2MinErrorImprovementPermille),
+    PROFILE_FIELD(EnableBayesianEnsemble),
+    PROFILE_FIELD(BayesianMinSamples),
+    PROFILE_FIELD(EnableAdaptiveModelSelection),
+    PROFILE_FIELD(ModelSelectionMinSamples),
+    PROFILE_FIELD(ModelSelectionMinImprovementPermille),
+    PROFILE_FIELD(ModelSelectionHysteresisSamples),
+    PROFILE_FIELD(EnableEnsembleDisagreementGuard),
+    PROFILE_FIELD(EnsembleDisagreementMinModelSamples),
+    PROFILE_FIELD(EnsembleDisagreementMinSpreadPermille),
+    PROFILE_FIELD(EnsembleDisagreementPenaltyScalePermille),
+    PROFILE_FIELD(EnsembleDisagreementMaxPenaltyPermille),
+    PROFILE_FIELD(EnableSpinPollFeedback),
+    PROFILE_FIELD(EnableSpinPollDiagnostics),
+    PROFILE_FIELD(EnableSpinPollCpuBudget),
+    PROFILE_FIELD(SpinPollCpuBudgetUsPerWindow),
+    PROFILE_FIELD(SpinPollCpuBudgetWindowMs),
+    PROFILE_FIELD(EnableAdaptiveSpinPollDuration),
+    PROFILE_FIELD(SpinPollDurationMinUs),
+    PROFILE_FIELD(SpinPollDurationMaxUs),
+    PROFILE_FIELD(SpinPollDurationAdjustStepUs),
+    PROFILE_FIELD(SpinPollDurationMinEpisodes),
+    PROFILE_FIELD(SpinPollFeedbackMinEpisodes),
+    PROFILE_FIELD(SpinPollFeedbackEmptyPollThreshold),
+    PROFILE_FIELD(SpinPollFeedbackMaxBusyUs),
+    PROFILE_FIELD(SpinPollFeedbackAdjustStepUs),
+    PROFILE_FIELD(EnableInboundTailErrorLead),
+    PROFILE_FIELD(EnableOutboundTailErrorLead),
+    PROFILE_FIELD(TailErrorLeadScalePermille),
+    PROFILE_FIELD(TailErrorLeadCapUs),
+    PROFILE_FIELD(TailErrorLeadWindowSamples),
+    PROFILE_FIELD(TailErrorLeadPercentilePermille),
+    PROFILE_FIELD(EnableInboundSpinPoll),
+    PROFILE_FIELD(TickAdjustIntervalMs),
+    PROFILE_FIELD(SpinEpisodeMaxUs),
+    PROFILE_FIELD(SpinEpisodePriority),
+    PROFILE_FIELD(SpinUsefulDeferred),
+    PROFILE_FIELD(SpinMode),
+    PROFILE_FIELD(InboundUseResetBasedModelLogic),
+    PROFILE_FIELD(OutboundUseResetBasedModelLogic),
+    PROFILE_FIELD(EnableBestOfEnsemble),
+    PROFILE_FIELD(EnableConfidenceLeadTier0Fix),
+    PROFILE_FIELD(EnableLeadHardCeilingExt),
+    PROFILE_FIELD(SpinLeadHardMaxUs),
+    PROFILE_FIELD(InboundSpinLeadHardMaxUs),
+    PROFILE_FIELD(OutboundSpinLeadHardMaxUs),
+    PROFILE_FIELD(MaxModelSharePermille),
+    PROFILE_FIELD(SpinFbLeadFloorUs),
+    PROFILE_FIELD(EnableStableTickFallback),
+    PROFILE_FIELD(EnableStableTickAnchor),
+};
+#undef PROFILE_FIELD
+
+static UINT32 *cfg_u32_at(WDNP_CFG_GAME_BUBBLE *cfg, size_t offset)
+{
+    return (UINT32 *)((BYTE *)cfg + offset);
+}
+
+/* Load every scalar GameBubble key represented by the checked-in INI from the
+ * same section, preserving init_config's value only when an optional key is
+ * absent. This keeps replay tuning faithful without linking a second loader. */
+static void load_config_values(WDNP_CONFIG *cfg, const char *path)
+{
+    UINT32 i;
+    for (i = 0u; i < (UINT32)(sizeof(g_profile_fields) / sizeof(g_profile_fields[0])); ++i) {
+        UINT32 *value = cfg_u32_at(&cfg->GameBubble, g_profile_fields[i].offset);
+        *value = (UINT32)GetPrivateProfileIntA(
+            "GameBubble", g_profile_fields[i].name, (INT)*value, path);
+    }
+}
+
+static BOOL make_flow_key(UINT32 flow_id, UINT8 protocol, WDNP_FLOW_KEY *key)
+{
+    if (!key || protocol == 0u) return FALSE;
+    memset(key, 0, sizeof(*key));
+    key->Family = 4u;
+    key->Protocol = protocol;
+    key->SrcIP[0] = gbtr_flow_key_ipv4_source(flow_id);
+    key->DstIP[0] = 0x0A000002u;
+    key->SrcPort = 40000u;
+    key->DstPort = 27015u;
+    return TRUE;
+}
+
+static WDNP_GB_FLOW *find_production_flow(WDNP_GAMEBUBBLE *gb,
+                                           const WDNP_FLOW_KEY *key)
+{
+    UINT32 i;
+    if (!gb || !key) return NULL;
+    for (i = 0u; i < WDNP_GB_BUCKETS; ++i) {
+        WDNP_GB_FLOW *flow = &gb->Flows[i];
+        if (flow->InUse && WdnpKeyEqual(&flow->Key, key))
+            return flow;
+    }
+    return NULL;
+}
+
+static BOOL make_memory_test_path(WDNP_CFG_GAME_BUBBLE *cfg, UINT32 session,
+                                  UINT32 logic_in, UINT32 logic_out,
+                                  char directory[MAX_PATH],
+                                  char database_path[MAX_PATH])
+{
+    char temp_path[MAX_PATH];
+    char unique_file[MAX_PATH];
+    DWORD length = GetTempPathA((DWORD)sizeof(temp_path), temp_path);
+    if (length == 0u || length >= sizeof(temp_path) ||
+        !GetTempFileNameA(temp_path, "gbr", 0u, unique_file))
+        return FALSE;
+    (void)DeleteFileA(unique_file);
+    if (!CreateDirectoryA(unique_file, NULL))
+        return FALSE;
+    if (_snprintf_s(directory, MAX_PATH, _TRUNCATE, "%s", unique_file) < 0 ||
+        _snprintf_s(database_path, MAX_PATH, _TRUNCATE,
+                    "%s\\traffic-memory.gbpm", directory) < 0 ||
+        strlen(database_path) >= sizeof(cfg->PatternMemoryDatabasePath)) {
+        (void)RemoveDirectoryA(directory);
+        return FALSE;
+    }
+    (void)session;
+    (void)logic_in;
+    (void)logic_out;
+    (void)strcpy_s(cfg->PatternMemoryDatabasePath,
+                   sizeof(cfg->PatternMemoryDatabasePath), database_path);
+    return TRUE;
+}
+
+static void advance_virtual_tick(WDNP_GAMEBUBBLE *gb, UINT64 timestamp_us,
+                                 BOOL *clock_started, UINT64 *next_tick_ms)
+{
+    UINT64 target_ms = timestamp_us / 1000ULL;
+    if (!*clock_started) {
+        *next_tick_ms = target_ms;
+        *clock_started = TRUE;
+    }
+    while (*next_tick_ms <= target_ms) {
+        WdnpGameBubbleReplayNowUs = (*next_tick_ms) * 1000ULL;
+        WdnpGameBubbleTick(gb, *next_tick_ms);
+        (*next_tick_ms)++;
+    }
+    if (WdnpGameBubbleReplayNowUs < timestamp_us)
+        WdnpGameBubbleReplayNowUs = timestamp_us;
+}
+
+static BOOL replay_session(const char *trace_path, UINT32 session_number,
+                           UINT32 logic_in, UINT32 logic_out,
+                           const char *config_path, FILE *csv, FILE *timings)
+{
+    GBTR_READER reader;
+    GBTR_TRACKER tracker;
+    GBTR_REPLAY_EVENT event;
+    WDNP_CONFIG cfg;
+    WDNP_GAMEBUBBLE *gb = NULL;
+    char reader_error[160] = {0};
+    char memory_directory[MAX_PATH] = {0};
+    char database_path[MAX_PATH] = {0};
+    UINT64 accepted = 0u, nonmonotonic_drops = 0u, unknown_flows = 0u;
+    UINT64 capture_observer_drops = 0u, next_out = 0u, next_in = 0u;
+    UINT64 deadline_out = 0u, deadline_in = 0u;
+    UINT64 next_tick_ms = 0u;
+    BOOL clock_started = FALSE;
+    UINT64 source_dropped;
+    int next;
+    BOOL initialized = FALSE;
+
+    if (!gbtr_reader_open(&reader, trace_path, reader_error, sizeof(reader_error))) {
+        fprintf(stderr, "FAIL session=%u trace=%s: %s\n",
+                session_number, trace_path, reader_error);
+        return FALSE;
+    }
+    source_dropped = reader.source_dropped;
+    if (!gbtr_tracker_init(&tracker)) {
+        fprintf(stderr, "FAIL session=%u: cannot allocate monotonic tracker\n", session_number);
+        gbtr_reader_close(&reader);
+        return FALSE;
+    }
+
+    WdnpGameBubbleReplayInitConfig(&cfg, logic_in, logic_out);
+    load_config_values(&cfg, config_path);
+    cfg.GameBubble.InboundUseResetBasedModelLogic = logic_in;
+    cfg.GameBubble.OutboundUseResetBasedModelLogic = logic_out;
+
+    /* Replay only metadata already captured by GameBubble. Do not create a
+     * second trace, a trainer thread, a spin worker, or a payload buffer. */
+    cfg.GameBubble.TrafficTraceEnabled = FALSE;
+    cfg.GameBubble.PatternMemoryInboundMode = 0u;
+    cfg.GameBubble.PatternMemoryOutboundMode = 0u;
+    cfg.GameBubble.EnableExecutionState = FALSE;
+    cfg.GameBubble.EnableVirtualLock = FALSE;
+    cfg.GameBubble.EnableNtTimerResolution = FALSE;
+    cfg.GameBubble.EnableSpinPollApi = FALSE;
+    cfg.GameBubble.EnableInboundSpinPoll = FALSE;
+    cfg.GameBubble.EnableOutboundSpinPoll = FALSE;
+
+    if (!cfg.GameBubble.Enabled || !cfg.GameBubble.EnablePredictiveTimer ||
+        !cfg.GameBubble.EnableInbound || !cfg.GameBubble.EnableOutbound) {
+        fprintf(stderr, "FAIL session=%u: config must enable GameBubble, predictive timer, IN and OUT\n",
+                session_number);
+        goto cleanup;
+    }
+    if (!make_memory_test_path(&cfg.GameBubble, session_number, logic_in,
+                               logic_out, memory_directory, database_path)) {
+        fprintf(stderr, "FAIL session=%u: cannot create isolated temporary GBPM path\n",
+                session_number);
+        goto cleanup;
+    }
+
+    gb = (WDNP_GAMEBUBBLE *)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*gb));
+    if (!gb || !WdnpGameBubbleInit(gb, &cfg)) {
+        fprintf(stderr, "FAIL session=%u: production WdnpGameBubbleInit failed\n",
+                session_number);
+        goto cleanup;
+    }
+    initialized = TRUE;
+    if (gb->TrafficTrace != NULL || gb->TrainingThread != NULL) {
+        fprintf(stderr, "FAIL session=%u: replay unexpectedly started trace/trainer workers\n",
+                session_number);
+        goto cleanup;
+    }
+
+    while ((next = gbtr_reader_next(&reader, &event, reader_error,
+                                     sizeof(reader_error))) > 0) {
+        WDNP_FLOW_KEY key, rtt_key;
+        WDNP_GB_FLOW *flow;
+        UINT64 actual_interval_us = 0u;
+        UINT64 next_arrival_us, eligible_deadline_us;
+        UINT64 idle_reset_us;
+        UINT32 position_in_burst = 0u;
+        UINT32 logic = event.direction == 0u ? logic_out : logic_in;
+        UINT32 window_us;
+        UINT64 qpc_start = 0u, qpc_end = 0u;
+        LARGE_INTEGER qpc;
+        double processing_us;
+        int tracker_result;
+
+        idle_reset_us = (UINT64)(event.direction == 0u ?
+            cfg.GameBubble.OutboundIdleResetMs : cfg.GameBubble.InboundIdleResetMs) * 1000ULL;
+        tracker_result = gbtr_tracker_accept(&tracker, &event, idle_reset_us,
+                                             &actual_interval_us, &position_in_burst);
+        if (tracker_result < 0) {
+            fprintf(stderr, "FAIL session=%u: monotonic tracker allocation failed\n",
+                    session_number);
+            goto cleanup;
+        }
+        if (tracker_result == 0) {
+            nonmonotonic_drops++;
+            continue;
+        }
+        if (!make_flow_key(event.flow_id, event.protocol, &key)) {
+            fprintf(stderr, "FAIL session=%u: invalid flow key input\n", session_number);
+            goto cleanup;
+        }
+        /* Verify the synthetic tuple passes the same production Gaming-port
+         * predicate used by WdnpCoreObserveGameBubbleCaptureAt. */
+        if (!WdnpFlowIsGamePort(&cfg, key.SrcPort) &&
+            !WdnpFlowIsGamePort(&cfg, key.DstPort)) {
+            fprintf(stderr, "FAIL session=%u flow=%u: Key is not classified as Gaming\n",
+                    session_number, event.flow_id);
+            unknown_flows++;
+            continue;
+        }
+        rtt_key = key; /* IN and OUT of one flow intentionally share this Key. */
+
+        /* GBTR can interleave producers. Tick follows a monotonic virtual wall
+         * clock; packet capture time remains the per-flow timestamp from GBTR. */
+        advance_virtual_tick(gb, event.timestamp_us, &clock_started, &next_tick_ms);
+
+        QueryPerformanceCounter(&qpc);
+        qpc_start = (UINT64)qpc.QuadPart;
+        WdnpGameBubbleOnCapturePacket(
+            gb, NULL, &key, &rtt_key, event.direction,
+            NULL, 0u, event.packet_size, event.timestamp_us, TRUE);
+        QueryPerformanceCounter(&qpc);
+        qpc_end = (UINT64)qpc.QuadPart;
+        processing_us = 0.0;
+        {
+            LARGE_INTEGER frequency;
+            if (QueryPerformanceFrequency(&frequency) && frequency.QuadPart > 0 &&
+                qpc_end >= qpc_start)
+                processing_us = 1000000.0 * (double)(qpc_end - qpc_start) /
+                                (double)frequency.QuadPart;
+        }
+
+        if (!WdnpGameBubbleIsKnownFlow(gb, &key) ||
+            !WdnpGameBubbleWasCaptureObserved(gb, &key, event.direction,
+                                              event.timestamp_us)) {
+            capture_observer_drops++;
+            continue;
+        }
+        flow = find_production_flow(gb, &key);
+        if (!flow) {
+            unknown_flows++;
+            continue;
+        }
+        if (event.direction == 0u && flow->TxLastArrivalUs != event.timestamp_us) {
+            capture_observer_drops++;
+            continue;
+        }
+        if (event.direction != 0u && flow->RxLastArrivalUs != event.timestamp_us) {
+            capture_observer_drops++;
+            continue;
+        }
+
+        next_arrival_us = event.direction == 0u ?
+            flow->TxNextArrivalUs : flow->RxNextArrivalUs;
+        eligible_deadline_us = event.direction == 0u ?
+            flow->TxEligibleDeadlineUs : flow->RxEligibleDeadlineUs;
+        window_us = event.direction == 0u ?
+            flow->TxEffectiveWindowUs : flow->RxEffectiveWindowUs;
+        if (window_us == 0u)
+            window_us = event.direction == 0u ?
+                cfg.GameBubble.OutboundPreemptWindowUs :
+                cfg.GameBubble.InboundPreemptWindowUs;
+
+        if (event.direction == 0u) {
+            if (next_arrival_us != 0u) next_out++;
+            if (eligible_deadline_us != 0u) deadline_out++;
+        } else {
+            if (next_arrival_us != 0u) next_in++;
+            if (eligible_deadline_us != 0u) deadline_in++;
+        }
+
+        if (fprintf(csv,
+            "%u,%u,%s,%u,%u,%llu,%llu,%llu,%llu,%u\n",
+            session_number, event.flow_id, event.direction == 0u ? "OUT" : "IN",
+            logic, position_in_burst,
+            (unsigned long long)event.timestamp_us,
+            (unsigned long long)actual_interval_us,
+            (unsigned long long)next_arrival_us,
+            (unsigned long long)eligible_deadline_us,
+            window_us) < 0 ||
+            fprintf(timings, "%u,%u,%s,%u,%.6f\n",
+            session_number, event.flow_id, event.direction == 0u ? "OUT" : "IN",
+            logic, processing_us) < 0) {
+            fprintf(stderr, "FAIL session=%u: output write failed\n", session_number);
+            goto cleanup;
+        }
+        accepted++;
+    }
+    if (next < 0) {
+        fprintf(stderr, "FAIL session=%u trace=%s: %s\n",
+                session_number, trace_path, reader_error);
+        goto cleanup;
+    }
+
+    fprintf(stderr,
+        "SESSION %u records=%llu accepted=%llu source_dropped=%llu "
+        "nonmonotonic_dropped=%llu capture_observer_dropped=%llu unknown_flows=%llu "
+        "forecasts_OUT/IN=%llu/%llu deadlines_OUT/IN=%llu/%llu\n",
+        session_number, (unsigned long long)reader.record_count,
+        (unsigned long long)accepted, (unsigned long long)source_dropped,
+        (unsigned long long)nonmonotonic_drops,
+        (unsigned long long)capture_observer_drops,
+        (unsigned long long)unknown_flows,
+        (unsigned long long)next_out, (unsigned long long)next_in,
+        (unsigned long long)deadline_out, (unsigned long long)deadline_in);
+
+    if (source_dropped != 0u || nonmonotonic_drops != 0u) {
+        fprintf(stderr,
+            "FAIL session=%u: source dropped=%llu, nonmonotonic records rejected=%llu\n",
+            session_number, (unsigned long long)source_dropped,
+            (unsigned long long)nonmonotonic_drops);
+        goto cleanup;
+    }
+    if (accepted == 0u || unknown_flows != 0u || capture_observer_drops != 0u ||
+        next_out == 0u || next_in == 0u ||
+        deadline_out == 0u || deadline_in == 0u) {
+        fprintf(stderr,
+            "FAIL session=%u: production flow/deadline gate not exercised "
+            "(all-zero deadlines are never accepted)\n", session_number);
+        goto cleanup;
+    }
+    initialized = FALSE;
+    WdnpGameBubbleDestroy(gb);
+    HeapFree(GetProcessHeap(), 0, gb);
+    gb = NULL;
+    if (database_path[0]) (void)DeleteFileA(database_path);
+    if (memory_directory[0]) (void)RemoveDirectoryA(memory_directory);
+    gbtr_tracker_destroy(&tracker);
+    gbtr_reader_close(&reader);
+    return TRUE;
+
+cleanup:
+    if (initialized && gb) WdnpGameBubbleDestroy(gb);
+    if (gb) HeapFree(GetProcessHeap(), 0, gb);
+    if (database_path[0]) (void)DeleteFileA(database_path);
+    if (memory_directory[0]) (void)RemoveDirectoryA(memory_directory);
+    gbtr_tracker_destroy(&tracker);
+    gbtr_reader_close(&reader);
+    return FALSE;
+}
+
+int main(int argc, char **argv)
+{
+    const char *config_path = NULL;
+    const char *output_path = NULL;
+    const char *timing_path = NULL;
+    const char *trace_paths[32];
+    UINT32 trace_count = 0u, i;
+    int logic_in = -1, logic_out = -1;
+    FILE *csv = NULL, *timings = NULL;
+    BOOL ok = TRUE;
+
+    for (i = 1u; i < (UINT32)argc; ++i) {
+        if (strcmp(argv[i], "--config") == 0 && i + 1u < (UINT32)argc)
+            config_path = argv[++i];
+        else if (strcmp(argv[i], "--trace") == 0 && i + 1u < (UINT32)argc) {
+            if (trace_count >= (UINT32)(sizeof(trace_paths) / sizeof(trace_paths[0]))) {
+                fprintf(stderr, "FAIL: more than 32 trace sessions supplied\n");
+                return 2;
+            }
+            trace_paths[trace_count++] = argv[++i];
+        } else if (strcmp(argv[i], "--logic-in") == 0 && i + 1u < (UINT32)argc)
+            logic_in = atoi(argv[++i]);
+        else if (strcmp(argv[i], "--logic-out") == 0 && i + 1u < (UINT32)argc)
+            logic_out = atoi(argv[++i]);
+        else if (strcmp(argv[i], "--output") == 0 && i + 1u < (UINT32)argc)
+            output_path = argv[++i];
+        else if (strcmp(argv[i], "--timings") == 0 && i + 1u < (UINT32)argc)
+            timing_path = argv[++i];
+        else {
+            fprintf(stderr, "Usage: gamebubble_replay_all.exe --config file --trace a.gbtr --trace b.gbtr --output out.csv --timings time.csv [--logic-in 0..3] [--logic-out 0..3]\n");
+            return 2;
+        }
+    }
+    if (!config_path || !output_path || !timing_path || trace_count < 2u ||
+        (logic_in < -1 || logic_in > 3) || (logic_out < -1 || logic_out > 3)) {
+        fprintf(stderr, "FAIL: config/output/timings and at least two independent GBTR sessions are required\n");
+        return 2;
+    }
+
+    csv = fopen(output_path, "wb");
+    timings = fopen(timing_path, "wb");
+    if (!csv || !timings) {
+        fprintf(stderr, "FAIL: cannot open replay output files\n");
+        if (csv) fclose(csv);
+        if (timings) fclose(timings);
+        return 2;
+    }
+    if (fprintf(csv,
+        "session,flow,dir,logic,pos_in_burst,timestamp_us,actual_interval_us,next_arrival_us,eligible_deadline_us,window_us\n") < 0 ||
+        fprintf(timings, "session,flow,dir,logic,process_us\n") < 0)
+        ok = FALSE;
+
+    for (i = 0u; ok && i < trace_count; ++i) {
+        WDNP_CONFIG cfg_defaults;
+        UINT32 use_in, use_out;
+        WdnpGameBubbleReplayInitConfig(&cfg_defaults, 0u, 0u);
+        load_config_values(&cfg_defaults, config_path);
+        use_in = logic_in >= 0 ? (UINT32)logic_in :
+                 cfg_defaults.GameBubble.InboundUseResetBasedModelLogic;
+        use_out = logic_out >= 0 ? (UINT32)logic_out :
+                  cfg_defaults.GameBubble.OutboundUseResetBasedModelLogic;
+        if (use_in > 3u || use_out > 3u) {
+            fprintf(stderr, "FAIL: Logic selector must be in 0..3\n");
+            ok = FALSE;
+            break;
+        }
+        if (!replay_session(trace_paths[i], i + 1u, use_in, use_out,
+                            config_path, csv, timings))
+            ok = FALSE;
+    }
+
+    if (fclose(csv) != 0) ok = FALSE;
+    if (fclose(timings) != 0) ok = FALSE;
+    if (!ok) return 1;
+    printf("PASS: production GBTR replay sessions=%u CSV=%s\n", trace_count, output_path);
+    return 0;
+}

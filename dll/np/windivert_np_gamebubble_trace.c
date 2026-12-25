@@ -10,13 +10,14 @@
 #include <string.h>
 #include <wchar.h>
 #include "windivert_np_gamebubble_trace.h"
+#include "windivert_np_gamebubble_trace_format.h"
 #include "config/windivert_control_center.h"
 
-#define GBTR_MAGIC 0x52544247u /* GBTR */
-#define GBTR_VERSION 1u
+#define GBTR_MAGIC WDNP_GBTR_MAGIC
+#define GBTR_VERSION WDNP_GBTR_VERSION
 #define GBTR_RING_CAP 65536u
 #define GBTR_FILE_CAP (64ULL * 1024ULL * 1024ULL)
-#define GBTR_FOOTER_MAGIC 0x46544247u /* GBTF */
+#define GBTR_FOOTER_MAGIC WDNP_GBTR_FOOTER_MAGIC
 
 static volatile LONG g_gbtr_start_error = ERROR_SUCCESS;
 static char g_gbtr_start_stage[96] = "not-attempted";
@@ -28,39 +29,10 @@ static volatile LONG64 g_gbtr_last_dropped;
 static volatile LONG64 g_gbtr_last_bytes;
 static volatile LONG g_gbtr_last_write_error;
 
-#pragma pack(push, 1)
-typedef struct _GBTR_HEADER {
-    UINT32 Magic;
-    UINT16 Version;
-    UINT16 HeaderBytes;
-    UINT32 RecordBytes;
-    UINT32 Flags;
-    UINT64 ReservedSalt; /* always zero; session hash key is memory-only */
-    UINT64 Reserved;
-} GBTR_HEADER;
-typedef struct _GBTR_RECORD {
-    UINT64 TimestampUs;
-    UINT32 FlowId;
-    UINT32 PacketSize;
-    UINT8 Direction; /* 0 OUT, 1 IN */
-    UINT8 Protocol;  /* IP protocol number */
-    UINT16 Reserved;
-} GBTR_RECORD;
-typedef struct _GBTR_FOOTER {
-    UINT32 Magic;
-    UINT32 Bytes;
-    UINT64 RecordsWritten;
-    UINT64 RecordsDropped;
-} GBTR_FOOTER;
-typedef struct _GBTR_BASELINE_RECORD {
-    UINT64 TimestampUs;
-    UINT32 FlowId;
-    UINT64 DeadlineUs;
-    UINT8 Direction;
-    UINT8 Logic;
-    UINT16 Reserved;
-} GBTR_BASELINE_RECORD;
-#pragma pack(pop)
+typedef WDNP_GBTR_HEADER GBTR_HEADER;
+typedef WDNP_GBTR_RECORD GBTR_RECORD;
+typedef WDNP_GBTR_FOOTER GBTR_FOOTER;
+typedef WDNP_GBTR_BASELINE_RECORD GBTR_BASELINE_RECORD;
 
 struct _WDNP_GB_TRACE {
     HANDLE File;
