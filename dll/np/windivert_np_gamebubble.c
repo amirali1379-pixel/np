@@ -3150,6 +3150,135 @@ static VOID npgb_conformal_apply_window(WDNP_GB_FLOW *f,
     else f->RxEffectiveWindowUs = selected_window;
 }
 
+static VOID npgb_tech_observe_interval(WDNP_GB_FLOW *f,
+    const WDNP_CFG_GAME_BUBBLE *gc, const NPGB_DIRECTION_CFG *dc,
+    BOOL outbound, UINT32 model_logic, UINT64 actual_us, BOOL idle_gap)
+{
+    WDNP_GB_TECH_KALMAN_STATE *kalman;
+    WDNP_GB_TECH_CONDITIONAL_STATE *conditional;
+    WDNP_GB_TECH_EXPERT_COMPARE_STATE *compare;
+    UINT32 kalman_mode, conditional_mode;
+    if (!f || !gc || !dc || model_logic < 1u || model_logic > 3u ||
+        actual_us == 0u)
+        return;
+    kalman_mode = outbound ? gc->TechKalmanOutboundMode :
+                             gc->TechKalmanInboundMode;
+    conditional_mode = outbound ? gc->TechConditionalOutboundMode :
+                                  gc->TechConditionalInboundMode;
+    if (kalman_mode > 2u) kalman_mode = 0u;
+    if (conditional_mode > 2u) conditional_mode = 0u;
+    kalman = outbound ? &f->Tech.TxKalman : &f->Tech.RxKalman;
+    conditional = outbound ? &f->Tech.TxConditional : &f->Tech.RxConditional;
+    compare = outbound ? &f->Tech.TxExpertCompare : &f->Tech.RxExpertCompare;
+
+    if (kalman->Mode != kalman_mode) {
+        WdnpGameBubbleTechKalmanReset(kalman);
+        kalman->Mode = (UINT8)kalman_mode;
+        WdnpGameBubbleTechErrorWindowReset(&compare->Kalman);
+        compare->PendingKalmanUs = 0.0;
+        compare->PendingKalmanValid = 0u;
+    }
+    if (conditional->Mode != conditional_mode) {
+        WdnpGameBubbleTechConditionalReset(conditional);
+        conditional->Mode = (UINT8)conditional_mode;
+        WdnpGameBubbleTechErrorWindowReset(&compare->Conditional);
+        compare->PendingConditionalUs = 0.0;
+        compare->PendingConditionalValid = 0u;
+    }
+    if (kalman_mode == 0u && conditional_mode == 0u) {
+        WdnpGameBubbleTechExpertCompareReset(compare);
+        return;
+    }
+
+    /* Score only forecasts published for the previous packet. The baseline
+     * is retained independently so Active selection cannot grade itself. */
+    WdnpGameBubbleTechExpertCompareScore(compare, (double)actual_us, idle_gap);
+    if (kalman_mode != 0u) {
+        (void)WdnpGameBubbleTechKalmanScore(
+            kalman, (double)actual_us, idle_gap);
+        (void)WdnpGameBubbleTechKalmanUpdate(kalman, (double)actual_us,
+            (double)dc->PredictionMinIntervalUs,
+            (double)dc->PredictionMaxIntervalUs, idle_gap);
+    }
+    if (conditional_mode != 0u) {
+        (void)WdnpGameBubbleTechConditionalScore(
+            conditional, (double)actual_us, idle_gap);
+        (void)WdnpGameBubbleTechConditionalUpdate(conditional,
+            (double)actual_us, (double)dc->PredictionMinIntervalUs,
+            (double)dc->PredictionMaxIntervalUs, idle_gap);
+        if (idle_gap || actual_us >= (UINT64)dc->BurstIntervalThresholdUs)
+            conditional->BurstPosition = 1u;
+        else if (conditional->BurstPosition == 0u)
+            conditional->BurstPosition = 2u;
+        else if (conditional->BurstPosition < 9u)
+            conditional->BurstPosition++;
+    }
+}
+
+static VOID npgb_tech_publish_candidates(WDNP_GB_FLOW *f,
+    const WDNP_CFG_GAME_BUBBLE *gc, const NPGB_DIRECTION_CFG *dc,
+    BOOL outbound, UINT32 model_logic, UINT32 packet_size,
+    double incumbent_us, double *kalman_us, BOOL *kalman_valid,
+    double *conditional_us, BOOL *conditional_valid)
+{
+    WDNP_GB_TECH_KALMAN_STATE *kalman;
+    WDNP_GB_TECH_CONDITIONAL_STATE *conditional;
+    WDNP_GB_TECH_EXPERT_COMPARE_STATE *compare;
+    UINT32 kalman_mode, conditional_mode, position;
+    BOOL k_valid = FALSE, c_valid = FALSE;
+    double k = 0.0, c = 0.0;
+    if (kalman_us) *kalman_us = 0.0;
+    if (kalman_valid) *kalman_valid = FALSE;
+    if (conditional_us) *conditional_us = 0.0;
+    if (conditional_valid) *conditional_valid = FALSE;
+    if (!f || !gc || !dc || model_logic < 1u || model_logic > 3u)
+        return;
+    kalman_mode = outbound ? gc->TechKalmanOutboundMode :
+                             gc->TechKalmanInboundMode;
+    conditional_mode = outbound ? gc->TechConditionalOutboundMode :
+                                  gc->TechConditionalInboundMode;
+    if (kalman_mode > 2u) kalman_mode = 0u;
+    if (conditional_mode > 2u) conditional_mode = 0u;
+    kalman = outbound ? &f->Tech.TxKalman : &f->Tech.RxKalman;
+    conditional = outbound ? &f->Tech.TxConditional : &f->Tech.RxConditional;
+    compare = outbound ? &f->Tech.TxExpertCompare : &f->Tech.RxExpertCompare;
+    if (kalman_mode != 0u)
+        k_valid = WdnpGameBubbleTechKalmanPublish(kalman,
+            (double)dc->PredictionMinIntervalUs,
+            (double)dc->PredictionMaxIntervalUs, &k);
+    if (conditional_mode != 0u) {
+        position = conditional->BurstPosition;
+        if (position == 0u) position = 1u;
+        c_valid = WdnpGameBubbleTechConditionalPublish(conditional,
+            packet_size, position, (double)dc->PredictionMinIntervalUs,
+            (double)dc->PredictionMaxIntervalUs, &c);
+    }
+    WdnpGameBubbleTechExpertComparePublish(compare, incumbent_us,
+        k, k_valid, c, c_valid);
+    if (kalman_us) *kalman_us = k;
+    if (kalman_valid) *kalman_valid = k_valid;
+    if (conditional_us) *conditional_us = c;
+    if (conditional_valid) *conditional_valid = c_valid;
+}
+
+static double npgb_tech_select_candidate(WDNP_GB_FLOW *f,
+    const WDNP_CFG_GAME_BUBBLE *gc, BOOL outbound, UINT32 model_logic,
+    double incumbent_us, double kalman_us, double conditional_us)
+{
+    const WDNP_GB_TECH_EXPERT_COMPARE_STATE *compare;
+    UINT32 kalman_mode, conditional_mode;
+    if (!f || !gc || (model_logic != 1u && model_logic != 3u))
+        return incumbent_us;
+    kalman_mode = outbound ? gc->TechKalmanOutboundMode :
+                             gc->TechKalmanInboundMode;
+    conditional_mode = outbound ? gc->TechConditionalOutboundMode :
+                                  gc->TechConditionalInboundMode;
+    compare = outbound ? &f->Tech.TxExpertCompare : &f->Tech.RxExpertCompare;
+    return WdnpGameBubbleTechExpertCompareSelect(compare,
+        kalman_mode, conditional_mode, incumbent_us,
+        kalman_us, conditional_us);
+}
+
 static VOID npgb_update_flow_schedule_locked(WDNP_GAMEBUBBLE *gb,
                                                WDNP_GB_FLOW *f,
                                                BOOL outbound,
