@@ -247,7 +247,8 @@ def main() -> int:
                             f->TxLastArrivalUs, (double)stable_tick);
                         npgb_apply_tick_anchor_deadline(gb, f, TRUE,
                             gc->OutboundUseResetBasedModelLogic,
-                            base_deadline, gc);"""
+                            base_deadline, gc,
+                            l2_effective_gc_ready ? &l2_effective_gc : NULL);"""
     old_rx_anchor = """                        f->RxNextArrivalUs = npgb_prediction_deadline(
                             f->RxLastArrivalUs, (double)stable_tick);
                         f->RxEnsemblePredIntervalUs = (double)stable_tick;
@@ -256,7 +257,8 @@ def main() -> int:
                             f->RxLastArrivalUs, (double)stable_tick);
                         npgb_apply_tick_anchor_deadline(gb, f, FALSE,
                             gc->InboundUseResetBasedModelLogic,
-                            base_deadline, gc);"""
+                            base_deadline, gc,
+                            l2_effective_gc_ready ? &l2_effective_gc : NULL);"""
     if head_tick.count(new_tx_anchor) != 1 or head_tick.count(new_rx_anchor) != 1:
         raise AssertionError("Tick must contain exactly one known selector-aware anchor replacement per direction")
     normalized_tick = head_tick.replace(new_tx_anchor, old_tx_anchor, 1)
