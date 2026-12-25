@@ -41,6 +41,10 @@ def fail(message):
 def local_layout_path(repo_path: str) -> Path:
     p = repo_path.replace("\\", "/")
     suffix = Path(p).suffix.lower()
+    # Tests/tools keep their repository-relative paths; they are not DLL project
+    # sources and must not be mirrored beneath dll/ or include/.
+    if p.startswith("tests/") or p.startswith("tools/"):
+        return Path(p)
     if p.startswith("DNSM-C/dns_mux/"):
         tail = p[len("DNSM-C/dns_mux/"):]
         return (Path("dll/config/dns_mux") if suffix in {".c", ".cc", ".cpp", ".cxx", ".inc"}
@@ -148,6 +152,7 @@ include_roots = [
     Path("dll"), Path("include"), Path("include/np"),
     Path("include/relay"), Path("include/config"),
     Path("include/relay/qos_engine"), Path("include/config/dns_mux"),
+    Path("tests/portable"), Path("tests/portable/win32-stubs"),
 ]
 unresolved = []
 for repo_rel, path in tracked_source_files:
