@@ -519,7 +519,7 @@ int main(int argc, char **argv)
     CHECK(launch_killed_trace_writer(second_trace),
         "capture writer child could not be killed after flushing complete records");
     CHECK(_snwprintf_s(quota_path, MAX_PATH, _TRUNCATE,
-        L"%ls\\archive\\quota-overflow.tmp", training_directory) >= 0 &&
+        L"%ls\\archive\\traffic-trace-quota-overflow.bin", training_directory) >= 0 &&
         create_sparse_overflow_file(quota_path),
         "could not create sparse quota-overflow fixture");
     generation1 = WdnpGbMemoryGeneration(training_memory);

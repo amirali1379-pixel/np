@@ -52,7 +52,7 @@ class GameBubbleTraceCRuntimeTests(unittest.TestCase):
                 f"/I{ROOT / 'include'}",
                 f"/I{ROOT / 'include' / 'np'}",
                 str(ROOT / "tests" / "gamebubble_trace_ring_runtime_test.c"),
-                str(ROOT / "np-c" / "windivert_np_gamebubble_trace.c"),
+                str(ROOT / "dll" / "np" / "windivert_np_gamebubble_trace.c"),
                 f"/Fe{executable}",
             ]
             compiled = subprocess.run(
