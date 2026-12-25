@@ -192,7 +192,7 @@ class PatternMemoryReplayTests(unittest.TestCase):
                 "gbmem_replay.py", "--train", str(train_a), str(train_b),
                 "--test", *[str(path) for path in test_traces],
                 "--baseline-csv", *[str(path) for path in sidecars],
-                "--report", str(report_path), "--min-samples", "1",
+                "--report", str(report_path), "--min-samples", "100",
             ]
             with patch("sys.argv", argv):
                 self.assertEqual(main(), 0)
