@@ -75,6 +75,8 @@ require("BOOL memory_drift_shadow" in l2_union and
         "!memory_drift_shadow" in l2_union and
         "MemoryExpertPublish" in l2_union,
         "Logic 2 must keep scoring Memory while suppressing only its Active candidate")
+require("WdnpGbMemoryIsDriftShadow" in logic2,
+        "Logic 2 must query the manager-owned per-flow drift state, not enlarge Flow layout")
 require("drift_guard_activations" in memory and
         "drift_guard_shadowed_packets" in memory,
         "status JSON must expose Drift Guard activation and shadow packet counters")
