@@ -1107,6 +1107,9 @@ VOID WinDivertNpConfigDefaults(WDNP_CONFIG *out)
     /* [Advanced] */
     out->ConfigReloadIntervalMs = 5000;
     out->LogLevel               = 1;
+
+    /* T2 rollout override: anchor remains OFF until performance acceptance. */
+    out->GameBubble.EnableStableTickAnchor = FALSE;
 }
 
 /* ============================================================ */
@@ -1138,8 +1141,6 @@ BOOL WinDivertNpConfigGetDllDir(char *out, UINT out_len)
     npcfg_strcpy(out, out_len, path);
     return TRUE;
 
-    /* T2 rollout override: anchor remains OFF until performance acceptance. */
-    out->GameBubble.EnableStableTickAnchor = FALSE;
 }
 
 /* ============================================================ */
