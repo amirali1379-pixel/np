@@ -67,7 +67,7 @@
 | P0 — مسیرهای فایل و Build gate | تکمیل‌شده در سطح GitHub | مسیرهای GameBubble به `dll/np/` و هدرها به `include/np/` منتقل شده‌اند؛ تست Local-layout و Inventory در CI اجرا شده است. Build کامل DLL به‌علت ۳۶ فایل محلیِ خارج از Snapshot گیت‌هاب قابل تولید نیست و در `LOCAL-VERIFY` باقی می‌ماند. |
 | T0 — Replay تولیدی GBTR | تکمیل‌شده | `tests/gamebubble_replay_all.c` از کد Production لینک می‌شود؛ ساعت مجازی، اجرای Tick و خروجی CSV اضافه شده‌اند. Replay دو بار برای هر Logic اجرا و Byte-identical بودن خروجی بررسی می‌شود. |
 | T1 — Idle gap | تکمیل‌شده | ثبت Tail/Error/Jitter/Calibration نمونهٔ idle-gap از آمار خطا کنار گذاشته شد؛ شمارش Armed Hit/Miss دست‌نخورده است. تست ۳۰ Packet + وقفه ۲s + ۱۰ Packet در CI سبز شد. کامیت: `817c201`. |
-| T2 — Anchor/Deadline shift | متوقف؛ نیازمند تطبیق سند با کد | بررسی دوبارهٔ کد فعلی نشان داد Scheduler مشترک `npgb_update_flow_schedule_locked` برای `model_logic == 3` در هر دو جهت، L3 residual-sigma را اعمال می‌کند. Scheduler اختصاصی `npgb_update_flow_schedule_l2_locked` نیز شاخهٔ L3-sigma دارد، برای `model_logic == 2` empirical offset را اعمال می‌کند؛ سپس مسیر `WdnpGameBubbleOnPacketLogic2Post` برای Logic 2، `npgb_l2_apply_sigma_deadline` را جداگانه اجرا می‌کند. در مقابل، Tick Anchor فعلی هر سه مقدار `NextArrivalUs`، `EnsemblePredIntervalUs` و `EligibleDeadlineUs` را با Tick پایدار بازنویسی می‌کند. آزمایش T2 با انتقال/یکپارچه‌سازی Shiftها و تغییر Anchor، Replay سناریوی noisy مربوط به Logic 3 را بدتر کرد و CI آن آزمایش رد شد. تغییر آزمایشی بازگردانده شد. T2 تا اثبات ترتیب دقیق Shiftها و عدم حذف/تکرار آن‌ها در هر Selector و هر جهت BLOCKED می‌ماند. |
+| T2 — Anchor/Deadline shift | BLOCKED؛ آزمایش ناموفق بازگردانده شد | تغییر آزمایشی `cf97e47` بازگردانده شد. در Replay سناریوی noisy، مرجع L1 برابر MAE=`1485.56µs`، Coverage=`65.00%`، Early=`33.72%` و Late=`0.00%` بود؛ خروجی L3 آزمایشی MAE=`1487.44µs`، Coverage=`65.88%`، Early=`32.84%` و Late=`0.00%` ثبت کرد. اختلاف MAE برابر `+1.88µs` (`+0.1266%`) بود و از سقف Non-regression یعنی `0.1%` عبور کرد؛ Coverage و Early در این سناریو بهتر و Late برابر بود، اما شرط MAE کافی نبود. تست همچنین برای پنج سناریو و هر دو جهت، Coverage/No-deadline/Early/Late/MAE و برابری Forecast hash را بررسی می‌کند. **زمان واقعی Spin در این Replay اندازه‌گیری نشده**؛ `estimated_spin_us` در Replay عمومی صفر است و معادل Spin واقعی نیست. در تلاش بعدی T2 باید Coverage پیش از رسیدن Packet و مدت Spin از مسیر تصمیم Spin Poll جداگانه اندازه‌گیری شوند؛ `|eligible-actual|` به‌تنهایی معیار کافی نیست. هیچ فرمول Predictor تغییر نکرده و تغییر T2 رد/بازگردانده شده است. |
 | T3 — Cache پس از Eviction | تکمیل‌شده؛ CI سبز | پس از Eviction، Cacheهای TX/RX و کمینهٔ کلی Deadline از Flowهای فعال دوباره محاسبه می‌شوند. تست Production-linked پنجرهٔ Probe را پر می‌کند، Flow خارج از پنجره را نگه می‌دارد و هر سه Cache را بعد از Eviction بررسی می‌کند. |
 | T4 — آموزش کل Stream | تکمیل‌شده؛ همراه T5 اعتبارسنجی شد | آموزش از تمام Startهای Stream، شمارش Blockهای ۱۰ثانیه‌ای، دو Pass با SQLite موقت و Prune پس از شمارش کامل؛ سقف 4096 برای هر جهت و Parent closure. تست 60s، High-cardinality، Tie/Depth و Merge سبز هستند. |
 | T5 — GBPM v6 و Suffix Link | تکمیل‌شده در validation branch؛ CI سبز | v6 با سه فیلد جدید؛ Loader v4/v5 با SuffixLink=0؛ Backup پیش از Atomic Publish؛ Suffix fallback؛ Cooldown سی‌ودو Packet؛ برابری Bucketهای C/Python. تست‌های C و Python سبز هستند. |
@@ -75,7 +75,7 @@
 | T7 — Golden چهار Logic | تکمیل‌شده؛ CI سبز | Baseline ثابت T6=`7b7f097`; مقایسهٔ تمام بایت‌های `WDNP_GB_FLOW` به‌علاوه Forecast/Deadline/Confidence/Telemetry؛ Pattern Memory Off و Counter اختصاصی Logic 2. Workflowهای `51807737291` و `51807737286` روی HEAD `d635bec5` هر دو سبز؛ Windows Golden، Python Windows و wrapper همگی PASS. |
 | T8 — زیرساخت کلیدها | تکمیل‌شده در validation branch؛ CI سبز | ۱۲ کلید N1..N6 برای IN/OUT با پیش‌فرض ۰ و Validator بازهٔ ۰..۲؛ بیت‌های ۲۲..۲۸ برای Disable Mask؛ سه INI نمونه به‌روزرسانی شدند. هیچ Expert یا مسیر Packet فعال نشده است. هر دو Workflow `51808567796` و `51808567950` سبز؛ Portable C config validation، MSVC config compile، Logic 2 isolation و Golden چهار Logic PASS. |
 | T9 — N1 Kalman و N6 Conditional | تکمیل‌شده در validation branch؛ CI سبز | Header خالص، State جداگانهٔ TX/RX داخل Flow، Reset جهتی و تست GCC/MSVC. N1: IMM سه‌مدلی و R با alpha=0.05/floor=10000؛ N6: 16×5، alpha=0.15 و warm-up هشت نمونه؛ idle-gap یادگیری/امتیازدهی نمی‌شود. Golden چهار Logic، Logic 2 isolation، MSVC syntax و هر دو Workflow `51810452213` و `51810452191` PASS. Expertها هنوز به Predictor متصل نیستند. |
-| T10 — N2 Conformal و N3 Hazard | BLOCKED پیش از تغییر کد | N2 دو محل Schedule مطابق سند دارد؛ اما N3 سند از SpinStart/SpinEnd حرف می‌زند درحالی‌که کد فعلی فقط `deadline - lead` و `deadline + miss timeout` را در `WdnpGameBubbleGetSpinPollDecisionEx` محاسبه می‌کند و Cache سراسری فقط Deadline را نگه می‌دارد. اتصال q10/q90 به Flow صاحب earliest deadline و انتشار اتمیک Bounds در سند تعریف نشده؛ تا تعیین معنای دقیق، هیچ تغییر Schedule/Spin انجام نمی‌شود. |
+| T10 — N2 Conformal و N3 Hazard | N3 قرارداد مشخص شد؛ پیاده‌سازی T10 باز است | N2 دو محل Schedule مشخص دارد. برای N3، شروع Spin و سقف Lead فعلی بدون تغییر می‌ماند؛ q10 فقط Shadow telemetry است. در Active فقط پایان Spin کوتاه می‌شود: `end = max(deadline, min(current_end, LastArrival + q90))`. بنابراین پایان هرگز قبل از Deadline نمی‌رود و شروع Spin هرگز جلوتر نمی‌آید. جزئیات مالکیت Flow و انتشار Cache باید با Flow صاحب earliest directional deadline سازگار باشد. |
 
 ### جزئیات T1
 
@@ -341,13 +341,15 @@ f->CurrentNode = node;
 
 مرتب‌سازی فقط آرایه ۶۴ تایی روی Stack.
 
-### توقف پیش از اجرای T10 — اختلاف سند با ساختار فعلی Spin
+### قرارداد تکمیلی N3 — جایگزین توقف قبلی
 
-- محل‌های N2 مطابق سند وجود دارند: بعد از محاسبهٔ `window` در `npgb_update_flow_schedule_locked` و `npgb_update_flow_schedule_l2_locked`.
-- اما در کد فعلی فیلد/مفهوم صریح `SpinStartUs` یا `SpinEndUs` وجود ندارد. `WdnpGameBubbleGetSpinPollDecisionEx` فقط با `deadline - lead` شروع Spin و با `deadline + miss timeout` پایان آن را تعیین می‌کند.
-- Cache سراسری فقط `TxEarliestNextArrivalUs` و `RxEarliestNextArrivalUs` را نگه می‌دارد؛ `npgb_recompute_deadline_caches_locked` برای Deadline صاحب earliest flow شاخص دارد، ولی Bounds مستقل Spin ندارد.
-- برای اعمال q10/q90 باید مشخص شود Bounds مربوط به همان Flow صاحب directional earliest deadline باشند و چطور به‌صورت سازگار/اتمیک به Spin Poll منتشر شوند. این معنا در سند مشخص نشده؛ بنابراین N2/N3 هیچ تغییری نکرده‌اند و T10 تا تعیین قرارداد دقیق BLOCKED است.
-- نگاشت پیشنهادی برای تأیید: `SpinStart = min(Deadline - EffectiveLead, LastArrival + q10)` و `SpinEnd = min(Deadline + MissTimeout, LastArrival + q90)`؛ خود Eligible Deadline بدون تغییر بماند. هنوز این نگاشت اجرا نشده است.
+- شروع Spin دقیقاً از مسیر فعلی `deadline - EffectiveLead` می‌آید و N3 حق تغییر آن یا جلو بردن آن را ندارد.
+- q10 فقط برای گزارش Shadow ثبت می‌شود؛ در زمان‌بندی Start یا End مصرف نمی‌شود.
+- در Mode=Active، فقط End کوتاه می‌شود: `end = max(deadline, min(current_end, LastArrival + q90))`.
+- این Clamp تضمین می‌کند End از Deadline زودتر نشود و از End فعلی (Deadline + MissTimeout) دیرتر هم نرود.
+- Bounds باید متعلق به همان Flow صاحب کمینهٔ Deadline در همان جهت باشند؛ دادهٔ یک Flow دیگر نباید به Spin آن جهت نشت کند.
+- Reset/eviction باید State N3 همان Flow/جهت را پاک کند. خاموش‌کردن N3 باید فقط مصرف آن را متوقف کند و به هیچ Predictor، Memory یا Spin Lead موجود دست نزند.
+- این قرارداد رفتار N3 را مشخص می‌کند، اما تا اضافه‌شدن State، اتصال Cache و تست‌های Portable، T10 تکمیل محسوب نمی‌شود.
 
 ## T11: N4 (BOCPD) و N5 (Fixed-Share) و Memory در Logic 2
 
@@ -393,3 +395,17 @@ Tests NOT run + reason:
 Replay before/after per logic/direction:
 Deviations from this document:
 ```
+
+
+### ثبت اجرای مجدد بخش ۰.۱ و آزمون‌های مستقل T3/T4 — HEAD `95447517273d75f5fa03f44b650a2aa928a21ff2`
+
+- Workflow Logic 3 `51811057694`: چهار Job سبز؛ Portable suite با GCC برابر `PASS=31 FAIL=0`. این اجرا شامل Replay تولیدی دو Session مصنوعی، self-testهای T1 و Tick Anchor، تست Eviction Cache مربوط T3 و بقیه تست‌های قابل‌حمل بود. Job کامل DLL به‌دلیل Inventory محلی ناقص عمداً Skip شد؛ Build کامل Windows همچنان `LOCAL-VERIFY` است.
+- Workflow Pattern Memory `51811057711`: هر سه Job سبز؛ `windows-inventory-gate`، Windows Golden چهار Logic، Python Pattern Memory و Trace/Trie tests.
+- T3 و T4 مستقل از T2 هستند و روی همین HEAD، با این CI سبز بسته‌اند؛ هیچ تغییر Predictor برای سبز شدن آن‌ها انجام نشد.
+- در نسخهٔ فعلی `GameBubble-WorkOrderg.md` فقط بخش `۰.۱` وجود دارد و بخش مستقلی با عنوان `۰.۲` پیدا نشد. بنابراین ۰.۱ با CI اجرا/تأیید شد؛ ۰.۲ را حدس نزدم یا با محتوای دیگری جایگزین نکردم.
+
+### معیار ثبت T2 و محدودیت سنجش Spin
+
+- معیار عدم‌بدترشدن موجود در `tests/gamebubble_logic3_replay_test.c`: `L3 MAE <= L1 MAE * 1.001`، به‌علاوه `Coverage >= L1 - 0.5pp`، `Early <= L1 + 0.2pp` و `Late <= L1 + 0.2pp`. اگر Alternate منتشر نشده باشد، برابری دقیق معیارها نیز مطالبه می‌شود.
+- در noisy، MAE از `1485.56` به `1487.44µs` رفت؛ سقف مجاز `1487.04556µs` بود، پس به‌اندازهٔ `0.39444µs` از سقف عبور کرد. Coverage از `65.00%` به `65.88%` و Early از `33.72%` به `32.84%` رفت؛ Late هر دو `0.00%` بود. بنابراین رد T2 بر اساس MAE بوده، نه اینکه Coverage/Early در این سناریو بدتر شده باشند.
+- معیار فعلی Spin-duration در این تست وجود ندارد. در Replay عمومی مقدار `estimated_spin_us=0` ثبت شده، پس آن را زمان Spin واقعی تلقی نمی‌کنیم. پیش از بازگشت به T2 باید تستی اضافه شود که زمان Spin واقعی/شبیه‌سازی‌شده را مستقل از خطای Eligible اندازه بگیرد و Coverage قبل از رسیدن Packet را نیز حفظ کند.
