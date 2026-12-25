@@ -72,22 +72,21 @@ try {
         Invoke-ChildPowerShell $BuildScript @("-Configuration", "Release", "-Platform", "x64")
     }
 
-    Invoke-VerifyStep "MSVC standalone C regression suite" {
-        $nativeTests = @(
-            "tests\cake_shaper_arithmetic_test.c",
-            "tests\dns_async_hook_latency_test.c",
-            "tests\dns_cache_bridge_packet_test.c",
-            "tests\dns_mux_domain_match_test.c",
-            "tests\dns_mux_persist_time_test.c",
-            "tests\dns_mux_persist_crc_test.c",
-            "tests\gamebubble_qos_np_override_test.c",
-            "tests\gamebubble_tcp_rtt_state_test.c",
-            "tests\gamebubble_ipv6_flow_key_test.c",
-            "tests\gamebubble_ipv6_parser_test.c",
-            "tests\gamebubble_tech_test.c"
-        )
-        foreach ($source in $nativeTests) {
-            Write-Host "MSVC test: $source"
+    $nativeTests = @(
+        "tests\cake_shaper_arithmetic_test.c",
+        "tests\dns_async_hook_latency_test.c",
+        "tests\dns_cache_bridge_packet_test.c",
+        "tests\dns_mux_domain_match_test.c",
+        "tests\dns_mux_persist_time_test.c",
+        "tests\dns_mux_persist_crc_test.c",
+        "tests\gamebubble_qos_np_override_test.c",
+        "tests\gamebubble_tcp_rtt_state_test.c",
+        "tests\gamebubble_ipv6_flow_key_test.c",
+        "tests\gamebubble_ipv6_parser_test.c",
+        "tests\gamebubble_tech_test.c"
+    )
+    foreach ($source in $nativeTests) {
+        Invoke-VerifyStep "MSVC $source" {
             Invoke-MSVCStandaloneTest $source
         }
     }
@@ -141,31 +140,40 @@ try {
         }
     }
 
-    Invoke-VerifyStep "All Python static regression guards" {
-        $python = Get-Command python.exe -ErrorAction Stop
-        $pythonTests = @(
-            "check_ipv6_flow_key.py",
-            "check_gamebubble_fingerprint_bidirectional.py",
-            "check_gamebubble_cake_accounting.py",
-            "check_np_dequeue_event.py",
-            "check_cake_drop_ownership.py",
-            "check_cake_shutdown_drain.py",
-            "check_cake_shaper_overflow.py",
-            "check_dns_mux_response_validation.py",
-            "check_dns_async_nonblocking.py",
-            "check_gamebubble_logic2_isolation.py",
-            "check_gamebubble_capture_timestamp.py",
-            "check_gbmem_trace_recovery.py",
-            "check_local_include_layout.py",
-            "check_cake_config_mapping.py"
-        )
-        foreach ($name in $pythonTests) {
+    $pythonTests = @(
+        "check_ipv6_flow_key.py",
+        "check_gamebubble_fingerprint_bidirectional.py",
+        "check_gamebubble_cake_accounting.py",
+        "check_np_dequeue_event.py",
+        "check_cake_drop_ownership.py",
+        "check_cake_shutdown_drain.py",
+        "check_cake_shaper_overflow.py",
+        "check_dns_mux_response_validation.py",
+        "check_dns_async_nonblocking.py",
+        "check_gamebubble_logic2_isolation.py",
+        "check_gamebubble_capture_timestamp.py",
+        "check_gbmem_trace_recovery.py",
+        "check_local_include_layout.py",
+        "check_cake_config_mapping.py"
+    )
+    foreach ($name in $pythonTests) {
+        Invoke-VerifyStep "Python guard $name" {
+            $python = Get-Command python.exe -ErrorAction Stop
             $testPath = Join-Path $RepositoryRoot ("tests\$name")
-            Write-Host "Python guard: $name"
             & $python.Source $testPath
             if ($LASTEXITCODE -ne 0) { throw "$name failed: $LASTEXITCODE" }
         }
-        Invoke-ChildPowerShell (Join-Path $RepositoryRoot "tests\check_local_build_resolver.ps1")
+    }
+
+    Invoke-VerifyStep "Local build resolver fixture" {
+        $pwsh = Get-Command pwsh.exe -ErrorAction SilentlyContinue
+        if (-not $pwsh) {
+            Write-Host "LOCAL-VERIFY: pwsh.exe is unavailable; the GitHub Windows workflow owns this fixture."
+        }
+        else {
+            & $pwsh.Source -NoProfile -File (Join-Path $RepositoryRoot "tests\check_local_build_resolver.ps1")
+            if ($LASTEXITCODE -ne 0) { throw "Local build resolver fixture failed: $LASTEXITCODE" }
+        }
     }
 
     $bash = Get-Command bash.exe -ErrorAction SilentlyContinue
