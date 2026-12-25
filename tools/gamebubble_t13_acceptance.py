@@ -392,6 +392,12 @@ def validate_pattern_memory_report(manifest: dict[str, Any],
         raise AcceptanceError("Pattern Memory train/test session names overlap")
     train_hashes = {path.name: sha256_file(path) for path in train_paths}
     test_hashes = {path.name: sha256_file(path) for path in test_paths}
+    if len(set(train_hashes.values())) != len(train_hashes):
+        raise AcceptanceError("Pattern Memory train_traces contains duplicate GBTR content")
+    if len(set(test_hashes.values())) != len(test_hashes):
+        raise AcceptanceError("Pattern Memory test_traces contains duplicate GBTR content")
+    if set(train_hashes.values()).intersection(test_hashes.values()):
+        raise AcceptanceError("Pattern Memory train/test GBPM session hashes overlap")
     baseline_values = section.get("baseline_sidecars")
     if not isinstance(baseline_values, list) or len(baseline_values) != len(test_paths):
         raise AcceptanceError(
@@ -415,12 +421,6 @@ def validate_pattern_memory_report(manifest: dict[str, Any],
             "Pattern Memory baseline sidecars must map one-to-one to held-out test traces"
         )
     baseline_hashes = {path.name: sha256_file(path) for path in baseline_paths}
-    if len(set(train_hashes.values())) != len(train_hashes):
-        raise AcceptanceError("Pattern Memory train_traces contains duplicate GBTR content")
-    if len(set(test_hashes.values())) != len(test_hashes):
-        raise AcceptanceError("Pattern Memory test_traces contains duplicate GBTR content")
-    if set(train_hashes.values()).intersection(test_hashes.values()):
-        raise AcceptanceError("Pattern Memory train/test GBPM session hashes overlap")
 
     report_path = resolve(base, str(section.get("report", "")))
     if not report_path.is_file():
