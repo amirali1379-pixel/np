@@ -565,10 +565,11 @@ static void test_expert_compare_64_sample_gate(void)
             &state, 1200.0, 1000.0, 1, 1100.0, 1);
         WdnpGameBubbleTechExpertCompareScore(&state, 1000.0, 0);
     }
-    CHECK(state.Base.Samples == 64u && state.Kalman.Samples == 64u &&
-          state.Conditional.Samples == 64u,
+    CHECK(state.BaseKalman.Samples == 64u &&
+          state.BaseConditional.Samples == 64u &&
+          state.Kalman.Samples == 64u && state.Conditional.Samples == 64u,
           "N1/N6 selection uses 64 paired incumbent and candidate outcomes");
-    CHECK(state.Kalman.EwmaUs <= state.Base.EwmaUs * 0.95,
+    CHECK(state.Kalman.EwmaUs <= state.BaseKalman.EwmaUs * 0.95,
           "Kalman candidate demonstrates at least five percent lower paired EWMA error");
     selected = WdnpGameBubbleTechExpertCompareSelect(
         &state, 1u, 1u, 1200.0, 1000.0, 1100.0);
@@ -584,8 +585,9 @@ static void test_expert_compare_64_sample_gate(void)
             &state, 1000.0, 1300.0, 1, 1200.0, 1);
         WdnpGameBubbleTechExpertCompareScore(&state, 1000.0, 0);
     }
-    CHECK(state.Base.Samples == 64u && state.Kalman.Samples == 64u &&
-          state.Kalman.EwmaUs > state.Base.EwmaUs,
+    CHECK(state.BaseKalman.Samples == 64u &&
+          state.Kalman.Samples == 64u &&
+          state.Kalman.EwmaUs > state.BaseKalman.EwmaUs,
           "rolling 64-sample evidence forgets the previously good candidate");
     selected = WdnpGameBubbleTechExpertCompareSelect(
         &state, 2u, 2u, 1000.0, 1300.0, 1200.0);
@@ -620,8 +622,10 @@ static void test_direction_reset(void)
     state.RxFixedShare.Initialized = 1u;
     state.TxMemoryExpert.PendingValid = 1u;
     state.RxMemoryExpert.PendingValid = 1u;
-    state.TxExpertCompare.Base.Samples = 64u;
-    state.RxExpertCompare.Base.Samples = 64u;
+    state.TxExpertCompare.BaseKalman.Samples = 64u;
+    state.TxExpertCompare.BaseConditional.Samples = 64u;
+    state.RxExpertCompare.BaseKalman.Samples = 64u;
+    state.RxExpertCompare.BaseConditional.Samples = 64u;
     WdnpGameBubbleTechFlowResetDirection(&state, 1);
     CHECK(state.TxKalman.Initialized == 0u &&
           state.TxConditional.Samples[1][1] == 0u &&
@@ -629,7 +633,8 @@ static void test_direction_reset(void)
           state.TxBocpd.Initialized == 0u &&
           state.TxFixedShare.Initialized == 0u &&
           state.TxMemoryExpert.PendingValid == 0u &&
-          state.TxExpertCompare.Base.Samples == 0u,
+          state.TxExpertCompare.BaseKalman.Samples == 0u &&
+          state.TxExpertCompare.BaseConditional.Samples == 0u,
           "TX reset clears only TX expert state");
     CHECK(state.RxKalman.Initialized == 1u &&
           state.RxConditional.Samples[1][1] == 7u &&
@@ -638,7 +643,8 @@ static void test_direction_reset(void)
           state.RxBocpd.Initialized == 1u &&
           state.RxFixedShare.Initialized == 1u &&
           state.RxMemoryExpert.PendingValid == 1u &&
-          state.RxExpertCompare.Base.Samples == 64u,
+          state.RxExpertCompare.BaseKalman.Samples == 64u &&
+          state.RxExpertCompare.BaseConditional.Samples == 64u,
           "TX reset preserves RX expert state");
     WdnpGameBubbleTechFlowResetDirection(&state, 0);
     CHECK(state.RxKalman.Initialized == 0u &&
