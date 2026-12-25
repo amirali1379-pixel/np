@@ -163,6 +163,30 @@ static BOOL create_sparse_overflow_file(const WCHAR *path)
         } \
     } while (0)
 
+static BOOL check_legacy_database(const char *path)
+{
+    WDNP_GB_MEMORY *memory;
+    WDNP_GB_MEMORY_FLOW flow;
+    BOOL ok = FALSE;
+    memory = WdnpGbMemoryStart(path, 1u, 2u, GBM_TEST_GAP_SPLIT_US,
+        GBM_TEST_MIN_BURSTS, GBM_TEST_MIN_SESSIONS,
+        GBM_TEST_MAX_CV_PERMILLE);
+    if (!memory) return FALSE;
+    ZeroMemory(&flow, sizeof(flow));
+    WdnpGbMemoryObserve(memory, &flow, 0u, GBM_TEST_PROTOCOL,
+        GBM_TEST_PACKET_SIZE, 1000000ULL, 0u);
+    if (flow.CurrentNode == 0u || flow.PredictedDeadlineUs != 0u)
+        goto done;
+    WdnpGbMemoryObserve(memory, &flow, 0u, GBM_TEST_PROTOCOL,
+        GBM_TEST_PACKET_SIZE, 1001000ULL, 0u);
+    if (flow.PredictedDeadlineUs <= 1001000ULL)
+        goto done;
+    ok = TRUE;
+done:
+    WdnpGbMemoryStop(memory);
+    return ok;
+}
+
 typedef struct _GBM_WORKER_CONTEXT {
     WDNP_GB_MEMORY *Memory;
     UINT32 WorkerId;
@@ -271,8 +295,12 @@ int main(int argc, char **argv)
     UINT32 i;
     DWORD wait_result;
 
-    CHECK(argc == 6,
-        "expected valid-a.gbpm valid-b.gbpm corrupt.gbpm builder.py trace-directory");
+    CHECK(argc == 8,
+        "expected valid-a.gbpm valid-b.gbpm corrupt.gbpm builder.py trace-directory legacy-v4.gbpm legacy-v5.gbpm");
+    CHECK(check_legacy_database(argv[6]),
+        "GBPM v4 loader must map legacy nodes and preserve predictions");
+    CHECK(check_legacy_database(argv[7]),
+        "GBPM v5 loader must map legacy nodes and preserve predictions");
 
     CHECK(sprintf_s(missing_path, MAX_PATH, "%s.disabled", argv[1]) >= 0,
         "disabled-mode database path construction failed");
