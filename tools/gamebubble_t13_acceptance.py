@@ -464,43 +464,108 @@ def run_acceptance(manifest_path: pathlib.Path) -> dict[str, Any]:
                 "no_regression": no_regression,
                 "improved": improved,
             }
-        if not any_improvement:
-            failures.append(
-                f"{technique}: Active did not improve any Logic/direction metric"
-            )
+        timings_by_mode: dict[str, list[dict[str, float | int | str]]] = {}
+        for mode in ("off", "shadow", "active"):
+            entry = modes[mode]
+            try:
+                if "timings" not in entry:
+                    raise AcceptanceError(f"{technique}/{mode}: missing production timing CSV")
+                timing_paths = path_values(base, entry["timings"],
+                                           f"{technique}/{mode}/timings")
+                if len(timing_paths) == 1:
+                    timings_by_mode[mode] = load_timings(
+                        timing_paths[0], loaded[mode]
+                    )
+                elif len(timing_paths) == len(replay_parts[mode]):
+                    combined: list[dict[str, float | int | str]] = []
+                    for timing_path, replay_part in zip(
+                        timing_paths, replay_parts[mode]
+                    ):
+                        combined.extend(load_timings(timing_path, replay_part))
+                    timings_by_mode[mode] = combined
+                else:
+                    raise AcceptanceError(
+                        f"{technique}/{mode}: timing CSV count must be one combined file "
+                        "or match the replay CSV count"
+                    )
+            except AcceptanceError as error:
+                timings_by_mode[mode] = []
+                failures.append(str(error))
 
-        active_entry = modes["active"]
+        off_shadow_spin_identical = False
+        if timings_by_mode["off"] and timings_by_mode["shadow"]:
+            off_shadow_spin_identical = (
+                timing_spin_signature(timings_by_mode["off"]) ==
+                timing_spin_signature(timings_by_mode["shadow"])
+            )
+            if not off_shadow_spin_identical:
+                failures.append(
+                    f"{technique}: Off and Shadow Spin Poll behavior is not identical"
+                )
+
+        spin_group_report: dict[str, Any] = {}
+        spin_improvement = False
+        try:
+            off_spin = spin_metrics(timings_by_mode["off"])
+            active_spin = spin_metrics(timings_by_mode["active"])
+            for logic, direction in sorted(ALL_GROUPS):
+                baseline = off_spin[(logic, direction)]
+                candidate = active_spin[(logic, direction)]
+                no_regression = (
+                    candidate["prearrival_coverage_pct"] >= baseline["prearrival_coverage_pct"] and
+                    candidate["spin_poll_active_us_forecast"] <= baseline["spin_poll_active_us_forecast"] and
+                    candidate["spin_poll_p95_interval_us"] <= baseline["spin_poll_p95_interval_us"]
+                )
+                improved = (
+                    candidate["spin_poll_active_us_forecast"] < baseline["spin_poll_active_us_forecast"] or
+                    candidate["spin_poll_p95_interval_us"] < baseline["spin_poll_p95_interval_us"]
+                )
+                if not no_regression:
+                    failures.append(
+                        f"{technique}: Spin Poll regressed Logic {logic} "
+                        f"{'OUT' if direction == 0 else 'IN'}: off={baseline}, active={candidate}"
+                    )
+                if technique in SPIN_TECHNIQUES:
+                    spin_improvement = spin_improvement or improved
+                spin_group_report[f"logic{logic}_{'out' if direction == 0 else 'in'}"] = {
+                    "off": baseline,
+                    "active": candidate,
+                    "no_regression": no_regression,
+                    "improved": improved,
+                }
+        except (AcceptanceError, KeyError) as error:
+            failures.append(f"{technique}: Spin Poll metrics unavailable: {error}")
+
+        if technique in SPIN_TECHNIQUES:
+            strict_improvement = spin_improvement
+            if not strict_improvement:
+                failures.append(
+                    f"{technique}: Active did not improve Spin Poll active time or p95"
+                )
+        else:
+            strict_improvement = any_improvement
+            if not strict_improvement:
+                failures.append(
+                    f"{technique}: Active did not improve any Logic/direction prediction metric"
+                )
+
         l2: dict[str, Any]
         try:
-            if "timings" not in active_entry:
-                raise AcceptanceError(f"{technique}/active: missing production timing CSV")
-            timing_paths = path_values(base, active_entry["timings"],
-                                       f"{technique}/active/timings")
-            if len(timing_paths) == 1:
-                timings = load_timings(timing_paths[0], active)
-            elif len(timing_paths) == len(replay_parts["active"]):
-                timings = []
-                for timing_path, replay_part in zip(
-                    timing_paths, replay_parts["active"]
-                ):
-                    timings.extend(load_timings(timing_path, replay_part))
-            else:
-                raise AcceptanceError(
-                    f"{technique}/active: timing CSV count must be one combined file "
-                    "or match the active replay CSV count"
-                )
-            l2 = check_l2_timing(active, timings)
+            if not timings_by_mode["active"]:
+                raise AcceptanceError(f"{technique}/active: production timing CSV unavailable")
+            l2 = check_l2_timing(active, timings_by_mode["active"])
         except AcceptanceError as error:
             l2 = {"error": str(error)}
             failures.append(str(error))
         report["techniques"][str(technique)] = {
             "off_shadow_bit_identical": off_shadow_identical,
+            "off_shadow_spin_identical": off_shadow_spin_identical,
             "active_input_stable": active_input_stable,
             "groups": group_report,
+            "spin_groups": spin_group_report,
             "logic2_timing": l2,
-            "strict_improvement": any_improvement,
+            "strict_improvement": strict_improvement,
         }
-
     report["passed"] = not failures
     return report
 
