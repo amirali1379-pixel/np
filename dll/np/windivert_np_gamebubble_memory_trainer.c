@@ -373,7 +373,6 @@ static BOOL gbmt_write_candidate(const WCHAR *candidate_path,
     uint32_t *roots = NULL;
     size_t root_bytes, node_bytes, hist_count = 0u, hist_bytes, hash_bytes;
     size_t i, j, offset = 0u;
-    uint64_t total_hist = 0u;
     WCHAR temporary[MAX_PATH] = { 0 };
     FILE *fp = NULL;
     BOOL ok = FALSE;
@@ -414,7 +413,6 @@ static BOOL gbmt_write_candidate(const WCHAR *candidate_path,
                 src->gap_values[j] > UINT32_MAX ||
                 src->gap_counts[j] > UINT32_MAX) goto done;
             node_histogram_sum += src->gap_counts[j];
-            total_hist += src->gap_counts[j];
         }
         if (node_histogram_sum != src->sample_count) goto done;
         }
