@@ -280,6 +280,9 @@ BOOL WinDivertPortInRanges(unsigned short port, const void *ranges, unsigned int
     $replayObjects = @($replayProbeObj, $replayHarnessObj, $replayIoObj, $gameFlowObj, $productionObj) + $productionHelperObjects
     & link.exe $replayObjects /OPT:REF /OUT:"$replayExe" winmm.lib
     if ($LASTEXITCODE -ne 0) { throw "Production GBTR replay link failed: $LASTEXITCODE" }
+    & $replayExe --self-test-tick-anchor-shift
+    if ($LASTEXITCODE -ne 0) { throw "Tick anchor selector/shift matrix failed: $LASTEXITCODE" }
+
     & (Join-Path $PSScriptRoot "run_gamebubble_replay_all.ps1") -ReplayExecutable $replayExe -ConfigPath $defaultConfig
     if ($LASTEXITCODE -ne 0) { throw "T0 production replay acceptance failed: $LASTEXITCODE" }
 
