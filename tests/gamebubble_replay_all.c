@@ -33,7 +33,6 @@ typedef struct CFG_FIELD {
 
 typedef struct GBTR_SPIN_METRICS {
     UINT64 TotalPollActiveUs;
-    UINT64 SincePacketActiveUs;
     UINT64 PrearrivalCoverageUs;
     UINT64 ForecastCoverageUs;
     UINT64 PacketIntervals;
@@ -424,7 +423,8 @@ static BOOL replay_spin_poll_decision(WDNP_GAMEBUBBLE *gb,
 
 static void advance_virtual_tick(WDNP_GAMEBUBBLE *gb, UINT64 timestamp_us,
     BOOL *clock_started, UINT64 *next_tick_ms, UINT64 *next_spin_sample_us,
-    GBTR_SPIN_METRICS spin_metrics[2])
+    GBTR_SPIN_METRICS spin_metrics[2],
+    UINT64 flow_spin_since[WDNP_GB_BUCKETS][2])
 {
     UINT32 direction;
     if (!*clock_started) {
@@ -445,8 +445,19 @@ static void advance_virtual_tick(WDNP_GAMEBUBBLE *gb, UINT64 timestamp_us,
             WdnpGameBubbleReplayNowUs = sample_us;
             for (direction = 0u; direction < 2u; ++direction) {
                 if (replay_spin_poll_decision(gb, direction == 0u, sample_us)) {
+                    UINT32 flow_index;
                     spin_metrics[direction].TotalPollActiveUs += 100u;
-                    spin_metrics[direction].SincePacketActiveUs += 100u;
+                    for (flow_index = 0u; flow_index < WDNP_GB_BUCKETS;
+                         ++flow_index) {
+                        WDNP_GB_FLOW *flow = &gb->Flows[flow_index];
+                        UINT64 last_arrival;
+                        if (!flow->InUse) continue;
+                        last_arrival = direction == 0u ?
+                            flow->TxLastArrivalUs : flow->RxLastArrivalUs;
+                        if (last_arrival != 0u &&
+                            UINT64_MAX - flow_spin_since[flow_index][direction] >= 100u)
+                            flow_spin_since[flow_index][direction] += 100u;
+                    }
                 }
             }
             *next_spin_sample_us += 100ULL;
@@ -479,6 +490,7 @@ static BOOL replay_session(const char *trace_path, UINT32 session_number,
     UINT64 next_tick_ms = 0u, next_spin_sample_us = 0u;
     BOOL clock_started = FALSE;
     GBTR_SPIN_METRICS spin_metrics[2];
+    UINT64 flow_spin_since[WDNP_GB_BUCKETS][2];
     UINT64 source_dropped;
     int next;
     BOOL initialized = FALSE;
@@ -490,6 +502,7 @@ static BOOL replay_session(const char *trace_path, UINT32 session_number,
     }
     source_dropped = reader.source_dropped;
     memset(spin_metrics, 0, sizeof(spin_metrics));
+    memset(flow_spin_since, 0, sizeof(flow_spin_since));
     if (!gbtr_tracker_init(&tracker)) {
         fprintf(stderr, "FAIL session=%u: cannot allocate monotonic tracker\n", session_number);
         gbtr_reader_close(&reader);
@@ -591,7 +604,8 @@ static BOOL replay_session(const char *trace_path, UINT32 session_number,
         /* GBTR can interleave producers. Tick follows a monotonic virtual wall
          * clock; packet capture time remains the per-flow timestamp from GBTR. */
         advance_virtual_tick(gb, event.timestamp_us, &clock_started,
-                             &next_tick_ms, &next_spin_sample_us, spin_metrics);
+                             &next_tick_ms, &next_spin_sample_us,
+                             spin_metrics, flow_spin_since);
         previous_flow = find_production_flow(gb, &key);
         if (previous_flow) {
             UINT64 previous_next = event.direction == 0u ?
@@ -601,10 +615,6 @@ static BOOL replay_session(const char *trace_path, UINT32 session_number,
                 previous_flow->RxEligibleDeadlineUs;
             previous_forecast = (previous_next != 0u || previous_deadline != 0u);
         }
-        prearrival_coverage_us =
-            spin_metrics[event.direction].SincePacketActiveUs;
-        spin_metrics[event.direction].SincePacketActiveUs = 0u;
-
         QueryPerformanceCounter(&qpc);
         qpc_start = (UINT64)qpc.QuadPart;
         WdnpGameBubbleOnCapturePacket(
@@ -639,6 +649,16 @@ static BOOL replay_session(const char *trace_path, UINT32 session_number,
         if (event.direction != 0u && flow->RxLastArrivalUs != event.timestamp_us) {
             capture_observer_drops++;
             continue;
+        }
+
+        {
+            UINT32 flow_index = (UINT32)(flow - gb->Flows);
+            if (previous_flow == flow)
+                prearrival_coverage_us =
+                    flow_spin_since[flow_index][event.direction];
+            else
+                prearrival_coverage_us = 0u;
+            flow_spin_since[flow_index][event.direction] = 0u;
         }
 
         spin_metrics[event.direction].PacketIntervals++;
