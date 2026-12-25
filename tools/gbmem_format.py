@@ -9,6 +9,8 @@ from __future__ import annotations
 import json
 import math
 import struct
+import sqlite3
+import tempfile
 import zlib
 from collections import defaultdict
 from dataclasses import dataclass, field
@@ -55,8 +57,8 @@ class Node:
     children: list[int] = field(default_factory=lambda: [0] * CHILD_BUCKETS)
     gaps: dict[int, int] = field(default_factory=dict)
     sample_count: int = 0
-    bursts: set[tuple[int, int] | int] = field(default_factory=set)
-    sessions: set[int] = field(default_factory=set)
+    bursts: int = 0
+    sessions: int = 0
     p10: int = 0
     p50: int = 0
     p90: int = 0
@@ -74,15 +76,19 @@ class Database:
     nodes: list[Node]  # index 0 is reserved
     raw_records: list[tuple[int, int, int, int, int, int, int]] = field(default_factory=list)
     processed_trace_hashes: list[str] = field(default_factory=list)
+    training_block_count: int | None = None
 
 
 @dataclass
 class _BuildNode:
     direction: int
+    sample_count: int
     gaps: dict[int, int] = field(default_factory=dict)
-    bursts: set[tuple[int, int]] = field(default_factory=set)
-    sessions: set[int] = field(default_factory=set)
-    sample_count: int = 0
+    bursts: int = 0
+    sessions: int = 0
+    observed_count: int = 0
+    last_block: tuple[int, int] | None = None
+    last_session: int | None = None
 
 
 def _prune_database_nodes(db: Database,
@@ -138,8 +144,8 @@ def _prune_database_nodes(db: Database,
             children=[0] * CHILD_BUCKETS,
             gaps=dict(old.gaps),
             sample_count=old.sample_count,
-            bursts=set(old.bursts),
-            sessions=set(old.sessions),
+            bursts=old.bursts,
+            sessions=old.sessions,
             p10=old.p10,
             p50=old.p50,
             p90=old.p90,
@@ -157,7 +163,7 @@ def _prune_database_nodes(db: Database,
     return Database(
         db.gap_split_us, db.min_bursts, db.min_sessions, db.max_cv_permille,
         db.training_session_count, roots, nodes, list(db.raw_records),
-        list(db.processed_trace_hashes),
+        list(db.processed_trace_hashes), db.training_block_count,
     )
 
 
@@ -419,12 +425,12 @@ def merge_databases(previous: Database, incoming: Database) -> Database:
             for gap, count in new_node.gaps.items():
                 merged.gaps[gap] = merged.gaps.get(gap, 0) + count
         merged.sample_count = sum(merged.gaps.values())
-        old_bursts = len(old_node.bursts) if old_node else 0
-        new_bursts = len(new_node.bursts) if new_node else 0
-        old_sessions = len(old_node.sessions) if old_node else 0
-        new_sessions = len(new_node.sessions) if new_node else 0
-        merged.bursts = set(range(old_bursts + new_bursts))
-        merged.sessions = set(range(old_sessions + new_sessions))
+        old_bursts = old_node.bursts if old_node else 0
+        new_bursts = new_node.bursts if new_node else 0
+        old_sessions = old_node.sessions if old_node else 0
+        new_sessions = new_node.sessions if new_node else 0
+        merged.bursts = old_bursts + new_bursts
+        merged.sessions = old_sessions + new_sessions
         if merged.sample_count:
             merged.p10 = _quantile(merged.gaps, .10)
             merged.p50 = _quantile(merged.gaps, .50)
@@ -455,6 +461,7 @@ def merge_databases(previous: Database, incoming: Database) -> Database:
         roots, nodes, [],
         sorted(set(previous.processed_trace_hashes) |
                set(incoming.processed_trace_hashes)),
+        None,
     )
     return _prune_database_nodes(merged)
 
@@ -462,7 +469,7 @@ def merge_databases(previous: Database, incoming: Database) -> Database:
 def _node_to_bytes(node: Node) -> bytes:
     return GBPM_NODE.pack(
         *node.children, node.p10, node.p50, node.p90,
-        len(node.bursts), len(node.sessions), node.sample_count, node.flags,
+        node.bursts, node.sessions, node.sample_count, node.flags,
     )
 
 
@@ -554,8 +561,8 @@ def load_database(path: Path) -> Database:
             children=list(values[:CHILD_BUCKETS]),
             p10=values[CHILD_BUCKETS], p50=values[CHILD_BUCKETS + 1],
             p90=values[CHILD_BUCKETS + 2],
-            bursts=set(range(values[CHILD_BUCKETS + 3])),
-            sessions=set(range(values[CHILD_BUCKETS + 4])),
+            bursts=values[CHILD_BUCKETS + 3],
+            sessions=values[CHILD_BUCKETS + 4],
             gaps={},
             sample_count=values[CHILD_BUCKETS + 5],
             flags=values[CHILD_BUCKETS + 6],
@@ -571,7 +578,7 @@ def load_database(path: Path) -> Database:
     for node_index, node in enumerate(nodes[1:], start=1):
         if node.p10 > node.p50 or node.p50 > node.p90 or node.p90 > gap_split:
             raise ValueError("GBPM invalid quantile range")
-        if len(node.sessions) > len(node.bursts) or len(node.bursts) > node.sample_count:
+        if node.sessions > node.bursts or node.bursts > node.sample_count:
             raise ValueError("GBPM inconsistent node sample counts")
         if node.flags & ~(FLAG_ELIGIBLE | FLAG_DIRECTION_IN | (0xF << ACTIVE_SHIFT)):
             raise ValueError("GBPM contains unknown node flags")
