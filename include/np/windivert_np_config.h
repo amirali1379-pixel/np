@@ -1158,6 +1158,7 @@ typedef struct {
     UINT32 PatternMemoryMinBursts;
     UINT32 PatternMemoryMinSessions;
     UINT32 PatternMemoryMaxCvPermille;
+    UINT32 PatternMemoryDecayPermille; /* default 900; 0..1000 */
     UINT32 PatternMemoryTrainingIntervalSeconds; /* default 600; 1..86400 */
     UINT32 PatternMemoryTrainingTimeoutSeconds;  /* default 300; 1..3600 */
     CHAR   PatternMemoryDatabasePath[260];
