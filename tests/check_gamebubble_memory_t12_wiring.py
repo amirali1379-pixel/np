@@ -48,8 +48,7 @@ require("PatternMemoryBlendMode > 2u" in config and
         "PatternMemoryDriftGuard" in config_h,
         "blend mode must be validated and both settings declared")
 
-require("WdnpGbMemoryDriftObserveStep(" in observe and
-        "PendingBaseIntervalUs = base_interval_us" in observe and
+require("WdnpGbMemoryDriftObserveStep(f, gap, base_interval_us" in observe and
         "DriftGuardActivations" in observe and
         "DriftGuardShadowedPackets" in observe,
         "drift scoring must compare paired base/Memory forecasts and count status")
