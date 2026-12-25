@@ -31,6 +31,7 @@ class T13AcceptanceTests(unittest.TestCase):
         self.temp.cleanup()
 
     def write_runs(self, *, active_regression: bool = False,
+                   no_improvement: bool = False,
                    shadow_mismatch: bool = False,
                    slow_logic2: bool = False,
                    omit_group: tuple[int, str] | None = None) -> Path:
@@ -47,7 +48,9 @@ class T13AcceptanceTests(unittest.TestCase):
                         predicted = 1000
                         if logic == 0 and direction == "OUT" and position < 3:
                             predicted = 1100
-                        if active_regression and logic == 1 and direction == "IN" and position < 3:
+                        if no_improvement:
+                            active_predicted = predicted
+                        elif active_regression and logic == 1 and direction == "IN" and position < 3:
                             active_predicted = 1200
                         elif logic == 0 and direction == "OUT" and position < 3:
                             active_predicted = 1000
@@ -151,6 +154,10 @@ class T13AcceptanceTests(unittest.TestCase):
     def test_rejects_off_shadow_difference(self) -> None:
         with self.assertRaisesRegex(AcceptanceError, "Off and Shadow"):
             run_acceptance(self.write_runs(shadow_mismatch=True))
+
+    def test_rejects_active_without_any_strict_improvement(self) -> None:
+        with self.assertRaisesRegex(AcceptanceError, "did not improve"):
+            run_acceptance(self.write_runs(no_improvement=True))
 
     def test_rejects_active_regression(self) -> None:
         with self.assertRaisesRegex(AcceptanceError, "Active regressed"):
