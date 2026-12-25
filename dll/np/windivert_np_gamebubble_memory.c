@@ -227,12 +227,15 @@ static UINT32 gbm_find_child_with_neighbor_gap_bucket(
     if (!parent || gap == 0u) return 0u;
     bucket = gbm_gap_bucket(gap);
     size_bucket = gbm_size_bucket(packet_size);
-    first = bucket > 0u ? bucket - 1u : bucket;
-    last = bucket + 1u < WDNP_GBM_GAP_BUCKETS ? bucket + 1u : bucket;
-    for (candidate = first; candidate <= last; ++candidate) {
-        UINT32 child = parent->Child[
-            candidate * WDNP_GBM_SIZE_BUCKETS + size_bucket];
-        if (child != 0u) return child;
+    candidate = bucket * WDNP_GBM_SIZE_BUCKETS + size_bucket;
+    if (parent->Child[candidate] != 0u) return parent->Child[candidate];
+    if (bucket > 0u) {
+        candidate = (bucket - 1u) * WDNP_GBM_SIZE_BUCKETS + size_bucket;
+        if (parent->Child[candidate] != 0u) return parent->Child[candidate];
+    }
+    if (bucket + 1u < WDNP_GBM_GAP_BUCKETS) {
+        candidate = (bucket + 1u) * WDNP_GBM_SIZE_BUCKETS + size_bucket;
+        if (parent->Child[candidate] != 0u) return parent->Child[candidate];
     }
     return 0u;
 }
