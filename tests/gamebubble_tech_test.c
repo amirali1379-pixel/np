@@ -100,6 +100,10 @@ static void test_kalman_invalid_and_large_input(void)
           "large actual can be scored without NaN");
     CHECK(finite_value(state.ErrorEwmaUs),
           "large prediction error remains finite");
+    CHECK(WdnpGameBubbleTechKalmanPublish(&state, 100.0, 2000000.0, &forecast),
+          "Kalman publishes before idle-gap rejection");
+    CHECK(!WdnpGameBubbleTechKalmanScore(&state, 1000.0, 1),
+          "idle-gap forecast is not scored");
     CHECK(!WdnpGameBubbleTechKalmanUpdate(&state, 1000.0, 100.0, 2000000.0, 1),
           "idle-gap interval does not update Kalman");
     CHECK(!WdnpGameBubbleTechKalmanScore(&state, 1000.0, 0),

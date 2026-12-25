@@ -135,7 +135,7 @@ jobs:
       - name: Reject invalid GameBubble INI values
         run: ./gamebubble_config_validation_test
       - name: Compile and run N1/N6 expert state tests (GCC)
-        run: gcc -std=c11 -O2 -Wall -Wextra -Werror -pedantic tests/gamebubble_tech_test.c -lm -o gamebubble_tech_test && ./gamebubble_tech_test
+        run: gcc -Iinclude/np -std=c11 -O2 -Wall -Wextra -Werror -pedantic tests/gamebubble_tech_test.c -lm -o gamebubble_tech_test && ./gamebubble_tech_test
       - name: Compile production-helper replay harness
         run: gcc -I. -Iinclude/np -Inp-c -IQOS-c/qos_engine -IDNSM-C/dns_mux -std=c11 -O2 -Wall -Wextra -Werror -pedantic tests/gamebubble_logic3_replay_test.c -lm -o gamebubble_logic3_replay_test
       - name: Measure Logic 3 quantile-deadline sweep (synthetic scenarios)
@@ -368,7 +368,7 @@ jobs:
       - name: Compile and run N1/N6 expert state tests (MSVC)
         shell: pwsh
         run: |
-          cl.exe /nologo /W4 /WX /TC tests\gamebubble_tech_test.c /Fe:$env:TEMP\gamebubble_tech_test.exe
+          cl.exe /nologo /W4 /WX /TC /Iinclude\np tests\gamebubble_tech_test.c /Fe:$env:TEMP\gamebubble_tech_test.exe
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & "$env:TEMP\gamebubble_tech_test.exe"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

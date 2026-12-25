@@ -1432,7 +1432,6 @@ static VOID WdnpGameBubbleOnPacketLogic2Post(WDNP_GAMEBUBBLE *gb, WDNP_CORE *cor
                 if (do_pll)
                     npgb_phase_pll_clear(f, TRUE);
                 npgb_l3_reset(f, TRUE);
-                WdnpGameBubbleTechFlowResetDirection(&f->Tech, TRUE);
                 f->TxLevelUs = f->TxTrendUs = f->TxVarUs = 0.0;
                 f->TxSamples = f->TxPredErrors = 0;
                 f->TxPredErrSumUs = f->TxNextArrivalUs = 0;
@@ -2052,7 +2051,6 @@ static VOID WdnpGameBubbleOnPacketLogic2Post(WDNP_GAMEBUBBLE *gb, WDNP_CORE *cor
                 if (do_pll)
                     npgb_phase_pll_clear(f, FALSE);
                 npgb_l3_reset(f, FALSE);
-                WdnpGameBubbleTechFlowResetDirection(&f->Tech, FALSE);
                 f->RxLevelUs = f->RxTrendUs = f->RxVarUs = 0.0;
                 f->RxSamples = f->RxPredErrors = 0;
                 f->RxPredErrSumUs = f->RxNextArrivalUs = 0;
