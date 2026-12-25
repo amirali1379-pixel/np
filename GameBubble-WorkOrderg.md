@@ -29,7 +29,7 @@
 
 - کدهای تکمیل‌شدهٔ T3 تا T6 فعلاً روی شاخهٔ اعتبارسنجی `validation/gamebubble-anchor-tick-only` هستند؛ هنوز به شاخهٔ اصلی کار `feat/np-gamebubble-full-coexistence` منتقل نشده‌اند.
 - T6 در commit `7b7f097d35eab131e38247c7b9784b4e33138546` تکمیل و با هر دو Workflow سبز اعتبارسنجی شد: Pattern Memory `51806627831` و Logic 3 `51806627843`.
-- T2 همچنان BLOCKED است؛ تغییر Anchor/Deadline shift همچنان بازگردانده شده و هیچ فرمول Predictor تغییر نکرده است. T3/T4 و T7 تا T10 در CI سبز هستند. HEAD اعتبارسنجی‌شده `2a3c552dd304935d266247cbfdc373a74edf4c89`، Logic 3 `51821484826` و Pattern Memory `51821484836` هر دو `success` شدند. N2/N3 Production tests و T2 Spin Poll metrics برای IN/OUT اجرا شدند. Build کامل DLL به‌علت فایل‌های محلیِ خارج از Snapshot در CI اجرا نمی‌شود؛ `LOCAL-VERIFY` روی چیدمان محلی باقی است.
+- T2 همچنان BLOCKED است؛ تغییر Anchor/Deadline shift همچنان بازگردانده شده و هیچ فرمول Predictor تغییر نکرده است. T3/T4 و T7 تا T10 در CI سبز هستند. آخرین Commit شاخه `db1b9acbfd5769c7dc12642d5bff7812b74ab13c` فقط گزارش Work Order را به‌روز می‌کند؛ آخرین HEAD کد/تست `2a3c552dd304935d266247cbfdc373a74edf4c89` با Logic 3 `51821484826` و Pattern Memory `51821484836` هر دو `success` اعتبارسنجی شد. N2/N3 Production tests و T2 Spin Poll metrics برای IN/OUT اجرا شدند. Build کامل DLL به‌علت فایل‌های محلیِ خارج از Snapshot در CI اجرا نمی‌شود؛ `LOCAL-VERIFY` روی چیدمان محلی باقی است.
 - Build کامل DLL با چیدمان محلی کاربر همچنان `LOCAL-VERIFY` است؛ GitHub Local-layout include/staging gate سبز است، اما جای Build کامل پروژهٔ محلی را نمی‌گیرد.
 
 ## یادداشت تاریخی: اصلاح تست‌های T6 در HEAD `43a0ce8b7133012b9aa7eb022ba75331954bf122` (جایگزین‌شده)
