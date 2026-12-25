@@ -78,10 +78,18 @@ def main() -> int:
     if test_hashes != {p.name: _sha256_file(p) for p in test}:
         parser.error("a test trace changed while Replay was reading it")
 
+    baseline_sidecar_paths = [path.resolve() for path in args.baseline_csv]
+    baseline_sidecar_names = [path.name for path in baseline_sidecar_paths]
+    if len(set(baseline_sidecar_names)) != len(baseline_sidecar_names):
+        parser.error("baseline sidecar basenames must be unique")
+    baseline_sidecar_hashes = {
+        path.name: _sha256_file(path) for path in baseline_sidecar_paths
+    }
+
     baseline = {}
     baseline_sessions = set()
     baseline_packet_keys = set()
-    for baseline_path in args.baseline_csv:
+    for baseline_path in baseline_sidecar_paths:
         suffix = "-baseline.csv"
         if not baseline_path.name.endswith(suffix):
             parser.error(f"{baseline_path}: expected a *-baseline.csv sidecar")
@@ -226,8 +234,14 @@ def main() -> int:
                     aggregate["paired_memory_errors"].append(mem_error)
                     aggregate["paired_baseline_errors"].append(base_error)
 
+    if baseline_sidecar_hashes != {
+        path.name: _sha256_file(path) for path in baseline_sidecar_paths
+    }:
+        parser.error("a baseline sidecar changed while the Replay report was being built")
+
     report = {
         "format": "gbmem-replay-v1",
+        "baseline_sidecar_sha256": baseline_sidecar_hashes,
         "training_sessions": sorted(train_ids),
         "training_session_order": [p.name for p in train],
         "training_session_sha256": train_hashes,
