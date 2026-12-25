@@ -8,8 +8,10 @@ import subprocess
 import tempfile
 import unittest
 
+import tools.gbmem_format as gbmem_format
 from tools.gbmem_format import (
     ACTIVE_SHIFT,
+    GBPM_NODE_V5,
     FLAG_ELIGIBLE,
     SIZE_BUCKETS,
     build_database,
@@ -59,6 +61,24 @@ def _write_fixture(path: Path, active_logic: int, traces: list[Path]) -> None:
     save_database(db, path)
 
 
+def _write_legacy_database(db, path: Path, version: int) -> None:
+    original_version = gbmem_format.GBPM_VERSION
+    original_node = gbmem_format.GBPM_NODE
+    original_writer = gbmem_format._node_to_bytes
+    try:
+        gbmem_format.GBPM_VERSION = version
+        gbmem_format.GBPM_NODE = GBPM_NODE_V5
+        gbmem_format._node_to_bytes = lambda node: GBPM_NODE_V5.pack(
+            *node.children, node.p10, node.p50, node.p90,
+            node.bursts, node.sessions, node.sample_count, node.flags,
+        )
+        gbmem_format.save_database(db, path)
+    finally:
+        gbmem_format.GBPM_VERSION = original_version
+        gbmem_format.GBPM_NODE = original_node
+        gbmem_format._node_to_bytes = original_writer
+
+
 @unittest.skipUnless(
     os.name == "nt" and shutil.which("cl.exe"),
     "Windows MSVC runtime test requires cl.exe in the configured developer environment",
@@ -74,8 +94,13 @@ class GameBubbleMemoryCRuntimeTests(unittest.TestCase):
             database_a = temp / "valid-a.gbpm"
             database_b = temp / "valid-b.gbpm"
             database_bad = temp / "corrupt.gbpm"
+            database_v4 = temp / "legacy-v4.gbpm"
+            database_v5 = temp / "legacy-v5.gbpm"
             _write_fixture(database_a, 0, trace_paths)
             _write_fixture(database_b, 1, trace_paths)
+            legacy_source = load_database(database_a)
+            _write_legacy_database(legacy_source, database_v4, 4)
+            _write_legacy_database(legacy_source, database_v5, 5)
             corrupt = bytearray(database_b.read_bytes())
             corrupt[-1] ^= 0x01
             database_bad.write_bytes(corrupt)
@@ -129,6 +154,8 @@ class GameBubbleMemoryCRuntimeTests(unittest.TestCase):
                     str(database_bad),
                     str(builder_script),
                     str(training_directory),
+                    str(database_v4),
+                    str(database_v5),
                 ],
                 cwd=temp,
                 capture_output=True,
