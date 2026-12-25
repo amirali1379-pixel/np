@@ -113,6 +113,7 @@ struct _WDNP_GB_MEMORY {
     UINT32 ConfigMinBursts;
     UINT32 ConfigMinSessions;
     UINT32 ConfigMaxCvPermille;
+    UINT32 ConfigDecayPermille;
     volatile LONG64 Lookups[4][2];
     volatile LONG64 Matches[4][2];
     volatile LONG64 Overrides[4][2];
@@ -1552,14 +1553,16 @@ int WdnpGbMemoryTrainFromTraceDirectoryEx(WDNP_GB_MEMORY *m,
         goto command_fail;
     {
         WCHAR numeric[64];
-        const WCHAR *names[4] = {
+        const WCHAR *names[5] = {
             L" --gap-split-us ", L" --min-bursts ",
-            L" --min-sessions ", L" --max-cv-permille "
+            L" --min-sessions ", L" --max-cv-permille ",
+            L" --decay-permille "
         };
-        UINT32 values[4] = { m->ConfigGapSplitUs, m->ConfigMinBursts,
-                             m->ConfigMinSessions, m->ConfigMaxCvPermille };
+        UINT32 values[5] = { m->ConfigGapSplitUs, m->ConfigMinBursts,
+            m->ConfigMinSessions, m->ConfigMaxCvPermille,
+            m->ConfigDecayPermille };
         UINT32 i;
-        for (i = 0; i < 4u; ++i) {
+        for (i = 0; i < 5u; ++i) {
             int n = _snwprintf_s(numeric, _countof(numeric), _TRUNCATE,
                                  L"%u", (unsigned)values[i]);
             if (n < 0 || used + wcslen(names[i]) + (SIZE_T)n + 1u >= _countof(command))
@@ -1818,13 +1821,20 @@ int WdnpGbMemoryTrainFromTraceDirectory(WDNP_GB_MEMORY *m,
 
 WDNP_GB_MEMORY *WdnpGbMemoryStart(const char *database_path,
     UINT32 inbound_mode, UINT32 outbound_mode, UINT32 gap_split_us,
-    UINT32 min_bursts, UINT32 min_sessions, UINT32 max_cv_permille)
+    UINT32 min_bursts, UINT32 min_sessions, UINT32 max_cv_permille,
+    UINT32 decay_permille)
 {
     WDNP_GB_MEMORY *m;
     WIN32_FILE_ATTRIBUTE_DATA attributes;
     BOOL loaded = FALSE;
     const char *failure_stage = "allocate";
     gbm_set_diagnostic(NULL, "starting", failure_stage, ERROR_SUCCESS);
+    if (decay_permille > 1000u) {
+        gbm_set_diagnostic(NULL, "failed", "validate-decay-permille",
+                           ERROR_INVALID_PARAMETER);
+        SetLastError(ERROR_INVALID_PARAMETER);
+        return NULL;
+    }
     /* Database lifecycle is independent of prediction enablement.
      * Even with both directions disabled, resolve the path and initialize a
      * fail-closed in-memory snapshot when no trained GBPM exists. Never write
@@ -1842,6 +1852,7 @@ WDNP_GB_MEMORY *WdnpGbMemoryStart(const char *database_path,
     m->ConfigMinBursts = min_bursts;
     m->ConfigMinSessions = min_sessions;
     m->ConfigMaxCvPermille = max_cv_permille;
+    m->ConfigDecayPermille = decay_permille;
 
     failure_stage = "resolve-database-path";
     if (!gbm_resolve_path(database_path, m->Path))
