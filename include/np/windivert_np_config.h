@@ -967,7 +967,7 @@ typedef struct {
     /* Complete pre/post-64641ad behavior selector, independent per direction. */
     UINT32 InboundUseResetBasedModelLogic; /* 0=legacy, 1=reset-based, 2=reset-based alias, 3=hybrid */
     UINT32 OutboundUseResetBasedModelLogic; /* 0=legacy, 1=reset-based, 2=burst/change-point only, 3=hybrid */
-    UINT32 L2TechniqueDisableMask; /* D7 bits 0..21; bit 21 restores confidence gating */
+    UINT32 L2TechniqueDisableMask; /* D7 bits 0..28; bit 21 restores confidence gating */
     /* New per-direction expert selectors; 0=Off, 1=Shadow, 2=Active. */
     UINT32 TechKalmanInboundMode;
     UINT32 TechKalmanOutboundMode;
