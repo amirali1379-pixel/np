@@ -15,6 +15,8 @@
 #define WDNP_GB_TECH_KALMAN_ERROR_ALPHA 0.05
 #define WDNP_GB_TECH_CONDITIONAL_ALPHA 0.15
 #define WDNP_GB_TECH_CONDITIONAL_MIN_SAMPLES 8u
+#define WDNP_GB_TECH_EXPERT_SCORE_WINDOW 64u
+#define WDNP_GB_TECH_EXPERT_SCORE_ALPHA 0.05
 
 #if defined(_MSC_VER)
 #define WDNP_GB_TECH_INLINE static __inline
@@ -38,6 +40,7 @@ typedef struct _WDNP_GB_TECH_KALMAN_STATE {
     uint32_t ErrorSamples;
     uint8_t Initialized;
     uint8_t PendingValid;
+    uint8_t Mode;
 } WDNP_GB_TECH_KALMAN_STATE;
 
 typedef struct _WDNP_GB_TECH_CONDITIONAL_STATE {
@@ -52,7 +55,28 @@ typedef struct _WDNP_GB_TECH_CONDITIONAL_STATE {
     uint8_t PendingPositionBucket;
     uint8_t PendingCellValid;
     uint8_t PendingForecastValid;
+    uint8_t BurstPosition;
+    uint8_t Mode;
 } WDNP_GB_TECH_CONDITIONAL_STATE;
+
+typedef struct _WDNP_GB_TECH_ERROR_WINDOW {
+    double ErrorUs[WDNP_GB_TECH_EXPERT_SCORE_WINDOW];
+    double EwmaUs;
+    uint32_t Samples;
+    uint32_t Next;
+} WDNP_GB_TECH_ERROR_WINDOW;
+
+typedef struct _WDNP_GB_TECH_EXPERT_COMPARE_STATE {
+    double PendingBaseUs;
+    double PendingKalmanUs;
+    double PendingConditionalUs;
+    uint8_t PendingBaseValid;
+    uint8_t PendingKalmanValid;
+    uint8_t PendingConditionalValid;
+    WDNP_GB_TECH_ERROR_WINDOW Base;
+    WDNP_GB_TECH_ERROR_WINDOW Kalman;
+    WDNP_GB_TECH_ERROR_WINDOW Conditional;
+} WDNP_GB_TECH_EXPERT_COMPARE_STATE;
 
 #define WDNP_GB_TECH_CONFORMAL_WINDOW 64u
 #define WDNP_GB_TECH_CONFORMAL_MIN_SAMPLES 16u
@@ -395,6 +419,9 @@ typedef struct _WDNP_GB_TECH_FLOW_STATE {
     /* Pattern Memory candidate score is isolated from the database flow state. */
     WDNP_GB_TECH_MEMORY_EXPERT_STATE TxMemoryExpert;
     WDNP_GB_TECH_MEMORY_EXPERT_STATE RxMemoryExpert;
+    /* N1/N6 selection evidence is independent from the published predictor. */
+    WDNP_GB_TECH_EXPERT_COMPARE_STATE TxExpertCompare;
+    WDNP_GB_TECH_EXPERT_COMPARE_STATE RxExpertCompare;
 } WDNP_GB_TECH_FLOW_STATE;
 
 WDNP_GB_TECH_INLINE void WdnpGameBubbleTechHazardReset(
@@ -476,6 +503,117 @@ WDNP_GB_TECH_INLINE double WdnpGameBubbleTechClampInterval(
     if (value < minimum_us) value = minimum_us;
     if (value > maximum_us) value = maximum_us;
     return value;
+}
+
+WDNP_GB_TECH_INLINE void WdnpGameBubbleTechErrorWindowReset(
+    WDNP_GB_TECH_ERROR_WINDOW *state)
+{
+    if (state) memset(state, 0, sizeof(*state));
+}
+
+WDNP_GB_TECH_INLINE int WdnpGameBubbleTechErrorWindowObserve(
+    WDNP_GB_TECH_ERROR_WINDOW *state, double forecast_us, double actual_us)
+{
+    uint32_t i, oldest;
+    double ewma = 0.0;
+    if (!state || !WdnpGameBubbleTechFinite(forecast_us) ||
+        forecast_us <= 0.0 || !WdnpGameBubbleTechFinite(actual_us) ||
+        actual_us <= 0.0)
+        return 0;
+    state->ErrorUs[state->Next] = fabs(actual_us - forecast_us);
+    state->Next = (state->Next + 1u) % WDNP_GB_TECH_EXPERT_SCORE_WINDOW;
+    if (state->Samples < WDNP_GB_TECH_EXPERT_SCORE_WINDOW)
+        state->Samples++;
+    oldest = (state->Next + WDNP_GB_TECH_EXPERT_SCORE_WINDOW -
+        state->Samples) % WDNP_GB_TECH_EXPERT_SCORE_WINDOW;
+    for (i = 0u; i < state->Samples; ++i) {
+        double error = state->ErrorUs[
+            (oldest + i) % WDNP_GB_TECH_EXPERT_SCORE_WINDOW];
+        if (i == 0u) ewma = error;
+        else ewma += WDNP_GB_TECH_EXPERT_SCORE_ALPHA * (error - ewma);
+    }
+    state->EwmaUs = ewma;
+    return 1;
+}
+
+WDNP_GB_TECH_INLINE void WdnpGameBubbleTechExpertCompareReset(
+    WDNP_GB_TECH_EXPERT_COMPARE_STATE *state)
+{
+    if (state) memset(state, 0, sizeof(*state));
+}
+
+WDNP_GB_TECH_INLINE void WdnpGameBubbleTechExpertCompareScore(
+    WDNP_GB_TECH_EXPERT_COMPARE_STATE *state, double actual_us, int idle_gap)
+{
+    if (!state) return;
+    if (!idle_gap && WdnpGameBubbleTechFinite(actual_us) && actual_us > 0.0) {
+        if (state->PendingBaseValid)
+            (void)WdnpGameBubbleTechErrorWindowObserve(
+                &state->Base, state->PendingBaseUs, actual_us);
+        if (state->PendingKalmanValid)
+            (void)WdnpGameBubbleTechErrorWindowObserve(
+                &state->Kalman, state->PendingKalmanUs, actual_us);
+        if (state->PendingConditionalValid)
+            (void)WdnpGameBubbleTechErrorWindowObserve(
+                &state->Conditional, state->PendingConditionalUs, actual_us);
+    }
+    state->PendingBaseUs = state->PendingKalmanUs =
+        state->PendingConditionalUs = 0.0;
+    state->PendingBaseValid = state->PendingKalmanValid =
+        state->PendingConditionalValid = 0u;
+}
+
+WDNP_GB_TECH_INLINE void WdnpGameBubbleTechExpertComparePublish(
+    WDNP_GB_TECH_EXPERT_COMPARE_STATE *state, double base_us,
+    double kalman_us, int kalman_valid,
+    double conditional_us, int conditional_valid)
+{
+    if (!state) return;
+    state->PendingBaseValid = (uint8_t)(
+        WdnpGameBubbleTechFinite(base_us) && base_us > 0.0);
+    state->PendingBaseUs = state->PendingBaseValid ? base_us : 0.0;
+    state->PendingKalmanValid = (uint8_t)(
+        kalman_valid && WdnpGameBubbleTechFinite(kalman_us) && kalman_us > 0.0);
+    state->PendingKalmanUs = state->PendingKalmanValid ? kalman_us : 0.0;
+    state->PendingConditionalValid = (uint8_t)(
+        conditional_valid && WdnpGameBubbleTechFinite(conditional_us) &&
+        conditional_us > 0.0);
+    state->PendingConditionalUs = state->PendingConditionalValid ?
+        conditional_us : 0.0;
+}
+
+/* Logic 1/3 may replace the incumbent only after 64 paired observations and
+ * a 5% lower rolling EWMA error. Shadow (1) always returns the incumbent. */
+WDNP_GB_TECH_INLINE double WdnpGameBubbleTechExpertCompareSelect(
+    const WDNP_GB_TECH_EXPERT_COMPARE_STATE *state,
+    uint32_t kalman_mode, uint32_t conditional_mode,
+    double incumbent_us, double kalman_us, double conditional_us)
+{
+    double best_us = incumbent_us;
+    double best_error;
+    int selected = 0;
+    if (!state || !WdnpGameBubbleTechFinite(incumbent_us) ||
+        incumbent_us <= 0.0 ||
+        state->Base.Samples < WDNP_GB_TECH_EXPERT_SCORE_WINDOW)
+        return incumbent_us;
+    best_error = state->Base.EwmaUs;
+    if (kalman_mode == 2u &&
+        state->Kalman.Samples >= WDNP_GB_TECH_EXPERT_SCORE_WINDOW &&
+        WdnpGameBubbleTechFinite(kalman_us) && kalman_us > 0.0 &&
+        WdnpGameBubbleTechFinite(state->Kalman.EwmaUs) &&
+        state->Kalman.EwmaUs <= state->Base.EwmaUs * 0.95) {
+        best_us = kalman_us;
+        best_error = state->Kalman.EwmaUs;
+        selected = 1;
+    }
+    if (conditional_mode == 2u &&
+        state->Conditional.Samples >= WDNP_GB_TECH_EXPERT_SCORE_WINDOW &&
+        WdnpGameBubbleTechFinite(conditional_us) && conditional_us > 0.0 &&
+        WdnpGameBubbleTechFinite(state->Conditional.EwmaUs) &&
+        state->Conditional.EwmaUs <= state->Base.EwmaUs * 0.95 &&
+        (!selected || state->Conditional.EwmaUs < best_error))
+        best_us = conditional_us;
+    return best_us;
 }
 
 WDNP_GB_TECH_INLINE void WdnpGameBubbleTechKalmanReset(
@@ -1060,6 +1198,7 @@ WDNP_GB_TECH_INLINE void WdnpGameBubbleTechFlowResetDirection(
         WdnpGameBubbleTechBocpdReset(&state->TxBocpd);
         WdnpGameBubbleTechFixedShareReset(&state->TxFixedShare);
         WdnpGameBubbleTechMemoryExpertReset(&state->TxMemoryExpert);
+        WdnpGameBubbleTechExpertCompareReset(&state->TxExpertCompare);
     } else {
         WdnpGameBubbleTechKalmanReset(&state->RxKalman);
         WdnpGameBubbleTechConditionalReset(&state->RxConditional);
@@ -1068,6 +1207,7 @@ WDNP_GB_TECH_INLINE void WdnpGameBubbleTechFlowResetDirection(
         WdnpGameBubbleTechBocpdReset(&state->RxBocpd);
         WdnpGameBubbleTechFixedShareReset(&state->RxFixedShare);
         WdnpGameBubbleTechMemoryExpertReset(&state->RxMemoryExpert);
+        WdnpGameBubbleTechExpertCompareReset(&state->RxExpertCompare);
     }
 }
 
