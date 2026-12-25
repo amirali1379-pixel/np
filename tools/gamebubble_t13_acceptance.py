@@ -25,7 +25,19 @@ IDENTITY_FIELDS = (
 )
 COMPARE_FIELDS = REPLAY_FIELDS
 TIMING_FIELDS = ("session", "flow", "dir", "logic", "process_us")
-EXPECTED_GROUPS = {(logic, direction) for logic in range(4) for direction in (0, 1)}
+ALL_LOGICS = {0, 1, 2, 3}
+TECHNIQUE_LOGICS = {
+    "PatternMemory": (0, 1, 2, 3),
+    "N1": (1, 2, 3),
+    "N2": (0, 1, 2, 3),
+    "N3": (0, 1, 2, 3),
+    "N4": (2, 3),
+    "N5": (2,),
+    "N6": (1, 2, 3),
+    "MemoryExpert": (2,),
+    "SoftBlend": (0, 1, 3),
+    "DriftGuard": (0, 1, 2, 3),
+}
 
 
 class AcceptanceError(ValueError):
@@ -168,14 +180,14 @@ def row_signature(row: dict[str, int | str]) -> tuple[int | str, ...]:
     return tuple(row[field] for field in COMPARE_FIELDS)
 
 
-def metrics(rows: list[dict[str, int | str]]) -> dict[tuple[int, int], dict[str, float | int]]:
+def metrics(rows: list[dict[str, int | str]], expected_groups: set[tuple[int, int]]) -> dict[tuple[int, int], dict[str, float | int]]:
     by_flow: dict[tuple[int, str, int, int], list[dict[str, int | str]]] = defaultdict(list)
     for row in rows:
         by_flow[(row["session"], row["flow"], row["dir"], row["logic"])].append(row)
 
     accum: dict[tuple[int, int], dict[str, Any]] = {
         group: {"errors": [], "hits": 0, "evaluated": 0, "false_arms": 0}
-        for group in EXPECTED_GROUPS
+        for group in expected_groups
     }
     for (session, flow, direction, logic), flow_rows in by_flow.items():
         del session, flow
@@ -280,8 +292,13 @@ def run_acceptance(manifest_path: pathlib.Path) -> dict[str, Any]:
     runs = manifest.get("techniques")
     if not isinstance(runs, dict) or not runs:
         raise AcceptanceError("manifest must contain a non-empty techniques object")
-
-    expected_sessions = set(range(1, len(test) + 1))
+    missing_techniques = set(TECHNIQUE_LOGICS).difference(runs)
+    unknown_techniques = set(runs).difference(TECHNIQUE_LOGICS)
+    if missing_techniques or unknown_techniques:
+        raise AcceptanceError(
+            "manifest technique coverage mismatch; "
+            f"missing={sorted(missing_techniques)}, unknown={sorted(unknown_techniques)}"
+        )
     report: dict[str, Any] = {
         "train_sessions": len(train),
         "held_out_test_sessions": len(test),
@@ -331,11 +348,26 @@ def run_acceptance(manifest_path: pathlib.Path) -> dict[str, Any]:
                 f"{technique}: Active replay changed input packet identity, actual interval, or window"
             )
 
-        off_metrics = metrics(off)
-        active_metrics = metrics(active)
+        applicable_logics = set(TECHNIQUE_LOGICS[str(technique)])
+        expected_groups = {
+            (logic, direction)
+            for logic in applicable_logics for direction in (0, 1)
+        }
+        if active_input_stable:
+            for off_row, active_row in zip(off, active):
+                if off_row["logic"] not in applicable_logics and (
+                    off_row["next_arrival_us"] != active_row["next_arrival_us"] or
+                    off_row["eligible_deadline_us"] != active_row["eligible_deadline_us"]
+                ):
+                    failures.append(
+                        f"{technique}: Active changed non-applicable Logic {off_row['logic']} "
+                        f"{'OUT' if off_row['dir'] == 0 else 'IN'} output"
+                    )
+        off_metrics = metrics(off, expected_groups)
+        active_metrics = metrics(active, expected_groups)
         group_report: dict[str, Any] = {}
         any_improvement = False
-        for logic, direction in sorted(EXPECTED_GROUPS):
+        for logic, direction in sorted(expected_groups):
             baseline = off_metrics[(logic, direction)]
             candidate = active_metrics[(logic, direction)]
             no_regression, improved = compare_metrics(baseline, candidate)
