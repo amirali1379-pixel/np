@@ -3242,6 +3242,10 @@ static VOID npgb_tech_publish_candidates(WDNP_GB_FLOW *f,
     kalman = outbound ? &f->Tech.TxKalman : &f->Tech.RxKalman;
     conditional = outbound ? &f->Tech.TxConditional : &f->Tech.RxConditional;
     compare = outbound ? &f->Tech.TxExpertCompare : &f->Tech.RxExpertCompare;
+    if (kalman_mode == 0u && conditional_mode == 0u) {
+        WdnpGameBubbleTechExpertCompareReset(compare);
+        return;
+    }
     if (kalman_mode != 0u)
         k_valid = WdnpGameBubbleTechKalmanPublish(kalman,
             (double)dc->PredictionMinIntervalUs,
