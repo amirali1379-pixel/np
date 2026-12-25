@@ -1657,7 +1657,6 @@ int WdnpGbMemoryTrainFromTraceDirectoryEx(WDNP_GB_MEMORY *m,
              * completed source traces leave the live ten-minute directory. */
             retired_count = gbm_retire_completed_traces(
                 trace_directory, archive, candidate_manifest);
-            (void)gbm_enforce_storage_cap(trace_directory, m->Path, stderr_path);
             gbm_append_training_status(trace_directory, python, builder,
                 stderr_path, exit_code,
                 gbm_manifest_count(candidate_manifest, "consumed"),
