@@ -1342,8 +1342,9 @@ static UINT32 gbm_enforce_storage_cap(const WCHAR *trace_directory,
 /* Invoked by the 10-minute background worker after a GBTR session closes.
  * It also runs at shutdown, never on the packet path. */
 int WdnpGbMemoryTrainFromTraceDirectoryEx(WDNP_GB_MEMORY *m,
-    const WCHAR *trace_directory, DWORD timeout_ms, HANDLE stop_event)
+    const WCHAR *trace_directory, uint32_t timeout_ms, void *stop_event_arg)
 {
+    HANDLE stop_event = (HANDLE)stop_event_arg;
     WCHAR python[MAX_PATH], builder[MAX_PATH], archive[MAX_PATH];
     WCHAR candidate_path[MAX_PATH], candidate_sidecar[MAX_PATH], live_sidecar[MAX_PATH];
     WCHAR candidate_manifest[MAX_PATH], quarantine[MAX_PATH], stderr_path[MAX_PATH];
