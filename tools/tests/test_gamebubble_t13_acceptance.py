@@ -313,6 +313,28 @@ class T13AcceptanceTests(unittest.TestCase):
         with self.assertRaisesRegex(AcceptanceError, "test SHA-256"):
             run_acceptance(manifest_path)
 
+    def test_rejects_duplicate_pattern_memory_training_trace_content(self) -> None:
+        manifest_path = self.write_runs()
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        (self.root / "pm-train-copy.bin").write_bytes(
+            (self.root / "pm-train.bin").read_bytes()
+        )
+        manifest["pattern_memory"]["train_traces"].append("pm-train-copy.bin")
+        manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+        with self.assertRaisesRegex(AcceptanceError, "train_traces contains duplicate"):
+            run_acceptance(manifest_path)
+
+    def test_rejects_duplicate_pattern_memory_test_trace_content(self) -> None:
+        manifest_path = self.write_runs()
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        (self.root / "pm-test-copy.bin").write_bytes(
+            (self.root / "pm-test-a.bin").read_bytes()
+        )
+        manifest["pattern_memory"]["test_traces"].append("pm-test-copy.bin")
+        manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+        with self.assertRaisesRegex(AcceptanceError, "test_traces contains duplicate"):
+            run_acceptance(manifest_path)
+
     def test_rejects_missing_logic_direction(self) -> None:
         with self.assertRaisesRegex(AcceptanceError, "missing Logic/direction groups"):
             run_acceptance(self.write_runs(omit_group=(3, "IN")))
