@@ -746,6 +746,20 @@ def run_acceptance(manifest_path: pathlib.Path) -> dict[str, Any]:
                     f"{technique}: Active changed Spin mode or forecast availability"
                 )
 
+        if timings_by_mode["off"] and timings_by_mode["active"]:
+            for off_timing, active_timing in zip(
+                timings_by_mode["off"], timings_by_mode["active"]
+            ):
+                if int(off_timing["logic"]) not in applicable_logics and (
+                    off_timing["prearrival_coverage_us"] !=
+                    active_timing["prearrival_coverage_us"]
+                ):
+                    failures.append(
+                        f"{technique}: Active changed non-applicable Logic "
+                        f"{off_timing['logic']} "
+                        f"{'OUT' if off_timing['dir'] == 0 else 'IN'} Spin Poll coverage"
+                    )
+
         spin_group_report: dict[str, Any] = {}
         spin_improvement = False
         try:
