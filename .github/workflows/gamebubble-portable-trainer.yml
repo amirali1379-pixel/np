@@ -1,0 +1,23 @@
+name: GameBubble portable trainer core
+
+on:
+  push:
+    branches:
+      - validation/gamebubble-anchor-tick-only
+  pull_request:
+    branches:
+      - validation/gamebubble-anchor-tick-only
+  workflow_dispatch:
+
+jobs:
+  portable-trainer:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Install GCC and Python
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc python3
+      - name: Run C/Python differential test
+        run: python3 tests/portable/test_core.py
