@@ -203,7 +203,12 @@ try {
 
     if (-not [string]::IsNullOrWhiteSpace($T13Manifest)) {
         Invoke-VerifyStep "T13 held-out-session Off/Shadow/Active acceptance" {
-            $manifestPath = (Resolve-Path -LiteralPath $T13Manifest).Path
+            $manifestCandidate = if ([System.IO.Path]::IsPathRooted($T13Manifest)) {
+                $T13Manifest
+            } else {
+                Join-Path $RepositoryRoot $T13Manifest
+            }
+            $manifestPath = (Resolve-Path -LiteralPath $manifestCandidate).Path
             $python = Get-Command python.exe -ErrorAction Stop
             $reportPath = Join-Path $RepositoryRoot "t13-acceptance-report.json"
             & $python.Source (Join-Path $RepositoryRoot "tools\gamebubble_t13_acceptance.py") --manifest $manifestPath --json-out $reportPath
