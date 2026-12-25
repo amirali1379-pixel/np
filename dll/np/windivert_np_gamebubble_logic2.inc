@@ -1630,7 +1630,13 @@ static VOID WdnpGameBubbleOnPacketLogic2Post(WDNP_GAMEBUBBLE *gb, WDNP_CORE *cor
             } else {
                 f->TxShiftUpCount = f->TxShiftDownCount = 0;
             }
+            if (model_logic == 2u)
+                tx_change_point = npgb_bocpd_change_point(
+                    f, TRUE, model_logic, now_us, delta, idle_gap, gc) ||
+                    tx_change_point;
             if (tx_change_point) {
+                if (model_logic == 2u)
+                    WdnpGameBubbleTechBocpdReset(&f->Tech.TxBocpd);
                 f->TxL3ResidualPreviousUs=0.0;
                 f->TxL3ResidualCovariance=0.0;
                 f->TxL3ResidualVariance=0.0;
@@ -2244,7 +2250,13 @@ static VOID WdnpGameBubbleOnPacketLogic2Post(WDNP_GAMEBUBBLE *gb, WDNP_CORE *cor
             } else {
                 f->RxShiftUpCount = f->RxShiftDownCount = 0;
             }
+            if (model_logic == 2u)
+                rx_change_point = npgb_bocpd_change_point(
+                    f, FALSE, model_logic, now_us, delta, idle_gap, gc) ||
+                    rx_change_point;
             if (rx_change_point) {
+                if (model_logic == 2u)
+                    WdnpGameBubbleTechBocpdReset(&f->Tech.RxBocpd);
                 f->RxL3ResidualPreviousUs=0.0;
                 f->RxL3ResidualCovariance=0.0;
                 f->RxL3ResidualVariance=0.0;
