@@ -704,6 +704,18 @@ BOOL WdnpGbMemoryTrainerBuildCandidate(
                         ERROR_FILE_NOT_FOUND);
         goto done;
     }
+    if (!count && have_old) {
+        /* Do not decay a model again merely because the same sealed traces
+         * were found by the next periodic worker pass. */
+        result->NodesWritten = (uint32_t)(old_db.node_count - 1u);
+        for (i = 1u; i < old_db.node_count; ++i)
+            if (old_db.nodes[i].flags & WDNP_GBT_FLAG_ELIGIBLE)
+                ++result->EligibleNodes;
+        gbmt_set_result(result, "complete", "no-new-traces-database-preserved",
+                        ERROR_SUCCESS);
+        ok = TRUE;
+        goto done;
+    }
     core_config.gap_split_us = config->GapSplitUs;
     core_config.min_bursts = config->MinBursts;
     core_config.min_sessions = config->MinSessions;
