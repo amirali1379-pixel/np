@@ -338,6 +338,7 @@ static UINT32 npgb_hash(const WDNP_FLOW_KEY *k, UINT32 mask)
 }
 
 static VOID npgb_recompute_rx_lead_error_locked(WDNP_GAMEBUBBLE *gb);
+static VOID npgb_recompute_deadline_caches_locked(WDNP_GAMEBUBBLE *gb);
 
 static WDNP_GB_FLOW *npgb_find(WDNP_GAMEBUBBLE *gb,
                                 const WDNP_FLOW_KEY *k, BOOL create)
@@ -398,10 +399,97 @@ static WDNP_GB_FLOW *npgb_find(WDNP_GAMEBUBBLE *gb,
     gb->Count++;
     if (adding_slot)
         gb->ActiveIndices[gb->ActiveCount++] = slot_index;
-    if (evicted)
+    if (evicted) {
         npgb_recompute_rx_lead_error_locked(gb);
+        npgb_recompute_deadline_caches_locked(gb);
+    }
     return free_slot;
 }
+
+#ifdef WDNP_GB_TEST_HOOKS
+BOOL WdnpGameBubbleTestEvictionDeadlineCache(
+    WDNP_GAMEBUBBLE *gb, const WDNP_FLOW_KEY *outside_key,
+    const WDNP_FLOW_KEY *collision_keys, UINT32 collision_count,
+    const WDNP_FLOW_KEY *new_key)
+{
+    UINT32 i, mask = WDNP_GB_BUCKETS - 1u;
+    UINT32 collision_hash, outside_hash, distance;
+    UINT32 outside_idx, victim_idx;
+    WDNP_GB_FLOW *flow;
+    BOOL ok = FALSE;
+
+    if (!gb || !outside_key || !collision_keys || !new_key ||
+        collision_count != WDNP_GB_PROBE_LIMIT)
+        return FALSE;
+
+    EnterCriticalSection(&gb->Lock);
+    if (gb->ActiveCount != 0u || gb->Count != 0u)
+        goto done;
+
+    collision_hash = npgb_hash(&collision_keys[0], mask);
+    for (i = 0u; i < collision_count; ++i) {
+        UINT32 j;
+        if (npgb_hash(&collision_keys[i], mask) != collision_hash)
+            goto done;
+        for (j = 0u; j < i; ++j)
+            if (WdnpKeyEqual(&collision_keys[i], &collision_keys[j]))
+                goto done;
+    }
+    if (npgb_hash(new_key, mask) != collision_hash)
+        goto done;
+    for (i = 0u; i < collision_count; ++i)
+        if (WdnpKeyEqual(new_key, &collision_keys[i]))
+            goto done;
+
+    outside_hash = npgb_hash(outside_key, mask);
+    distance = (outside_hash - collision_hash) & mask;
+    if (distance < WDNP_GB_PROBE_LIMIT)
+        goto done;
+
+    flow = npgb_find(gb, outside_key, TRUE);
+    if (!flow) goto done;
+    outside_idx = (UINT32)(flow - gb->Flows);
+    flow->TxEligibleDeadlineUs = 2000ULL;
+
+    victim_idx = 0xFFFFFFFFu;
+    for (i = 0u; i < collision_count; ++i) {
+        flow = npgb_find(gb, &collision_keys[i], TRUE);
+        if (!flow) goto done;
+        flow->LastSeenMs = 100u + i;
+        flow->TxEligibleDeadlineUs = 0u;
+        if (i == 0u) {
+            flow->LastSeenMs = 1u;
+            flow->TxEligibleDeadlineUs = 1000ULL;
+            victim_idx = (UINT32)(flow - gb->Flows);
+        }
+    }
+    if (victim_idx == 0xFFFFFFFFu || gb->ActiveCount != collision_count + 1u)
+        goto done;
+
+    gb->EarliestFlowIdx = victim_idx;
+    InterlockedExchange64((volatile LONG64 *)&gb->EarliestNextArrivalUs, 1000);
+    InterlockedExchange64((volatile LONG64 *)&gb->TxEarliestNextArrivalUs, 1000);
+    InterlockedExchange64((volatile LONG64 *)&gb->RxEarliestNextArrivalUs, 0);
+
+    flow = npgb_find(gb, new_key, TRUE);
+    if (!flow || !WdnpKeyEqual(&flow->Key, new_key))
+        goto done;
+
+    ok = gb->ActiveCount == collision_count + 1u &&
+         gb->Count == collision_count + 1u &&
+         gb->EarliestFlowIdx == outside_idx &&
+         (UINT64)InterlockedCompareExchange64(
+             (volatile LONG64 *)&gb->EarliestNextArrivalUs, 0, 0) == 2000ULL &&
+         (UINT64)InterlockedCompareExchange64(
+             (volatile LONG64 *)&gb->TxEarliestNextArrivalUs, 0, 0) == 2000ULL &&
+         (UINT64)InterlockedCompareExchange64(
+             (volatile LONG64 *)&gb->RxEarliestNextArrivalUs, 0, 0) == 0ULL;
+
+done:
+    LeaveCriticalSection(&gb->Lock);
+    return ok;
+}
+#endif
 
 static BOOL npgb_double_valid(double value)
 {
