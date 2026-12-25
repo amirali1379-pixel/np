@@ -197,7 +197,7 @@ static BOOL check_legacy_database(const char *path)
     BOOL ok = FALSE;
     memory = WdnpGbMemoryStart(path, 1u, 2u, GBM_TEST_GAP_SPLIT_US,
         GBM_TEST_MIN_BURSTS, GBM_TEST_MIN_SESSIONS,
-        GBM_TEST_MAX_CV_PERMILLE);
+        GBM_TEST_MAX_CV_PERMILLE, 900u);
     if (!memory) {
         fprintf(stderr, "LEGACY LOAD FAILED: %s\\n", path);
         return FALSE;
@@ -232,7 +232,7 @@ static BOOL check_suffix_fallback_database(const char *path)
     UINT64 base = 10000000ULL;
     memory = WdnpGbMemoryStart(path, 1u, 2u, GBM_TEST_GAP_SPLIT_US,
         GBM_TEST_MIN_BURSTS, GBM_TEST_MIN_SESSIONS,
-        GBM_TEST_MAX_CV_PERMILLE);
+        GBM_TEST_MAX_CV_PERMILLE, 900u);
     if (!memory) return FALSE;
     ZeroMemory(&flow, sizeof(flow));
     WdnpGbMemoryObserve(memory, &flow, 0u, GBM_TEST_PROTOCOL, 64u,
@@ -260,7 +260,7 @@ static BOOL check_cooldown_database(const char *path)
     BOOL ok = FALSE;
     memory = WdnpGbMemoryStart(path, 1u, 2u, GBM_TEST_GAP_SPLIT_US,
         GBM_TEST_MIN_BURSTS, GBM_TEST_MIN_SESSIONS,
-        GBM_TEST_MAX_CV_PERMILLE);
+        GBM_TEST_MAX_CV_PERMILLE, 900u);
     if (!memory) return FALSE;
     ZeroMemory(&flow, sizeof(flow));
     WdnpGbMemoryObserve(memory, &flow, 0u, GBM_TEST_PROTOCOL,
@@ -443,7 +443,7 @@ int main(int argc, char **argv)
     DeleteFileA(missing_path);
     empty_memory = WdnpGbMemoryStart(missing_path, 0u, 0u,
         GBM_TEST_GAP_SPLIT_US, GBM_TEST_MIN_BURSTS,
-        GBM_TEST_MIN_SESSIONS, GBM_TEST_MAX_CV_PERMILLE);
+        GBM_TEST_MIN_SESSIONS, GBM_TEST_MAX_CV_PERMILLE, 900u);
     CHECK(empty_memory != NULL,
         "disabled prediction modes must still initialize the DLL-owned database");
     CHECK(GetFileAttributesA(missing_path) != INVALID_FILE_ATTRIBUTES,
@@ -469,7 +469,7 @@ int main(int argc, char **argv)
     DeleteFileA(missing_path);
     empty_memory = WdnpGbMemoryStart(missing_path, 1u, 2u,
         GBM_TEST_GAP_SPLIT_US, GBM_TEST_MIN_BURSTS,
-        GBM_TEST_MIN_SESSIONS, GBM_TEST_MAX_CV_PERMILLE);
+        GBM_TEST_MIN_SESSIONS, GBM_TEST_MAX_CV_PERMILLE, 900u);
     CHECK(empty_memory != NULL,
         "missing database should start in empty fail-closed observer mode");
     ZeroMemory(&inbound_flow, sizeof(inbound_flow));
@@ -486,7 +486,7 @@ int main(int argc, char **argv)
 
     memory = WdnpGbMemoryStart(argv[1], 1u, 2u, GBM_TEST_GAP_SPLIT_US,
         GBM_TEST_MIN_BURSTS, GBM_TEST_MIN_SESSIONS,
-        GBM_TEST_MAX_CV_PERMILLE);
+        GBM_TEST_MAX_CV_PERMILLE, 900u);
     CHECK(memory != NULL, "valid database failed to load");
     WdnpGbMemoryGetDiagnostic(diagnostic_path, MAX_PATH, diagnostic_result,
         sizeof(diagnostic_result), diagnostic_stage, sizeof(diagnostic_stage),
@@ -647,7 +647,7 @@ int main(int argc, char **argv)
         "could not stage a valid prior database for incremental training");
     training_memory = WdnpGbMemoryStart(training_database, 1u, 2u,
         GBM_TEST_GAP_SPLIT_US, GBM_TEST_MIN_BURSTS,
-        GBM_TEST_MIN_SESSIONS, GBM_TEST_MAX_CV_PERMILLE);
+        GBM_TEST_MIN_SESSIONS, GBM_TEST_MAX_CV_PERMILLE, 900u);
     CHECK(training_memory != NULL,
         "incremental training memory failed to load prior GBPM");
     CHECK(_snwprintf_s(training_trace, MAX_PATH, _TRUNCATE,
