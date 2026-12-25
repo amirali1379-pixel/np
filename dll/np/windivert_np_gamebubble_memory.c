@@ -1615,6 +1615,14 @@ int WdnpGbMemoryTrainFromTraceDirectoryEx(WDNP_GB_MEMORY *m,
         gbm_set_diagnostic(m, "training-failed", "create-builder-stderr", GetLastError());
         GBM_TRAIN_RETURN(FALSE, "create-stderr", "CreateFileW-failed", GetLastError());
     }
+    if (!SetHandleInformation(stderr_file, HANDLE_FLAG_INHERIT,
+                               HANDLE_FLAG_INHERIT)) {
+        DWORD error = GetLastError();
+        CloseHandle(stderr_file);
+        stderr_file = INVALID_HANDLE_VALUE;
+        gbm_set_diagnostic(m, "training-failed", "inherit-builder-stderr", error);
+        GBM_TRAIN_RETURN(FALSE, "inherit-stderr", "SetHandleInformation-failed", error);
+    }
     startup.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
     startup.hStdOutput = stderr_file;
     startup.hStdError = stderr_file;
