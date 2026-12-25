@@ -1172,6 +1172,8 @@ typedef struct {
     /* Shared Pattern Memory; both directions default Off. */
     UINT32 PatternMemoryInboundMode;  /* 0=Off, 1=Shadow, 2=Active */
     UINT32 PatternMemoryOutboundMode; /* 0=Off, 1=Shadow, 2=Active */
+    UINT32 PatternMemoryBlendMode;    /* 0=Off, 1=Shadow, 2=Active */
+    BOOL   PatternMemoryDriftGuard;   /* Per-flow 16-sample compare; 256-packet shadow */
     BOOL   PatternMemoryColdArm;
     UINT32 PatternMemoryColdPackets;
     UINT32 PatternMemoryGapSplitUs;
