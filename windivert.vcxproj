@@ -1366,7 +1366,7 @@
       <EntryPointSymbol>WinDivertDllEntry</EntryPointSymbol>
       <AdditionalOptions>/IGNORE:4210 %(AdditionalOptions)</AdditionalOptions>
       <StackReserveSize>8388608</StackReserveSize>
-      <AdditionalDependencies>ntdll.lib;iphlpapi.lib;ws2_32.lib;rpcrt4.lib;libcmt.lib;oldnames.lib;ucrt.lib;vcruntime.lib;legacy_stdio_definitions.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>ntdll.lib;iphlpapi.lib;ws2_32.lib;rpcrt4.lib;bcrypt.lib;libcmt.lib;oldnames.lib;ucrt.lib;vcruntime.lib;legacy_stdio_definitions.lib;%(AdditionalDependencies)</AdditionalDependencies>
       <IgnoreAllDefaultLibraries>false</IgnoreAllDefaultLibraries>
       <AdditionalLibraryDirectories>D:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Tools\MSVC\14.44.35207\lib\x64;C:\Program Files (x86)\Windows Kits\10\Lib\10.0.26100.0\ucrt\x64;C:\Program Files (x86)\Windows Kits\10\Lib\10.0.26100.0\um\x64;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
       <ModuleDefinitionFile>windivert.def</ModuleDefinitionFile>
