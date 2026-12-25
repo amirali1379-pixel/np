@@ -2000,7 +2000,9 @@ static VOID WdnpGameBubbleOnPacketLogic2Post(WDNP_GAMEBUBBLE *gb, WDNP_CORE *cor
                     (gc->L2TechniqueDisableMask & WDNP_GB_L2_DISABLE_N5_EMPIRICAL_QUANTILE) == 0u,
                     f->PatternMemory[0].PredictedIntervalUs,
                     gb->PatternMemory ? gc->PatternMemoryOutboundMode : 0u,
-                    gc->TechFixedShareOutboundMode, pkt_len, gc, dc);
+                    gc->TechFixedShareOutboundMode,
+                    gc->PatternMemoryDriftGuard && f->PatternMemory[0].DriftGuardActive,
+                    pkt_len, gc, dc);
                 npgb_l2_residual_publish(f, TRUE, p);
                 p = npgb_l2_quantile_publish(f, TRUE, p,
                     dc->PredictionMinIntervalUs, dc->PredictionMaxIntervalUs,
@@ -2628,7 +2630,9 @@ static VOID WdnpGameBubbleOnPacketLogic2Post(WDNP_GAMEBUBBLE *gb, WDNP_CORE *cor
                     (gc->L2TechniqueDisableMask & WDNP_GB_L2_DISABLE_N5_EMPIRICAL_QUANTILE) == 0u,
                     f->PatternMemory[1].PredictedIntervalUs,
                     gb->PatternMemory ? gc->PatternMemoryInboundMode : 0u,
-                    gc->TechFixedShareInboundMode, pkt_len, gc, dc);
+                    gc->TechFixedShareInboundMode,
+                    gc->PatternMemoryDriftGuard && f->PatternMemory[1].DriftGuardActive,
+                    pkt_len, gc, dc);
                 npgb_l2_residual_publish(f, FALSE, p);
                 p = npgb_l2_quantile_publish(f, FALSE, p,
                     dc->PredictionMinIntervalUs, dc->PredictionMaxIntervalUs,
