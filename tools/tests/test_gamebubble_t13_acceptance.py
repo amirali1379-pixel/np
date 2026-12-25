@@ -479,7 +479,15 @@ class T13AcceptanceTests(unittest.TestCase):
         (self.root / "pm-test-copy.bin").write_bytes(
             (self.root / "pm-test-a.bin").read_bytes()
         )
+        duplicate_sidecar = self.root / "pm-test-copy-baseline.csv"
+        duplicate_sidecar.write_text(
+            "session_id,flow_id,direction,logic,timestamp_us,baseline_deadline_us\\n"
+            "pm-test-copy.bin,00000001,OUT,0,1000,2000\\n"
+            "#GBPM_BASELINE_FOOTER,1,0\\n",
+            encoding="utf-8",
+        )
         manifest["pattern_memory"]["test_traces"].append("pm-test-copy.bin")
+        manifest["pattern_memory"]["baseline_sidecars"].append(duplicate_sidecar.name)
         manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
         with self.assertRaisesRegex(AcceptanceError, "test_traces contains duplicate"):
             run_acceptance(manifest_path)
