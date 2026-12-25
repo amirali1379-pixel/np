@@ -16,6 +16,8 @@ BOOL WdnpGameBubbleTestEvictionDeadlineCache(
     WDNP_GAMEBUBBLE *gb, const WDNP_FLOW_KEY *outside_key,
     const WDNP_FLOW_KEY *collision_keys, UINT32 collision_count,
     const WDNP_FLOW_KEY *new_key);
+BOOL WdnpGameBubbleTestUpdateN3SpinCache(
+    WDNP_GAMEBUBBLE *gb, BOOL outbound, UINT64 old_minimum, UINT32 flow_index);
 #include "windivert_np_config.h"
 #include "gbtr_replay_io.h"
 
@@ -1225,6 +1227,7 @@ static int run_n3_spin_poll_contract_test(void)
     static WDNP_GAMEBUBBLE gb;
     UINT32 wait_ms = 0u;
     BOOL missed = TRUE;
+    WDNP_GB_FLOW *owner = &gb.Flows[0];
 
     memset(&cfg, 0, sizeof(cfg));
     memset(&gb, 0, sizeof(gb));
@@ -1234,78 +1237,147 @@ static int run_n3_spin_poll_contract_test(void)
     cfg.GameBubble.EnablePredictiveTimer = TRUE;
     cfg.GameBubble.EnableSpinPollApi = TRUE;
     cfg.GameBubble.EnableOutbound = TRUE;
+    cfg.GameBubble.EnableInbound = TRUE;
     cfg.GameBubble.EnableOutboundSpinPoll = TRUE;
+    cfg.GameBubble.EnableInboundSpinPoll = TRUE;
     cfg.GameBubble.OutboundSpinLeadUs = 3000u;
+    cfg.GameBubble.InboundSpinLeadUs = 3000u;
     cfg.GameBubble.OutboundSpinLeadHardMaxUs = 5000u;
+    cfg.GameBubble.InboundSpinLeadHardMaxUs = 5000u;
     cfg.GameBubble.OutboundPreemptMissTimeoutUs = 10000u;
+    cfg.GameBubble.InboundPreemptMissTimeoutUs = 10000u;
     cfg.GameBubble.SpinPollMaxWaitMs = 100u;
     cfg.GameBubble.TechHazardOutboundMode = 2u;
+    cfg.GameBubble.TechHazardInboundMode = 2u;
     cfg.GameBubble.EnableConfidenceLead = FALSE;
     cfg.GameBubble.EnableHighRttCompensation = FALSE;
     cfg.GameBubble.EnableOutboundTailErrorLead = FALSE;
+    cfg.GameBubble.EnableInboundTailErrorLead = FALSE;
+
+    owner->InUse = TRUE;
+    owner->TxEligibleDeadlineUs = 100000u;
+    owner->TxLastArrivalUs = 95000u;
+    owner->Tech.TxHazard.Mode = 2u;
+    owner->Tech.TxHazard.Samples = WDNP_GB_TECH_HAZARD_MIN_SAMPLES;
+    owner->Tech.TxHazard.Q10Us = 1u;
+    owner->Tech.TxHazard.Q90Us = 7000u;
+    owner->RxEligibleDeadlineUs = 200000u;
+    owner->RxLastArrivalUs = 195000u;
+    owner->Tech.RxHazard.Mode = 2u;
+    owner->Tech.RxHazard.Samples = WDNP_GB_TECH_HAZARD_MIN_SAMPLES;
+    owner->Tech.RxHazard.Q10Us = 1u;
+    owner->Tech.RxHazard.Q90Us = 9000u;
+    gb.ActiveCount = 1u;
+    gb.ActiveIndices[0] = 0u;
+    gb.TxEarliestFlowIdx = 0xFFFFFFFFu;
+    gb.RxEarliestFlowIdx = 0xFFFFFFFFu;
     gb.TxEarliestNextArrivalUs = 100000u;
-    gb.TxSpinEndUs = 100000u;
-    gb.Flows[0].Tech.TxHazard.Q10Us = 1u;
+    gb.RxEarliestNextArrivalUs = 200000u;
 
-    if (WdnpGameBubbleGetSpinPollDecisionEx(&gb, 96000u, TRUE,
+    if (!WdnpGameBubbleTestUpdateN3SpinCache(&gb, TRUE, 0u, 0u) ||
+        !WdnpGameBubbleTestUpdateN3SpinCache(&gb, FALSE, 0u, 0u) ||
+        gb.TxSpinEndUs != 102000u || gb.RxSpinEndUs != 204000u ||
+        gb.TxEarliestNextArrivalUs != 100000u ||
+        gb.RxEarliestNextArrivalUs != 200000u ||
+        gb.TxEarliestFlowIdx != 0u || gb.RxEarliestFlowIdx != 0u) {
+        puts("FAIL N3 production cache did not apply q90 to the deadline owner only");
+        return 0;
+    }
+
+    if (WdnpGameBubbleGetSpinPollDecisionEx(&gb, 96999u, TRUE,
                                              &wait_ms, &missed) ||
-        wait_ms != 1u || missed) {
-        puts("FAIL N3 changed Spin Start before the existing Lead boundary");
-        return 0;
-    }
-    if (!WdnpGameBubbleGetSpinPollDecisionEx(&gb, 97000u, TRUE,
+        wait_ms != 1u || missed ||
+        !WdnpGameBubbleGetSpinPollDecisionEx(&gb, 97000u, TRUE,
                                               &wait_ms, &missed) ||
-        wait_ms != 0u || missed) {
-        puts("FAIL N3 changed the existing deadline-minus-Lead start");
-        return 0;
-    }
-
-    gb.TxSpinEndUs = 103000u;
-    if (!WdnpGameBubbleGetSpinPollDecisionEx(&gb, 102000u, TRUE,
+        wait_ms != 0u || missed ||
+        !WdnpGameBubbleGetSpinPollDecisionEx(&gb, 101999u, TRUE,
                                               &wait_ms, &missed) ||
-        missed) {
-        puts("FAIL N3 stopped Spin before its q90 end");
-        return 0;
-    }
-    if (WdnpGameBubbleGetSpinPollDecisionEx(&gb, 103001u, TRUE,
+        missed ||
+        WdnpGameBubbleGetSpinPollDecisionEx(&gb, 102001u, TRUE,
                                              &wait_ms, &missed) ||
         wait_ms != 100u || missed) {
-        puts("FAIL N3 did not stop Spin after q90 without reporting a deadline miss");
+        puts("FAIL N3 changed TX Lead Start or did not stop at q90 End");
+        return 0;
+    }
+    if (WdnpGameBubbleGetSpinPollDecisionEx(&gb, 196999u, FALSE,
+                                             &wait_ms, &missed) ||
+        wait_ms != 1u || missed ||
+        !WdnpGameBubbleGetSpinPollDecisionEx(&gb, 197000u, FALSE,
+                                              &wait_ms, &missed) ||
+        wait_ms != 0u || missed ||
+        !WdnpGameBubbleGetSpinPollDecisionEx(&gb, 203999u, FALSE,
+                                              &wait_ms, &missed) ||
+        missed ||
+        WdnpGameBubbleGetSpinPollDecisionEx(&gb, 204001u, FALSE,
+                                             &wait_ms, &missed) ||
+        wait_ms != 100u || missed) {
+        puts("FAIL N3 changed RX Lead Start or did not stop at q90 End");
         return 0;
     }
 
     cfg.GameBubble.TechHazardOutboundMode = 1u;
-    if (!WdnpGameBubbleGetSpinPollDecisionEx(&gb, 103001u, TRUE,
-                                              &wait_ms, &missed) ||
-        missed) {
-        puts("FAIL N3 Shadow changed the existing Spin end");
+    cfg.GameBubble.TechHazardInboundMode = 1u;
+    if (!WdnpGameBubbleTestUpdateN3SpinCache(&gb, TRUE, 100000u, 0u) ||
+        !WdnpGameBubbleTestUpdateN3SpinCache(&gb, FALSE, 200000u, 0u) ||
+        gb.TxSpinEndUs != 0u || gb.RxSpinEndUs != 0u ||
+        !WdnpGameBubbleGetSpinPollDecisionEx(&gb, 102001u, TRUE,
+                                              &wait_ms, &missed) || missed ||
+        !WdnpGameBubbleGetSpinPollDecisionEx(&gb, 204001u, FALSE,
+                                              &wait_ms, &missed) || missed) {
+        puts("FAIL N3 Shadow shortened the legacy Spin-End");
         return 0;
     }
+
     cfg.GameBubble.TechHazardOutboundMode = 0u;
-    if (!WdnpGameBubbleGetSpinPollDecisionEx(&gb, 103001u, TRUE,
-                                              &wait_ms, &missed) ||
-        missed) {
-        puts("FAIL N3 Off changed the existing Spin end");
+    cfg.GameBubble.TechHazardInboundMode = 0u;
+    if (!WdnpGameBubbleTestUpdateN3SpinCache(&gb, TRUE, 100000u, 0u) ||
+        !WdnpGameBubbleTestUpdateN3SpinCache(&gb, FALSE, 200000u, 0u) ||
+        gb.TxSpinEndUs != 0u || gb.RxSpinEndUs != 0u ||
+        !WdnpGameBubbleGetSpinPollDecisionEx(&gb, 102001u, TRUE,
+                                              &wait_ms, &missed) || missed ||
+        !WdnpGameBubbleGetSpinPollDecisionEx(&gb, 204001u, FALSE,
+                                              &wait_ms, &missed) || missed) {
+        puts("FAIL N3 Off shortened the legacy Spin-End");
         return 0;
     }
 
     cfg.GameBubble.TechHazardOutboundMode = 2u;
-    gb.TxSpinEndUs = 0u;
-    if (!WdnpGameBubbleGetSpinPollDecisionEx(&gb, 103001u, TRUE,
-                                              &wait_ms, &missed) ||
-        missed) {
-        puts("FAIL untrained N3 changed the legacy miss window");
-        return 0;
-    }
-    gb.TxSpinEndUs = 99000u;
-    if (WdnpGameBubbleGetSpinPollDecisionEx(&gb, 100001u, TRUE,
-                                             &wait_ms, &missed) ||
-        wait_ms != 100u || missed) {
-        puts("FAIL N3 allowed Spin-End to precede the Eligible Deadline");
+    cfg.GameBubble.TechHazardInboundMode = 2u;
+    owner->Tech.TxHazard.Samples = WDNP_GB_TECH_HAZARD_MIN_SAMPLES - 1u;
+    owner->Tech.RxHazard.Samples = WDNP_GB_TECH_HAZARD_MIN_SAMPLES - 1u;
+    if (!WdnpGameBubbleTestUpdateN3SpinCache(&gb, TRUE, 100000u, 0u) ||
+        !WdnpGameBubbleTestUpdateN3SpinCache(&gb, FALSE, 200000u, 0u) ||
+        gb.TxSpinEndUs != 0u || gb.RxSpinEndUs != 0u) {
+        puts("FAIL untrained N3 shortened the legacy Spin-End");
         return 0;
     }
 
-    puts("PASS N3 production Spin Poll: unchanged Lead Start, q90-only End, Shadow/Off isolation");
+    owner->Tech.TxHazard.Samples = WDNP_GB_TECH_HAZARD_MIN_SAMPLES;
+    owner->Tech.RxHazard.Samples = WDNP_GB_TECH_HAZARD_MIN_SAMPLES;
+    {
+        WDNP_GB_FLOW *tied = &gb.Flows[1];
+        tied->InUse = TRUE;
+        tied->TxEligibleDeadlineUs = 100000u;
+        tied->RxEligibleDeadlineUs = 200000u;
+        tied->Tech.TxHazard.Mode = 2u;
+        tied->Tech.TxHazard.Samples = WDNP_GB_TECH_HAZARD_MIN_SAMPLES;
+        tied->Tech.TxHazard.Q90Us = 100u;
+        tied->Tech.RxHazard.Mode = 2u;
+        tied->Tech.RxHazard.Samples = WDNP_GB_TECH_HAZARD_MIN_SAMPLES;
+        tied->Tech.RxHazard.Q90Us = 100u;
+        gb.ActiveCount = 2u;
+        gb.ActiveIndices[1] = 1u;
+        if (!WdnpGameBubbleTestUpdateN3SpinCache(&gb, TRUE, 100000u, 1u) ||
+            !WdnpGameBubbleTestUpdateN3SpinCache(&gb, FALSE, 200000u, 1u) ||
+            gb.TxEarliestFlowIdx != 0xFFFFFFFEu ||
+            gb.RxEarliestFlowIdx != 0xFFFFFFFEu ||
+            gb.TxSpinEndUs != 0u || gb.RxSpinEndUs != 0u) {
+            puts("FAIL N3 used one Flow's q90 when earliest deadlines were tied");
+            return 0;
+        }
+    }
+
+    puts("PASS N3 production cache + Spin Poll: TX/RX Lead unchanged, q90-only owner End, tie/Shadow/Off isolation");
     return 1;
 }
 
