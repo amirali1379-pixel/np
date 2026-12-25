@@ -500,8 +500,6 @@ static BOOL replay_session(const char *trace_path, UINT32 session_number,
     load_config_values(&cfg, config_path);
     cfg.GameBubble.InboundUseResetBasedModelLogic = logic_in;
     cfg.GameBubble.OutboundUseResetBasedModelLogic = logic_out;
-    if (spin_mode_override <= 2u)
-        cfg.GameBubble.SpinMode = spin_mode_override;
 
     /* Replay only metadata already captured by GameBubble. Do not create a
      * second trace, a trainer thread, a spin worker, or a payload buffer. */
@@ -535,6 +533,10 @@ static BOOL replay_session(const char *trace_path, UINT32 session_number,
         goto cleanup;
     }
     initialized = TRUE;
+    /* Apply the test-only Spin mode after Init so the replay cannot start a
+     * Spin worker. The production Poll API is enabled only around each query. */
+    if (spin_mode_override <= 2u)
+        cfg.GameBubble.SpinMode = spin_mode_override;
     if (gb->TrafficTrace != NULL || gb->TrainingThread != NULL) {
         fprintf(stderr, "FAIL session=%u: replay unexpectedly started trace/trainer workers\n",
                 session_number);
