@@ -1,0 +1,4 @@
+#ifndef TESTS_PORTABLE_WIN32_STUBS_WINSOCK2_H
+#define TESTS_PORTABLE_WIN32_STUBS_WINSOCK2_H
+#include "windows.h"
+#endif
