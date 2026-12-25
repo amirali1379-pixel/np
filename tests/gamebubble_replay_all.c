@@ -423,25 +423,26 @@ static BOOL replay_spin_poll_decision(WDNP_GAMEBUBBLE *gb,
 }
 
 static void advance_virtual_tick(WDNP_GAMEBUBBLE *gb, UINT64 timestamp_us,
-    BOOL *clock_started, UINT64 *next_tick_ms,
+    BOOL *clock_started, UINT64 *next_tick_ms, UINT64 *next_spin_sample_us,
     GBTR_SPIN_METRICS spin_metrics[2])
 {
     UINT64 target_ms = timestamp_us / 1000ULL;
     UINT32 direction;
     if (!*clock_started) {
         *next_tick_ms = target_ms;
+        *next_spin_sample_us = ((timestamp_us / 100ULL) + 1ULL) * 100ULL;
         *clock_started = TRUE;
     }
-    while (*next_tick_ms <= target_ms) {
+    for (;;) {
         UINT64 tick_us = (*next_tick_ms) * 1000ULL;
-        UINT32 sub_us;
-        WdnpGameBubbleReplayNowUs = tick_us;
-        WdnpGameBubbleTick(gb, *next_tick_ms);
-        /* Production Spin Poll sampled at 100-us resolution. The event
-         * timestamp itself is excluded so coverage is strictly pre-arrival. */
-        for (sub_us = 0u; sub_us < 1000u; sub_us += 100u) {
-            UINT64 sample_us = tick_us + sub_us;
-            if (sample_us >= timestamp_us) break;
+        if (tick_us <= timestamp_us && tick_us <= *next_spin_sample_us) {
+            WdnpGameBubbleReplayNowUs = tick_us;
+            WdnpGameBubbleTick(gb, *next_tick_ms);
+            (*next_tick_ms)++;
+            continue;
+        }
+        if (*next_spin_sample_us < timestamp_us) {
+            UINT64 sample_us = *next_spin_sample_us;
             WdnpGameBubbleReplayNowUs = sample_us;
             for (direction = 0u; direction < 2u; ++direction) {
                 if (replay_spin_poll_decision(gb, direction == 0u, sample_us)) {
@@ -449,9 +450,13 @@ static void advance_virtual_tick(WDNP_GAMEBUBBLE *gb, UINT64 timestamp_us,
                     spin_metrics[direction].SincePacketActiveUs += 100u;
                 }
             }
+            *next_spin_sample_us += 100ULL;
+            continue;
         }
-        (*next_tick_ms)++;
+        break;
     }
+    if (*next_spin_sample_us <= timestamp_us)
+        *next_spin_sample_us = ((timestamp_us / 100ULL) + 1ULL) * 100ULL;
     if (WdnpGameBubbleReplayNowUs < timestamp_us)
         WdnpGameBubbleReplayNowUs = timestamp_us;
 }
@@ -472,7 +477,7 @@ static BOOL replay_session(const char *trace_path, UINT32 session_number,
     UINT64 accepted = 0u, nonmonotonic_drops = 0u, unknown_flows = 0u;
     UINT64 capture_observer_drops = 0u, next_out = 0u, next_in = 0u;
     UINT64 deadline_out = 0u, deadline_in = 0u;
-    UINT64 next_tick_ms = 0u;
+    UINT64 next_tick_ms = 0u, next_spin_sample_us = 0u;
     BOOL clock_started = FALSE;
     GBTR_SPIN_METRICS spin_metrics[2];
     UINT64 source_dropped;
@@ -585,7 +590,7 @@ static BOOL replay_session(const char *trace_path, UINT32 session_number,
         /* GBTR can interleave producers. Tick follows a monotonic virtual wall
          * clock; packet capture time remains the per-flow timestamp from GBTR. */
         advance_virtual_tick(gb, event.timestamp_us, &clock_started,
-                             &next_tick_ms, spin_metrics);
+                             &next_tick_ms, &next_spin_sample_us, spin_metrics);
         previous_flow = find_production_flow(gb, &key);
         if (previous_flow) {
             UINT64 previous_next = event.direction == 0u ?
