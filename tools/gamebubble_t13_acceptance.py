@@ -286,8 +286,10 @@ def run_acceptance(manifest_path: pathlib.Path) -> dict[str, Any]:
         "train_sessions": len(train),
         "held_out_test_sessions": len(test),
         "techniques": {},
+        "failures": [],
         "passed": False,
     }
+    failures: list[str] = report["failures"]
     for technique, modes in runs.items():
         if not isinstance(modes, dict) or not all(mode in modes for mode in ("off", "shadow", "active")):
             raise AcceptanceError(f"{technique}: requires off, shadow, and active run entries")
@@ -309,23 +311,25 @@ def run_acceptance(manifest_path: pathlib.Path) -> dict[str, Any]:
             mode: [row_signature(row) for row in loaded[mode]]
             for mode in ("off", "shadow", "active")
         }
-        if signatures["off"] != signatures["shadow"]:
-            raise AcceptanceError(
+        off_shadow_identical = signatures["off"] == signatures["shadow"]
+        if not off_shadow_identical:
+            failures.append(
                 f"{technique}: Off and Shadow production replay rows are not bit-identical"
             )
-        if signatures["off"] != signatures["active"]:
-            # Active may change only predictions/deadlines; packet identity,
-            # actual interval, and configured window must remain invariant.
-            stable_fields = ("session", "flow", "dir", "logic", "pos_in_burst",
-                             "timestamp_us", "actual_interval_us", "window_us")
-            def stable_signature(row: dict[str, int | str]) -> tuple[int | str, ...]:
-                return tuple(row[field] for field in stable_fields)
-            if [stable_signature(row) for row in off] != [
-                stable_signature(row) for row in active
-            ]:
-                raise AcceptanceError(
-                    f"{technique}: Active replay changed input packet identity, actual interval, or window"
-                )
+        # Active may change only predictions/deadlines; packet identity,
+        # actual interval, and configured window must remain invariant.
+        stable_fields = ("session", "flow", "dir", "logic", "pos_in_burst",
+                         "timestamp_us", "actual_interval_us", "window_us")
+        def stable_signature(row: dict[str, int | str]) -> tuple[int | str, ...]:
+            return tuple(row[field] for field in stable_fields)
+        active_input_stable = (
+            [stable_signature(row) for row in off] ==
+            [stable_signature(row) for row in active]
+        )
+        if not active_input_stable:
+            failures.append(
+                f"{technique}: Active replay changed input packet identity, actual interval, or window"
+            )
 
         off_metrics = metrics(off)
         active_metrics = metrics(active)
@@ -336,7 +340,7 @@ def run_acceptance(manifest_path: pathlib.Path) -> dict[str, Any]:
             candidate = active_metrics[(logic, direction)]
             no_regression, improved = compare_metrics(baseline, candidate)
             if not no_regression:
-                raise AcceptanceError(
+                failures.append(
                     f"{technique}: Active regressed Logic {logic} "
                     f"{'OUT' if direction == 0 else 'IN'}: off={baseline}, active={candidate}"
                 )
@@ -348,37 +352,43 @@ def run_acceptance(manifest_path: pathlib.Path) -> dict[str, Any]:
                 "improved": improved,
             }
         if not any_improvement:
-            raise AcceptanceError(
+            failures.append(
                 f"{technique}: Active did not improve any Logic/direction metric"
             )
 
         active_entry = modes["active"]
-        if "timings" not in active_entry:
-            raise AcceptanceError(f"{technique}/active: missing production timing CSV")
-        timing_paths = path_values(base, active_entry["timings"],
-                                   f"{technique}/active/timings")
-        if len(timing_paths) == 1:
-            timings = load_timings(timing_paths[0], active)
-        elif len(timing_paths) == len(replay_parts["active"]):
-            timings = []
-            for timing_path, replay_part in zip(
-                timing_paths, replay_parts["active"]
-            ):
-                timings.extend(load_timings(timing_path, replay_part))
-        else:
-            raise AcceptanceError(
-                f"{technique}/active: timing CSV count must be one combined file "
-                "or match the active replay CSV count"
-            )
-        l2 = check_l2_timing(active, timings)
+        l2: dict[str, Any]
+        try:
+            if "timings" not in active_entry:
+                raise AcceptanceError(f"{technique}/active: missing production timing CSV")
+            timing_paths = path_values(base, active_entry["timings"],
+                                       f"{technique}/active/timings")
+            if len(timing_paths) == 1:
+                timings = load_timings(timing_paths[0], active)
+            elif len(timing_paths) == len(replay_parts["active"]):
+                timings = []
+                for timing_path, replay_part in zip(
+                    timing_paths, replay_parts["active"]
+                ):
+                    timings.extend(load_timings(timing_path, replay_part))
+            else:
+                raise AcceptanceError(
+                    f"{technique}/active: timing CSV count must be one combined file "
+                    "or match the active replay CSV count"
+                )
+            l2 = check_l2_timing(active, timings)
+        except AcceptanceError as error:
+            l2 = {"error": str(error)}
+            failures.append(str(error))
         report["techniques"][str(technique)] = {
-            "off_shadow_bit_identical": True,
+            "off_shadow_bit_identical": off_shadow_identical,
+            "active_input_stable": active_input_stable,
             "groups": group_report,
             "logic2_timing": l2,
-            "strict_improvement": True,
+            "strict_improvement": any_improvement,
         }
 
-    report["passed"] = True
+    report["passed"] = not failures
     return report
 
 
@@ -395,7 +405,7 @@ def main() -> int:
             output = resolve(pathlib.Path.cwd(), str(args.json_out))
             output.parent.mkdir(parents=True, exist_ok=True)
             output.write_text(rendered + "\n", encoding="utf-8")
-        return 0
+        return 0 if report["passed"] else 1
     except (OSError, ValueError, KeyError, TypeError) as error:
         print(f"FAIL: {error}")
         return 1
