@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import struct
 import tempfile
 import warnings
@@ -228,8 +229,8 @@ class PatternMemoryFormatTests(unittest.TestCase):
             traces = [Path(td) / "suffix-a.gbtr", Path(td) / "suffix-b.gbtr"]
             for session_index, path in enumerate(traces):
                 records = []
-                for flow in range(1, 7):
-                    gaps = ((1000, 2000, 1000, 1000) if flow <= 3 else
+                for flow in range(1, 14):
+                    gaps = ((1000, 2000, 1000, 1000) if flow <= 10 else
                             (7000, 2000, 40000, 6000))
                     sizes = (64, 128, 256, 512, 1024)
                     timestamp = 1_000_000 + session_index * 100_000_000 + flow * 1_000_000
@@ -551,7 +552,7 @@ class PatternMemoryFormatTests(unittest.TestCase):
                  "protocol": 17, "timestamp_us": 13_000, "packet_size": 100},
             ]
             replay = list(predict_rows(db, rows))
-            self.assertIsNone(replay[0]["memory_deadline_us"])
+            self.assertEqual(replay[0]["memory_deadline_us"], 11_000)
             self.assertIsNotNone(replay[1]["memory_deadline_us"])
             self.assertEqual(replay[1]["memory_deadline_us"], 13_000)
 
@@ -609,6 +610,12 @@ class PatternMemoryFormatTests(unittest.TestCase):
             write_trace(new_path, 2)
             old = build_database(old_paths, min_bursts=5, min_sessions=2)
             incoming = build_database([new_path], min_bursts=5, min_sessions=2)
+            old.processed_trace_hashes = sorted(
+                hashlib.sha256(path.read_bytes()).hexdigest() for path in old_paths
+            )
+            incoming.processed_trace_hashes = [
+                hashlib.sha256(new_path.read_bytes()).hexdigest()
+            ]
             root_slot = ((0 * 256 + 17) * SIZE_BUCKETS) + size_bucket(100)
             old_root = old.nodes[old.roots[root_slot]]
             new_root = incoming.nodes[incoming.roots[root_slot]]
@@ -650,7 +657,7 @@ class PatternMemoryFormatTests(unittest.TestCase):
             save_database(previous, previous_path)
             restored = load_database(previous_path)
             self.assertTrue(any(node.gaps for node in restored.nodes[1:]))
-            merged = merge_databases(restored, incoming)
+            merged = merge_databases(restored, incoming, decay_permille=1000)
             full = build_database(all_traces, min_bursts=5, min_sessions=2)
             merged_path = root / "merged.gbpm"
             save_database(merged, merged_path)
