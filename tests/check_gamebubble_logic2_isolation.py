@@ -43,6 +43,13 @@ def extract_function(source: str, marker: str) -> str:
             if depth == 0: return source[start:i + 1]
     raise AssertionError(f"unclosed function body: {marker}")
 
+def extract_struct(source: str, marker: str, end_marker: str) -> str:
+    start = source.find(marker)
+    if start < 0: raise AssertionError(f"struct marker missing: {marker}")
+    end = source.find(end_marker, start)
+    if end < 0: raise AssertionError(f"struct end marker missing: {end_marker}")
+    return source[start:end + len(end_marker)]
+
 def inline_l3_functions(source: str) -> dict[str, str]:
     result = {}
     for match in re.finditer(r"(?m)^[ \t]*static[ \t]+__inline\b", source):
@@ -528,6 +535,14 @@ def main() -> int:
     header=source_at("HEAD","include/np/windivert_np_gamebubble.h")
     if "WDNP_GB_AB_COUNTERS TxAB[2], RxAB[2];" not in header or "WDNP_GB_AB_COUNTERS TxL2AB, RxL2AB;" not in header:
         raise AssertionError("Logic 2 A/B counters are not independent")
+    base_memory_header = source_at(BASE, "include/np/windivert_np_gamebubble_memory.h")
+    head_memory_header = source_at("HEAD", "include/np/windivert_np_gamebubble_memory.h")
+    flow_marker = "typedef struct _WDNP_GB_MEMORY_FLOW {"
+    flow_end = "} WDNP_GB_MEMORY_FLOW;"
+    if extract_struct(base_memory_header, flow_marker, flow_end) != extract_struct(
+        head_memory_header, flow_marker, flow_end
+    ):
+        raise AssertionError("T12 must keep the T6 Golden-protected WDNP_GB_MEMORY_FLOW layout byte-identical")
     inc=source_at("HEAD","dll/np/windivert_np_gamebubble_logic2.inc")
     if "npgb_update_flow_schedule_l2_locked(gb, f, dir == 0, model_logic, gc);" not in inc:
         raise AssertionError("Logic 2 Post does not use dedicated scheduler")
