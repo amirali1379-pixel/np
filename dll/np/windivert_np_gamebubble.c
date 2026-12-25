@@ -3936,16 +3936,32 @@ static double npgb_l2_union_predict(WDNP_GB_FLOW *f, BOOL outbound,
     double post, UINT32 min_us, UINT32 max_us, BOOL residual_correction_enabled,
     BOOL bias_correction_enabled, BOOL post_gap_holt_enabled, BOOL grid_enabled,
     BOOL length_enabled, BOOL mode_enabled, BOOL reverse_lag_enabled,
-    BOOL empirical_quantile_enabled)
+    BOOL empirical_quantile_enabled, double memory_candidate_us,
+    UINT32 memory_mode, UINT32 fixed_share_mode)
 {
-    double candidate[WDNP_GB_L2_EXPERT_COUNT]={0},override_candidates[WDNP_GB_L2_EXPERT_COUNT];
-    double selected,result;
-    double *error,*forecast,(*regime_error)[WDNP_GB_L2_EXPERT_COUNT];
-    UINT32 *samples,(*regime_samples)[WDNP_GB_L2_EXPERT_COUNT];
-    UINT8 regime; double previous,covariance,variance; UINT32 residual_samples;
-    double *bias_mean,*bias_pending; UINT32 *bias_samples; UINT8 *bias_pending_regime;
-    if(!f)return post;
-    if(outbound) {
+    double candidate[WDNP_GB_L2_MAX_BLEND_EXPERT_COUNT] = {0};
+    double error20[WDNP_GB_L2_MAX_BLEND_EXPERT_COUNT] = {0};
+    double regime_error20[4][WDNP_GB_L2_MAX_BLEND_EXPERT_COUNT] = {{0}};
+    double forecast20[WDNP_GB_L2_MAX_BLEND_EXPERT_COUNT] = {0};
+    double fixed_candidates[WDNP_GB_TECH_FIXED_SHARE_EXPERTS] = {0};
+    UINT32 samples20[WDNP_GB_L2_MAX_BLEND_EXPERT_COUNT] = {0};
+    UINT32 regime_samples20[4][WDNP_GB_L2_MAX_BLEND_EXPERT_COUNT] = {{0}};
+    double selected, result, fixed_share_prediction = 0.0;
+    double *error, *forecast, (*regime_error)[WDNP_GB_L2_EXPERT_COUNT];
+    UINT32 *samples, (*regime_samples)[WDNP_GB_L2_EXPERT_COUNT];
+    UINT8 regime;
+    double previous, covariance, variance;
+    UINT32 residual_samples, i, r;
+    double *bias_mean, *bias_pending;
+    UINT32 *bias_samples;
+    UINT8 *bias_pending_regime;
+    WDNP_GB_TECH_MEMORY_EXPERT_STATE *memory_state;
+    WDNP_GB_TECH_FIXED_SHARE_STATE *fixed_state;
+    BOOL memory_candidate_valid = FALSE;
+    if (!f) return post;
+    if (memory_mode > 2u) memory_mode = 0u;
+    if (fixed_share_mode > 2u) fixed_share_mode = 0u;
+    if (outbound) {
         candidate[0]=f->TxHoltPredIntervalUs; candidate[1]=f->TxFastPredIntervalUs;
         candidate[2]=f->TxLongPredIntervalUs; candidate[3]=f->TxPllPredIntervalUs;
         candidate[4]=f->TxAr2PredIntervalUs; candidate[5]=f->TxL2CyclePredIntervalUs;
@@ -3968,6 +3984,8 @@ static double npgb_l2_union_predict(WDNP_GB_FLOW *f, BOOL outbound,
         bias_mean=f->TxL2BiasMeanUs; bias_samples=f->TxL2BiasSamples;
         bias_pending=&f->TxL2BiasPendingForecastUs;
         bias_pending_regime=&f->TxL2BiasPendingRegime;
+        memory_state=&f->Tech.TxMemoryExpert;
+        fixed_state=&f->Tech.TxFixedShare;
     } else {
         candidate[0]=f->RxHoltPredIntervalUs; candidate[1]=f->RxFastPredIntervalUs;
         candidate[2]=f->RxLongPredIntervalUs; candidate[3]=f->RxPllPredIntervalUs;
@@ -3991,17 +4009,59 @@ static double npgb_l2_union_predict(WDNP_GB_FLOW *f, BOOL outbound,
         bias_mean=f->RxL2BiasMeanUs; bias_samples=f->RxL2BiasSamples;
         bias_pending=&f->RxL2BiasPendingForecastUs;
         bias_pending_regime=&f->RxL2BiasPendingRegime;
+        memory_state=&f->Tech.RxMemoryExpert;
+        fixed_state=&f->Tech.RxFixedShare;
     }
-    result=WdnpGameBubbleL3BlendWithCapN(candidate,error,samples,
-        &regime_error[0][0],&regime_samples[0][0],WDNP_GB_L2_EXPERT_COUNT,
-        9u,regime,min_us,max_us,forecast,post,1.0);
-    /* Slot 9 is the Post-path composite fallback, not an independent
-     * voter. Do not let its lower aggregate loss override a trained expert. */
-    memcpy(override_candidates,candidate,sizeof(override_candidates));
-    override_candidates[9]=0.0;
-    if(WdnpGameBubbleL3BestExpertOverrideN(override_candidates,error,samples,
-        &regime_error[0][0],&regime_samples[0][0],WDNP_GB_L2_EXPERT_COUNT,
-        regime,min_us,max_us,&selected))result=selected;
+    if (regime >= 4u) regime = 0u;
+    memory_candidate_valid = WdnpGameBubbleTechMemoryExpertPublish(
+        memory_state, memory_mode, memory_candidate_us, min_us, max_us);
+    if (memory_candidate_valid && memory_mode == 2u)
+        candidate[19] = memory_candidate_us;
+    error20[19] = memory_state->ErrorMeanUs;
+    samples20[19] = memory_state->Samples;
+    for (i = 0u; i < WDNP_GB_L2_EXPERT_COUNT; ++i) {
+        error20[i] = error[i];
+        samples20[i] = samples[i];
+        for (r = 0u; r < 4u; ++r) {
+            regime_error20[r][i] = regime_error[r][i];
+            regime_samples20[r][i] = regime_samples[r][i];
+        }
+        fixed_candidates[i] = candidate[i];
+    }
+    /* The Memory candidate participates in Active Fixed-Share only when
+     * Pattern Memory itself is Active. Shadow Memory remains score-only. */
+    if (memory_candidate_valid &&
+        (memory_mode == 2u || fixed_share_mode == 1u))
+        fixed_candidates[19] = memory_candidate_us;
+
+    result = WdnpGameBubbleL3BlendWithEvidenceMinN(
+        candidate, error20, samples20, &regime_error20[0][0],
+        &regime_samples20[0][0], WDNP_GB_L2_MAX_BLEND_EXPERT_COUNT,
+        3u, 9u, regime, min_us, max_us, forecast20, post, 1.0);
+    memcpy(forecast, forecast20, sizeof(double) * WDNP_GB_L2_EXPERT_COUNT);
+
+    /* Slot 9 remains the Post-path composite fallback, not an independent
+     * voter. Best-of remains an ordinary candidate inside Fixed-Share. */
+    if (fixed_share_mode == 0u) {
+        WdnpGameBubbleTechFixedShareReset(fixed_state);
+    } else if (WdnpGameBubbleTechFixedSharePublish(
+        fixed_state, fixed_share_mode, fixed_candidates,
+        WDNP_GB_TECH_FIXED_SHARE_EXPERTS, min_us, max_us,
+        &fixed_share_prediction)) {
+        if (fixed_share_mode == 2u)
+            result = fixed_share_prediction;
+    }
+    if (fixed_share_mode != 2u) {
+        double override_candidates[WDNP_GB_L2_MAX_BLEND_EXPERT_COUNT];
+        memcpy(override_candidates, candidate, sizeof(override_candidates));
+        override_candidates[9] = 0.0;
+        if (WdnpGameBubbleL3BestExpertOverrideN(
+            override_candidates, error20, samples20,
+            &regime_error20[0][0], &regime_samples20[0][0],
+            WDNP_GB_L2_MAX_BLEND_EXPERT_COUNT, regime,
+            min_us, max_us, &selected))
+            result = selected;
+    }
     /* Unlike L3, Logic 2 applies residual correction in all four regimes and
      * does not apply the L3 0.5% suppression wrapper. */
     if(residual_correction_enabled)
