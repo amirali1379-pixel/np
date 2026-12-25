@@ -28,7 +28,8 @@ function Invoke-VerifyStep([string]$Name, [scriptblock]$Action) {
 }
 
 function Initialize-VsDevEnvironment {
-    if (Get-Command cl.exe -ErrorAction SilentlyContinue) {
+    if ((Get-Command cl.exe -ErrorAction SilentlyContinue) -and
+        $env:VSCMD_ARG_TGT_ARCH -eq "x64") {
         Write-Host "Using the existing MSVC x64 developer environment."
         return
     }
@@ -54,8 +55,9 @@ function Initialize-VsDevEnvironment {
         $value = $line.Substring($separator + 1)
         [Environment]::SetEnvironmentVariable($name, $value, 'Process')
     }
-    if (-not (Get-Command cl.exe -ErrorAction SilentlyContinue)) {
-        throw "MSVC environment import completed but cl.exe is still unavailable."
+    if (-not (Get-Command cl.exe -ErrorAction SilentlyContinue) -or
+        $env:VSCMD_ARG_TGT_ARCH -ne "x64") {
+        throw "MSVC x64 environment import completed but x64 cl.exe is unavailable."
     }
     Write-Host "Initialized Visual Studio x64 C++ environment from $installation"
 }
