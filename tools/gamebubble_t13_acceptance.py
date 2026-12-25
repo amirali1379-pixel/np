@@ -643,6 +643,14 @@ def run_acceptance(manifest_path: pathlib.Path) -> dict[str, Any]:
                     ):
                         combined.extend(load_timings(timing_path, replay_part))
                     timings_by_mode[mode] = combined
+                elif len(replay_parts[mode]) == 1 and len(timing_paths) == 4:
+                    combined = []
+                    for logic, timing_path in enumerate(timing_paths):
+                        replay_part = [
+                            row for row in loaded[mode] if row["logic"] == logic
+                        ]
+                        combined.extend(load_timings(timing_path, replay_part))
+                    timings_by_mode[mode] = combined
                 else:
                     raise AcceptanceError(
                         f"{technique}/{mode}: timing CSV count must be one combined file "
