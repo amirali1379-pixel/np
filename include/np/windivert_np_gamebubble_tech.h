@@ -73,7 +73,8 @@ typedef struct _WDNP_GB_TECH_EXPERT_COMPARE_STATE {
     uint8_t PendingBaseValid;
     uint8_t PendingKalmanValid;
     uint8_t PendingConditionalValid;
-    WDNP_GB_TECH_ERROR_WINDOW Base;
+    WDNP_GB_TECH_ERROR_WINDOW BaseKalman;
+    WDNP_GB_TECH_ERROR_WINDOW BaseConditional;
     WDNP_GB_TECH_ERROR_WINDOW Kalman;
     WDNP_GB_TECH_ERROR_WINDOW Conditional;
 } WDNP_GB_TECH_EXPERT_COMPARE_STATE;
@@ -546,16 +547,22 @@ WDNP_GB_TECH_INLINE void WdnpGameBubbleTechExpertCompareScore(
     WDNP_GB_TECH_EXPERT_COMPARE_STATE *state, double actual_us, int idle_gap)
 {
     if (!state) return;
-    if (!idle_gap && WdnpGameBubbleTechFinite(actual_us) && actual_us > 0.0) {
-        if (state->PendingBaseValid)
+    if (!idle_gap && WdnpGameBubbleTechFinite(actual_us) && actual_us > 0.0 &&
+        state->PendingBaseValid) {
+        /* Each candidate is compared only with the incumbent forecast from
+         * the exact same packet. N1 and N6 have separate paired baselines. */
+        if (state->PendingKalmanValid) {
             (void)WdnpGameBubbleTechErrorWindowObserve(
-                &state->Base, state->PendingBaseUs, actual_us);
-        if (state->PendingKalmanValid)
+                &state->BaseKalman, state->PendingBaseUs, actual_us);
             (void)WdnpGameBubbleTechErrorWindowObserve(
                 &state->Kalman, state->PendingKalmanUs, actual_us);
-        if (state->PendingConditionalValid)
+        }
+        if (state->PendingConditionalValid) {
+            (void)WdnpGameBubbleTechErrorWindowObserve(
+                &state->BaseConditional, state->PendingBaseUs, actual_us);
             (void)WdnpGameBubbleTechErrorWindowObserve(
                 &state->Conditional, state->PendingConditionalUs, actual_us);
+        }
     }
     state->PendingBaseUs = state->PendingKalmanUs =
         state->PendingConditionalUs = 0.0;
@@ -590,27 +597,29 @@ WDNP_GB_TECH_INLINE double WdnpGameBubbleTechExpertCompareSelect(
     double incumbent_us, double kalman_us, double conditional_us)
 {
     double best_us = incumbent_us;
-    double best_error;
+    double best_error = 0.0;
     int selected = 0;
     if (!state || !WdnpGameBubbleTechFinite(incumbent_us) ||
-        incumbent_us <= 0.0 ||
-        state->Base.Samples < WDNP_GB_TECH_EXPERT_SCORE_WINDOW)
+        incumbent_us <= 0.0)
         return incumbent_us;
-    best_error = state->Base.EwmaUs;
     if (kalman_mode == 2u &&
+        state->BaseKalman.Samples >= WDNP_GB_TECH_EXPERT_SCORE_WINDOW &&
         state->Kalman.Samples >= WDNP_GB_TECH_EXPERT_SCORE_WINDOW &&
         WdnpGameBubbleTechFinite(kalman_us) && kalman_us > 0.0 &&
+        WdnpGameBubbleTechFinite(state->BaseKalman.EwmaUs) &&
         WdnpGameBubbleTechFinite(state->Kalman.EwmaUs) &&
-        state->Kalman.EwmaUs <= state->Base.EwmaUs * 0.95) {
+        state->Kalman.EwmaUs <= state->BaseKalman.EwmaUs * 0.95) {
         best_us = kalman_us;
         best_error = state->Kalman.EwmaUs;
         selected = 1;
     }
     if (conditional_mode == 2u &&
+        state->BaseConditional.Samples >= WDNP_GB_TECH_EXPERT_SCORE_WINDOW &&
         state->Conditional.Samples >= WDNP_GB_TECH_EXPERT_SCORE_WINDOW &&
         WdnpGameBubbleTechFinite(conditional_us) && conditional_us > 0.0 &&
+        WdnpGameBubbleTechFinite(state->BaseConditional.EwmaUs) &&
         WdnpGameBubbleTechFinite(state->Conditional.EwmaUs) &&
-        state->Conditional.EwmaUs <= state->Base.EwmaUs * 0.95 &&
+        state->Conditional.EwmaUs <= state->BaseConditional.EwmaUs * 0.95 &&
         (!selected || state->Conditional.EwmaUs < best_error))
         best_us = conditional_us;
     return best_us;
