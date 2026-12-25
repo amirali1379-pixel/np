@@ -200,13 +200,13 @@ static void test_new_expert_mode_ranges(void)
     unsigned value;
     for (i = 0; i < sizeof(keys) / sizeof(keys[0]); ++i) {
         for (value = 0; value <= 2u; ++value) {
-            snprintf(body, sizeof(body), "[GameBubble]\\n%s=%u\\n",
+            snprintf(body, sizeof(body), "[GameBubble]\n%s=%u\n",
                      keys[i], value);
             snprintf(test_name, sizeof(test_name), "%s accepts %u",
                      keys[i], value);
             expect_accepted(test_name, body);
         }
-        snprintf(body, sizeof(body), "[GameBubble]\\n%s=3\\n", keys[i]);
+        snprintf(body, sizeof(body), "[GameBubble]\n%s=3\n", keys[i]);
         snprintf(test_name, sizeof(test_name), "%s rejects 3", keys[i]);
         expect_rejected(test_name, body, keys[i], "0..2");
     }
