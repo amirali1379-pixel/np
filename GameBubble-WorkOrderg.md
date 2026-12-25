@@ -690,3 +690,10 @@ Deviations from this document:
 - در Job مربوط به GameBubble regressions (MSVC)، تست «Compile production NP config loader with strict validator» با success تمام شد؛ این تست Default خاموش و Opt-in صریح T2 را از طریق Loader واقعی بررسی می‌کند.
 - هنگام ثبت این یادداشت، GameBubble regressions (MSVC)، GameBubble Windows golden و Local-layout include/staging هنوز در حال اجرا هستند؛ پس کل CI را هنوز PASS اعلام نمی‌کنیم.
 - این CIها جای Build کامل DLL و Runtime روی چیدمان محلی Windows را نمی‌گیرند؛ آن مرحله همچنان LOCAL-VERIFY است. T2 عملکردی همچنان BLOCKED و T13 با دادهٔ واقعی همچنان PENDING است.
+
+
+### آماده‌سازی پروفایل محلی برای جمع‌آوری Trace واقعی — 2026-12-26
+
+- فایل واقعی `np_config I Using  This Confige.ini` بررسی شد؛ کلیدهای `TrafficTraceEnabled`، `TrafficTraceDirectory`، `PatternMemoryInboundMode`، `PatternMemoryOutboundMode`، `PatternMemoryColdArm`، `PatternMemoryDatabasePath` و تنظیمات مرتبط از قبل وجود داشتند؛ بنابراین کلید تکراری به انتهای فایل اضافه نشد.
+- برای Capture-only و جلوگیری از هرگونه دخالت Pattern Memory در Session جمع‌آوری، `TrafficTraceEnabled=1` و مسیرهای خالی حفظ شدند؛ مقدارهای IN/OUT Mode از 2 به 0 و `PatternMemoryColdArm` از 1 به 0 تغییر کردند. هیچ تنظیم Logic 0/1/2/3 یا کد Production تغییر نکرد.
+- تغییر Config در commit `0e2edce47f7f45c8205812c4c8eb3c46809eb252` ثبت شد. Build و Runtime محلی با این پروفایل هنوز توسط کاربر اجرا و تأیید نشده است.
