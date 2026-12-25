@@ -180,6 +180,14 @@ class T13AcceptanceTests(unittest.TestCase):
         with self.assertRaisesRegex(AcceptanceError, "overlap"):
             run_acceptance(manifest_path)
 
+    def test_rejects_duplicate_training_session_hash(self) -> None:
+        manifest_path = self.write_runs()
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        manifest["train_traces"] = ["train.gbtr", "train.gbtr"]
+        manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+        with self.assertRaisesRegex(AcceptanceError, "train_traces contains duplicate"):
+            run_acceptance(manifest_path)
+
     def test_rejects_fewer_than_two_unseen_sessions(self) -> None:
         manifest_path = self.write_runs()
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
