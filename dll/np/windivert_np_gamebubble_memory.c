@@ -1428,7 +1428,7 @@ int WdnpGbMemoryTrainFromTraceDirectoryEx(WDNP_GB_MEMORY *m,
     /* Native merge is deliberately fail-closed until the native merge path
      * has exact Python differential coverage. Never replace an existing model
      * with a fresh-only candidate. */
-    if (m->HasMergeStats) {
+    if (m->HasMergeStats || m->Header.NodeCount > 1u) {
         gbm_set_diagnostic(m, "training-deferred", "native-merge-not-yet-available",
                            ERROR_NOT_SUPPORTED);
         gbm_append_training_reason(trace_directory, "native-merge",
