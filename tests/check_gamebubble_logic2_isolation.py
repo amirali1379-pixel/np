@@ -257,9 +257,10 @@ def main() -> int:
         raise AssertionError("shared scheduler has an unexpected number of common deadline-shift calls")
 
     def extract_braced_block(source: str, marker: str) -> str:
-        start = source.find(marker)
-        if start < 0: raise AssertionError(f"expected block missing: {marker}")
-        opening = source.find("{", start)
+        position = source.find(marker)
+        if position < 0: raise AssertionError(f"expected block missing: {marker}")
+        start = source.rfind("\\n", 0, position) + 1
+        opening = source.find("{", position)
         depth = 0
         for index in range(opening, len(source)):
             if source[index] == "{": depth += 1
