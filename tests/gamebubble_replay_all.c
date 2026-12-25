@@ -490,7 +490,7 @@ static void advance_virtual_tick(WDNP_GAMEBUBBLE *gb, UINT64 timestamp_us,
 
 static BOOL replay_session(const char *trace_path, UINT32 session_number,
                            UINT32 logic_in, UINT32 logic_out,
-                           UINT32 spin_mode_override,
+                           UINT32 spin_mode_override, BOOL disable_l3_sigma,
                            const char *config_path, FILE *csv, FILE *timings)
 {
     GBTR_READER reader;
@@ -528,6 +528,10 @@ static BOOL replay_session(const char *trace_path, UINT32 session_number,
 
     WdnpGameBubbleReplayInitConfig(&cfg, logic_in, logic_out);
     load_config_values(&cfg, config_path);
+    /* Test-only ablation: preserve Logic 3 prediction math and disable only
+     * the post-prediction residual-sigma deadline adjustment. */
+    if (disable_l3_sigma)
+        cfg.GameBubble.L3DeadlineSigmaKPermille = 0u;
     cfg.GameBubble.InboundUseResetBasedModelLogic = logic_in;
     cfg.GameBubble.OutboundUseResetBasedModelLogic = logic_out;
 
@@ -1738,6 +1742,7 @@ int main(int argc, char **argv)
     const char *trace_paths[32];
     UINT32 trace_count = 0u, i;
     UINT32 spin_mode_override = 0xFFFFFFFFu;
+    BOOL disable_l3_sigma = FALSE;
     int logic_in = -1, logic_out = -1;
     FILE *csv = NULL, *timings = NULL;
     BOOL ok = TRUE;
@@ -1762,13 +1767,15 @@ int main(int argc, char **argv)
                 return 2;
             }
             spin_mode_override = (UINT32)parsed_spin_mode;
+        } else if (strcmp(argv[i], "--disable-l3-sigma") == 0) {
+            disable_l3_sigma = TRUE;
         }
         else if (strcmp(argv[i], "--output") == 0 && i + 1u < (UINT32)argc)
             output_path = argv[++i];
         else if (strcmp(argv[i], "--timings") == 0 && i + 1u < (UINT32)argc)
             timing_path = argv[++i];
         else {
-            fprintf(stderr, "Usage: gamebubble_replay_all.exe --config file --trace a.gbtr --trace b.gbtr --output out.csv --timings time.csv [--logic-in 0..3] [--logic-out 0..3] [--spin-mode 0..2]\n");
+            fprintf(stderr, "Usage: gamebubble_replay_all.exe --config file --trace a.gbtr --trace b.gbtr --output out.csv --timings time.csv [--logic-in 0..3] [--logic-out 0..3] [--spin-mode 0..2] [--disable-l3-sigma]\n");
             return 2;
         }
     }
@@ -1806,7 +1813,8 @@ int main(int argc, char **argv)
             break;
         }
         if (!replay_session(trace_paths[i], i + 1u, use_in, use_out,
-                            spin_mode_override, config_path, csv, timings))
+                            spin_mode_override, disable_l3_sigma,
+                            config_path, csv, timings))
             ok = FALSE;
     }
 
