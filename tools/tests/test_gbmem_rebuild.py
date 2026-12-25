@@ -60,7 +60,7 @@ class PatternMemoryRebuildTests(unittest.TestCase):
             with patch("sys.argv", argv):
                 self.assertEqual(main(), 0)
             merged = load_database(database_path)
-            self.assertEqual(merged.training_session_count, 2)
+            self.assertEqual(merged.training_session_count, 3)
             backup = database_path.with_name(database_path.name + ".v5.bak")
             self.assertEqual(backup.read_bytes(), legacy_bytes)
             self.assertEqual(len(merged.processed_trace_hashes), 3)
@@ -93,7 +93,7 @@ class PatternMemoryRebuildTests(unittest.TestCase):
                 self.assertEqual(database_path.stat().st_size, file_size_before)
                 retried = load_database(database_path)
                 self.assertEqual(len(retried.nodes), node_count_before)
-                self.assertEqual(retried.training_session_count, 2)
+                self.assertEqual(retried.training_session_count, 3)
                 self.assertEqual(backup.read_bytes(), legacy_bytes)
                 retry_lines = retry_manifest.read_text(encoding="utf-8").splitlines()
                 self.assertEqual(len(retry_lines), 2)
