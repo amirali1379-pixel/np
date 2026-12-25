@@ -12,7 +12,7 @@ from collections import defaultdict
 from pathlib import Path
 
 try:
-    from .gbmem_format import (FLAG_DIRECTION_IN, GBPM_RAW_RECORD, GBTR_HEADER, GBTR_RECORD, GBTR_FOOTER, GBTR_MAGIC, GBTR_FOOTER_MAGIC, build_database, iter_trace, load_database, merge_databases, save_database, set_active_masks, _backup_legacy_database)
+    from .gbmem_format import (FLAG_DIRECTION_IN, GBPM_RAW_RECORD, GBTR_HEADER, GBTR_RECORD, GBTR_FOOTER, GBTR_MAGIC, GBTR_FOOTER_MAGIC, build_database, iter_trace, trace_drop_stats, load_database, merge_databases, save_database, set_active_masks, _backup_legacy_database)
 except ImportError:  # direct script execution
     from gbmem_format import (FLAG_DIRECTION_IN, GBPM_RAW_RECORD, GBTR_HEADER, GBTR_RECORD, GBTR_FOOTER, GBTR_MAGIC, GBTR_FOOTER_MAGIC, build_database, iter_trace, load_database, merge_databases, save_database, set_active_masks, _backup_legacy_database)
 
@@ -36,6 +36,7 @@ def _filter_trainable_traces(traces, require_complete):
                 warnings.simplefilter("always")
                 for _ in iter_trace(trace_path):
                     pass
+            drop_stats = trace_drop_stats(trace_path)
         except (OSError, ValueError) as exc:
             rejected.append((trace_path.name, str(exc)))
             continue
@@ -43,6 +44,17 @@ def _filter_trainable_traces(traces, require_complete):
             recovered.append(trace_path.name)
             if require_complete:
                 rejected.append((trace_path.name, "incomplete trace footer"))
+                continue
+        if drop_stats is not None:
+            complete_records, dropped_records = drop_stats
+            total_records = complete_records + dropped_records
+            if dropped_records and dropped_records * 100 > total_records:
+                drop_pct = dropped_records * 100.0 / total_records
+                rejected.append((
+                    trace_path.name,
+                    f"reported drop rate {drop_pct:.3f}% exceeds 1.000% "
+                    f"({dropped_records}/{total_records} records)",
+                ))
                 continue
         accepted.append(trace_path)
     return accepted, recovered, rejected
@@ -268,6 +280,10 @@ def main() -> int:
         recovery_metadata = {
             "recovered": bool(recovered_sessions),
             "recovered_sessions": recovered_sessions,
+            "rejected_sessions": [
+                {"trace": name, "reason": reason}
+                for name, reason in rejected_sessions
+            ],
         }
         recovery_path = args.output.with_suffix(args.output.suffix + ".recovered.json")
         recovery_path.write_text(json.dumps(recovery_metadata, indent=2) + "\n",
@@ -298,6 +314,10 @@ def main() -> int:
             "node_block_support": node_block_support,
             "recovered": bool(recovered_sessions),
             "recovered_sessions": recovered_sessions,
+            "rejected_sessions": [
+                {"trace": name, "reason": reason}
+                for name, reason in rejected_sessions
+            ],
             "recovery_metadata": str(recovery_path),
             "raw_sample_count": 0,
             "raw_sample_bytes": 0,
