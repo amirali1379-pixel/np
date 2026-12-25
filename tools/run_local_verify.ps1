@@ -27,6 +27,39 @@ function Invoke-VerifyStep([string]$Name, [scriptblock]$Action) {
     }
 }
 
+function Initialize-VsDevEnvironment {
+    if (Get-Command cl.exe -ErrorAction SilentlyContinue) {
+        Write-Host "Using the existing MSVC x64 developer environment."
+        return
+    }
+    $vswhere = Join-Path ${env:ProgramFiles(x86)} "Microsoft Visual Studio\Installer\vswhere.exe"
+    if (-not (Test-Path -LiteralPath $vswhere -PathType Leaf)) {
+        throw "vswhere.exe not found; open an x64 Native Tools PowerShell or install Visual Studio C++ tools."
+    }
+    $installation = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+    if ($LASTEXITCODE -ne 0 -or -not $installation) {
+        throw "Visual Studio x64 C++ toolchain installation was not found."
+    }
+    $devCmd = Join-Path $installation "Common7\Tools\VsDevCmd.bat"
+    if (-not (Test-Path -LiteralPath $devCmd -PathType Leaf)) {
+        throw "VsDevCmd.bat not found under $installation"
+    }
+    $commandLine = '"' + $devCmd + '" -no_logo -arch=x64 -host_arch=x64 && set'
+    $environmentLines = & $env:ComSpec /d /s /c $commandLine
+    if ($LASTEXITCODE -ne 0) { throw "VsDevCmd.bat failed: $LASTEXITCODE" }
+    foreach ($line in $environmentLines) {
+        $separator = $line.IndexOf('=')
+        if ($separator -le 0) { continue }
+        $name = $line.Substring(0, $separator)
+        $value = $line.Substring($separator + 1)
+        [Environment]::SetEnvironmentVariable($name, $value, 'Process')
+    }
+    if (-not (Get-Command cl.exe -ErrorAction SilentlyContinue)) {
+        throw "MSVC environment import completed but cl.exe is still unavailable."
+    }
+    Write-Host "Initialized Visual Studio x64 C++ environment from $installation"
+}
+
 function Invoke-MSVCStandaloneTest([string]$SourceRelativePath) {
     $cl = Get-Command cl.exe -ErrorAction Stop
     $temp = Join-Path $env:TEMP "np-windows-tests-local-verify"
@@ -67,6 +100,10 @@ function Invoke-ChildPowerShell([string]$ScriptPath, [string[]]$Arguments = @())
 
 try {
     Push-Location $RepositoryRoot
+
+    Invoke-VerifyStep "Initialize Visual Studio x64 toolchain" {
+        Initialize-VsDevEnvironment
+    }
 
     Invoke-VerifyStep "Full WinDivert DLL Release|x64 build" {
         Invoke-ChildPowerShell $BuildScript @("-Configuration", "Release", "-Platform", "x64")
