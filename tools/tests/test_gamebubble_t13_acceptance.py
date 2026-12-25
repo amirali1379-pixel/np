@@ -192,6 +192,17 @@ class T13AcceptanceTests(unittest.TestCase):
         manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
         return manifest_path
 
+    def test_example_manifest_uses_complete_acceptance_schema(self) -> None:
+        example_path = Path(__file__).resolve().parents[1] / "gamebubble_t13_manifest.example.json"
+        example = json.loads(example_path.read_text(encoding="utf-8"))
+        self.assertEqual(set(example["techniques"]), set(TECHNIQUE_LOGICS))
+        self.assertIn("pattern_memory", example)
+        for technique, modes in example["techniques"].items():
+            self.assertEqual(set(modes), {"off", "shadow", "active"}, technique)
+            for mode, entry in modes.items():
+                self.assertIn("csv", entry, f"{technique}/{mode}")
+                self.assertIn("timings", entry, f"{technique}/{mode}")
+
     def test_acceptance_passes_held_out_sessions(self) -> None:
         report = run_acceptance(self.write_runs())
         self.assertTrue(report["passed"], report["failures"])
