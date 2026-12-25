@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """GCC differential test against tools/gbmem_format.py (Ubuntu CI entry point)."""
 import importlib.util
+import hashlib
 import pathlib
 import subprocess
 import sys
@@ -98,6 +99,8 @@ def main():
                                    min_bursts=5, min_sessions=2, max_cv_permille=500)
         new_db = gb.build_database(traces[1:], gap_split_us=200_000,
                                    min_bursts=5, min_sessions=2, max_cv_permille=500)
+        old_db.processed_trace_hashes = [hashlib.sha256(p.read_bytes()).hexdigest() for p in traces[:1]]
+        new_db.processed_trace_hashes = [hashlib.sha256(p.read_bytes()).hexdigest() for p in traces[1:]]
         python_merged = gb.merge_databases(old_db, new_db, decay_permille=900)
 
         def parse_nodes(lines):
