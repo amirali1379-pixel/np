@@ -54,6 +54,7 @@ require("WdnpGbMemoryDriftObserveStep(f, gap, base_interval_us" in observe and
         "drift scoring must compare paired base/Memory forecasts and count status")
 require("WdnpGbMemoryBlendDeadline(" in apply and
         "blend_mode == 1u" in apply and
+        "ShadowBlendedDeadlineUs" in apply and
         "blend_mode == 2u && logic != 2u" in apply,
         "soft blend must be Shadow/Active opt-in and must not blend Logic 2 deadlines")
 require("PatternMemoryBlendMode" in schedule and
