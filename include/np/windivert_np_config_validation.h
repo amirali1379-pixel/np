@@ -157,6 +157,8 @@ static int NpConfigValidateGameBubbleIni(const char *path,
               npcfgv_iequals(key, "TrafficTraceEnabled") ||
               npcfgv_iequals(key, "PatternMemoryInboundMode") ||
               npcfgv_iequals(key, "PatternMemoryOutboundMode") ||
+              npcfgv_iequals(key, "PatternMemoryBlendMode") ||
+              npcfgv_iequals(key, "PatternMemoryDriftGuard") ||
               npcfgv_iequals(key, "PatternMemoryColdArm") ||
               npcfgv_iequals(key, "PatternMemoryColdPackets") ||
               npcfgv_iequals(key, "PatternMemoryGapSplitUs") ||
@@ -185,12 +187,14 @@ static int NpConfigValidateGameBubbleIni(const char *path,
             npcfgv_iequals(key, "L3EnableRobustStatistics") ||
             npcfgv_iequals(key, "L3EnableBestExpertOverride") ||
             npcfgv_iequals(key, "TrafficTraceEnabled") ||
-            npcfgv_iequals(key, "PatternMemoryColdArm")) {
+            npcfgv_iequals(key, "PatternMemoryColdArm") ||
+            npcfgv_iequals(key, "PatternMemoryDriftGuard")) {
             minimum = 0;
             maximum = 1;
             range = "0..1";
         } else if (npcfgv_iequals(key, "PatternMemoryInboundMode") ||
                    npcfgv_iequals(key, "PatternMemoryOutboundMode") ||
+                   npcfgv_iequals(key, "PatternMemoryBlendMode") ||
                    npcfgv_iequals(key, "TechKalmanInboundMode") ||
                    npcfgv_iequals(key, "TechKalmanOutboundMode") ||
                    npcfgv_iequals(key, "TechConformalInboundMode") ||
