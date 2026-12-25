@@ -371,13 +371,9 @@ static WDNP_GB_FLOW *npgb_find(WDNP_GAMEBUBBLE *gb,
         npgb_clear_flow_error_contributions_locked(gb, lru);
         /* No RX-earliest index is stored, so invalidate that cache on eviction. */
         InterlockedExchange64((volatile LONG64 *)&gb->RxEarliestNextArrivalUs, 0);
-        gb->RxEarliestFlowIdx = 0xFFFFFFFFu;
         /* ★ ADDITIVE — invalidate TX cache too; TxEarliestNextArrivalUs
          * would otherwise hold a deadline for a flow that no longer exists. */
         InterlockedExchange64((volatile LONG64 *)&gb->TxEarliestNextArrivalUs, 0);
-        InterlockedExchange64((volatile LONG64 *)&gb->TxSpinEndUs, 0);
-        InterlockedExchange64((volatile LONG64 *)&gb->RxSpinEndUs, 0);
-        gb->TxEarliestFlowIdx = gb->RxEarliestFlowIdx = 0xFFFFFFFFu;
         WdnpZero(lru, sizeof(*lru));
         free_slot = lru;
         if (gb->Count > 0) gb->Count--;
