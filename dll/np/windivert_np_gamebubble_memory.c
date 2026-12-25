@@ -1995,7 +1995,6 @@ VOID WdnpGbMemoryObserveEx(WDNP_GB_MEMORY *m, WDNP_GB_MEMORY_FLOW *f,
         f->PredictedIntervalUs = 0u;
         f->PredictedDeadlineUs = 0u;
         f->IncumbentDeadlineUs = 0u;
-        f->PendingBaseIntervalUs = 0u;
         f->DriftMemoryErrorSumUs = 0u;
         f->DriftBaseErrorSumUs = 0u;
         f->CurrentNode = 0u;
@@ -2016,12 +2015,11 @@ VOID WdnpGbMemoryObserveEx(WDNP_GB_MEMORY *m, WDNP_GB_MEMORY_FLOW *f,
     if (cooldown_this_packet) --f->CooldownPackets;
     InterlockedIncrement64(&m->Lookups[logic][direction]);
     if (!m->Roots || !m->Nodes) {
-        drift_flags = WdnpGbMemoryDriftObserveStep(f, 0u, 0, drift_guard_enabled);
+        drift_flags = WdnpGbMemoryDriftObserveStep(f, 0u, 0u, 0, drift_guard_enabled);
         if ((drift_flags & WDNP_GBM_DRIFT_FLAG_ACTIVATED) != 0u)
             InterlockedIncrement64(&m->DriftGuardActivations[logic][direction]);
         if ((drift_flags & WDNP_GBM_DRIFT_FLAG_SHADOWED) != 0u)
             InterlockedIncrement64(&m->DriftGuardShadowedPackets[logic][direction]);
-        f->PendingBaseIntervalUs = 0u;
         f->PredictionSampleCount = 0u;
         InterlockedIncrement64(&m->Fallbacks[logic][direction]);
         ReleaseSRWLockShared(&m->DatabaseLock);
@@ -2059,7 +2057,7 @@ VOID WdnpGbMemoryObserveEx(WDNP_GB_MEMORY *m, WDNP_GB_MEMORY_FLOW *f,
     /* The comparison consumes the previous memory and base forecasts before
      * either is cleared. Idle/new-burst packets only advance the 256-packet
      * countdown; they never enter the 16-sample error window. */
-    drift_flags = WdnpGbMemoryDriftObserveStep(f, gap,
+    drift_flags = WdnpGbMemoryDriftObserveStep(f, gap, base_interval_us,
         drift_score_valid && !new_burst, drift_guard_enabled);
     if ((drift_flags & WDNP_GBM_DRIFT_FLAG_ACTIVATED) != 0u)
         InterlockedIncrement64(&m->DriftGuardActivations[logic][direction]);
@@ -2074,7 +2072,6 @@ VOID WdnpGbMemoryObserveEx(WDNP_GB_MEMORY *m, WDNP_GB_MEMORY_FLOW *f,
         f->PredictedIntervalUs = 0u;
         f->PredictedDeadlineUs = 0u;
         f->IncumbentDeadlineUs = 0u;
-        f->PendingBaseIntervalUs = 0u;
         f->PredictionSampleCount = 0u;
         f->DriftMemoryErrorSumUs = 0u;
         f->DriftBaseErrorSumUs = 0u;
@@ -2124,7 +2121,6 @@ VOID WdnpGbMemoryObserveEx(WDNP_GB_MEMORY *m, WDNP_GB_MEMORY_FLOW *f,
     if (node_index == 0u || node_index > m->Header.NodeCount) {
         f->CurrentNode = 0u;
         if (f->PacketIndex < WDNP_GBM_MAX_DEPTH) ++f->PacketIndex;
-        f->PendingBaseIntervalUs = 0u;
         f->PredictionSampleCount = 0u;
         InterlockedIncrement64(&m->Fallbacks[logic][direction]);
         ReleaseSRWLockShared(&m->DatabaseLock);
@@ -2141,9 +2137,6 @@ VOID WdnpGbMemoryObserveEx(WDNP_GB_MEMORY *m, WDNP_GB_MEMORY_FLOW *f,
         f->LastP10Us = node->P10Us;
         f->LastP90Us = node->P90Us;
         f->PredictionSampleCount = node->SampleCount;
-        f->PendingBaseIntervalUs =
-            drift_guard_enabled && base_interval_us != 0u ?
-                base_interval_us : 0u;
         InterlockedIncrement64(&m->Matches[logic][direction]);
     } else {
         InterlockedIncrement64(&m->Fallbacks[logic][direction]);
