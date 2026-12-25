@@ -277,7 +277,9 @@ def main() -> int:
             duplicate_files,
         )
         eligible = sum(bool(n.flags & 1) for n in checked.nodes[1:])
-        burst_count = len(set().union(*(n.bursts for n in db.nodes[1:])))
+        burst_count = db.training_block_count
+        max_node_blocks = max((n.bursts for n in db.nodes[1:]), default=0)
+        node_block_support = sum(n.bursts for n in db.nodes[1:])
         active = {f"{d}_logic{logic}": sum(
             bool(n.flags & (1 << (8 + logic))) and
             bool(n.flags & FLAG_DIRECTION_IN) == (d == "in")
@@ -290,6 +292,8 @@ def main() -> int:
             "merged_previous_database": str(args.merge_database.resolve()) if args.merge_database else None,
             "nodes": len(checked.nodes) - 1,
             "bursts": burst_count,
+            "max_node_blocks": max_node_blocks,
+            "node_block_support": node_block_support,
             "recovered": bool(recovered_sessions),
             "recovered_sessions": recovered_sessions,
             "recovery_metadata": str(recovery_path),
