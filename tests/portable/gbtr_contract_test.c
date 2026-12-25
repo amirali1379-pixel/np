@@ -1,6 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "gbtr_replay_io.h"
-#include "../../include/np/windivert_np_gamebubble_trace_format.h"
+#include "windivert_np_gamebubble_trace_format.h"
 
 #include <stdio.h>
 #include <stdlib.h>

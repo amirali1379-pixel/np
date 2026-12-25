@@ -1,5 +1,5 @@
 #include "gbtr_replay_io.h"
-#include "../../include/np/windivert_np_gamebubble_trace_format.h"
+#include "windivert_np_gamebubble_trace_format.h"
 
 #include <limits.h>
 #include <stdlib.h>

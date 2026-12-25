@@ -67,6 +67,19 @@ BOOL RemoveDirectoryA(const char *path)
     return FALSE;
 }
 
+int strcpy_s(char *destination, size_t size, const char *source)
+{
+    size_t length;
+    if (!destination || !source || size == 0u) return EINVAL;
+    length = strlen(source);
+    if (length >= size) {
+        destination[0] = '\\0';
+        return ERANGE;
+    }
+    memcpy(destination, source, length + 1u);
+    return 0;
+}
+
 int _snprintf_s(char *buffer, size_t size, size_t count, const char *format, ...)
 {
     int written;
@@ -137,6 +150,16 @@ BOOL QueryPerformanceFrequency(LARGE_INTEGER *frequency)
     return TRUE;
 }
 
+HANDLE CreateEventA(void *attributes, BOOL manual_reset, BOOL initial_state, const char *name)
+{
+    (void)attributes; (void)manual_reset; (void)initial_state; (void)name;
+    return NULL;
+}
+DWORD WaitForMultipleObjects(DWORD count, const HANDLE *handles, BOOL wait_all, DWORD milliseconds)
+{
+    (void)count; (void)handles; (void)wait_all; (void)milliseconds;
+    return WAIT_OBJECT_0;
+}
 HANDLE CreateEventW(void *attributes, BOOL manual_reset, BOOL initial_state, const WCHAR *name)
 {
     (void)attributes; (void)manual_reset; (void)initial_state; (void)name;

@@ -9,10 +9,12 @@
 #include <stdio.h>
 #include <stdarg.h>
 
-typedef uint8_t BYTE, UINT8, UCHAR;
+typedef uint8_t BYTE, UINT8, UCHAR, INT8;
+typedef char CHAR;
 typedef uint16_t UINT16, USHORT, WORD;
 typedef uint32_t UINT, UINT32, ULONG, DWORD;
 typedef uint64_t UINT64, ULONGLONG;
+typedef int64_t INT64;
 typedef int32_t BOOL, LONG, INT, HRESULT;
 typedef int64_t LONG64;
 typedef size_t SIZE_T;
@@ -59,6 +61,7 @@ typedef DWORD ( *LPTHREAD_START_ROUTINE)(LPVOID);
 #define ES_DISPLAY_REQUIRED 0x00000002u
 #define INVALID_HANDLE_VALUE ((HANDLE)(intptr_t)-1)
 #define MemoryBarrier() __sync_synchronize()
+#define ZeroMemory(destination, length) memset((destination), 0, (length))
 
 static inline LONG InterlockedCompareExchange(volatile LONG *target, LONG exchange, LONG compare)
 {
@@ -83,6 +86,7 @@ static inline LONG64 InterlockedExchangeAdd64(volatile LONG64 *target, LONG64 va
     return __sync_fetch_and_add(target, value);
 }
 static inline LONG64 InterlockedIncrement64(volatile LONG64 *target) { return __sync_add_and_fetch(target, 1); }
+static inline LONG64 InterlockedAdd64(volatile LONG64 *target, LONG64 value) { return __sync_add_and_fetch(target, value); }
 static inline LONG64 InterlockedDecrement64(volatile LONG64 *target) { return __sync_sub_and_fetch(target, 1); }
 
 static inline HANDLE GetProcessHeap(void) { return (HANDLE)(uintptr_t)1u; }
@@ -108,6 +112,7 @@ BOOL CreateDirectoryA(const char *path, void *security);
 BOOL DeleteFileA(const char *path);
 BOOL RemoveDirectoryA(const char *path);
 int _snprintf_s(char *buffer, size_t size, size_t count, const char *format, ...);
+int strcpy_s(char *destination, size_t size, const char *source);
 UINT GetPrivateProfileIntA(const char *section, const char *key, INT default_value, const char *path);
 BOOL QueryPerformanceCounter(LARGE_INTEGER *counter);
 BOOL QueryPerformanceFrequency(LARGE_INTEGER *frequency);
@@ -116,6 +121,8 @@ HANDLE CreateEventW(void *attributes, BOOL manual_reset, BOOL initial_state, con
 HANDLE CreateThread(void *attributes, SIZE_T stack_size, LPTHREAD_START_ROUTINE entry,
                     LPVOID parameter, DWORD flags, DWORD *thread_id);
 DWORD WaitForSingleObject(HANDLE handle, DWORD milliseconds);
+HANDLE CreateEventA(void *attributes, BOOL manual_reset, BOOL initial_state, const char *name);
+DWORD WaitForMultipleObjects(DWORD count, const HANDLE *handles, BOOL wait_all, DWORD milliseconds);
 BOOL SetEvent(HANDLE handle);
 BOOL ResetEvent(HANDLE handle);
 BOOL CloseHandle(HANDLE handle);

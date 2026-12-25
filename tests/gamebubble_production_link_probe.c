@@ -53,6 +53,14 @@ BOOL WinDivertNpConfigIsGamePort(UINT16 port) {
     (void)port;
     return FALSE;
 }
+/* The replay links the production Gaming-port predicate from flow.c.
+ * Flow initialization's unrelated DSCP lookup is inert in this test. */
+UINT8 WinDivertNpConfigDscpForPort(const WDNP_CONFIG *cfg, UINT16 port)
+{
+    (void)cfg;
+    (void)port;
+    return 0u;
+}
 
 typedef struct {
     UINT64 timestamp_us;

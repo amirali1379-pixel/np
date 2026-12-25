@@ -1,2 +1,1 @@
-#define WDNP_GB_REPLAY_ALL
-#include "../gamebubble_production_link_probe.c"
+/* The portable target now compiles tests/gamebubble_production_link_probe.c directly. */

@@ -23,7 +23,7 @@ def build_session(path: pathlib.Path, session: int) -> int:
             flow_id = 0x12000000 + session * 100 + flow_index
             for packet_index in range(420):
                 if packet_index == 210:
-                    timestamp += 700_000
+                    timestamp += 3_000_000
                 jitter = ((packet_index * 37 + flow_index * 71 + direction * 29) % 401) - 200
                 interval = intervals[(packet_index + flow_index + direction) % len(intervals)]
                 timestamp += interval + jitter
