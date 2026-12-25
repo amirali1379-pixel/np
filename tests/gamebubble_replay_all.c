@@ -1540,7 +1540,7 @@ static int run_n2_capture_runtime_isolation_test(void)
          * normal direction reset may clear the ring, but Observe must never
          * stamp the idle packet as a scored forecast. */
         for (dir = 0u; dir < 2u; ++dir) {
-            UINT64 idle_now = 4000000ULL + (dir ? 5000ULL : 0ULL);
+            UINT64 idle_now = 6000000ULL + (dir ? 5000ULL : 0ULL);
             WdnpGameBubbleReplayNowUs = idle_now;
             for (m = 0u; m < 3u; ++m) {
                 WdnpGameBubbleOnCapturePacket(gb[m], NULL, &key, &key,
