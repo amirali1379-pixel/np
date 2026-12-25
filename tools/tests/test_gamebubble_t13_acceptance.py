@@ -587,6 +587,36 @@ class T13AcceptanceTests(unittest.TestCase):
         self.assertFalse(report["passed"])
         self.assertTrue(any("missing timing columns" in failure for failure in report["failures"]))
 
+    def test_rejects_non_gbtr_bytes_in_session_manifest(self) -> None:
+        (self.root / "test-a.gbtr").write_bytes(b"not-a-production-trace")
+        with self.assertRaisesRegex(AcceptanceError, "GBTR header"):
+            run_acceptance(self.write_runs())
+
+    def test_rejects_gbtr_capture_with_dropped_records(self) -> None:
+        path = self.root / "test-a.gbtr"
+        raw = path.read_bytes()
+        footer = struct.pack("<IIQQ", 0x46544247, 24, 6, 1)
+        path.write_bytes(raw[:-24] + footer)
+        with self.assertRaisesRegex(AcceptanceError, "dropped records"):
+            run_acceptance(self.write_runs())
+
+    def test_rejects_replay_rows_not_present_in_source_gbtr(self) -> None:
+        manifest_path = self.write_runs()
+        path = self.root / "off.csv"
+        with path.open("r", newline="", encoding="utf-8") as stream:
+            rows = list(csv.DictReader(stream))
+        rows[0]["timestamp_us"] = str(int(rows[0]["timestamp_us"]) + 7)
+        with path.open("w", newline="", encoding="utf-8") as stream:
+            writer = csv.DictWriter(stream, fieldnames=REPLAY_FIELDS)
+            writer.writeheader()
+            writer.writerows(rows)
+        report = run_acceptance(manifest_path)
+        self.assertFalse(report["passed"])
+        self.assertTrue(any(
+            "does not match its GBTR source" in failure
+            for failure in report["failures"]
+        ))
+
     def test_rejects_train_test_hash_overlap(self) -> None:
         manifest_path = self.write_runs()
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
