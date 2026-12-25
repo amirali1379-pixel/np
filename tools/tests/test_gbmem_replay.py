@@ -132,6 +132,29 @@ class PatternMemoryReplayTests(unittest.TestCase):
             self.assertGreater(result["memory_misses"], result["baseline_misses"])
             self.assertFalse(result["promotion_eligible"])
 
+    def test_replay_rejects_multiple_logic_rows_for_one_packet(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            train_a, train_b, test_trace = root / "a.bin", root / "b.bin", root / "c.bin"
+            write_trace(train_a, 0)
+            write_trace(train_b, 1)
+            write_trace(test_trace, 2)
+            sidecar = root / "c-baseline.csv"
+            with sidecar.open("w", newline="", encoding="utf-8") as stream:
+                writer = csv.writer(stream)
+                writer.writerow(["session_id", "flow_id", "direction", "logic",
+                                 "timestamp_us", "baseline_deadline_us"])
+                writer.writerow(["c.bin", "00000001", "OUT", "0", "1100000", "1101000"])
+                writer.writerow(["c.bin", "00000001", "OUT", "1", "1100000", "1101000"])
+                writer.writerow(["#GBPM_BASELINE_FOOTER", 2, 0])
+            argv = [
+                "gbmem_replay.py", "--train", str(train_a), str(train_b),
+                "--test", str(test_trace), "--baseline-csv", str(sidecar),
+                "--report", str(root / "replay.json"),
+            ]
+            with patch("sys.argv", argv), self.assertRaises(SystemExit):
+                main()
+
     def test_replay_rejects_incomplete_baseline_packet_coverage(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
