@@ -92,13 +92,33 @@ def _write_packet_trace(path: Path, records: list[tuple[int, int, int, int, int,
                                       GBTR_FOOTER.size, len(records), 0))
 
 
+def _write_legacy_compatibility_fixture(path: Path) -> None:
+    traces = []
+    for session_index in range(2):
+        trace = path.parent / f"legacy-session-{session_index}.gbtr"
+        records = []
+        for flow in range(1, 7):
+            base = 1_000_000 + session_index * 100_000_000 + flow * 1_000_000
+            first_gap = 1_000 if flow <= 5 else 10_000
+            records.extend([
+                (base, flow, 100, 0, 17, 0),
+                (base + first_gap, flow, 100, 0, 17, 0),
+                (base + first_gap + 1_000, flow, 100, 0, 17, 0),
+            ])
+        _write_packet_trace(trace, records)
+        traces.append(trace)
+    return build_database(traces, gap_split_us=200_000,
+                          min_bursts=5, min_sessions=2,
+                          max_cv_permille=500)
+
+
 def _write_suffix_fixture(path: Path) -> None:
     traces = []
     for session_index in range(2):
         trace = path.parent / f"suffix-session-{session_index}.gbtr"
         records = []
-        for flow in range(1, 7):
-            gaps = ((1000, 2000, 1000, 1000) if flow <= 3 else
+        for flow in range(1, 14):
+            gaps = ((1000, 2000, 1000, 1000) if flow <= 10 else
                     (7000, 2000, 40000, 6000))
             sizes = (64, 128, 256, 512, 1024)
             timestamp = 1_000_000 + session_index * 100_000_000 + flow * 1_000_000
@@ -150,7 +170,7 @@ class GameBubbleMemoryCRuntimeTests(unittest.TestCase):
             cooldown_database = temp / "cooldown.gbpm"
             _write_fixture(database_a, 0, trace_paths)
             _write_fixture(database_b, 1, trace_paths)
-            legacy_source = load_database(database_a)
+            legacy_source = _write_legacy_compatibility_fixture(database_v4)
             _write_legacy_database(legacy_source, database_v4, 4)
             _write_legacy_database(legacy_source, database_v5, 5)
             _write_suffix_fixture(suffix_database)
