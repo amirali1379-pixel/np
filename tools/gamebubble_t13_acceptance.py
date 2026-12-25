@@ -192,6 +192,8 @@ def metrics(rows: list[dict[str, int | str]], expected_groups: set[tuple[int, in
     for (session, flow, direction, logic), flow_rows in by_flow.items():
         del session, flow
         flow_rows.sort(key=lambda item: (item["timestamp_us"], item["pos_in_burst"]))
+        if (logic, direction) not in accum:
+            continue
         bucket = accum[(logic, direction)]
         for previous, current in zip(flow_rows, flow_rows[1:]):
             if previous["next_arrival_us"] == 0:
