@@ -245,7 +245,7 @@ def main() -> int:
         return source
 
 
-def normalize_idle_gap_error_guards(body: str) -> str:
+    def normalize_idle_gap_error_guards(body: str) -> str:
         body = body.replace("if (!idle_gap && gc->EnableOutboundTailErrorLead)", "if (gc->EnableOutboundTailErrorLead)")
         body = body.replace("if (!idle_gap && gc->EnableInboundTailErrorLead)", "if (gc->EnableInboundTailErrorLead)")
         body = body.replace("if (!idle_gap && f->TxSamples >= dc->PredictionErrorMinSamples)", "if (f->TxSamples >= dc->PredictionErrorMinSamples)")
