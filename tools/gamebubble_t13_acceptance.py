@@ -35,9 +35,11 @@ TECHNIQUE_LOGICS = {
     "N5": (2,),
     "N6": (1, 2, 3),
     "MemoryExpert": (2,),
+    "SoftBlend": (0, 1, 3),
 }
-SPIN_TECHNIQUES = {"N3"}
+SPIN_TECHNIQUES = {"N3", "SoftBlend"}
 WINDOW_TECHNIQUES = {"N2"}
+DEADLINE_TECHNIQUES = {"SoftBlend"}
 
 
 class AcceptanceError(ValueError):
