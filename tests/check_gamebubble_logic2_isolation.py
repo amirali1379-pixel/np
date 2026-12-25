@@ -225,6 +225,26 @@ def main() -> int:
         body = body.replace("if (!idle_gap && f->RxSamples >= dc->PredictionErrorMinSamples)", "if (f->RxSamples >= dc->PredictionErrorMinSamples)")
         body = body.replace("if (!idle_gap && (!tx_change_point || dc->ChangePointPriorForecastCalibration))", "if (!tx_change_point || dc->ChangePointPriorForecastCalibration)")
         body = body.replace("if (!idle_gap && (!rx_change_point || dc->ChangePointPriorForecastCalibration))", "if (!rx_change_point || dc->ChangePointPriorForecastCalibration)")
+        body = body.replace(
+            """            if (model_logic == 3u)
+                tx_change_point = npgb_bocpd_change_point(
+                    f, TRUE, model_logic, now_us, delta, idle_gap, gc) ||
+                    tx_change_point;
+""", "")
+        body = body.replace(
+            """            if (model_logic == 3u)
+                rx_change_point = npgb_bocpd_change_point(
+                    f, FALSE, model_logic, now_us, delta, idle_gap, gc) ||
+                    rx_change_point;
+""", "")
+        body = body.replace(
+            """                if (model_logic == 3u)
+                    WdnpGameBubbleTechBocpdReset(&f->Tech.TxBocpd);
+""", "")
+        body = body.replace(
+            """                if (model_logic == 3u)
+                    WdnpGameBubbleTechBocpdReset(&f->Tech.RxBocpd);
+""", "")
         body = body.replace("} else if (!idle_gap && f->TxSamples >= dc->PredictionErrorMinSamples)", "} else if (f->TxSamples >= dc->PredictionErrorMinSamples)")
         body = body.replace("} else if (!idle_gap && f->RxSamples >= dc->PredictionErrorMinSamples)", "} else if (f->RxSamples >= dc->PredictionErrorMinSamples)")
         body = body.replace(
