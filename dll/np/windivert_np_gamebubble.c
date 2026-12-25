@@ -4562,6 +4562,7 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
         if (!idle_gap && model_logic == 3u &&
             f->TxSamples >= dc->PredictionErrorMinSamples && delta >= idle_limit_us)
             idle_gap = TRUE;
+        npgb_tech_observe_interval(f, gc, dc, TRUE, model_logic, delta, idle_gap);
         /* Score the forecast even when this arrival is classified as an idle gap.
          * It is still the outcome of the pending deadline; discarding it prevents
          * the recurrence expert from learning whether its gap forecast was right. */
@@ -5003,6 +5004,17 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
                     gc->L3EnableCycleExpert ? npgb_l3_cycle_predict(f,TRUE,regime,dc->PredictionMinIntervalUs,dc->PredictionMaxIntervalUs) : 0.0, regime, dc->PredictionMinIntervalUs,
                     dc->PredictionMaxIntervalUs);
             }
+            {
+                double kalman_candidate = 0.0, conditional_candidate = 0.0;
+                BOOL kalman_valid = FALSE, conditional_valid = FALSE;
+                npgb_tech_publish_candidates(f, gc, dc, TRUE, model_logic,
+                    pkt_len, p, &kalman_candidate, &kalman_valid,
+                    &conditional_candidate, &conditional_valid);
+                (void)kalman_valid;
+                (void)conditional_valid;
+                p = npgb_tech_select_candidate(f, gc, TRUE, model_logic,
+                    p, kalman_candidate, conditional_candidate);
+            }
             f->TxEnsemblePredIntervalUs = p;
             f->TxNextArrivalUs = npgb_prediction_deadline(now_us, p);
         }
@@ -5102,6 +5114,7 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
         if (!idle_gap && model_logic == 3u &&
             f->RxSamples >= dc->PredictionErrorMinSamples && delta >= idle_limit_us)
             idle_gap = TRUE;
+        npgb_tech_observe_interval(f, gc, dc, FALSE, model_logic, delta, idle_gap);
         /* Inbound idle gaps are scored against the pending prediction too. */
         if (model_logic == 3u) npgb_l3_score(f, FALSE, delta, dc);
         else npgb_l3_discard_pending(f, FALSE, delta, dc, FALSE);
@@ -5528,6 +5541,17 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
                     gc->L3EnableCycleExpert ? npgb_l3_cycle_predict(f,FALSE,regime,dc->PredictionMinIntervalUs,dc->PredictionMaxIntervalUs) : 0.0,
                     regime, dc->PredictionMinIntervalUs,
                     dc->PredictionMaxIntervalUs);
+            }
+            {
+                double kalman_candidate = 0.0, conditional_candidate = 0.0;
+                BOOL kalman_valid = FALSE, conditional_valid = FALSE;
+                npgb_tech_publish_candidates(f, gc, dc, FALSE, model_logic,
+                    pkt_len, p, &kalman_candidate, &kalman_valid,
+                    &conditional_candidate, &conditional_valid);
+                (void)kalman_valid;
+                (void)conditional_valid;
+                p = npgb_tech_select_candidate(f, gc, FALSE, model_logic,
+                    p, kalman_candidate, conditional_candidate);
             }
             f->RxEnsemblePredIntervalUs = p;
             f->RxNextArrivalUs = npgb_prediction_deadline(now_us, p);
