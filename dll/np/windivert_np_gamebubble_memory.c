@@ -1995,6 +1995,7 @@ VOID WdnpGbMemoryObserveEx(WDNP_GB_MEMORY *m, WDNP_GB_MEMORY_FLOW *f,
         f->PredictedIntervalUs = 0u;
         f->PredictedDeadlineUs = 0u;
         f->IncumbentDeadlineUs = 0u;
+        f->ShadowBlendedDeadlineUs = 0u;
         f->DriftMemoryErrorSumUs = 0u;
         f->DriftBaseErrorSumUs = 0u;
         f->CurrentNode = 0u;
@@ -2072,6 +2073,7 @@ VOID WdnpGbMemoryObserveEx(WDNP_GB_MEMORY *m, WDNP_GB_MEMORY_FLOW *f,
         f->PredictedIntervalUs = 0u;
         f->PredictedDeadlineUs = 0u;
         f->IncumbentDeadlineUs = 0u;
+        f->ShadowBlendedDeadlineUs = 0u;
         f->PredictionSampleCount = 0u;
         f->DriftMemoryErrorSumUs = 0u;
         f->DriftBaseErrorSumUs = 0u;
