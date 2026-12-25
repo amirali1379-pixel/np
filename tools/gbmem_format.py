@@ -115,6 +115,9 @@ def _rebuild_suffix_links(db: Database) -> Database:
         for edge, child in enumerate(db.nodes[node_index].children):
             if child:
                 stack.append((root_slot, child, path + (edge,)))
+    if len(index_by_key) != len(db.nodes) - 1:
+        if not (not index_by_key and len(db.nodes) == 2):
+            raise ValueError("suffix-link rebuild found orphaned trie nodes")
 
     for (root_slot, path), node_index in index_by_key.items():
         node = db.nodes[node_index]
