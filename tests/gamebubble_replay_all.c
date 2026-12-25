@@ -1446,6 +1446,9 @@ static int run_n2_capture_runtime_isolation_test(void)
             cfg[m].GameBubble.EnableOutbound = TRUE;
             cfg[m].GameBubble.EnableInbound = TRUE;
             cfg[m].GameBubble.EnableAdaptiveWindow = FALSE;
+            cfg[m].GameBubble.IdleResetMs = 500u;
+            cfg[m].GameBubble.OutboundIdleResetMs = 500u;
+            cfg[m].GameBubble.InboundIdleResetMs = 500u;
             cfg[m].GameBubble.OutboundPreemptWindowUs = 6000u;
             cfg[m].GameBubble.InboundPreemptWindowUs = 6000u;
             cfg[m].GameBubble.OutboundAdaptiveWindowMinUs = 1000u;
