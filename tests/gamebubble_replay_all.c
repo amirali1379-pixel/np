@@ -646,8 +646,291 @@ cleanup:
     return FALSE;
 }
 
+
+typedef struct {
+    UINT32 pred_errors;
+    UINT64 pred_error_sum;
+    double pred_error_ewma;
+    UINT32 holt_cal_samples;
+    UINT32 fast_cal_samples;
+    UINT32 ensemble_cal_samples;
+} GB_IDLE_ERROR_SNAPSHOT;
+
+static GB_IDLE_ERROR_SNAPSHOT idle_error_snapshot(const WDNP_GB_FLOW *flow,
+                                                   BOOL outbound)
+{
+    GB_IDLE_ERROR_SNAPSHOT s;
+    memset(&s, 0, sizeof(s));
+    if (outbound) {
+        s.pred_errors = flow->TxPredErrors;
+        s.pred_error_sum = flow->TxPredErrSumUs;
+        s.pred_error_ewma = flow->TxPredErrEwmaUs;
+        s.holt_cal_samples = flow->TxHoltCalSamples;
+        s.fast_cal_samples = flow->TxFastCalSamples;
+        s.ensemble_cal_samples = flow->TxEnsembleCalSamples;
+    } else {
+        s.pred_errors = flow->RxPredErrors;
+        s.pred_error_sum = flow->RxPredErrSumUs;
+        s.pred_error_ewma = flow->RxPredErrEwmaUs;
+        s.holt_cal_samples = flow->RxHoltCalSamples;
+        s.fast_cal_samples = flow->RxFastCalSamples;
+        s.ensemble_cal_samples = flow->RxEnsembleCalSamples;
+    }
+    return s;
+}
+
+static BOOL idle_error_snapshot_equal(const GB_IDLE_ERROR_SNAPSHOT *a,
+                                      const GB_IDLE_ERROR_SNAPSHOT *b)
+{
+    /* Idle reseed may clear old diagnostics; it must never count the gap
+     * as a new prediction error or increase any calibration/error statistic. */
+    return a->pred_errors >= b->pred_errors &&
+        a->pred_error_sum >= b->pred_error_sum &&
+        a->pred_error_ewma >= b->pred_error_ewma;
+}
+
+static BOOL send_idle_gap_test_packet(WDNP_GAMEBUBBLE *gb,
+                                      const WDNP_FLOW_KEY *key,
+                                      UINT8 direction, UINT64 timestamp_us)
+{
+    WdnpGameBubbleReplayNowUs = timestamp_us;
+    WdnpGameBubbleOnCapturePacket(gb, NULL, key, key, direction,
+                                  NULL, 0u, 100u, timestamp_us, TRUE);
+    return WdnpGameBubbleWasCaptureObserved(gb, key, direction, timestamp_us);
+}
+
+static BOOL run_idle_gap_error_guard_test(void)
+{
+    UINT32 logic;
+    for (logic = 0u; logic <= 3u; ++logic) {
+        WDNP_CONFIG cfg;
+        WDNP_GAMEBUBBLE *gb = NULL;
+        WDNP_FLOW_KEY unarmed_key, armed_key;
+        WDNP_GB_FLOW *unarmed, *armed;
+        GB_IDLE_ERROR_SNAPSHOT unarmed_tx_before, unarmed_rx_before;
+        GB_IDLE_ERROR_SNAPSHOT armed_tx_before, armed_rx_before;
+        GB_IDLE_ERROR_SNAPSHOT unarmed_tx_after, unarmed_rx_after;
+        GB_IDLE_ERROR_SNAPSHOT armed_tx_after, armed_rx_after;
+        char memory_directory[MAX_PATH] = {0};
+        char database_path[MAX_PATH] = {0};
+        UINT64 timestamp = 1000000ULL, last_timestamp, gap_timestamp;
+        UINT32 i, tx_tail_next_before, rx_tail_next_before;
+        UINT32 tx_tail_count_before, rx_tail_count_before;
+        UINT64 armed_tx_hits_before, armed_rx_hits_before;
+        UINT64 armed_tx_misses_before, armed_rx_misses_before;
+        double pre_arm_before, post_arm_before;
+        UINT32 j;
+        BOOL expect_hit = logic >= 2u;
+
+        WdnpGameBubbleReplayInitConfig(&cfg, logic, logic);
+        cfg.GameBubble.IdleResetMs = 500u;
+        cfg.GameBubble.OutboundIdleResetMs = 500u;
+        cfg.GameBubble.InboundIdleResetMs = 500u;
+        cfg.GameBubble.EnableOutboundTailErrorLead = TRUE;
+        cfg.GameBubble.EnableInboundTailErrorLead = TRUE;
+        cfg.GameBubble.TrafficTraceEnabled = FALSE;
+        cfg.GameBubble.PatternMemoryInboundMode = 0u;
+        cfg.GameBubble.PatternMemoryOutboundMode = 0u;
+        cfg.GameBubble.EnableExecutionState = FALSE;
+        cfg.GameBubble.EnableVirtualLock = FALSE;
+        cfg.GameBubble.EnableNtTimerResolution = FALSE;
+        cfg.GameBubble.EnableSpinPollApi = FALSE;
+        cfg.GameBubble.EnableInboundSpinPoll = FALSE;
+        cfg.GameBubble.EnableOutboundSpinPoll = FALSE;
+
+        if (!make_memory_test_path(&cfg.GameBubble, logic, logic, logic,
+                                   memory_directory, database_path)) {
+            fprintf(stderr, "FAIL idle-gap logic=%u: cannot create isolated memory path\n", logic);
+            return FALSE;
+        }
+        gb = (WDNP_GAMEBUBBLE *)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*gb));
+        if (!gb || !WdnpGameBubbleInit(gb, &cfg)) {
+            fprintf(stderr, "FAIL idle-gap logic=%u: production GameBubble init failed\n", logic);
+            if (gb) HeapFree(GetProcessHeap(), 0, gb);
+            (void)DeleteFileA(database_path);
+            (void)RemoveDirectoryA(memory_directory);
+            return FALSE;
+        }
+        if (!make_flow_key(100u + logic * 2u, 17u, &unarmed_key) ||
+            !make_flow_key(101u + logic * 2u, 17u, &armed_key)) {
+            fprintf(stderr, "FAIL idle-gap logic=%u: cannot construct flow keys\n", logic);
+            WdnpGameBubbleDestroy(gb);
+            HeapFree(GetProcessHeap(), 0, gb);
+            (void)DeleteFileA(database_path);
+            (void)RemoveDirectoryA(memory_directory);
+            return FALSE;
+        }
+
+        for (i = 0u; i < 30u; ++i) {
+            UINT8 direction;
+            for (direction = 0u; direction <= 1u; ++direction) {
+                if (!send_idle_gap_test_packet(gb, &unarmed_key, direction, timestamp) ||
+                    !send_idle_gap_test_packet(gb, &armed_key, direction, timestamp)) {
+                    fprintf(stderr, "FAIL idle-gap logic=%u: packet capture rejected during warm-up\n", logic);
+                    WdnpGameBubbleDestroy(gb);
+                    HeapFree(GetProcessHeap(), 0, gb);
+                    (void)DeleteFileA(database_path);
+                    (void)RemoveDirectoryA(memory_directory);
+                    return FALSE;
+                }
+            }
+            timestamp += 8000ULL;
+        }
+        last_timestamp = timestamp - 8000ULL;
+        gap_timestamp = last_timestamp + 2000000ULL;
+        unarmed = find_production_flow(gb, &unarmed_key);
+        armed = find_production_flow(gb, &armed_key);
+        if (!unarmed || !armed ||
+            unarmed->TxSamples < cfg.GameBubble.OutboundPredictionErrorMinSamples ||
+            unarmed->RxSamples < cfg.GameBubble.InboundPredictionErrorMinSamples ||
+            armed->TxSamples < cfg.GameBubble.OutboundPredictionErrorMinSamples ||
+            armed->RxSamples < cfg.GameBubble.InboundPredictionErrorMinSamples) {
+            fprintf(stderr, "FAIL idle-gap logic=%u: 30-packet warm-up did not train both directions\n", logic);
+            WdnpGameBubbleDestroy(gb);
+            HeapFree(GetProcessHeap(), 0, gb);
+            (void)DeleteFileA(database_path);
+            (void)RemoveDirectoryA(memory_directory);
+            return FALSE;
+        }
+
+        /* Make the next arrival explicit so every selector sees the same
+         * two-second idle transition. Logic 2/3 additionally classify a long
+         * interval as idle even when the old deadline is on time; that case
+         * verifies PostArmJitter suppression without suppressing ArmedHits. */
+        unarmed->TxNextArrivalUs = last_timestamp + 8000ULL;
+        unarmed->RxNextArrivalUs = last_timestamp + 8000ULL;
+        armed->TxNextArrivalUs = expect_hit ? gap_timestamp : last_timestamp + 8000ULL;
+        armed->RxNextArrivalUs = expect_hit ? gap_timestamp : last_timestamp + 8000ULL;
+        unarmed->TxEnsemblePredIntervalUs = unarmed->RxEnsemblePredIntervalUs = 8000.0;
+        armed->TxEnsemblePredIntervalUs = armed->RxEnsemblePredIntervalUs = 8000.0;
+        unarmed->TxHoltPredIntervalUs = unarmed->RxHoltPredIntervalUs = 8000.0;
+        unarmed->TxFastPredIntervalUs = unarmed->RxFastPredIntervalUs = 8000.0;
+        armed->TxHoltPredIntervalUs = armed->RxHoltPredIntervalUs = 8000.0;
+        armed->TxFastPredIntervalUs = armed->RxFastPredIntervalUs = 8000.0;
+        unarmed->TxArmed = FALSE;
+        unarmed->RxArmed = FALSE;
+        armed->TxArmed = TRUE;
+        armed->RxArmed = TRUE;
+
+        gb->TxTailErrorUs[0] = 8000u;
+        gb->RxTailErrorUs[0] = 8000u;
+        gb->TxTailErrorCount = gb->RxTailErrorCount = 1u;
+        gb->TxTailErrorNext = gb->RxTailErrorNext = 1u;
+        gb->PreArmJitterUs = 12345.0;
+        gb->PostArmJitterUs = 6789.0;
+
+        unarmed_tx_before = idle_error_snapshot(unarmed, TRUE);
+        unarmed_rx_before = idle_error_snapshot(unarmed, FALSE);
+        armed_tx_before = idle_error_snapshot(armed, TRUE);
+        armed_rx_before = idle_error_snapshot(armed, FALSE);
+        tx_tail_next_before = gb->TxTailErrorNext;
+        rx_tail_next_before = gb->RxTailErrorNext;
+        tx_tail_count_before = gb->TxTailErrorCount;
+        rx_tail_count_before = gb->RxTailErrorCount;
+        pre_arm_before = gb->PreArmJitterUs;
+        post_arm_before = gb->PostArmJitterUs;
+        armed_tx_hits_before = armed->TxArmedHits;
+        armed_rx_hits_before = armed->RxArmedHits;
+        armed_tx_misses_before = armed->TxArmedMisses;
+        armed_rx_misses_before = armed->RxArmedMisses;
+
+        if (!send_idle_gap_test_packet(gb, &unarmed_key, 0u, gap_timestamp) ||
+            !send_idle_gap_test_packet(gb, &unarmed_key, 1u, gap_timestamp) ||
+            !send_idle_gap_test_packet(gb, &armed_key, 0u, gap_timestamp) ||
+            !send_idle_gap_test_packet(gb, &armed_key, 1u, gap_timestamp)) {
+            fprintf(stderr, "FAIL idle-gap logic=%u: gap packet capture rejected\n", logic);
+            WdnpGameBubbleDestroy(gb);
+            HeapFree(GetProcessHeap(), 0, gb);
+            (void)DeleteFileA(database_path);
+            (void)RemoveDirectoryA(memory_directory);
+            return FALSE;
+        }
+
+        unarmed_tx_after = idle_error_snapshot(unarmed, TRUE);
+        unarmed_rx_after = idle_error_snapshot(unarmed, FALSE);
+        armed_tx_after = idle_error_snapshot(armed, TRUE);
+        armed_rx_after = idle_error_snapshot(armed, FALSE);
+        if (!idle_error_snapshot_equal(&unarmed_tx_before, &unarmed_tx_after) ||
+            !idle_error_snapshot_equal(&unarmed_rx_before, &unarmed_rx_after) ||
+            !idle_error_snapshot_equal(&armed_tx_before, &armed_tx_after) ||
+            !idle_error_snapshot_equal(&armed_rx_before, &armed_rx_after) ||
+            unarmed_tx_after.holt_cal_samples > unarmed_tx_before.holt_cal_samples ||
+            unarmed_tx_after.fast_cal_samples > unarmed_tx_before.fast_cal_samples ||
+            unarmed_tx_after.ensemble_cal_samples > unarmed_tx_before.ensemble_cal_samples ||
+            unarmed_rx_after.holt_cal_samples > unarmed_rx_before.holt_cal_samples ||
+            unarmed_rx_after.fast_cal_samples > unarmed_rx_before.fast_cal_samples ||
+            unarmed_rx_after.ensemble_cal_samples > unarmed_rx_before.ensemble_cal_samples ||
+            armed_tx_after.holt_cal_samples > armed_tx_before.holt_cal_samples ||
+            armed_tx_after.fast_cal_samples > armed_tx_before.fast_cal_samples ||
+            armed_tx_after.ensemble_cal_samples > armed_tx_before.ensemble_cal_samples ||
+            armed_rx_after.holt_cal_samples > armed_rx_before.holt_cal_samples ||
+            armed_rx_after.fast_cal_samples > armed_rx_before.fast_cal_samples ||
+            armed_rx_after.ensemble_cal_samples > armed_rx_before.ensemble_cal_samples ||
+            gb->TxTailErrorNext != tx_tail_next_before ||
+            gb->RxTailErrorNext != rx_tail_next_before ||
+            gb->TxTailErrorCount != tx_tail_count_before ||
+            gb->RxTailErrorCount != rx_tail_count_before ||
+            gb->PreArmJitterUs != pre_arm_before ||
+            gb->PostArmJitterUs != post_arm_before) {
+            fprintf(stderr, "FAIL idle-gap logic=%u: idle sample polluted predictor error, calibration, tail or jitter state\n", logic);
+            WdnpGameBubbleDestroy(gb);
+            HeapFree(GetProcessHeap(), 0, gb);
+            (void)DeleteFileA(database_path);
+            (void)RemoveDirectoryA(memory_directory);
+            return FALSE;
+        }
+        if ((expect_hit &&
+             (armed->TxArmedHits != armed_tx_hits_before + 1ULL ||
+              armed->RxArmedHits != armed_rx_hits_before + 1ULL)) ||
+            (!expect_hit &&
+             (armed->TxArmedMisses != armed_tx_misses_before + 1ULL ||
+              armed->RxArmedMisses != armed_rx_misses_before + 1ULL))) {
+            fprintf(stderr, "FAIL idle-gap logic=%u: Armed Hit/Miss accounting changed\n", logic);
+            WdnpGameBubbleDestroy(gb);
+            HeapFree(GetProcessHeap(), 0, gb);
+            (void)DeleteFileA(database_path);
+            (void)RemoveDirectoryA(memory_directory);
+            return FALSE;
+        }
+        for (j = 0u; j < 32u; ++j) {
+            if (gb->TxTailErrorUs[j] > 1000000u || gb->RxTailErrorUs[j] > 1000000u) {
+                fprintf(stderr, "FAIL idle-gap logic=%u: tail error exceeded 1,000,000 us\n", logic);
+                WdnpGameBubbleDestroy(gb);
+                HeapFree(GetProcessHeap(), 0, gb);
+                (void)DeleteFileA(database_path);
+                (void)RemoveDirectoryA(memory_directory);
+                return FALSE;
+            }
+        }
+
+        for (i = 1u; i < 10u; ++i) {
+            UINT8 direction;
+            UINT64 next_timestamp = gap_timestamp + (UINT64)i * 8000ULL;
+            for (direction = 0u; direction <= 1u; ++direction) {
+                if (!send_idle_gap_test_packet(gb, &unarmed_key, direction, next_timestamp) ||
+                    !send_idle_gap_test_packet(gb, &armed_key, direction, next_timestamp)) {
+                    fprintf(stderr, "FAIL idle-gap logic=%u: post-gap packet capture rejected\n", logic);
+                    WdnpGameBubbleDestroy(gb);
+                    HeapFree(GetProcessHeap(), 0, gb);
+                    (void)DeleteFileA(database_path);
+                    (void)RemoveDirectoryA(memory_directory);
+                    return FALSE;
+                }
+            }
+        }
+        WdnpGameBubbleDestroy(gb);
+        HeapFree(GetProcessHeap(), 0, gb);
+        (void)DeleteFileA(database_path);
+        (void)RemoveDirectoryA(memory_directory);
+        printf("PASS idle-gap error isolation Logic=%u (30x8ms, 2s gap, 10 post-gap; OUT/IN)\n", logic);
+    }
+    return TRUE;
+}
+
 int main(int argc, char **argv)
 {
+    if (argc == 2 && strcmp(argv[1], "--self-test-idle-gap-error-guard") == 0)
+        return run_idle_gap_error_guard_test() ? 0 : 1;
     const char *config_path = NULL;
     const char *output_path = NULL;
     const char *timing_path = NULL;

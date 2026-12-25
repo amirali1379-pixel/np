@@ -1528,7 +1528,7 @@ static VOID WdnpGameBubbleOnPacketLogic2Post(WDNP_GAMEBUBBLE *gb, WDNP_CORE *cor
                 dc->PredictionMaxIntervalUs);
         f->TxLastIntervalUs = delta;
         f->TxIntervalObservedAtUs = now_us;
-        if (gc->EnableOutboundTailErrorLead) {
+        if (!idle_gap && gc->EnableOutboundTailErrorLead) {
             double prior = f->TxEnsemblePredIntervalUs;
             if (prior > 0.0 && npgb_double_valid(prior))
                 npgb_tail_error_record_locked(gb, TRUE,
@@ -1580,7 +1580,7 @@ static VOID WdnpGameBubbleOnPacketLogic2Post(WDNP_GAMEBUBBLE *gb, WDNP_CORE *cor
                     incumbent_error < (double)UINT64_MAX)
                     confidence_ae = (UINT64)incumbent_error;
             }
-            if (f->TxSamples >= dc->PredictionErrorMinSamples) {
+            if (!idle_gap && f->TxSamples >= dc->PredictionErrorMinSamples) {
                 npgb_add_u64_sat(&f->TxPredErrSumUs, confidence_ae);
                 if (f->TxPredErrors < 0xFFFFFFFFu) f->TxPredErrors++;
                 f->TxPredErrEwmaUs = (f->TxPredErrEwmaUs <= 0.0) ?
@@ -1596,14 +1596,15 @@ static VOID WdnpGameBubbleOnPacketLogic2Post(WDNP_GAMEBUBBLE *gb, WDNP_CORE *cor
                     InterlockedIncrement64(&gb->ArmedHits);
                     InterlockedIncrement64(&gb->TxArmedHits);
                     npgb_add_u64_sat(&f->TxArmedHits, 1ULL);
-                    gb->PostArmJitterUs = (1.0 - arm_jitter_alpha) *
+                    if (!idle_gap)
+                        gb->PostArmJitterUs = (1.0 - arm_jitter_alpha) *
                         gb->PostArmJitterUs + arm_jitter_alpha * (double)ae;
                 } else if (ae >= miss_limit_us) {
                     InterlockedIncrement64(&gb->ArmedMisses);
                     InterlockedIncrement64(&gb->TxArmedMisses);
                     npgb_add_u64_sat(&f->TxArmedMisses, 1ULL);
                 }
-            } else if (f->TxSamples >= dc->PredictionErrorMinSamples) {
+            } else if (!idle_gap && f->TxSamples >= dc->PredictionErrorMinSamples) {
                 gb->PreArmJitterUs = (1.0 - arm_jitter_alpha) *
                     gb->PreArmJitterUs + arm_jitter_alpha * (double)ae;
             }
@@ -1758,7 +1759,7 @@ static VOID WdnpGameBubbleOnPacketLogic2Post(WDNP_GAMEBUBBLE *gb, WDNP_CORE *cor
                     gc->PhasePllPhaseAlphaPermille, gc->PhasePllMaxCorrectionUs,
                     prediction_error_alpha);
             }
-            if (!tx_change_point || dc->ChangePointPriorForecastCalibration) {
+            if (!idle_gap && (!tx_change_point || dc->ChangePointPriorForecastCalibration)) {
                 npgb_calibration_update(tx_holt_pred_before, (double)delta, dc,
                     &f->TxHoltCalHitRatePct, &f->TxHoltCalSamples);
                 npgb_calibration_update(tx_fast_pred_before, (double)delta, dc,
@@ -2141,7 +2142,7 @@ static VOID WdnpGameBubbleOnPacketLogic2Post(WDNP_GAMEBUBBLE *gb, WDNP_CORE *cor
                 dc->PredictionMaxIntervalUs);
         npgb_lag_pattern_observe(f, gc, now_us, delta,
             dc->PredictionMinIntervalUs, dc->PredictionMaxIntervalUs);
-        if (gc->EnableInboundTailErrorLead) {
+        if (!idle_gap && gc->EnableInboundTailErrorLead) {
             double prior = f->RxEnsemblePredIntervalUs;
             if (prior > 0.0 && npgb_double_valid(prior))
                 npgb_tail_error_record_locked(gb, FALSE,
@@ -2193,7 +2194,7 @@ static VOID WdnpGameBubbleOnPacketLogic2Post(WDNP_GAMEBUBBLE *gb, WDNP_CORE *cor
                     incumbent_error < (double)UINT64_MAX)
                     confidence_ae = (UINT64)incumbent_error;
             }
-            if (f->RxSamples >= dc->PredictionErrorMinSamples) {
+            if (!idle_gap && f->RxSamples >= dc->PredictionErrorMinSamples) {
                 npgb_add_u64_sat(&f->RxPredErrSumUs, confidence_ae);
                 if (f->RxPredErrors < 0xFFFFFFFFu) f->RxPredErrors++;
                 f->RxPredErrEwmaUs = (f->RxPredErrEwmaUs <= 0.0) ?
@@ -2209,14 +2210,15 @@ static VOID WdnpGameBubbleOnPacketLogic2Post(WDNP_GAMEBUBBLE *gb, WDNP_CORE *cor
                     InterlockedIncrement64(&gb->ArmedHits);
                     InterlockedIncrement64(&gb->RxArmedHits);
                     npgb_add_u64_sat(&f->RxArmedHits, 1ULL);
-                    gb->PostArmJitterUs = (1.0 - arm_jitter_alpha) *
+                    if (!idle_gap)
+                        gb->PostArmJitterUs = (1.0 - arm_jitter_alpha) *
                         gb->PostArmJitterUs + arm_jitter_alpha * (double)ae;
                 } else if (ae >= miss_limit_us) {
                     InterlockedIncrement64(&gb->ArmedMisses);
                     InterlockedIncrement64(&gb->RxArmedMisses);
                     npgb_add_u64_sat(&f->RxArmedMisses, 1ULL);
                 }
-            } else if (f->RxSamples >= dc->PredictionErrorMinSamples) {
+            } else if (!idle_gap && f->RxSamples >= dc->PredictionErrorMinSamples) {
                 gb->PreArmJitterUs = (1.0 - arm_jitter_alpha) *
                     gb->PreArmJitterUs + arm_jitter_alpha * (double)ae;
             }
@@ -2371,7 +2373,7 @@ static VOID WdnpGameBubbleOnPacketLogic2Post(WDNP_GAMEBUBBLE *gb, WDNP_CORE *cor
                     gc->PhasePllPhaseAlphaPermille, gc->PhasePllMaxCorrectionUs,
                     prediction_error_alpha);
             }
-            if (!rx_change_point || dc->ChangePointPriorForecastCalibration) {
+            if (!idle_gap && (!rx_change_point || dc->ChangePointPriorForecastCalibration)) {
                 npgb_calibration_update(rx_holt_pred_before, (double)delta, dc,
                     &f->RxHoltCalHitRatePct, &f->RxHoltCalSamples);
                 npgb_calibration_update(rx_fast_pred_before, (double)delta, dc,

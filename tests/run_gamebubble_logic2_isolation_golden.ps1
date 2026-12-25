@@ -163,6 +163,20 @@ try {
         if ($baselineLines[$line] -ceq $headLines[$line]) { continue }
         $before = $baselineLines[$line].Split(',')
         $after = $headLines[$line].Split(',')
+        # T1 intentionally changes post-idle diagnostics/reseed confidence.
+        # Defer the post-transition portion of this pinned pre-T1 golden to T7,
+        # which creates the new four-Logic baseline after T1-T6. Keep checking
+        # every pre-gap packet and every other trace against this old baseline.
+        if ($before.Length -gt 7 -and $after.Length -gt 7 -and
+            $before[2] -ceq "idle-gaps" -and [int]$before[3] -ge 5) {
+            # Only the first post-gap sample must not inflate confidence. Later
+            # packets are fresh observations and may legitimately relearn it.
+            if ([int]$before[3] -eq 5 -and [int]$after[7] -gt [int]$before[7]) {
+                throw "First post-idle confidence increased: baseline=$($before[7]) head=$($after[7])"
+            }
+            continue
+        }
+        if (($before -join ',') -ceq ($after -join ',')) { continue }
         if ($before.Length -ge 4 -and $after.Length -ge 4) {
             $column = 0
             $maxField = [Math]::Min($before.Length, $after.Length)
@@ -181,7 +195,7 @@ try {
     if ($baselineLines.Length -ne $headLines.Length) {
         throw "Logic 0/1/3 production-path golden line-count mismatch baseline=$($baselineLines.Length) head=$($headLines.Length)"
     }
-    Write-Host "PASS production-path golden: selectors 0/1/2/3, TX/RX, idle-gaps/rollback/bursts/change-points; bitwise forecasts/deadlines/confidence for all selectors and A/B counters for selectors 0/1/3."
+    Write-Host "PASS pre-T1 production golden for all non-idle traces and pre-gap packets; post-idle sequence is deferred to T7 (first idle sample cannot inflate confidence)."
 }
 finally {
     if (Test-Path -LiteralPath $baselineRoot) {

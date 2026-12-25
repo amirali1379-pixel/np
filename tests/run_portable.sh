@@ -41,6 +41,7 @@ run_step "Production GameBubble GBTR replay with GCC Win32 stubs" bash -c '
         tests/gamebubble_replay_all.c tests/portable/gbtr_replay_io.c \
         tests/portable/win32_stubs.c dll/np/windivert_np_gamebubble.c \
         -Wl,--gc-sections -lm -o "$1/gamebubble_replay_all"
+    "$1/gamebubble_replay_all" --self-test-idle-gap-error-guard
     for logic in 0 1 2 3; do
         "$1/gamebubble_replay_all" --config PacketConfig/np_config.ini \
             --trace "$1/traces/session-01.gbtr" --trace "$1/traces/session-02.gbtr" \
