@@ -518,6 +518,54 @@ static void test_memory_expert_walk_forward_isolation(void)
         "Memory Expert Off clears only its own state");
 }
 
+static void test_expert_compare_64_sample_gate(void)
+{
+    WDNP_GB_TECH_EXPERT_COMPARE_STATE state;
+    double selected;
+    unsigned i;
+    WdnpGameBubbleTechExpertCompareReset(&state);
+    for (i = 0u; i < WDNP_GB_TECH_EXPERT_SCORE_WINDOW; ++i) {
+        WdnpGameBubbleTechExpertComparePublish(
+            &state, 1200.0, 1000.0, 1, 1100.0, 1);
+        WdnpGameBubbleTechExpertCompareScore(&state, 1000.0, 0);
+    }
+    CHECK(state.Base.Samples == 64u && state.Kalman.Samples == 64u &&
+          state.Conditional.Samples == 64u,
+          "N1/N6 selection uses 64 paired incumbent and candidate outcomes");
+    CHECK(state.Kalman.EwmaUs <= state.Base.EwmaUs * 0.95,
+          "Kalman candidate demonstrates at least five percent lower paired EWMA error");
+    selected = WdnpGameBubbleTechExpertCompareSelect(
+        &state, 1u, 1u, 1200.0, 1000.0, 1100.0);
+    CHECK(selected == 1200.0,
+          "Shadow N1/N6 candidates never replace the incumbent");
+    selected = WdnpGameBubbleTechExpertCompareSelect(
+        &state, 2u, 2u, 1200.0, 1000.0, 1100.0);
+    CHECK(selected == 1000.0,
+          "Active selects the best N1/N6 candidate only after the 64-sample gate");
+
+    for (i = 0u; i < WDNP_GB_TECH_EXPERT_SCORE_WINDOW; ++i) {
+        WdnpGameBubbleTechExpertComparePublish(
+            &state, 1000.0, 1300.0, 1, 1200.0, 1);
+        WdnpGameBubbleTechExpertCompareScore(&state, 1000.0, 0);
+    }
+    CHECK(state.Base.Samples == 64u && state.Kalman.Samples == 64u &&
+          state.Kalman.EwmaUs > state.Base.EwmaUs,
+          "rolling 64-sample evidence forgets the previously good candidate");
+    selected = WdnpGameBubbleTechExpertCompareSelect(
+        &state, 2u, 2u, 1000.0, 1300.0, 1200.0);
+    CHECK(selected == 1000.0,
+          "Active automatically reverts when N1/N6 no longer beat the incumbent");
+
+    WdnpGameBubbleTechExpertComparePublish(
+        &state, 1000.0, 900.0, 1, 950.0, 1);
+    WdnpGameBubbleTechExpertCompareScore(&state, 100000.0, 1);
+    CHECK(state.Base.Samples == 64u && state.Kalman.Samples == 64u &&
+          state.Conditional.Samples == 64u &&
+          !state.PendingBaseValid && !state.PendingKalmanValid &&
+          !state.PendingConditionalValid,
+          "idle gaps clear pending paired forecasts without entering selection evidence");
+}
+
 static void test_direction_reset(void)
 {
     WDNP_GB_TECH_FLOW_STATE state;
@@ -536,13 +584,16 @@ static void test_direction_reset(void)
     state.RxFixedShare.Initialized = 1u;
     state.TxMemoryExpert.PendingValid = 1u;
     state.RxMemoryExpert.PendingValid = 1u;
+    state.TxExpertCompare.Base.Samples = 64u;
+    state.RxExpertCompare.Base.Samples = 64u;
     WdnpGameBubbleTechFlowResetDirection(&state, 1);
     CHECK(state.TxKalman.Initialized == 0u &&
           state.TxConditional.Samples[1][1] == 0u &&
           state.TxConformal.Samples == 0u &&
           state.TxBocpd.Initialized == 0u &&
           state.TxFixedShare.Initialized == 0u &&
-          state.TxMemoryExpert.PendingValid == 0u,
+          state.TxMemoryExpert.PendingValid == 0u &&
+          state.TxExpertCompare.Base.Samples == 0u,
           "TX reset clears only TX expert state");
     CHECK(state.RxKalman.Initialized == 1u &&
           state.RxConditional.Samples[1][1] == 7u &&
@@ -550,7 +601,8 @@ static void test_direction_reset(void)
           state.RxHazard.Samples == 23u &&
           state.RxBocpd.Initialized == 1u &&
           state.RxFixedShare.Initialized == 1u &&
-          state.RxMemoryExpert.PendingValid == 1u,
+          state.RxMemoryExpert.PendingValid == 1u &&
+          state.RxExpertCompare.Base.Samples == 64u,
           "TX reset preserves RX expert state");
     WdnpGameBubbleTechFlowResetDirection(&state, 0);
     CHECK(state.RxKalman.Initialized == 0u &&
@@ -576,6 +628,7 @@ int main(void)
     test_bocpd_shadow_active_and_lifecycle();
     test_fixed_share_walk_forward_and_modes();
     test_memory_expert_walk_forward_isolation();
+    test_expert_compare_64_sample_gate();
     test_direction_reset();
     if (failures) {
         fprintf(stderr, "GameBubble N1/N6 expert tests: FAIL (%u)\n", failures);
