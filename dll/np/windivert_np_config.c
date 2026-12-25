@@ -538,6 +538,8 @@ VOID WinDivertNpConfigDefaults(WDNP_CONFIG *out)
     out->GameBubble.TrafficTraceDirectory[0] = '\0';
     out->GameBubble.PatternMemoryInboundMode = 0u;
     out->GameBubble.PatternMemoryOutboundMode = 0u;
+    out->GameBubble.PatternMemoryBlendMode = 0u;
+    out->GameBubble.PatternMemoryDriftGuard = FALSE;
     out->GameBubble.PatternMemoryColdArm = FALSE;
     out->GameBubble.PatternMemoryColdPackets = 8u;
     out->GameBubble.PatternMemoryGapSplitUs = 200000u;
@@ -1856,6 +1858,8 @@ static BOOL npcfg_load_file(const char *path, WDNP_CONFIG *out)
     CFG_STR(out->GameBubble.TrafficTraceDirectory, "GameBubble", "TrafficTraceDirectory", "");
     CFG_U32(out->GameBubble.PatternMemoryInboundMode, "GameBubble", "PatternMemoryInboundMode", 0);
     CFG_U32(out->GameBubble.PatternMemoryOutboundMode, "GameBubble", "PatternMemoryOutboundMode", 0);
+    CFG_U32(out->GameBubble.PatternMemoryBlendMode, "GameBubble", "PatternMemoryBlendMode", 0);
+    CFG_BOOL(out->GameBubble.PatternMemoryDriftGuard, "GameBubble", "PatternMemoryDriftGuard", 0);
     CFG_BOOL(out->GameBubble.PatternMemoryColdArm, "GameBubble", "PatternMemoryColdArm", 0);
     CFG_U32(out->GameBubble.PatternMemoryColdPackets, "GameBubble", "PatternMemoryColdPackets", 8);
     CFG_U32(out->GameBubble.PatternMemoryGapSplitUs, "GameBubble", "PatternMemoryGapSplitUs", 200000);
@@ -2894,6 +2898,7 @@ BOOL WinDivertNpConfigValidate(WDNP_CONFIG *io)
     if (io->GameBubble.TechConditionalOutboundMode > 2u) io->GameBubble.TechConditionalOutboundMode = 0u;
     if (io->GameBubble.PatternMemoryInboundMode > 2u) io->GameBubble.PatternMemoryInboundMode = 0u;
     if (io->GameBubble.PatternMemoryOutboundMode > 2u) io->GameBubble.PatternMemoryOutboundMode = 0u;
+    if (io->GameBubble.PatternMemoryBlendMode > 2u) io->GameBubble.PatternMemoryBlendMode = 0u;
     if (io->GameBubble.PatternMemoryColdPackets < 1u) io->GameBubble.PatternMemoryColdPackets = 1u;
     if (io->GameBubble.PatternMemoryColdPackets > 8u) io->GameBubble.PatternMemoryColdPackets = 8u;
     if (io->GameBubble.PatternMemoryGapSplitUs < 1000u) io->GameBubble.PatternMemoryGapSplitUs = 1000u;
