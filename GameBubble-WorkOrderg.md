@@ -408,7 +408,7 @@ Deviations from this document:
 
 - معیار عدم‌بدترشدن موجود در `tests/gamebubble_logic3_replay_test.c`: `L3 MAE <= L1 MAE * 1.001`، به‌علاوه `Coverage >= L1 - 0.5pp`، `Early <= L1 + 0.2pp` و `Late <= L1 + 0.2pp`. اگر Alternate منتشر نشده باشد، برابری دقیق معیارها نیز مطالبه می‌شود.
 - در noisy، MAE از `1485.56` به `1487.44µs` رفت؛ سقف مجاز `1487.04556µs` بود، پس به‌اندازهٔ `0.39444µs` از سقف عبور کرد. Coverage از `65.00%` به `65.88%` و Early از `33.72%` به `32.84%` رفت؛ Late هر دو `0.00%` بود. بنابراین رد T2 بر اساس MAE بوده، نه اینکه Coverage/Early در این سناریو بدتر شده باشند.
-- معیار فعلی Spin-duration در این تست وجود ندارد. در Replay عمومی مقدار `estimated_spin_us=0` ثبت شده، پس آن را زمان Spin واقعی تلقی نمی‌کنیم. پیش از بازگشت به T2 باید تستی اضافه شود که زمان Spin واقعی/شبیه‌سازی‌شده را مستقل از خطای Eligible اندازه بگیرد و Coverage قبل از رسیدن Packet را نیز حفظ کند.
+- معیار فعلی Spin-duration در این تست وجود ندارد. در Replay عمومی مقدار `estimated_spin_us=0` ثبت شده، پس آن را زمان Spin واقعی تلقی نمی‌کنیم. پیش از هر تلاش تازه برای T2، Replay باید از مسیر واقعی `WdnpGameBubbleGetSpinPollDecisionEx` (با ساعت مجازی) دو خروجی مستقل اضافه کند: (۱) pre-arrival coverage، یعنی مدت/نسبت بازه‌ای که Spin پیش از رسیدن Packet واقعاً فعال بوده (`SpinStart <= arrival` و مدت `min(arrival, SpinEnd)-SpinStart` با Clamp صفر)، و (۲) Spin duration واقعی هر episode از Start تا توقف ناشی از Packet یا End. هر دو را OUT/IN و به تفکیک هر سناریو، کنار MAE/Coverage/Early/Late و Forecast hash ثبت کن. فعلاً برای این دو معیار آستانهٔ قبولی جدید اختراع نمی‌کنیم؛ عدد خام قبل/بعد گزارش می‌شود و تا تکمیل این سنجش، T2 BLOCKED می‌ماند.
 
 
 ### T10 — مرحلهٔ اول N3: State و Quantile core (بدون تغییر زمان‌بندی)
