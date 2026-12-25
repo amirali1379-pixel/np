@@ -2474,48 +2474,12 @@ static VOID npgb_atomic_min_deadline(volatile LONG64 *target, UINT64 value)
 /* Cache per-flow confidence, eligible deadline and final spin window on
  * the packet path. Tick consumes this snapshot for expiry/arming/timer work;
  * aggregate compensation remains tick-owned. Caller holds gb->Lock. */
-static VOID npgb_hazard_observe(WDNP_GB_FLOW *f,
-    const WDNP_CFG_GAME_BUBBLE *gc, BOOL outbound,
-    UINT64 now_us, UINT64 interval_us, BOOL idle_gap)
-{
-    WDNP_GB_TECH_HAZARD_STATE *state;
-    UINT32 configured_mode;
-    UINT8 mode;
-    if (!f || !gc) return;
-    configured_mode = outbound ? gc->TechHazardOutboundMode :
-                                 gc->TechHazardInboundMode;
-    mode = configured_mode <= 2u ? (UINT8)configured_mode : 0u;
-    state = outbound ? &f->Tech.TxHazard : &f->Tech.RxHazard;
-    if (state->Mode != mode) {
-        WdnpGameBubbleTechHazardReset(state);
-        state->Mode = mode;
-        return;
-    }
-    if (mode == 0u) return;
-    (void)WdnpGameBubbleTechHazardObserve(state, now_us, interval_us, idle_gap);
-    state->Mode = mode;
-}
+
+
+
 
 static UINT64 npgb_hazard_spin_end(const WDNP_GB_FLOW *flow,
-    BOOL outbound, UINT64 deadline_us, const WDNP_CFG_GAME_BUBBLE *gc)
-{
-    const WDNP_GB_TECH_HAZARD_STATE *state;
-    UINT64 last_arrival, miss_timeout;
-    UINT32 mode;
-    if (!flow || !gc || deadline_us == 0u) return 0u;
-    mode = outbound ? gc->TechHazardOutboundMode : gc->TechHazardInboundMode;
-    if (mode != 2u) return 0u;
-    state = outbound ? &flow->Tech.TxHazard : &flow->Tech.RxHazard;
-    if (state->Mode != 2u ||
-        state->Samples < WDNP_GB_TECH_HAZARD_MIN_SAMPLES ||
-        state->Q90Us == 0u)
-        return 0u;
-    last_arrival = outbound ? flow->TxLastArrivalUs : flow->RxLastArrivalUs;
-    miss_timeout = outbound ? (UINT64)gc->OutboundPreemptMissTimeoutUs :
-                              (UINT64)gc->InboundPreemptMissTimeoutUs;
-    return WdnpGameBubbleTechHazardSpinEnd(
-        deadline_us, last_arrival, state->Q90Us, miss_timeout);
-}
+    BOOL outbound, UINT64 deadline_us, const WDNP_CFG_GAME_BUBBLE *gc);
 
 /* Rebuild all published minima from the per-flow source of truth.
  * Caller holds gb->Lock. The atomic-min fast publication below can only
@@ -3047,6 +3011,49 @@ static VOID npgb_l2_apply_sigma_deadline(WDNP_GAMEBUBBLE *gb,
 }
 
 
+
+static VOID npgb_hazard_observe(WDNP_GB_FLOW *f,
+    const WDNP_CFG_GAME_BUBBLE *gc, BOOL outbound,
+    UINT64 now_us, UINT64 interval_us, BOOL idle_gap)
+{
+    WDNP_GB_TECH_HAZARD_STATE *state;
+    UINT32 configured_mode;
+    UINT8 mode;
+    if (!f || !gc) return;
+    configured_mode = outbound ? gc->TechHazardOutboundMode :
+                                 gc->TechHazardInboundMode;
+    mode = configured_mode <= 2u ? (UINT8)configured_mode : 0u;
+    state = outbound ? &f->Tech.TxHazard : &f->Tech.RxHazard;
+    if (state->Mode != mode) {
+        WdnpGameBubbleTechHazardReset(state);
+        state->Mode = mode;
+        return;
+    }
+    if (mode == 0u) return;
+    (void)WdnpGameBubbleTechHazardObserve(state, now_us, interval_us, idle_gap);
+    state->Mode = mode;
+}
+
+static UINT64 npgb_hazard_spin_end(const WDNP_GB_FLOW *flow,
+    BOOL outbound, UINT64 deadline_us, const WDNP_CFG_GAME_BUBBLE *gc)
+{
+    const WDNP_GB_TECH_HAZARD_STATE *state;
+    UINT64 last_arrival, miss_timeout;
+    UINT32 mode;
+    if (!flow || !gc || deadline_us == 0u) return 0u;
+    mode = outbound ? gc->TechHazardOutboundMode : gc->TechHazardInboundMode;
+    if (mode != 2u) return 0u;
+    state = outbound ? &flow->Tech.TxHazard : &flow->Tech.RxHazard;
+    if (state->Mode != 2u ||
+        state->Samples < WDNP_GB_TECH_HAZARD_MIN_SAMPLES ||
+        state->Q90Us == 0u)
+        return 0u;
+    last_arrival = outbound ? flow->TxLastArrivalUs : flow->RxLastArrivalUs;
+    miss_timeout = outbound ? (UINT64)gc->OutboundPreemptMissTimeoutUs :
+                              (UINT64)gc->InboundPreemptMissTimeoutUs;
+    return WdnpGameBubbleTechHazardSpinEnd(
+        deadline_us, last_arrival, state->Q90Us, miss_timeout);
+}
 
 static VOID npgb_update_flow_schedule_locked(WDNP_GAMEBUBBLE *gb,
                                                WDNP_GB_FLOW *f,
