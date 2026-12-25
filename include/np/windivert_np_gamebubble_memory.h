@@ -26,27 +26,30 @@ typedef struct _WDNP_GB_MEMORY_FLOW {
     uint64_t PredictedIntervalUs;
     uint64_t PredictedDeadlineUs;
     uint64_t IncumbentDeadlineUs;
-    uint64_t ShadowBlendedDeadlineUs;
-    uint64_t DriftMemoryErrorSumUs;
-    uint64_t DriftBaseErrorSumUs;
     uint32_t CurrentNode;
     uint32_t PacketIndex;
     uint32_t ConsecutiveMisses;
     uint32_t LastP10Us;
     uint32_t LastP90Us;
     uint32_t DatabaseGeneration;
-    uint32_t PredictionSampleCount;
-    uint32_t DriftSamples;
-    uint32_t DriftShadowPacketsRemaining;
-    uint32_t DriftGuardActivations;
-    uint32_t DriftGuardShadowedPackets;
     uint8_t CooldownPackets;
     uint8_t MemoryOverrideActive;
     uint8_t LastDirection;
     uint8_t LastProtocol;
-    uint8_t LastLogic;
-    uint8_t DriftGuardActive;
+    uint8_t Reserved;
 } WDNP_GB_MEMORY_FLOW;
+
+/* Kept outside WDNP_GB_FLOW so T6 all-field Golden remains layout-stable. */
+typedef struct _WDNP_GB_MEMORY_DRIFT_STATE {
+    uint64_t DriftMemoryErrorSumUs;
+    uint64_t DriftBaseErrorSumUs;
+    uint64_t ShadowBlendedDeadlineUs;
+    uint32_t DriftSamples;
+    uint32_t DriftShadowPacketsRemaining;
+    uint8_t DriftGuardActive;
+    uint8_t LastLogic;
+    uint8_t Reserved[2];
+} WDNP_GB_MEMORY_DRIFT_STATE;
 
 static __inline uint64_t WdnpGbMemoryAbsError(uint64_t a, uint64_t b)
 {
@@ -61,50 +64,49 @@ static __inline uint64_t WdnpGbMemorySaturatingAdd(uint64_t a, uint64_t b)
 
 /* Called exactly once per packet. Returns ACTIVATED and/or SHADOWED flags. */
 static __inline uint32_t WdnpGbMemoryDriftObserveStep(
-    WDNP_GB_MEMORY_FLOW *flow, uint64_t actual_interval_us,
-    uint64_t base_interval_us, int score_valid, int enabled)
+    WDNP_GB_MEMORY_DRIFT_STATE *state, uint64_t memory_interval_us,
+    uint64_t actual_interval_us, uint64_t base_interval_us,
+    int score_valid, int enabled)
 {
     uint32_t flags = 0u;
-    if (!flow) return 0u;
+    if (!state) return 0u;
     if (!enabled) {
-        flow->DriftMemoryErrorSumUs = 0u;
-        flow->DriftBaseErrorSumUs = 0u;
-        flow->DriftSamples = 0u;
-        flow->DriftShadowPacketsRemaining = 0u;
-        flow->DriftGuardActive = 0u;
+        state->DriftMemoryErrorSumUs = 0u;
+        state->DriftBaseErrorSumUs = 0u;
+        state->DriftSamples = 0u;
+        state->DriftShadowPacketsRemaining = 0u;
+        state->DriftGuardActive = 0u;
+        state->ShadowBlendedDeadlineUs = 0u;
         return 0u;
     }
-    if (flow->DriftShadowPacketsRemaining != 0u) {
-        --flow->DriftShadowPacketsRemaining;
-        if (flow->DriftShadowPacketsRemaining == 0u)
-            flow->DriftGuardActive = 0u;
+    if (state->DriftShadowPacketsRemaining != 0u) {
+        --state->DriftShadowPacketsRemaining;
+        if (state->DriftShadowPacketsRemaining == 0u)
+            state->DriftGuardActive = 0u;
     }
     if (score_valid && actual_interval_us != 0u &&
-        flow->PredictedIntervalUs != 0u && base_interval_us != 0u) {
-        flow->DriftMemoryErrorSumUs = WdnpGbMemorySaturatingAdd(
-            flow->DriftMemoryErrorSumUs,
-            WdnpGbMemoryAbsError(actual_interval_us, flow->PredictedIntervalUs));
-        flow->DriftBaseErrorSumUs = WdnpGbMemorySaturatingAdd(
-            flow->DriftBaseErrorSumUs,
+        memory_interval_us != 0u && base_interval_us != 0u) {
+        state->DriftMemoryErrorSumUs = WdnpGbMemorySaturatingAdd(
+            state->DriftMemoryErrorSumUs,
+            WdnpGbMemoryAbsError(actual_interval_us, memory_interval_us));
+        state->DriftBaseErrorSumUs = WdnpGbMemorySaturatingAdd(
+            state->DriftBaseErrorSumUs,
             WdnpGbMemoryAbsError(actual_interval_us, base_interval_us));
-        if (flow->DriftSamples < WDNP_GBM_DRIFT_SCORE_WINDOW)
-            ++flow->DriftSamples;
-        if (flow->DriftSamples >= WDNP_GBM_DRIFT_SCORE_WINDOW) {
-            if (flow->DriftMemoryErrorSumUs > flow->DriftBaseErrorSumUs) {
-                flow->DriftGuardActive = 1u;
-                flow->DriftShadowPacketsRemaining = WDNP_GBM_DRIFT_SHADOW_PACKETS;
-                ++flow->DriftGuardActivations;
+        if (state->DriftSamples < WDNP_GBM_DRIFT_SCORE_WINDOW)
+            ++state->DriftSamples;
+        if (state->DriftSamples >= WDNP_GBM_DRIFT_SCORE_WINDOW) {
+            if (state->DriftMemoryErrorSumUs > state->DriftBaseErrorSumUs) {
+                state->DriftGuardActive = 1u;
+                state->DriftShadowPacketsRemaining = WDNP_GBM_DRIFT_SHADOW_PACKETS;
                 flags |= WDNP_GBM_DRIFT_FLAG_ACTIVATED;
             }
-            flow->DriftMemoryErrorSumUs = 0u;
-            flow->DriftBaseErrorSumUs = 0u;
-            flow->DriftSamples = 0u;
+            state->DriftMemoryErrorSumUs = 0u;
+            state->DriftBaseErrorSumUs = 0u;
+            state->DriftSamples = 0u;
         }
     }
-    if (flow->DriftGuardActive) {
-        ++flow->DriftGuardShadowedPackets;
+    if (state->DriftGuardActive)
         flags |= WDNP_GBM_DRIFT_FLAG_SHADOWED;
-    }
     return flags;
 }
 
