@@ -1154,6 +1154,7 @@
       <PreprocessorDefinitions>WIN32;NDEBUG;_WINDOWS;_USRDLL;DLL_EXPORTS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
 
+    <ClCompile Include="np\windivert_np_gamebubble_trainer_core.c"><TreatWarningAsError>false</TreatWarningAsError><Optimization>MaxSpeed</Optimization><BufferSecurityCheck>false</BufferSecurityCheck><AdditionalIncludeDirectories>..\include;..\include\np;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories></ClCompile>
     <ClCompile Include="np\windivert_np_gamebubble_memory_trainer.c"><TreatWarningAsError>false</TreatWarningAsError><Optimization>MaxSpeed</Optimization><BufferSecurityCheck>false</BufferSecurityCheck></ClCompile>
     <ClCompile Include="np\windivert_np_gamebubble_memory.c">
       <TreatWarningAsError>false</TreatWarningAsError>
@@ -1322,6 +1323,7 @@
 	<ClInclude Include="..\include\np\windivert_np_gamebubble_trace.h" />
     <ClInclude Include="..\include\np\windivert_np_gamebubble_memory.h" />
     <ClInclude Include="..\include\np\windivert_np_gamebubble_memory_trainer.h" />
+    <ClInclude Include="..\include\np\windivert_np_gamebubble_trainer_core.h" />
     <ClInclude Include="..\include\np\windivert_np_gamebubble_math.h" />
     <ClInclude Include="..\include\np\windivert_np_config_validation.h" />
     <ClInclude Include="..\include\np\windivert_np_crosslayer.h" />
