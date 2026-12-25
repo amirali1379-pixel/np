@@ -76,7 +76,7 @@ class T13AcceptanceTests(unittest.TestCase):
                     logic = int(row["logic"])
                     process = 2000 if slow_logic2 and logic == 2 else 10
                     coverage = 100
-                    if mode == "active" and technique == "N3" and not no_improvement:
+                    if mode == "active" and technique in ("N3", "SoftBlend") and not no_improvement:
                         coverage = 80
                     writer.writerow({
                         "session": row["session"], "flow": row["flow"],
@@ -101,7 +101,7 @@ class T13AcceptanceTests(unittest.TestCase):
                 timestamp = int(row["timestamp_us"])
                 next_off = int(row["next_arrival_us"])
                 active_row = dict(row)
-                if technique == "N3" or no_improvement or logic not in applicable:
+                if technique in ("N3", "SoftBlend") or no_improvement or logic not in applicable:
                     next_active = next_off
                 elif technique == "N2":
                     next_active = next_off
@@ -110,6 +110,8 @@ class T13AcceptanceTests(unittest.TestCase):
                     next_active = timestamp + 1200
                 else:
                     next_active = timestamp + 1000 if position < 3 else 0
+                if technique == "SoftBlend" and not no_improvement and logic in applicable and position < 3:
+                    active_row["eligible_deadline_us"] = timestamp + 990
                 active_row["next_arrival_us"] = next_active
                 active_rows.append(active_row)
 
