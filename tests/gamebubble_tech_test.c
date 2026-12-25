@@ -3,6 +3,7 @@
 #include <string.h>
 #include "windivert_np_gamebubble_math.h"
 #include "windivert_np_gamebubble_tech.h"
+#include "windivert_np_gamebubble_memory.h"
 
 static unsigned failures;
 
@@ -515,6 +516,80 @@ static void test_l2_union_n1_n6_candidate_slots(void)
         "Logic 2 best-expert selector evaluates the N1/N6 slots without truncation");
 }
 
+static void test_pattern_memory_drift_guard(void)
+{
+    WDNP_GB_MEMORY_FLOW flow, untouched;
+    uint32_t flags = 0u, i;
+    memset(&flow, 0, sizeof(flow));
+    memset(&untouched, 0, sizeof(untouched));
+    for (i = 0u; i < WDNP_GBM_DRIFT_SCORE_WINDOW; ++i) {
+        flow.PredictedIntervalUs = 1100u;
+        flow.PendingBaseIntervalUs = 1000u;
+        flags = WdnpGbMemoryDriftObserveStep(&flow, 1000u, 1, 1);
+        if (i + 1u < WDNP_GBM_DRIFT_SCORE_WINDOW)
+            CHECK((flags & WDNP_GBM_DRIFT_FLAG_ACTIVATED) == 0u,
+                  "Drift Guard waits for all 16 paired scored predictions");
+    }
+    CHECK((flags & WDNP_GBM_DRIFT_FLAG_ACTIVATED) != 0u &&
+          (flags & WDNP_GBM_DRIFT_FLAG_SHADOWED) != 0u &&
+          flow.DriftGuardActive == 1u &&
+          flow.DriftShadowPacketsRemaining == 256u &&
+          flow.DriftGuardActivations == 1u,
+          "worse Memory error activates a 256-packet per-flow Shadow window");
+    CHECK(untouched.DriftGuardActive == 0u &&
+          untouched.DriftShadowPacketsRemaining == 0u,
+          "Drift Guard state is isolated between flows and directions");
+
+    for (i = 0u; i < 255u; ++i) {
+        flags = WdnpGbMemoryDriftObserveStep(&flow, 0u, 0, 1);
+        CHECK((flags & WDNP_GBM_DRIFT_FLAG_SHADOWED) != 0u,
+              "Drift Guard remains Shadow during the 256-packet window");
+    }
+    CHECK(flow.DriftShadowPacketsRemaining == 1u &&
+          flow.DriftGuardActive == 1u &&
+          flow.DriftGuardShadowedPackets == 256u,
+          "activation packet is included in the exact 256-packet Shadow count");
+    flags = WdnpGbMemoryDriftObserveStep(&flow, 0u, 0, 1);
+    CHECK((flags & WDNP_GBM_DRIFT_FLAG_SHADOWED) == 0u &&
+          flow.DriftShadowPacketsRemaining == 0u &&
+          flow.DriftGuardActive == 0u,
+          "Drift Guard returns to configured mode after exactly 256 packets");
+
+    memset(&flow, 0, sizeof(flow));
+    for (i = 0u; i < WDNP_GBM_DRIFT_SCORE_WINDOW; ++i) {
+        flow.PredictedIntervalUs = 1000u;
+        flow.PendingBaseIntervalUs = 1100u;
+        flags = WdnpGbMemoryDriftObserveStep(&flow, 1000u, 1, 1);
+    }
+    CHECK((flags & WDNP_GBM_DRIFT_FLAG_ACTIVATED) == 0u &&
+          flow.DriftGuardActive == 0u,
+          "Drift Guard does not shadow Memory when Memory error is no worse than base");
+
+    memset(&flow, 0, sizeof(flow));
+    for (i = 0u; i < 8u; ++i)
+        (void)WdnpGbMemoryDriftObserveStep(&flow, 1000u, 0, 1);
+    CHECK(flow.DriftSamples == 0u,
+          "idle/unscored packets never enter the 16-sample Drift Guard window");
+    flow.DriftGuardActive = 1u;
+    flow.DriftShadowPacketsRemaining = 100u;
+    (void)WdnpGbMemoryDriftObserveStep(&flow, 0u, 0, 0);
+    CHECK(flow.DriftGuardActive == 0u &&
+          flow.DriftShadowPacketsRemaining == 0u &&
+          flow.DriftSamples == 0u,
+          "disabling Drift Guard clears only its runtime shadow state");
+
+    CHECK(WdnpGbMemoryBlendDeadline(1000u, 2000u, 8u) == 1000u,
+          "soft blend has zero weight at eight samples");
+    CHECK(WdnpGbMemoryBlendDeadline(1000u, 2000u, 20u) == 1500u,
+          "soft blend reaches half weight at twenty samples");
+    CHECK(WdnpGbMemoryBlendDeadline(1000u, 2000u, 32u) == 2000u,
+          "soft blend reaches full weight at thirty-two samples");
+    CHECK(WdnpGbMemoryBlendDeadline(2000u, 1000u, 20u) == 1500u,
+          "soft blend is symmetric when Memory deadline is earlier");
+    CHECK(WdnpGbMemoryBlendDeadline(0u, 2000u, 32u) == 0u,
+          "zero incumbent remains owned by the existing ColdArm gate");
+}
+
 static void test_memory_expert_walk_forward_isolation(void)
 {
     WDNP_GB_TECH_MEMORY_EXPERT_STATE state;
@@ -694,6 +769,7 @@ int main(void)
     test_bocpd_shadow_active_and_lifecycle();
     test_fixed_share_walk_forward_and_modes();
     test_l2_union_n1_n6_candidate_slots();
+    test_pattern_memory_drift_guard();
     test_memory_expert_walk_forward_isolation();
     test_expert_compare_64_sample_gate();
     test_direction_reset();
