@@ -3,8 +3,14 @@
 #include <string.h>
 #include <wchar.h>
 #include <stdint.h>
+#include <stdlib.h>
 #include <winioctl.h>
 #include "windivert_np_gamebubble_memory.h"
+
+#ifdef WDNP_GB_TEST_HOOKS
+UINT32 WdnpGbMemoryTestGapBucket(UINT64 gap);
+UINT32 WdnpGbMemoryTestSizeBucket(UINT32 size);
+#endif
 
 #define GBM_TEST_GAP_SPLIT_US 200000u
 #define GBM_TEST_MIN_BURSTS 5u
@@ -268,10 +274,32 @@ static DWORD WINAPI memory_worker(LPVOID parameter)
     return 0;
 }
 
+static int print_bucket_table(int argc, char **argv)
+{
+    int i;
+    for (i = 2; i < argc; ++i) {
+        if (argv[i][0] == 'G' && argv[i][1] == ':') {
+            UINT64 value = _strtoui64(argv[i] + 2, NULL, 10);
+            printf("G:%llu:%u\n", (unsigned long long)value,
+                   WdnpGbMemoryTestGapBucket(value));
+        } else if (argv[i][0] == 'S' && argv[i][1] == ':') {
+            UINT32 value = (UINT32)strtoul(argv[i] + 2, NULL, 10);
+            printf("S:%u:%u\n", value, WdnpGbMemoryTestSizeBucket(value));
+        } else {
+            return 29;
+        }
+    }
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     if (argc == 3 && strcmp(argv[1], "--write-killed-trace") == 0)
         return write_killed_trace(argv[2]);
+#ifdef WDNP_GB_TEST_HOOKS
+    if (argc >= 2 && strcmp(argv[1], "--bucket-table") == 0)
+        return print_bucket_table(argc, argv);
+#endif
     WDNP_GB_MEMORY *memory = NULL;
     WDNP_GB_MEMORY *empty_memory = NULL;
     WDNP_GB_MEMORY *training_memory = NULL;
