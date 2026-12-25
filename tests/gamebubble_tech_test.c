@@ -421,30 +421,39 @@ static void test_fixed_share_walk_forward_and_modes(void)
     candidates[1] = 2000.0;
     candidates[2] = 3000.0;
     candidates[19] = 1500.0; /* Pattern Memory candidate slot. */
+    candidates[20] = 1100.0; /* N1 Kalman candidate slot. */
+    candidates[21] = 1200.0; /* N6 Conditional candidate slot. */
     CHECK(WdnpGameBubbleTechFixedSharePublish(
         &state, 1u, candidates, WDNP_GB_TECH_FIXED_SHARE_EXPERTS,
         100u, 50000u, &prediction),
         "Fixed-Share Shadow computes an available candidate portfolio");
-    CHECK(fabs(prediction - 1875.0) < 1e-9 &&
-          (state.PendingMask & (1u << 19)) != 0u,
-        "Fixed-Share starts uniformly and retains the independent Memory slot");
+    CHECK(fabs(prediction - (9800.0 / 6.0)) < 1e-9 &&
+          (state.PendingMask & (1u << 19)) != 0u &&
+          (state.PendingMask & (1u << 20)) != 0u &&
+          (state.PendingMask & (1u << 21)) != 0u,
+        "Fixed-Share starts uniformly and retains Memory, N1 and N6 as separate slots");
     CHECK(WdnpGameBubbleTechFixedShareScore(&state, 1000.0),
           "Fixed-Share scores the pending forecasts on the next arrival");
     CHECK(state.Samples == 1u && state.PendingMask == 0u,
           "Fixed-Share consumes exactly one pending score");
     for (i = 0u; i < WDNP_GB_TECH_FIXED_SHARE_EXPERTS; ++i)
-        if (i == 0u || i == 1u || i == 2u || i == 19u)
+        if (i == 0u || i == 1u || i == 2u || i == 19u ||
+            i == 20u || i == 21u)
             weight_sum += state.Weight[i];
     CHECK(fabs(weight_sum - 1.0) < 1e-9,
           "Fixed-Share weights normalize after exponential loss");
     CHECK(state.Weight[0] > state.Weight[1] &&
           state.Weight[0] > state.Weight[2] &&
-          state.Weight[0] > state.Weight[19],
+          state.Weight[0] > state.Weight[19] &&
+          state.Weight[0] > state.Weight[20] &&
+          state.Weight[0] > state.Weight[21],
           "Fixed-Share rewards the best walk-forward expert");
     CHECK(state.Weight[1] >= 0.02 / 4.0 &&
           state.Weight[2] >= 0.02 / 4.0 &&
-          state.Weight[19] >= 0.02 / 4.0,
-          "Fixed-Share preserves 2% uniform exploration share");
+          state.Weight[19] >= 0.02 / 6.0 &&
+          state.Weight[20] >= 0.02 / 6.0 &&
+          state.Weight[21] >= 0.02 / 6.0,
+          "Fixed-Share preserves 2% uniform exploration share across all six active candidates");
     CHECK(!WdnpGameBubbleTechFixedShareScore(&state, 1000.0),
           "Fixed-Share cannot score the same arrival twice");
 
@@ -477,6 +486,32 @@ static void test_fixed_share_walk_forward_and_modes(void)
     CHECK(!WdnpGameBubbleTechFixedSharePublish(
         &state, 2u, candidates, 2u, 100u, 50000u, &prediction),
         "Fixed-Share rejects zero and out-of-range candidates");
+}
+
+static void test_l2_union_n1_n6_candidate_slots(void)
+{
+    double candidate[WDNP_GB_L2_MAX_BLEND_EXPERT_COUNT] = {0.0};
+    double error[WDNP_GB_L2_MAX_BLEND_EXPERT_COUNT] = {0.0};
+    uint32_t samples[WDNP_GB_L2_MAX_BLEND_EXPERT_COUNT] = {0u};
+    double next[WDNP_GB_L2_MAX_BLEND_EXPERT_COUNT] = {0.0};
+    double selected = 0.0, result;
+    candidate[20] = 1000.0;
+    candidate[21] = 2000.0;
+    error[20] = 10.0;
+    error[21] = 100.0;
+    samples[20] = samples[21] = 64u;
+    result = WdnpGameBubbleL3BlendWithEvidenceMinN(
+        candidate, error, samples, NULL, NULL,
+        WDNP_GB_L2_MAX_BLEND_EXPERT_COUNT, 3u, 0xFFFFFFFFu,
+        0u, 100u, 50000u, next, 1500.0, 1.0);
+    CHECK(next[20] == 1000.0 && next[21] == 2000.0 &&
+          result >= 1000.0 && result <= 2000.0,
+          "Logic 2 blend accepts distinct N1/N6 candidate slots 20 and 21");
+    CHECK(WdnpGameBubbleL3BestExpertOverrideN(
+        candidate, error, samples, NULL, NULL,
+        WDNP_GB_L2_MAX_BLEND_EXPERT_COUNT, 0u, 100u, 50000u,
+        &selected) && selected == 1000.0,
+        "Logic 2 best-expert selector evaluates the N1/N6 slots without truncation");
 }
 
 static void test_memory_expert_walk_forward_isolation(void)
@@ -627,6 +662,7 @@ int main(void)
     test_conformal_window_and_alpha();
     test_bocpd_shadow_active_and_lifecycle();
     test_fixed_share_walk_forward_and_modes();
+    test_l2_union_n1_n6_candidate_slots();
     test_memory_expert_walk_forward_isolation();
     test_expert_compare_64_sample_gate();
     test_direction_reset();
