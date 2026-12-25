@@ -27,12 +27,11 @@ class PatternMemoryReplayTests(unittest.TestCase):
             rows = []
             for flow in range(1, 4):
                 base = 1_000_000 + 2 * 10_000_000 + flow * 100_000
-                for logic in range(4):
-                    rows.extend([
-                        ["test-c.bin", f"{flow:08x}", "OUT", str(logic), str(base), str(base + 1_000)],
-                        ["test-c.bin", f"{flow:08x}", "OUT", str(logic), str(base + 1_000), str(base + 3_000)],
-                        ["test-c.bin", f"{flow:08x}", "OUT", str(logic), str(base + 3_000), ""],
-                    ])
+                rows.extend([
+                    ["test-c.bin", f"{flow:08x}", "OUT", "0", str(base), str(base + 1_000)],
+                    ["test-c.bin", f"{flow:08x}", "OUT", "0", str(base + 1_000), str(base + 3_000)],
+                    ["test-c.bin", f"{flow:08x}", "OUT", "0", str(base + 3_000), ""],
+                ])
             with sidecar.open("w", newline="", encoding="utf-8") as stream:
                 writer = csv.writer(stream)
                 writer.writerow(["session_id", "flow_id", "direction", "logic",
@@ -115,13 +114,10 @@ class PatternMemoryReplayTests(unittest.TestCase):
                 writer = csv.writer(stream)
                 writer.writerow(["session_id", "flow_id", "direction", "logic",
                                  "timestamp_us", "baseline_deadline_us"])
-                baseline_rows = 0
                 for timestamp, flow, *_ in records:
-                    for logic in range(4):
-                        writer.writerow(["test-slow.bin", f"{flow:08x}", "OUT",
-                                         str(logic), str(timestamp), ""])
-                        baseline_rows += 1
-                writer.writerow(["#GBPM_BASELINE_FOOTER", baseline_rows, 0])
+                    writer.writerow(["test-slow.bin", f"{flow:08x}", "OUT",
+                                     "0", str(timestamp), ""])
+                writer.writerow(["#GBPM_BASELINE_FOOTER", len(records), 0])
             report_path = root / "replay.json"
             argv = [
                 "gbmem_replay.py", "--train", str(train_a), str(train_b),
