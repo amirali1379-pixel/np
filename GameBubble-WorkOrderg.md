@@ -24,6 +24,19 @@
 - Trace واقعی را کاربر می‌دهد. تا وقتی نداده‌ای، با Trace مصنوعی تست کن، تکنیک‌ها Off بمانند و منتظر نمان.
 - در پایان `tools/run_local_verify.ps1` تحویل بده: Build کامل x64 Release و همه تست‌های ویندوزی با یک اجرا، خروجی در یک فایل `local-verify.log`، و خط آخر `RESULT=PASS` یا `RESULT=FAIL`.
 
+## به‌روزرسانی پس از اصلاح تست‌های T6 — HEAD `43a0ce8b7133012b9aa7eb022ba75331954bf122`
+
+اصلاحات تستی روی همان semantics جدید T6 انجام شد؛ هیچ Assertion مربوط به صحت Loader یا پیش‌بینی حذف نشده است:
+
+- Merge decay: تست‌ها اکنون Trace SHA256 واقعی دارند؛ تست مقایسهٔ Incremental با Full Rebuild صریحاً decay=1000 می‌خواهد، چون مقایسهٔ Histogram بعد از decay=900 با Full Rebuild از نظر ریاضی برابر نیست.
+- Prefix replay: Root در دادهٔ چندقله‌ای طبق قانون T6 می‌تواند Eligible شود؛ انتظار تست به خروجی واقعی خوشهٔ غالب تغییر کرد.
+- Suffix fallback: Fixture از ۶ Flow با تقسیم ۵۰/۵۰ به ۱۳ Flow با نسبت ۱۰/۳ تغییر کرد تا Node میانی طبق شرط حداقل ۲۵٪ دو خوشه نشود و واقعاً غیر Eligible بماند؛ Child انتهایی همچنان نمونهٔ مستقل کافی دارد.
+- C legacy v4/v5: Fixture مخصوص با Root ناپایدار و Child پایدار ساخته شد؛ انتظار Runtime حفظ شد، بدون دست‌کاری Loader یا Prediction.
+- CI روی HEAD `43a0ce8`: `pattern-memory-tests` سبز (۵۲ تست)، `windows-inventory-gate` سبز، و تمام Jobهای Workflow Logic 3 سبز شده‌اند. `gamebubble-windows-golden` هنوز در حال اجراست؛ نتیجهٔ نهایی Windows Golden هنوز اعلام نمی‌شود.
+
+**T6 هنوز تکمیل نیست.** الگوریتم دوخوشه‌ای و decay در کد هستند، اما دو الزام Work Order هنوز باید تکمیل و تست شوند: رد کردن Session با Drop rate بیشتر از ۱٪ همراه دلیل دقیق در status؛ و آزمون پنج‌بارهٔ تکرار یکسان که Node count و اندازهٔ GBPM را ثابت نگه دارد. تا این دو مورد و Windows Golden سبز نشوند، T6 و انتشار Gateway بسته نمی‌شوند.
+
+---
 ## ثبت بازبینی پس از T5 — HEAD `84c2c9fd37d90fe87d4f5b9518ff47749e0268c4`
 
 این یادداشت وضعیت واقعی آخرین CI را جایگزین ادعای قبولی قبلی نمی‌کند؛ آن را محدود و دقیق می‌کند:
