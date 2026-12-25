@@ -353,6 +353,27 @@ typedef struct _WDNP_GB_TECH_HAZARD_STATE {
     uint8_t Mode;
 } WDNP_GB_TECH_HAZARD_STATE;
 
+#define WDNP_GB_TECH_FIXED_SHARE_EXPERTS 20u
+#define WDNP_GB_TECH_FIXED_SHARE_RATE 0.02
+#define WDNP_GB_TECH_FIXED_SHARE_LOSS_SCALE 0.5
+
+typedef struct _WDNP_GB_TECH_FIXED_SHARE_STATE {
+    double Weight[WDNP_GB_TECH_FIXED_SHARE_EXPERTS];
+    double PendingForecastUs[WDNP_GB_TECH_FIXED_SHARE_EXPERTS];
+    uint32_t PendingMask;
+    uint32_t Samples;
+    uint8_t Mode;
+    uint8_t Initialized;
+} WDNP_GB_TECH_FIXED_SHARE_STATE;
+
+typedef struct _WDNP_GB_TECH_MEMORY_EXPERT_STATE {
+    double PendingForecastUs;
+    double ErrorMeanUs;
+    uint32_t Samples;
+    uint8_t Mode;
+    uint8_t PendingValid;
+} WDNP_GB_TECH_MEMORY_EXPERT_STATE;
+
 typedef struct _WDNP_GB_TECH_FLOW_STATE {
     WDNP_GB_TECH_KALMAN_STATE TxKalman;
     WDNP_GB_TECH_KALMAN_STATE RxKalman;
@@ -831,18 +852,6 @@ WDNP_GB_TECH_INLINE int WdnpGameBubbleTechConditionalUpdate(
 }
 
 
-#define WDNP_GB_TECH_FIXED_SHARE_EXPERTS 20u
-#define WDNP_GB_TECH_FIXED_SHARE_RATE 0.02
-#define WDNP_GB_TECH_FIXED_SHARE_LOSS_SCALE 0.5
-
-typedef struct _WDNP_GB_TECH_FIXED_SHARE_STATE {
-    double Weight[WDNP_GB_TECH_FIXED_SHARE_EXPERTS];
-    double PendingForecastUs[WDNP_GB_TECH_FIXED_SHARE_EXPERTS];
-    uint32_t PendingMask;
-    uint32_t Samples;
-    uint8_t Mode;
-    uint8_t Initialized;
-} WDNP_GB_TECH_FIXED_SHARE_STATE;
 
 WDNP_GB_TECH_INLINE void WdnpGameBubbleTechFixedShareReset(
     WDNP_GB_TECH_FIXED_SHARE_STATE *state)
@@ -976,13 +985,6 @@ WDNP_GB_TECH_INLINE int WdnpGameBubbleTechFixedShareScore(
 }
 
 
-typedef struct _WDNP_GB_TECH_MEMORY_EXPERT_STATE {
-    double PendingForecastUs;
-    double ErrorMeanUs;
-    uint32_t Samples;
-    uint8_t Mode;
-    uint8_t PendingValid;
-} WDNP_GB_TECH_MEMORY_EXPERT_STATE;
 
 WDNP_GB_TECH_INLINE void WdnpGameBubbleTechMemoryExpertReset(
     WDNP_GB_TECH_MEMORY_EXPERT_STATE *state)
