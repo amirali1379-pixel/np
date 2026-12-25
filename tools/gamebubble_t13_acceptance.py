@@ -428,6 +428,14 @@ def validate_pattern_memory_report(manifest: dict[str, Any],
     replay_report = json.loads(report_path.read_text(encoding="utf-8"))
     if replay_report.get("format") != "gbmem-replay-v1":
         raise AcceptanceError("Pattern Memory report format must be gbmem-replay-v1")
+    try:
+        min_samples = int(replay_report.get("min_samples"))
+    except (TypeError, ValueError):
+        raise AcceptanceError("Pattern Memory report min_samples is missing or invalid")
+    if min_samples < 100:
+        raise AcceptanceError(
+            f"Pattern Memory report min_samples must be at least 100 (got {min_samples})"
+        )
     if replay_report.get("training_sessions") != sorted(train_names):
         raise AcceptanceError("Pattern Memory report training session list does not match manifest")
     if replay_report.get("training_session_order") != train_names:
@@ -467,6 +475,13 @@ def validate_pattern_memory_report(manifest: dict[str, Any],
         failures.append("Pattern Memory replay report does not confirm disjoint sessions")
 
     def check_stats(label: str, stats: dict[str, Any]) -> None:
+        paired_samples = stats.get("paired_samples")
+        if (not isinstance(paired_samples, int) or
+                paired_samples < min_samples):
+            failures.append(
+                f"Pattern Memory {label}: paired_samples below min_samples "
+                f"({paired_samples} < {min_samples})"
+            )
         checks = (
             ("memory_p50_abs_error_us", "baseline_p50_abs_error_us", "P50"),
             ("memory_p95_abs_error_us", "baseline_p95_abs_error_us", "P95"),
@@ -520,6 +535,7 @@ def validate_pattern_memory_report(manifest: dict[str, Any],
         "training_sessions": train_names,
         "test_sessions": test_names,
         "baseline_sidecar_sha256": baseline_hashes,
+        "min_samples": min_samples,
         "aggregate_promotion_eligible": aggregate_flags,
         "aggregate_results": aggregate_results,
         "node_promotion_eligible": node_flags,
