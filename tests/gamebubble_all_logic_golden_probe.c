@@ -303,8 +303,14 @@ static BOOL flow_tech_state_is_zero(const WDNP_GB_FLOW *flow)
     SIZE_T i;
     if (!flow) return FALSE;
     bytes = (const unsigned char *)&flow->Tech;
-    for (i = 0; i < sizeof(flow->Tech); ++i)
-        if (bytes[i] != 0u) return FALSE;
+    for (i = 0; i < sizeof(flow->Tech); ++i) {
+        if (bytes[i] != 0u) {
+            fprintf(stderr, "TECH_NONZERO offset=%llu value=%u size=%llu\\n",
+                (unsigned long long)i, (unsigned)bytes[i],
+                (unsigned long long)sizeof(flow->Tech));
+            return FALSE;
+        }
+    }
 #else
     (void)flow;
 #endif
