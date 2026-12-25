@@ -1206,7 +1206,7 @@ static VOID gbm_append_builder_command(const WCHAR *trace_directory,
         utf8_command, (int)sizeof(utf8_command), NULL, NULL);
     if (converted <= 1) return;
     length = _snprintf_s(line, sizeof(line), _TRUNCATE,
-        "builder_command=%s\\r\\n", utf8_command);
+        "builder_command=%s\r\n", utf8_command);
     if (length <= 0) return;
     file = CreateFileW(status_path, FILE_APPEND_DATA,
         FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_ALWAYS,
