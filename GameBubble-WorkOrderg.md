@@ -25,7 +25,7 @@
 - در پایان `tools/run_local_verify.ps1` تحویل بده: Build کامل x64 Release و همه تست‌های ویندوزی با یک اجرا، خروجی در یک فایل `local-verify.log`، و خط آخر `RESULT=PASS` یا `RESULT=FAIL`.
 - در نسخهٔ بررسی‌شدهٔ این فایل، بخش مستقلی با عنوان `0.2` وجود ندارد. تا زمان افزودن متن رسمی آن، هیچ دستور یا معیار ساختگی به‌جای آن اجرا نمی‌شود؛ تست‌های قابل‌اجرا طبق 0.1 و وضعیتشان صریح ثبت می‌شود.
 
-## وضعیت جاری — 2026-12-25
+## وضعیت جاری — 2026-12-26
 
 - مرجع اجرایی: همین شاخهٔ `validation/gamebubble-anchor-tick-only` و همین فایل. هیچ تغییر یا انتقالی به شاخهٔ `feat/np-gamebubble-full-coexistence` در این مرحله انجام نشده است.
 - T2 همچنان **BLOCKED** است؛ آزمایش Anchor/Deadline-shift رد و Rollback شده است. هیچ فرمول Predictor در Logic 0/1/2/3 برای عبور از T2 تغییر داده نمی‌شود.
@@ -630,3 +630,13 @@ Deviations from this document:
 - CI نهایی سخت‌گیری عددی در HEAD کد `30520a1a385df4dc6687a822a4d0a2e27f04b379`: Pattern Memory run `51842087994` و Logic 3 run `51842088022` هر دو `success`. Python `92 tests, OK (skipped=3)`؛ Windows Golden چهار Logic، Inventory gate، Portable GCC، MSVC regressions، syntax-check تمام سورس‌های staged، Local-layout include/staging و DNS bridge compile همگی PASS.
 
 - CI تکراری روی HEAD مستندات `b1a0f63006aaa7b78910871d513ec91ec6226264`: Pattern Memory run `51842321768` و Logic 3 run `51842321852` هر دو تمام Jobها را با `success` تمام کردند. Python `92 tests, OK (skipped=3))، Windows Golden چهار Logic، Inventory، Portable GCC، MSVC Regression، syntax/staging و DNS bridge همگی PASS شدند.
+
+
+---
+
+### اعتبارسنجی نوع min_samples در گزارش Pattern Memory — 2026-12-26
+
+- بازبینی Schema گزارش نشان داد `int(replay_report["min_samples"])` مقدار اعشاری مثل `100.9` را بی‌صدا به `100` تبدیل می‌کند؛ بنابراین مقدار threshold اعلام‌شده دقیقاً همان مقداری نبود که Gate استفاده می‌کرد.
+- اصلاح در `tools/gamebubble_t13_acceptance.py`، commit `c9caf375a94582c2556649b9a9eefb6461003f8e`: `min_samples` اکنون باید JSON integer واقعی باشد؛ bool، float و string رد می‌شوند. حداقل مقدار ۱۰۰ بدون تغییر حفظ شده است.
+- تست منفی در `tools/tests/test_gamebubble_t13_acceptance.py`، commit `de0ac63b013e2742dcef7769ab70c5133ad23d7d`: مقدار `100.9` باید با خطای Schema رد شود، نه اینکه truncate شود.
+- این تغییر فقط Harness و تست است؛ هیچ فایل Production، Pattern Memory binary یا فرمول Logic 0/1/2/3 تغییر نکرده است. CI روی HEAD جدید در انتظار است.
