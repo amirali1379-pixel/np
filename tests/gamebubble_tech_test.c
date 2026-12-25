@@ -449,15 +449,23 @@ static void test_fixed_share_walk_forward_and_modes(void)
           "Fixed-Share cannot score the same arrival twice");
 
     CHECK(WdnpGameBubbleTechFixedSharePublish(
-        &state, 2u, candidates, WDNP_GB_TECH_FIXED_SHARE_EXPERTS,
+        &state, 1u, candidates, WDNP_GB_TECH_FIXED_SHARE_EXPERTS,
         100u, 50000u, &prediction),
-        "Fixed-Share Active publishes after walk-forward training");
+        "Fixed-Share Shadow continues publishing after walk-forward training");
     CHECK(prediction < 1875.0 && prediction >= 1000.0 && prediction <= 3000.0,
           "Fixed-Share shifts the portfolio toward the lower-error candidate");
     CHECK(WdnpGameBubbleTechFixedShareScore(&state, 1000000.0),
           "Fixed-Share safely scores a very large finite actual");
     CHECK(state.Samples == 2u,
           "Fixed-Share sample count advances once per scored packet");
+
+    WdnpGameBubbleTechFixedShareReset(&state);
+    CHECK(WdnpGameBubbleTechFixedSharePublish(
+        &state, 2u, candidates, WDNP_GB_TECH_FIXED_SHARE_EXPERTS,
+        100u, 50000u, &prediction) &&
+        WdnpGameBubbleTechFixedShareScore(&state, 1000.0) &&
+        state.Mode == 2u && state.Samples == 1u,
+        "Fixed-Share Active maintains its own independently initialized lifecycle");
 
     CHECK(!WdnpGameBubbleTechFixedSharePublish(
         &state, 0u, candidates, WDNP_GB_TECH_FIXED_SHARE_EXPERTS,
