@@ -88,6 +88,7 @@ def main() -> int:
         ],
         "dll/np/windivert_np_gamebubble.c": [
             r'#include "..\include\np\windivert_np_gamebubble_math.h"',
+            '    if (evicted)',
             '        if (gc->EnableOutboundTailErrorLead) {',
             '        if (gc->EnableOutboundTailErrorLead) {',
             '            if (f->TxSamples >= dc->PredictionErrorMinSamples) {',
@@ -279,6 +280,23 @@ def main() -> int:
     normalized_tick = normalized_tick.replace(l2_tick_setup, "", 1)
     if normalized_tick != base_tick:
         raise AssertionError("WdnpGameBubbleTick changed beyond the exact EligibleDeadline-only anchor replacement")
+
+    # Eviction may add exactly one deadline-cache rebuild beside the
+    # existing RX lead-error rebuild. All other npgb_find behavior stays T1-identical.
+    find_marker = "static WDNP_GB_FLOW *npgb_find("
+    base_find = extract_function(tick_base_source, find_marker)
+    head_find = extract_function(head_c, find_marker)
+    old_eviction = """    if (evicted)
+        npgb_recompute_rx_lead_error_locked(gb);"""
+    new_eviction = """    if (evicted) {
+        npgb_recompute_rx_lead_error_locked(gb);
+        npgb_recompute_deadline_caches_locked(gb);
+    }"""
+    if head_find.count(new_eviction) != 1:
+        raise AssertionError("npgb_find must rebuild deadline caches exactly once after eviction")
+    normalized_find = head_find.replace(new_eviction, old_eviction, 1)
+    if normalized_find != base_find:
+        raise AssertionError("npgb_find changed beyond the exact eviction deadline-cache rebuild")
 
     # Pattern Memory is an independent, opt-in deadline layer. The shared
     # predictor/scheduler body must remain byte-identical after removing only
