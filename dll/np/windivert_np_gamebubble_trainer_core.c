@@ -79,11 +79,11 @@ void wdnp_gbt_free_database(wdnp_gbt_database*d){size_t i;if(!d)return;for(i=0;i
 typedef struct { const wdnp_gbt_database *old_db, *new_db; wdnp_gbt_database *out; uint32_t decay; } gbt_merge_ctx;
 static uint64_t gbt_decay_support(uint64_t value,uint32_t decay){if(!value||!decay)return 0;{uint64_t v=value*decay/1000u;return v?v:1u;}}
 static int gbt_add_count(wdnp_gbt_node*n,uint64_t gap,uint64_t count){size_t i;if(!count)return 1;for(i=0;i<n->gap_len;i++)if(n->gap_values[i]==gap){if(UINT64_MAX-n->gap_counts[i]<count||UINT64_MAX-n->sample_count<count)return 0;n->gap_counts[i]+=count;n->sample_count+=count;return 1;}if(n->gap_len==n->gap_cap){size_t c=n->gap_cap?n->gap_cap*2:8;uint64_t*v,*k;if(c<n->gap_cap||c>SIZE_MAX/sizeof(uint64_t))return 0;v=(uint64_t*)realloc(n->gap_values,c*sizeof(uint64_t));if(!v)return 0;n->gap_values=v;k=(uint64_t*)realloc(n->gap_counts,c*sizeof(uint64_t));if(!k)return 0;n->gap_counts=k;n->gap_cap=c;}n->gap_values[n->gap_len]=gap;n->gap_counts[n->gap_len]=count;n->gap_len++;if(UINT64_MAX-n->sample_count<count)return 0;n->sample_count+=count;return 1;}
-static size_t gbt_find_key(const wdnp_gbt_database*d,const wdnp_gbt_node*n){size_t i;for(i=1;i<d->node_count;i++)if(node_key_equal(&d->nodes[i],n->root_slot,n->edge,n->depth))return i;return 0;}
 static size_t gbt_merge_node(gbt_merge_ctx*c,size_t oi,size_t ni){
  const wdnp_gbt_node*o=oi?&c->old_db->nodes[oi]:NULL,*n=ni?&c->new_db->nodes[ni]:NULL;
  const wdnp_gbt_node*t=o?o:n;wdnp_gbt_node*d;size_t idx,j,oc[384],nc[384];uint64_t old_samples=0,ob=0,os=0;uint32_t active=0;
- if(!t)return 0;if(c->out->node_count>=8193u)return 0;
+ if(!t)return 0;
+ if(c->out->node_count>=8193u)return 0;
  if(c->out->node_count==c->out->node_capacity){size_t cap=c->out->node_capacity?c->out->node_capacity*2:256;wdnp_gbt_node*p;if(cap>8193u)cap=8193u;p=(wdnp_gbt_node*)realloc(c->out->nodes,cap*sizeof(*p));if(!p)return 0;memset(p+c->out->node_capacity,0,(cap-c->out->node_capacity)*sizeof(*p));c->out->nodes=p;c->out->node_capacity=cap;}
  idx=c->out->node_count++;d=&c->out->nodes[idx];memset(d,0,sizeof(*d));d->root_slot=t->root_slot;d->depth=t->depth;d->direction=t->direction;if(t->depth)memcpy(d->edge,t->edge,t->depth*sizeof(uint16_t));
  if(o){for(j=0;j<o->gap_len;j++){uint64_t v=o->gap_counts[j]*c->decay/1000u;if(v&&!gbt_add_count(d,o->gap_values[j],v))return 0;}old_samples=d->sample_count;if(old_samples)active|=o->flags&(0xFu<<8);ob=gbt_decay_support(o->bursts,c->decay);os=gbt_decay_support(o->sessions,c->decay);}
