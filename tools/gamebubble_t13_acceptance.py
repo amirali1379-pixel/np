@@ -224,29 +224,36 @@ def compare_metrics(off: dict[str, float | int],
 
 
 def check_l2_timing(rows: list[dict[str, int]],
-                    timings: list[dict[str, float | int]]) -> dict[str, float]:
-    process = [
-        float(timing["process_us"])
-        for timing in timings if int(timing["logic"]) == 2
-    ]
-    leads = [
-        float(row["next_arrival_us"] - row["timestamp_us"])
-        for row in rows
-        if row["logic"] == 2 and row["next_arrival_us"] > row["timestamp_us"]
-    ]
-    if not process or not leads:
-        raise AcceptanceError("Logic 2 p99 timing or prediction-lead samples are missing")
-    p99 = percentile(process, 99)
-    minimum_lead = min(leads)
-    if p99 >= minimum_lead:
-        raise AcceptanceError(
-            f"Logic 2 processing p99 {p99:.3f}us is not below minimum prediction lead "
-            f"{minimum_lead:.3f}us"
-        )
-    return {
-        "processing_p99_us": p99,
-        "minimum_prediction_lead_us": minimum_lead,
-    }
+                    timings: list[dict[str, float | int]]) -> dict[str, dict[str, float]]:
+    result: dict[str, dict[str, float]] = {}
+    for direction, label in ((0, "out"), (1, "in")):
+        process = [
+            float(timing["process_us"])
+            for timing in timings
+            if int(timing["logic"]) == 2 and int(timing["dir"]) == direction
+        ]
+        leads = [
+            float(row["next_arrival_us"] - row["timestamp_us"])
+            for row in rows
+            if row["logic"] == 2 and row["dir"] == direction and
+            row["next_arrival_us"] > row["timestamp_us"]
+        ]
+        if not process or not leads:
+            raise AcceptanceError(
+                f"Logic 2 {label.upper()} p99 timing or prediction-lead samples are missing"
+            )
+        p99 = percentile(process, 99)
+        minimum_lead = min(leads)
+        if p99 >= minimum_lead:
+            raise AcceptanceError(
+                f"Logic 2 {label.upper()} processing p99 {p99:.3f}us is not below "
+                f"minimum prediction lead {minimum_lead:.3f}us"
+            )
+        result[label] = {
+            "processing_p99_us": p99,
+            "minimum_prediction_lead_us": minimum_lead,
+        }
+    return result
 
 
 def path_values(base: pathlib.Path, value: Any, label: str) -> list[pathlib.Path]:
