@@ -251,6 +251,13 @@ uint64_t WdnpGbMemoryApplyDeadline(WDNP_GB_MEMORY *memory,
     return incumbent_deadline_us;
 }
 
+int WdnpGbMemoryIsDriftShadow(WDNP_GB_MEMORY *memory,
+                                  WDNP_GB_MEMORY_FLOW *flow, int enabled)
+{
+    (void)memory; (void)flow; (void)enabled;
+    return 0;
+}
+
 void WdnpGbMemoryObserveEx(WDNP_GB_MEMORY *memory, WDNP_GB_MEMORY_FLOW *flow,
     uint8_t direction, uint8_t protocol, uint32_t packet_size,
     uint64_t timestamp_us, uint32_t logic, uint64_t base_interval_us,
