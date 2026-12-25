@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 from tools.gbmem_rebuild import main
 import tools.gbmem_format as gbmem_format
-from tools.gbmem_format import GBPM_NODE_V5, build_database, load_database, save_database
+from tools.gbmem_format import GBPM_NODE_V5, GBTR_FOOTER, build_database, load_database, save_database
 from tools.tests.test_gbmem_format import write_trace, write_trace_with_drops
 
 
@@ -102,6 +102,43 @@ class PatternMemoryRebuildTests(unittest.TestCase):
                     hashlib.sha256(duplicate.read_bytes()).hexdigest(),
                     retry_lines[1],
                 )
+
+    def test_footerless_capture_is_recovered_and_incrementally_merged(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            previous_traces = [root / "old-a.bin", root / "old-b.bin"]
+            for index, path in enumerate(previous_traces):
+                write_trace(path, index)
+            previous = build_database(previous_traces, min_bursts=5, min_sessions=2)
+            previous.processed_trace_hashes = sorted(
+                hashlib.sha256(path.read_bytes()).hexdigest()
+                for path in previous_traces
+            )
+            database = root / "memory.gbpm"
+            save_database(previous, database)
+
+            interrupted = root / "traffic-trace-cycle-0004.bin"
+            write_trace(interrupted, 2)
+            interrupted.write_bytes(interrupted.read_bytes()[:-GBTR_FOOTER.size])
+            manifest = root / "consumed.tsv"
+            argv = [
+                "gbmem_rebuild.py", str(interrupted),
+                "--merge-database", str(database),
+                "--output", str(database),
+                "--consumed-manifest", str(manifest),
+                "--quarantine-directory", str(root / "quarantine"),
+                "--require-training-data",
+            ]
+            with patch("sys.argv", argv):
+                self.assertEqual(main(), 0)
+            merged = load_database(database)
+            self.assertEqual(len(merged.processed_trace_hashes), 3)
+            self.assertEqual(merged.training_session_count, 2)
+            recovery_path = database.with_suffix(database.suffix + ".recovered.json")
+            recovery = json.loads(recovery_path.read_text(encoding="utf-8"))
+            self.assertEqual(recovery["recovered_sessions"], [interrupted.name])
+            self.assertEqual(recovery["rejected_sessions"], [])
+            self.assertTrue(interrupted.exists())
 
     def test_unreadable_trace_is_quarantined_and_valid_traces_train(self):
         with tempfile.TemporaryDirectory() as td:
