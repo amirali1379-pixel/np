@@ -280,6 +280,21 @@ def _collect_bursts(paths: Iterable[Path], gap_split_us: int):
                 yield burst_id, session_index, direction, protocol, current
 
 
+def _encode_context_key(root_slot: int, path: tuple[int, ...]) -> bytes:
+    path_bytes = struct.pack(f"<{len(path)}H", *path) if path else b""
+    return struct.pack("<HB", root_slot, len(path)) + path_bytes
+
+
+def _decode_context_key(key: bytes) -> tuple[int, tuple[int, ...]]:
+    if len(key) < 3:
+        raise ValueError("invalid training context key")
+    root_slot, depth = struct.unpack_from("<HB", key, 0)
+    if len(key) != 3 + depth * 2:
+        raise ValueError("invalid training context key length")
+    path = struct.unpack_from(f"<{depth}H", key, 3) if depth else ()
+    return root_slot, tuple(path)
+
+
 def build_database(paths: Iterable[Path], gap_split_us: int = 200_000,
                    min_bursts: int = 5, min_sessions: int = 2,
                    max_cv_permille: int = 500) -> Database:
@@ -290,106 +305,196 @@ def build_database(paths: Iterable[Path], gap_split_us: int = 200_000,
         raise ValueError("gap_split_us must be in 1000..20000000")
     if min_bursts < 1 or min_sessions < 1 or not 1 <= max_cv_permille <= 1000:
         raise ValueError("invalid training eligibility thresholds")
-
-    # Build every observed context first. The sparse candidate map avoids
-    # allocating a 384-entry child array for nodes that will later be pruned.
-    candidates: dict[tuple[int, tuple[int, ...]], _BuildNode] = {}
-    for burst_id, session_id, direction, protocol, rows in _collect_bursts(paths, gap_split_us):
-        for start in range(len(rows) - 1):
-            first_size_bucket = size_bucket(rows[start]["packet_size"])
-            root_slot = ((direction * 256 + protocol) * SIZE_BUCKETS) + first_size_bucket
-            path: tuple[int, ...] = ()
-            for depth in range(1, MAX_DEPTH + 1):
-                i = start + depth - 1
-                if i + 1 >= len(rows):
-                    break
-                gap = rows[i + 1]["timestamp_us"] - rows[i]["timestamp_us"]
-                if gap <= 0 or gap > gap_split_us:
-                    break
-
-                key = (root_slot, path)
-                node = candidates.get(key)
-                if node is None:
-                    node = _BuildNode(direction=direction)
-                    candidates[key] = node
-                node.gaps[gap] = node.gaps.get(gap, 0) + 1
-                node.sample_count += 1
-                block = (
-                    burst_id,
-                    (rows[i]["timestamp_us"] - rows[0]["timestamp_us"]) //
-                    TRAINING_BLOCK_US,
-                )
-                node.bursts.add(block)
-                node.sessions.add(session_id)
-
-                if depth >= MAX_DEPTH:
-                    break
-                edge = (gap_bucket(gap) * SIZE_BUCKETS +
-                        size_bucket(rows[i + 1]["packet_size"]))
-                path = path + (edge,)
-
-    ranked: dict[int, list[tuple[int, tuple[int, tuple[int, ...]]]]] = {
-        0: [], 1: []
-    }
-    for key, node in candidates.items():
-        root_slot, path = key
-        ranked[node.direction].append((-node.sample_count, (len(path), root_slot, path)))
-
-    selected: set[tuple[int, tuple[int, ...]]] = set()
-    for direction in (0, 1):
-        ranked[direction].sort()
-        selected.update(
-            (root_slot, path)
-            for _, (_, root_slot, path) in ranked[direction][:MAX_NODES_PER_DIRECTION]
-        )
-
-    # Every child observation also contributes to its parent, so parent
-    # sample_count is never lower. Depth breaks ties in favor of the parent.
-    for root_slot, path in selected:
-        if path and (root_slot, path[:-1]) not in selected:
-            raise ValueError("node pruning would orphan a child in the completed training trie")
-
-    order = sorted(selected, key=lambda key: (len(key[1]), key[0], key[1]))
-    roots = [0] * ROOT_COUNT
-    nodes = [Node()]
-    index_by_key: dict[tuple[int, tuple[int, ...]], int] = {}
-    for root_slot, path in order:
-        stats = candidates[(root_slot, path)]
-        node = Node(
-            gaps=dict(stats.gaps),
-            sample_count=stats.sample_count,
-            bursts=set(stats.bursts),
-            sessions=set(stats.sessions),
-            flags=FLAG_DIRECTION_IN if stats.direction == 1 else 0,
-        )
-        node.p10 = _quantile(node.gaps, .10)
-        node.p50 = _quantile(node.gaps, .50)
-        node.p90 = _quantile(node.gaps, .90)
-        stable = (node.p50 > 0 and
-                  (node.p90 - node.p10) * 1000 <= max_cv_permille * node.p50)
-        if (len(node.bursts) >= min_bursts and
-                len(node.sessions) >= min_sessions and stable):
-            node.flags |= FLAG_ELIGIBLE
-
-        node_index = len(nodes)
-        nodes.append(node)
-        index_by_key[(root_slot, path)] = node_index
-        if not path:
-            roots[root_slot] = node_index
-        else:
-            parent_key = (root_slot, path[:-1])
-            parent_index = index_by_key.get(parent_key)
-            if not parent_index:
-                raise ValueError("completed training trie lost a parent during materialization")
-            nodes[parent_index].children[path[-1]] = node_index
-
-    # Keep a single inert sentinel node when traces contain no usable Burst.
-    if len(nodes) == 1:
-        nodes.append(Node())
     if len(paths) > 0xFFFFFFFF:
         raise ValueError("GBPM training session count exceeds its 32-bit format field")
-    return Database(gap_split_us, min_bursts, min_sessions, max_cv_permille,
-                    len(paths), roots, nodes, [])
+
+    # First pass: count every context in SQLite. This completes the full
+    # stream before pruning without retaining millions of Python Node objects.
+    training_block_count = 0
+    with tempfile.TemporaryDirectory(prefix="gbpm-build-") as temp_dir:
+        connection = sqlite3.connect(str(Path(temp_dir) / "contexts.sqlite3"))
+        try:
+            connection.execute("PRAGMA journal_mode=OFF")
+            connection.execute("PRAGMA synchronous=OFF")
+            connection.execute("PRAGMA temp_store=FILE")
+            connection.execute("PRAGMA cache_size=-32768")
+            connection.execute(
+                "CREATE TABLE node_counts ("
+                "key BLOB PRIMARY KEY, direction INTEGER NOT NULL, "
+                "depth INTEGER NOT NULL, root_slot INTEGER NOT NULL, "
+                "path BLOB NOT NULL, sample_count INTEGER NOT NULL"
+                ") WITHOUT ROWID"
+            )
+            insert_sql = (
+                "INSERT INTO node_counts "
+                "(key, direction, depth, root_slot, path, sample_count) "
+                "VALUES (?, ?, ?, ?, ?, ?) "
+                "ON CONFLICT(key) DO UPDATE SET "
+                "sample_count = node_counts.sample_count + excluded.sample_count"
+            )
+            batch: list[tuple[bytes, int, int, int, bytes, int]] = []
+            for burst_id, session_id, direction, protocol, rows in _collect_bursts(
+                    paths, gap_split_us):
+                last_block_index = None
+                for row in rows[:-1]:
+                    block_index = (
+                        row["timestamp_us"] - rows[0]["timestamp_us"]
+                    ) // TRAINING_BLOCK_US
+                    if block_index != last_block_index:
+                        training_block_count += 1
+                        last_block_index = block_index
+
+                for start in range(len(rows) - 1):
+                    first_size_bucket = size_bucket(rows[start]["packet_size"])
+                    root_slot = ((direction * 256 + protocol) * SIZE_BUCKETS) + first_size_bucket
+                    path: tuple[int, ...] = ()
+                    for depth in range(1, MAX_DEPTH + 1):
+                        i = start + depth - 1
+                        if i + 1 >= len(rows):
+                            break
+                        gap = rows[i + 1]["timestamp_us"] - rows[i]["timestamp_us"]
+                        if gap <= 0 or gap > gap_split_us:
+                            break
+                        key = _encode_context_key(root_slot, path)
+                        batch.append((key, direction, len(path), root_slot,
+                                      key[3:], 1))
+                        if len(batch) >= 8192:
+                            connection.executemany(insert_sql, batch)
+                            batch.clear()
+                        if depth >= MAX_DEPTH:
+                            break
+                        edge = (gap_bucket(gap) * SIZE_BUCKETS +
+                                size_bucket(rows[i + 1]["packet_size"]))
+                        path = path + (edge,)
+            if batch:
+                connection.executemany(insert_sql, batch)
+                batch.clear()
+            connection.commit()
+            connection.execute(
+                "CREATE INDEX node_rank ON node_counts "
+                "(direction, sample_count DESC, depth ASC, root_slot ASC, path ASC)"
+            )
+            connection.commit()
+
+            selected: dict[bytes, tuple[int, tuple[int, ...], int, int]] = {}
+            for direction in (0, 1):
+                rows = connection.execute(
+                    "SELECT key, sample_count FROM node_counts "
+                    "WHERE direction = ? "
+                    "ORDER BY sample_count DESC, depth ASC, root_slot ASC, path ASC "
+                    "LIMIT ?",
+                    (direction, MAX_NODES_PER_DIRECTION),
+                ).fetchall()
+                for key, sample_count in rows:
+                    root_slot, path = _decode_context_key(key)
+                    selected[key] = (root_slot, path, direction, sample_count)
+
+            selected_keys = set(selected)
+            for root_slot, path, _direction, _sample_count in selected.values():
+                if path and _encode_context_key(root_slot, path[:-1]) not in selected_keys:
+                    raise ValueError(
+                        "node pruning would orphan a child; parent support is inconsistent"
+                    )
+
+            # Second pass: retain exact histograms and support counts only for
+            # selected nodes. Per-node block/session IDs arrive in sorted order.
+            stats = {
+                key: _BuildNode(direction=direction, sample_count=sample_count)
+                for key, (_root_slot, _path, direction, sample_count) in selected.items()
+            }
+            for burst_id, session_id, direction, protocol, rows in _collect_bursts(
+                    paths, gap_split_us):
+                for start in range(len(rows) - 1):
+                    first_size_bucket = size_bucket(rows[start]["packet_size"])
+                    root_slot = ((direction * 256 + protocol) * SIZE_BUCKETS) + first_size_bucket
+                    path = ()
+                    for depth in range(1, MAX_DEPTH + 1):
+                        i = start + depth - 1
+                        if i + 1 >= len(rows):
+                            break
+                        gap = rows[i + 1]["timestamp_us"] - rows[i]["timestamp_us"]
+                        if gap <= 0 or gap > gap_split_us:
+                            break
+                        key = _encode_context_key(root_slot, path)
+                        node = stats.get(key)
+                        if node is not None:
+                            node.gaps[gap] = node.gaps.get(gap, 0) + 1
+                            node.observed_count += 1
+                            block = (
+                                burst_id,
+                                (rows[i]["timestamp_us"] - rows[0]["timestamp_us"]) //
+                                TRAINING_BLOCK_US,
+                            )
+                            if node.last_block != block:
+                                node.bursts += 1
+                                node.last_block = block
+                            if node.last_session != session_id:
+                                node.sessions += 1
+                                node.last_session = session_id
+                        if depth >= MAX_DEPTH:
+                            break
+                        edge = (gap_bucket(gap) * SIZE_BUCKETS +
+                                size_bucket(rows[i + 1]["packet_size"]))
+                        path = path + (edge,)
+
+            for key, node in stats.items():
+                if node.observed_count != node.sample_count:
+                    raise ValueError("selected context count changed between training passes")
+                if sum(node.gaps.values()) != node.sample_count:
+                    raise ValueError("selected context histogram is incomplete")
+
+            order = sorted(
+                selected,
+                key=lambda key: (len(selected[key][1]), selected[key][0],
+                                 selected[key][1]),
+            )
+            roots = [0] * ROOT_COUNT
+            nodes = [Node()]
+            index_by_key: dict[bytes, int] = {}
+            for key in order:
+                root_slot, path, direction, _sample_count = selected[key]
+                values = stats[key]
+                node = Node(
+                    gaps=dict(values.gaps),
+                    sample_count=values.sample_count,
+                    bursts=values.bursts,
+                    sessions=values.sessions,
+                    flags=FLAG_DIRECTION_IN if direction == 1 else 0,
+                )
+                node.p10 = _quantile(node.gaps, .10)
+                node.p50 = _quantile(node.gaps, .50)
+                node.p90 = _quantile(node.gaps, .90)
+                stable = (node.p50 > 0 and
+                          (node.p90 - node.p10) * 1000 <=
+                          max_cv_permille * node.p50)
+                if (node.bursts >= min_bursts and
+                        node.sessions >= min_sessions and stable):
+                    node.flags |= FLAG_ELIGIBLE
+
+                node_index = len(nodes)
+                nodes.append(node)
+                index_by_key[key] = node_index
+                if not path:
+                    roots[root_slot] = node_index
+                else:
+                    parent_key = _encode_context_key(root_slot, path[:-1])
+                    parent_index = index_by_key.get(parent_key)
+                    if not parent_index:
+                        raise ValueError(
+                            "completed training trie lost a parent during materialization"
+                        )
+                    edge = path[-1]
+                    nodes[parent_index].children[edge] = node_index
+
+            if len(nodes) == 1:
+                nodes.append(Node())
+            return Database(
+                gap_split_us, min_bursts, min_sessions, max_cv_permille,
+                len(paths), roots, nodes, [],
+                training_block_count=training_block_count,
+            )
+        finally:
+            connection.close()
 
 
 def merge_databases(previous: Database, incoming: Database) -> Database:
