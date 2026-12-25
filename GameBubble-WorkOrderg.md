@@ -648,3 +648,5 @@ Deviations from this document:
 - Scope audit با GitHub Compare از HEAD قبلی `268252533ccf2b2ae9ea1b5e2472b3d1ae49906f` تا HEAD `0afb6d0e54b235dfc1744c3e8bda1eab82712e63` تأیید کرد فقط همین سه فایل تغییر کرده‌اند: `tools/gamebubble_t13_acceptance.py`، `tools/tests/test_gamebubble_t13_acceptance.py` و `GameBubble-WorkOrderg.md`. هیچ فایل Production C/H، فایل Config یا دادهٔ Memory تغییر نکرده است.
 
 - CI نهایی روی HEAD مستندات و Scope Audit `acbac16157eb097b332abda04bf4cdb56d687ce5`: Pattern Memory run `51843067931` و Logic 3 run `51843067923` هر دو تمام Jobها را با `success` تمام کردند. Python `93 tests, OK (skipped=3))، Windows Golden چهار Logic، Inventory gate، Portable GCC، MSVC Regression، syntax-check staged sources، Local-layout include/staging و DNS bridge compile همگی PASS. بنابراین آخرین HEAD مستندات نیز CI سبز دارد.
+
+- CI روی آخرین HEAD مستندات پیش از این ثبت `b4fb75b8e17be5abf53bbb9c50ae2a4b918877c6` نیز کاملاً سبز شد: Pattern Memory run `51843337613` و Logic 3 run `51843337615` هر دو `success`؛ Python `93 tests, OK (skipped=3))، Windows Golden چهار Logic، Inventory، Portable GCC، MSVC Regression، Include/staging و DNS bridge همگی PASS.
