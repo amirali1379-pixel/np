@@ -632,6 +632,9 @@ int main(int argc, char **argv)
     CHECK(strstr(stats, "\"logic1\"") != NULL &&
           strstr(stats, "\"lookups\":") != NULL,
           "memory stats JSON must include per-logic counters");
+    CHECK(strstr(stats, "drift_guard_activations") != NULL &&
+          strstr(stats, "drift_guard_shadowed_packets") != NULL,
+          "memory stats JSON must expose Drift Guard activation and shadow counts");
     HeapFree(GetProcessHeap(), 0, stats);
     stats = NULL;
 
