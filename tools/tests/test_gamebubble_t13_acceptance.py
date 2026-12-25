@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from tools.gamebubble_t13_acceptance import AcceptanceError, run_acceptance
+from tools.gamebubble_t13_acceptance import AcceptanceError, TECHNIQUE_LOGICS, run_acceptance
 
 
 REPLAY_FIELDS = [
@@ -45,17 +45,13 @@ class T13AcceptanceTests(unittest.TestCase):
                         continue
                     for position, timestamp in enumerate((1000, 2000, 3000), 1):
                         actual_interval = 0 if position == 1 else 1000
-                        predicted = 1000
-                        if logic == 0 and direction == "OUT" and position < 3:
-                            predicted = 1100
+                        predicted = 1100 if position < 3 else 1000
                         if no_improvement:
                             active_predicted = predicted
-                        elif active_regression and logic == 1 and direction == "IN" and position < 3:
+                        elif active_regression and logic == 2 and direction == "IN" and position < 3:
                             active_predicted = 1200
-                        elif logic == 0 and direction == "OUT" and position < 3:
-                            active_predicted = 1000
                         else:
-                            active_predicted = predicted
+                            active_predicted = 1000 if position < 3 else predicted
                         next_off = timestamp + predicted if position < 3 else 0
                         next_active = timestamp + active_predicted if position < 3 else 0
                         base = {
@@ -98,11 +94,12 @@ class T13AcceptanceTests(unittest.TestCase):
             "train_traces": ["train.gbtr"],
             "test_traces": ["test-a.gbtr", "test-b.gbtr"],
             "techniques": {
-                "N1": {
+                technique: {
                     "off": {"csv": off_path},
                     "shadow": {"csv": shadow_path},
                     "active": {"csv": active_path, "timings": "active-timings.csv"},
                 }
+                for technique in TECHNIQUE_LOGICS
             },
         }
         manifest_path = self.root / "manifest.json"
