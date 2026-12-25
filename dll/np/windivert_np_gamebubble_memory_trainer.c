@@ -147,40 +147,6 @@ done:
     return ok;
 }
 
-/* Keep bucket math byte-for-byte aligned with gbmem_format.py. */
-static const uint32_t gbmt_gap_edges[24] = {
-    50u,75u,100u,150u,200u,300u,400u,600u,800u,1200u,1600u,2400u,
-    3200u,4800u,6400u,9600u,12800u,19200u,25600u,38400u,51200u,
-    76800u,102400u,153600u
-};
-
-static uint32_t gbmt_size_bucket(uint32_t value)
-{
-    uint32_t bucket = 0u;
-    while (value > 1u && bucket < 15u) { value >>= 1; ++bucket; }
-    return bucket;
-}
-
-static uint32_t gbmt_gap_bucket(uint64_t gap)
-{
-    uint32_t i;
-    for (i = 0u; i < 24u; ++i) if (gap <= gbmt_gap_edges[i]) return i;
-    return 23u;
-}
-
-static uint32_t gbmt_crc32(const BYTE *data, size_t bytes)
-{
-    uint32_t crc = 0xFFFFFFFFu;
-    size_t i;
-    for (i = 0u; i < bytes; ++i) {
-        uint32_t bit;
-        crc ^= data[i];
-        for (bit = 0u; bit < 8u; ++bit)
-            crc = (crc >> 1) ^ (0xEDB88320u & (uint32_t)-(int32_t)(crc & 1u));
-    }
-    return ~crc;
-}
-
 /*
  * Native GBPM v6 candidate builder.  The portable core owns the exact trie,
  * histogram, suffix-link and eligibility math; this Windows adapter owns
