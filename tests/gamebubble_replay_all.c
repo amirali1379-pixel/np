@@ -31,6 +31,17 @@ typedef struct CFG_FIELD {
     size_t offset;
 } CFG_FIELD;
 
+typedef struct GBTR_SPIN_METRICS {
+    UINT64 TotalPollActiveUs;
+    UINT64 SincePacketActiveUs;
+    UINT64 PrearrivalCoverageUs;
+    UINT64 ForecastCoverageUs;
+    UINT64 PacketIntervals;
+    UINT64 CoveredPacketIntervals;
+    UINT64 ForecastIntervals;
+    UINT64 ForecastCoveredIntervals;
+} GBTR_SPIN_METRICS;
+
 #define PROFILE_FIELD(member) { #member, offsetof(WDNP_CFG_GAME_BUBBLE, member) }
 static const CFG_FIELD g_profile_fields[] = {
     PROFILE_FIELD(PatternMemoryTrainingIntervalSeconds),
@@ -388,17 +399,57 @@ static BOOL make_memory_test_path(WDNP_CFG_GAME_BUBBLE *cfg, UINT32 session,
     return TRUE;
 }
 
+static BOOL replay_spin_poll_decision(WDNP_GAMEBUBBLE *gb,
+    BOOL outbound, UINT64 now_us)
+{
+    WDNP_CFG_GAME_BUBBLE *gc;
+    BOOL old_api, old_outbound, old_inbound;
+    UINT32 wait_ms = 0u;
+    BOOL missed = FALSE, active;
+    if (!gb || !gb->Cfg) return FALSE;
+    gc = &gb->Cfg->GameBubble;
+    old_api = gc->EnableSpinPollApi;
+    old_outbound = gc->EnableOutboundSpinPoll;
+    old_inbound = gc->EnableInboundSpinPoll;
+    gc->EnableSpinPollApi = TRUE;
+    if (outbound) gc->EnableOutboundSpinPoll = TRUE;
+    else gc->EnableInboundSpinPoll = TRUE;
+    active = WdnpGameBubbleGetSpinPollDecisionEx(gb, now_us, outbound,
+                                                  &wait_ms, &missed);
+    gc->EnableSpinPollApi = old_api;
+    gc->EnableOutboundSpinPoll = old_outbound;
+    gc->EnableInboundSpinPoll = old_inbound;
+    return active;
+}
+
 static void advance_virtual_tick(WDNP_GAMEBUBBLE *gb, UINT64 timestamp_us,
-                                 BOOL *clock_started, UINT64 *next_tick_ms)
+    BOOL *clock_started, UINT64 *next_tick_ms,
+    GBTR_SPIN_METRICS spin_metrics[2])
 {
     UINT64 target_ms = timestamp_us / 1000ULL;
+    UINT32 direction;
     if (!*clock_started) {
         *next_tick_ms = target_ms;
         *clock_started = TRUE;
     }
     while (*next_tick_ms <= target_ms) {
-        WdnpGameBubbleReplayNowUs = (*next_tick_ms) * 1000ULL;
+        UINT64 tick_us = (*next_tick_ms) * 1000ULL;
+        UINT32 sub_us;
+        WdnpGameBubbleReplayNowUs = tick_us;
         WdnpGameBubbleTick(gb, *next_tick_ms);
+        /* Production Spin Poll sampled at 100-us resolution. The event
+         * timestamp itself is excluded so coverage is strictly pre-arrival. */
+        for (sub_us = 0u; sub_us < 1000u; sub_us += 100u) {
+            UINT64 sample_us = tick_us + sub_us;
+            if (sample_us >= timestamp_us) break;
+            WdnpGameBubbleReplayNowUs = sample_us;
+            for (direction = 0u; direction < 2u; ++direction) {
+                if (replay_spin_poll_decision(gb, direction == 0u, sample_us)) {
+                    spin_metrics[direction].TotalPollActiveUs += 100u;
+                    spin_metrics[direction].SincePacketActiveUs += 100u;
+                }
+            }
+        }
         (*next_tick_ms)++;
     }
     if (WdnpGameBubbleReplayNowUs < timestamp_us)
@@ -422,6 +473,7 @@ static BOOL replay_session(const char *trace_path, UINT32 session_number,
     UINT64 deadline_out = 0u, deadline_in = 0u;
     UINT64 next_tick_ms = 0u;
     BOOL clock_started = FALSE;
+    GBTR_SPIN_METRICS spin_metrics[2];
     UINT64 source_dropped;
     int next;
     BOOL initialized = FALSE;
@@ -432,6 +484,7 @@ static BOOL replay_session(const char *trace_path, UINT32 session_number,
         return FALSE;
     }
     source_dropped = reader.source_dropped;
+    memset(spin_metrics, 0, sizeof(spin_metrics));
     if (!gbtr_tracker_init(&tracker)) {
         fprintf(stderr, "FAIL session=%u: cannot allocate monotonic tracker\n", session_number);
         gbtr_reader_close(&reader);
@@ -484,7 +537,9 @@ static BOOL replay_session(const char *trace_path, UINT32 session_number,
     while ((next = gbtr_reader_next(&reader, &event, reader_error,
                                      sizeof(reader_error))) > 0) {
         WDNP_FLOW_KEY key, rtt_key;
-        WDNP_GB_FLOW *flow;
+        WDNP_GB_FLOW *flow, *previous_flow;
+        UINT64 prearrival_coverage_us = 0u;
+        BOOL previous_forecast = FALSE;
         UINT64 actual_interval_us = 0u;
         UINT64 next_arrival_us, eligible_deadline_us;
         UINT64 idle_reset_us;
@@ -526,7 +581,32 @@ static BOOL replay_session(const char *trace_path, UINT32 session_number,
 
         /* GBTR can interleave producers. Tick follows a monotonic virtual wall
          * clock; packet capture time remains the per-flow timestamp from GBTR. */
-        advance_virtual_tick(gb, event.timestamp_us, &clock_started, &next_tick_ms);
+        advance_virtual_tick(gb, event.timestamp_us, &clock_started,
+                             &next_tick_ms, spin_metrics);
+        previous_flow = find_production_flow(gb, &key);
+        if (previous_flow) {
+            UINT64 previous_next = event.direction == 0u ?
+                previous_flow->TxNextArrivalUs : previous_flow->RxNextArrivalUs;
+            UINT64 previous_deadline = event.direction == 0u ?
+                previous_flow->TxEligibleDeadlineUs :
+                previous_flow->RxEligibleDeadlineUs;
+            previous_forecast = (previous_next != 0u || previous_deadline != 0u);
+        }
+        prearrival_coverage_us =
+            spin_metrics[event.direction].SincePacketActiveUs;
+        spin_metrics[event.direction].PacketIntervals++;
+        spin_metrics[event.direction].PrearrivalCoverageUs +=
+            prearrival_coverage_us;
+        if (prearrival_coverage_us != 0u)
+            spin_metrics[event.direction].CoveredPacketIntervals++;
+        if (previous_forecast) {
+            spin_metrics[event.direction].ForecastIntervals++;
+            spin_metrics[event.direction].ForecastCoverageUs +=
+                prearrival_coverage_us;
+            if (prearrival_coverage_us != 0u)
+                spin_metrics[event.direction].ForecastCoveredIntervals++;
+        }
+        spin_metrics[event.direction].SincePacketActiveUs = 0u;
 
         QueryPerformanceCounter(&qpc);
         qpc_start = (UINT64)qpc.QuadPart;
@@ -592,9 +672,11 @@ static BOOL replay_session(const char *trace_path, UINT32 session_number,
             (unsigned long long)next_arrival_us,
             (unsigned long long)eligible_deadline_us,
             window_us) < 0 ||
-            fprintf(timings, "%u,%u,%s,%u,%.6f\n",
+            fprintf(timings, "%u,%u,%s,%u,%.6f,%u,%u,%llu\n",
             session_number, event.flow_id, event.direction == 0u ? "OUT" : "IN",
-            logic, processing_us) < 0) {
+            logic, processing_us, (unsigned)cfg.GameBubble.SpinMode,
+            previous_forecast ? 1u : 0u,
+            (unsigned long long)prearrival_coverage_us) < 0) {
             fprintf(stderr, "FAIL session=%u: output write failed\n", session_number);
             goto cleanup;
         }
@@ -606,6 +688,23 @@ static BOOL replay_session(const char *trace_path, UINT32 session_number,
         goto cleanup;
     }
 
+    fprintf(stderr,
+        "SPIN_METRICS session=%u mode=%u OUT active_us=%llu prearrival_us=%llu "
+        "covered=%llu/%llu forecast_covered=%llu/%llu "
+        "IN active_us=%llu prearrival_us=%llu covered=%llu/%llu forecast_covered=%llu/%llu\n",
+        session_number, (unsigned)cfg.GameBubble.SpinMode,
+        (unsigned long long)spin_metrics[0].TotalPollActiveUs,
+        (unsigned long long)spin_metrics[0].PrearrivalCoverageUs,
+        (unsigned long long)spin_metrics[0].CoveredPacketIntervals,
+        (unsigned long long)spin_metrics[0].PacketIntervals,
+        (unsigned long long)spin_metrics[0].ForecastCoveredIntervals,
+        (unsigned long long)spin_metrics[0].ForecastIntervals,
+        (unsigned long long)spin_metrics[1].TotalPollActiveUs,
+        (unsigned long long)spin_metrics[1].PrearrivalCoverageUs,
+        (unsigned long long)spin_metrics[1].CoveredPacketIntervals,
+        (unsigned long long)spin_metrics[1].PacketIntervals,
+        (unsigned long long)spin_metrics[1].ForecastCoveredIntervals,
+        (unsigned long long)spin_metrics[1].ForecastIntervals);
     fprintf(stderr,
         "SESSION %u records=%llu accepted=%llu source_dropped=%llu "
         "nonmonotonic_dropped=%llu capture_observer_dropped=%llu unknown_flows=%llu "
@@ -1633,7 +1732,7 @@ int main(int argc, char **argv)
     }
     if (fprintf(csv,
         "session,flow,dir,logic,pos_in_burst,timestamp_us,actual_interval_us,next_arrival_us,eligible_deadline_us,window_us\n") < 0 ||
-        fprintf(timings, "session,flow,dir,logic,process_us\n") < 0)
+        fprintf(timings, "session,flow,dir,logic,process_us,spin_mode,previous_forecast,prearrival_coverage_us\n") < 0)
         ok = FALSE;
 
     for (i = 0u; ok && i < trace_count; ++i) {
