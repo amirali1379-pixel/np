@@ -57,7 +57,7 @@ int main(int argc, char **argv)
             return 3;
         DeleteFileA(empty_path);
         empty_memory = WdnpGbMemoryStart(empty_path, 1u, 1u,
-            200000u, 5u, 2u, 500u);
+            200000u, 5u, 2u, 500u, 900u);
         if (!empty_memory) {
             fprintf(stderr, "runtime did not initialize missing database\n");
             return 4;
