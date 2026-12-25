@@ -1,210 +1,76 @@
-#include <windows.h>
-#include <stdint.h>
+#include "windivert_np_gamebubble_trainer_core.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <wchar.h>
 #include <limits.h>
-#include "windivert_np_gamebubble_memory_trainer.h"
-#include "windivert_np_gamebubble_trace_format.h"
+#include <math.h>
 
-/*
- * Native trainer foundation.
- *
- * The on-disk GBTR contract is intentionally shared with the capture writer.
- * This module validates a complete session before making any record eligible
- * for training. In particular, a truncated file, a missing footer, a bad
- * record size, a non-zero reserved field, or a dropped-record ratio above 1%
- * is rejected as a whole. No input file is changed here.
- */
+#define GBTR_MAGIC 0x52544247u
+#define GBTR_FOOTER_MAGIC 0x46544247u
+#define GBTR_HEADER_BYTES 32u
+#define GBTR_RECORD_BYTES 20u
+#define GBTR_FOOTER_BYTES 24u
+#define GBTR_BLOCK_US 10000000ull
+static const uint32_t edges[24]={50,75,100,150,200,300,400,600,800,1200,1600,2400,3200,4800,6400,9600,12800,19200,25600,38400,51200,76800,102400,153600};
+static uint16_t rd16(const unsigned char*p){return (uint16_t)(p[0]|((uint16_t)p[1]<<8));}
+static uint32_t rd32(const unsigned char*p){return (uint32_t)p[0]|((uint32_t)p[1]<<8)|((uint32_t)p[2]<<16)|((uint32_t)p[3]<<24);}
+static uint64_t rd64(const unsigned char*p){return (uint64_t)rd32(p)|((uint64_t)rd32(p+4)<<32);}
+uint32_t wdnp_gbt_size_bucket(uint32_t x){uint32_t b=0;while(x>1&&b<15){x>>=1;b++;}return b;}
+uint32_t wdnp_gbt_gap_bucket(uint64_t x){unsigned i;for(i=0;i<24;i++)if(x<=edges[i])return i;return 23;}
+int wdnp_gbt_iter_trace(const char *path,wdnp_gbt_record **out,size_t *count,int *recovered){FILE*f;long sz;unsigned char h[32],tail[24];uint64_t body,n,i;int footer=0;wdnp_gbt_record*a=NULL;if(!path||!out||!count)return 0;*out=NULL;*count=0;if(recovered)*recovered=0;f=fopen(path,"rb");if(!f)return 0;if(fseek(f,0,SEEK_END)||((sz=ftell(f))<32)||fseek(f,0,SEEK_SET)||fread(h,1,32,f)!=32)goto bad;if(rd32(h)!=GBTR_MAGIC||rd16(h+4)!=1||rd16(h+6)!=32||rd32(h+8)!=20||rd32(h+12)||rd64(h+16)||rd64(h+24))goto bad;body=(uint64_t)sz-32;if(body>=24){if(fseek(f,sz-24,SEEK_SET)||fread(tail,1,24,f)!=24)goto bad;if(rd32(tail)==GBTR_FOOTER_MAGIC){if(rd32(tail+4)!=24)goto bad;footer=1;body-=24;if(body%20)goto bad;n=body/20;if(rd64(tail+8)!=n)goto bad;uint64_t dropped=rd64(tail+16);if(dropped&&recovered)*recovered=1;}}
+if(!footer){n=body/20;if(recovered)*recovered=1;}if(n>SIZE_MAX/sizeof(*a))goto bad;a=(wdnp_gbt_record*)calloc((size_t)n,sizeof(*a));if(n&&!a)goto bad;if(fseek(f,32,SEEK_SET))goto bad;for(i=0;i<n;i++){unsigned char r[20];if(fread(r,1,20,f)!=20)goto bad;a[i].timestamp_us=rd64(r);a[i].flow_id=rd32(r+8);a[i].packet_size=rd32(r+12);a[i].direction=r[16];a[i].protocol=r[17];if(!a[i].timestamp_us||!a[i].packet_size||a[i].direction>1||rd16(r+18))goto bad;}fclose(f);*out=a;*count=(size_t)n;return 1;bad:free(a);fclose(f);return 0;}
+int wdnp_gbt_trace_drop_stats(const char*path,uint64_t*complete,uint64_t*dropped){FILE*f;long size;unsigned char tail[24];if(complete)*complete=0;if(dropped)*dropped=0;f=fopen(path,"rb");if(!f)return 0;if(fseek(f,0,SEEK_END)||(size=ftell(f))<56||fseek(f,-24,SEEK_END)||fread(tail,1,24,f)!=24){fclose(f);return 0;}fclose(f);if(rd32(tail)!=GBTR_FOOTER_MAGIC)return 0;if(complete)*complete=rd64(tail+8);if(dropped)*dropped=rd64(tail+16);return 1;}
+static int cmp_record(const void*x,const void*y){const wdnp_gbt_record*a=x,*b=y;if(a->session_index!=b->session_index)return a->session_index<b->session_index?-1:1;if(a->flow_id!=b->flow_id)return a->flow_id<b->flow_id?-1:1;if(a->direction!=b->direction)return a->direction<b->direction?-1:1;if(a->protocol!=b->protocol)return a->protocol<b->protocol?-1:1;if(a->timestamp_us!=b->timestamp_us)return a->timestamp_us<b->timestamp_us?-1:1;return 0;}
 
-#define GBMT_MAX_TRACE_BYTES (1024ULL * 1024ULL * 1024ULL)
-#define GBMT_MAX_RECORDS (GBMT_MAX_TRACE_BYTES / sizeof(WDNP_GBTR_RECORD))
-#define GBMT_TRAINING_BLOCK_US 10000000ULL
-
-static void gbmt_set_result(WDNP_GBM_TRAINER_RESULT *r,
-                            const char *stage, const char *reason, DWORD error)
-{
-    if (!r) return;
-    strncpy_s(r->Stage, sizeof(r->Stage), stage ? stage : "unknown", _TRUNCATE);
-    strncpy_s(r->Reason, sizeof(r->Reason), reason ? reason : "unknown", _TRUNCATE);
-    r->Win32Error = error;
-}
-
-static BOOL gbmt_read_exact(FILE *fp, void *buffer, size_t bytes)
-{
-    return bytes == 0u || fread(buffer, 1u, bytes, fp) == bytes;
-}
-
-BOOL WdnpGbMemoryTrainerValidateTrace(
-    const WCHAR *path, uint32_t gap_split_us,
-    uint64_t *records_read, uint64_t *records_dropped, DWORD *error)
-{
-    FILE *fp = NULL;
-    WDNP_GBTR_HEADER header;
-    WDNP_GBTR_FOOTER footer;
-    LARGE_INTEGER file_size;
-    HANDLE file = INVALID_HANDLE_VALUE;
-    uint64_t payload_bytes, complete_bytes, expected_records, i;
-    WDNP_GBTR_RECORD record;
-    BOOL has_footer = FALSE, ok = FALSE;
-    if (records_read) *records_read = 0u;
-    if (records_dropped) *records_dropped = 0u;
-    if (error) *error = ERROR_SUCCESS;
-    if (!path || !path[0] || gap_split_us < 1000u || gap_split_us > 20000000u) {
-        if (error) *error = ERROR_INVALID_PARAMETER;
-        return FALSE;
-    }
-    file = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE |
-        FILE_SHARE_DELETE, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
-    if (file == INVALID_HANDLE_VALUE) {
-        if (error) *error = GetLastError();
-        return FALSE;
-    }
-    if (!GetFileSizeEx(file, &file_size) ||
-        file_size.QuadPart < (LONGLONG)sizeof(header) ||
-        (uint64_t)file_size.QuadPart > GBMT_MAX_TRACE_BYTES) {
-        if (error) *error = ERROR_FILE_INVALID;
-        goto done;
-    }
-    CloseHandle(file);
-    file = INVALID_HANDLE_VALUE;
-    if (_wfopen_s(&fp, path, L"rb") != 0 || !fp) {
-        if (error) *error = ERROR_OPEN_FAILED;
-        goto done;
-    }
-    if (!gbmt_read_exact(fp, &header, sizeof(header)) ||
-        header.Magic != WDNP_GBTR_MAGIC ||
-        header.Version != WDNP_GBTR_VERSION ||
-        header.HeaderBytes != sizeof(WDNP_GBTR_HEADER) ||
-        header.RecordBytes != sizeof(WDNP_GBTR_RECORD) ||
-        header.Flags != 0u || header.ReservedSalt != 0u || header.Reserved != 0u) {
-        if (error) *error = ERROR_INVALID_DATA;
-        goto done;
-    }
-    payload_bytes = (uint64_t)file_size.QuadPart - sizeof(header);
-    if (payload_bytes >= sizeof(footer)) {
-        if (_fseeki64(fp, (long long)((uint64_t)file_size.QuadPart - sizeof(footer)), SEEK_SET) != 0 ||
-            !gbmt_read_exact(fp, &footer, sizeof(footer))) {
-            if (error) *error = ERROR_READ_FAULT;
-            goto done;
+static int stable_sort_records(wdnp_gbt_record *a,size_t n){
+    wdnp_gbt_record *tmp; size_t width,left,mid,right,i,j,k;
+    if(n<2)return 1;
+    tmp=(wdnp_gbt_record*)malloc(n*sizeof(*tmp)); if(!tmp)return 0;
+    for(width=1;width<n;){
+        for(left=0;left<n;left+=2*width){mid=left+width;if(mid>n)mid=n;right=mid+width;if(right>n)right=n;i=left;j=mid;k=left;
+            while(i<mid&&j<right)tmp[k++]=cmp_record(&a[i],&a[j])<=0?a[i++]:a[j++];
+            while(i<mid)tmp[k++]=a[i++];
+            while(j<right)tmp[k++]=a[j++];
         }
-        has_footer = footer.Magic == WDNP_GBTR_FOOTER_MAGIC;
+        memcpy(a,tmp,n*sizeof(*a));if(width>n/2)break;width*=2;
     }
-    if (has_footer) {
-        if (footer.Bytes != sizeof(footer)) {
-            if (error) *error = ERROR_INVALID_DATA;
-            goto done;
-        }
-        payload_bytes -= sizeof(footer);
-        /* A footer makes a partial record a malformed completed capture.
-         * Recovery is only permitted when the footer is absent. */
-        if (payload_bytes % sizeof(record) != 0u) {
-            if (error) *error = ERROR_INVALID_DATA;
-            goto done;
-        }
-    }
-    complete_bytes = payload_bytes - (payload_bytes % sizeof(record));
-    expected_records = complete_bytes / sizeof(record);
-    if (expected_records > GBMT_MAX_RECORDS ||
-        (has_footer && footer.RecordsWritten != expected_records)) {
-        if (error) *error = ERROR_INVALID_DATA;
-        goto done;
-    }
-    if (_fseeki64(fp, (long long)sizeof(header), SEEK_SET) != 0) {
-        if (error) *error = ERROR_READ_FAULT;
-        goto done;
-    }
-    for (i = 0u; i < expected_records; ++i) {
-        if (!gbmt_read_exact(fp, &record, sizeof(record)) ||
-            record.TimestampUs == 0u || record.PacketSize == 0u ||
-            record.Direction > 1u || record.Reserved != 0u) {
-            if (error) *error = ERROR_INVALID_DATA;
-            goto done;
-        }
-    }
-    if (has_footer) {
-        uint64_t total;
-        if (footer.RecordsDropped > UINT64_MAX - footer.RecordsWritten) {
-            if (error) *error = ERROR_INVALID_DATA;
-            goto done;
-        }
-        total = footer.RecordsWritten + footer.RecordsDropped;
-        if (total && footer.RecordsDropped * 100u > total) {
-            if (error) *error = ERROR_DATA_CHECKSUM_ERROR;
-            goto done;
-        }
-        if (records_dropped) *records_dropped = footer.RecordsDropped;
-    }
-    /* Missing footer: retain every whole record and discard only the
-     * incomplete tail, matching iter_trace() recovery semantics. */
-    if (records_read) *records_read = expected_records;
-    ok = TRUE;
-done:
-    if (fp) fclose(fp);
-    if (file != INVALID_HANDLE_VALUE) CloseHandle(file);
-    return ok;
+    free(tmp);return 1;
 }
-
-/* Keep bucket math byte-for-byte aligned with gbmem_format.py. */
-static const uint32_t gbmt_gap_edges[24] = {
-    50u,75u,100u,150u,200u,300u,400u,600u,800u,1200u,1600u,2400u,
-    3200u,4800u,6400u,9600u,12800u,19200u,25600u,38400u,51200u,
-    76800u,102400u,153600u
-};
-
-static uint32_t gbmt_size_bucket(uint32_t value)
-{
-    uint32_t bucket = 0u;
-    while (value > 1u && bucket < 15u) { value >>= 1; ++bucket; }
-    return bucket;
-}
-
-static uint32_t gbmt_gap_bucket(uint64_t gap)
-{
-    uint32_t i;
-    for (i = 0u; i < 24u; ++i) if (gap <= gbmt_gap_edges[i]) return i;
-    return 23u;
-}
-
-static uint32_t gbmt_crc32(const BYTE *data, size_t bytes)
-{
-    uint32_t crc = 0xFFFFFFFFu;
-    size_t i;
-    for (i = 0u; i < bytes; ++i) {
-        uint32_t bit;
-        crc ^= data[i];
-        for (bit = 0u; bit < 8u; ++bit)
-            crc = (crc >> 1) ^ (0xEDB88320u & (uint32_t)-(int32_t)(crc & 1u));
-    }
-    return ~crc;
-}
-
-/*
- * Fail closed until the complete two-pass native trie builder and GBPM v6
- * publisher are available. This prevents a partially trained/sentinel model
- * from replacing a working database. The validator above is independently
- * usable by the directory worker and tests.
- */
-BOOL WdnpGbMemoryTrainerBuildCandidate(
-    const WCHAR *trace_directory, const WCHAR *candidate_path,
-    const WCHAR *merge_database_path,
-    const WDNP_GBM_TRAINER_CONFIG *config,
-    HANDLE stop_event, WDNP_GBM_TRAINER_RESULT *result)
-{
-    (void)trace_directory;
-    (void)candidate_path;
-    (void)merge_database_path;
-    (void)config;
-    (void)stop_event;
-    (void)gbmt_size_bucket;
-    (void)gbmt_gap_bucket;
-    (void)gbmt_crc32;
-    if (result) {
-        ZeroMemory(result, sizeof(*result));
-        gbmt_set_result(result, "native-build", "native-prefix-trie-builder-not-yet-implemented",
-                        ERROR_CALL_NOT_IMPLEMENTED);
-    }
-    SetLastError(ERROR_CALL_NOT_IMPLEMENTED);
-    return FALSE;
-}
+static int node_key_equal(const wdnp_gbt_node*n,uint16_t root,const uint16_t*path,unsigned depth){return n->root_slot==root&&n->depth==depth&&(!depth||memcmp(n->edge,path,depth*sizeof(uint16_t))==0);}
+static uint64_t node_hash(uint16_t root,const uint16_t*path,unsigned depth){uint64_t h=1469598103934665603ull;unsigned i;h=(h^root)*1099511628211ull;h=(h^depth)*1099511628211ull;for(i=0;i<depth;i++)h=(h^path[i])*1099511628211ull;return h;}
+static int index_rebuild(wdnp_gbt_database*d,size_t capacity){size_t*slots=(size_t*)calloc(capacity,sizeof(size_t));size_t i;if(!slots)return 0;for(i=1;i<d->node_count;i++){wdnp_gbt_node*n=&d->nodes[i];size_t p=(size_t)node_hash(n->root_slot,n->edge,n->depth)&(capacity-1);while(slots[p])p=(p+1)&(capacity-1);slots[p]=i;}free(d->index_slots);d->index_slots=slots;d->index_capacity=capacity;return 1;}
+static size_t find_node(wdnp_gbt_database*d,uint16_t root,const uint16_t*path,unsigned depth,int create,uint8_t direction){size_t p;if(!d->index_capacity){if(!create){size_t i;for(i=1;i<d->node_count;i++)if(node_key_equal(&d->nodes[i],root,path,depth))return i;return 0;}if(!index_rebuild(d,512))return 0;}if(create&&(d->node_count+1)*10>d->index_capacity*7){if(d->index_capacity>SIZE_MAX/2||!index_rebuild(d,d->index_capacity*2))return 0;}p=(size_t)node_hash(root,path,depth)&(d->index_capacity-1);while(d->index_slots[p]){size_t i=d->index_slots[p];if(node_key_equal(&d->nodes[i],root,path,depth))return i;p=(p+1)&(d->index_capacity-1);}if(!create)return 0;if(d->node_count==d->node_capacity){size_t nc=d->node_capacity?d->node_capacity*2:256;wdnp_gbt_node*q=(wdnp_gbt_node*)realloc(d->nodes,nc*sizeof(*q));if(!q)return 0;memset(q+d->node_capacity,0,(nc-d->node_capacity)*sizeof(*q));d->nodes=q;d->node_capacity=nc;} {size_t i=d->node_count++;memset(&d->nodes[i],0,sizeof(d->nodes[i]));d->nodes[i].root_slot=root;d->nodes[i].depth=(uint8_t)depth;d->nodes[i].direction=direction;if(depth)memcpy(d->nodes[i].edge,path,depth*sizeof(uint16_t));d->index_slots[p]=i;return i;}}
+static int add_gap(wdnp_gbt_node*n,uint64_t gap){size_t i;for(i=0;i<n->gap_len;i++)if(n->gap_values[i]==gap){n->gap_counts[i]++;n->sample_count++;return 1;}if(n->gap_len==n->gap_cap){size_t c=n->gap_cap?n->gap_cap*2:8;uint64_t*v=(uint64_t*)realloc(n->gap_values,c*sizeof(uint64_t));uint64_t*k;if(!v)return 0;n->gap_values=v;k=(uint64_t*)realloc(n->gap_counts,c*sizeof(uint64_t));if(!k)return 0;n->gap_counts=k;n->gap_cap=c;}n->gap_values[n->gap_len]=gap;n->gap_counts[n->gap_len]=1;n->gap_len++;n->sample_count++;return 1;}
+static uint64_t cluster_quantile(const wdnp_gbt_node*n,size_t begin,size_t end,uint64_t target){size_t i;uint64_t acc=0;for(i=begin;i<end;i++){acc+=n->gap_counts[i];if(acc>=target)return n->gap_values[i];}return 0;}
+static void cluster_stats(const wdnp_gbt_node*n,size_t begin,size_t end,uint64_t weight,uint64_t*p10,uint64_t*p50,uint64_t*p90,int*stable,uint32_t maxcv){*p10=cluster_quantile(n,begin,end,(weight+9)/10);*p50=cluster_quantile(n,begin,end,(weight+1)/2);*p90=cluster_quantile(n,begin,end,(weight*9+9)/10);*stable=*p50&&((*p90-*p10)*1000ull<=((uint64_t)maxcv*(*p50)));}
+static int summarize(wdnp_gbt_node*n,uint32_t maxcv){size_t i,j,split=0;uint64_t total=0,left_count,right_count,secondary_count;double best=HUGE_VAL,best_left=0,best_right=0,*sum=NULL,*square=NULL;uint64_t*weight=NULL;int stable=0;for(i=0;i<n->gap_len;i++)total+=n->gap_counts[i];for(i=0;i<n->gap_len;i++){size_t b=i;for(j=i+1;j<n->gap_len;j++)if(n->gap_values[j]<n->gap_values[b])b=j;if(b!=i){uint64_t v=n->gap_values[i],c=n->gap_counts[i];n->gap_values[i]=n->gap_values[b];n->gap_counts[i]=n->gap_counts[b];n->gap_values[b]=v;n->gap_counts[b]=c;}}
+if(n->gap_len>=2){sum=(double*)calloc(n->gap_len+1,sizeof(double));square=(double*)calloc(n->gap_len+1,sizeof(double));weight=(uint64_t*)calloc(n->gap_len+1,sizeof(uint64_t));if(!sum||!square||!weight){free(sum);free(square);free(weight);return -1;}for(i=0;i<n->gap_len;i++){double l=log((double)n->gap_values[i]);weight[i+1]=weight[i]+n->gap_counts[i];sum[i+1]=sum[i]+l*n->gap_counts[i];square[i+1]=square[i]+l*l*n->gap_counts[i];}for(i=1;i<n->gap_len;i++){uint64_t lc=weight[i],rc=total-lc;double ls=sum[i],rs=sum[n->gap_len]-ls,lc_log,rc_log,cost;if(lc*4<total||rc*4<total)continue;lc_log=ls/(double)lc;rc_log=rs/(double)rc;if(rc_log-lc_log<=log(1.30))continue;cost=(square[i]-ls*ls/(double)lc)+((square[n->gap_len]-square[i])-rs*rs/(double)rc);if(cost<best){best=cost;split=i;best_left=lc_log;best_right=rc_log;}}free(sum);free(square);free(weight);}
+if(split){left_count=0;for(i=0;i<split;i++)left_count+=n->gap_counts[i];right_count=total-left_count;if(left_count>=right_count){cluster_stats(n,0,split,left_count,&n->p10,&n->p50,&n->p90,&stable,maxcv);secondary_count=right_count;n->mode2_us=(uint64_t)floor(exp(best_right)+0.5);}else{cluster_stats(n,split,n->gap_len,right_count,&n->p10,&n->p50,&n->p90,&stable,maxcv);secondary_count=left_count;n->mode2_us=(uint64_t)floor(exp(best_left)+0.5);}n->mode2_permille=(uint32_t)((secondary_count*1000+total/2)/total);{uint64_t a,b,c;int secondary_stable;if(left_count>=right_count)cluster_stats(n,split,n->gap_len,right_count,&a,&b,&c,&secondary_stable,maxcv);else cluster_stats(n,0,split,left_count,&a,&b,&c,&secondary_stable,maxcv);return stable&&secondary_stable;}}
+cluster_stats(n,0,n->gap_len,total,&n->p10,&n->p50,&n->p90,&stable,maxcv);return stable;}
+static int path_blob_less(const uint16_t*a,const uint16_t*b,unsigned depth){unsigned i;for(i=0;i<depth;i++){unsigned alo=a[i]&255u,blo=b[i]&255u,ahi=a[i]>>8,bhi=b[i]>>8;if(alo!=blo)return alo<blo;if(ahi!=bhi)return ahi<bhi;}return 0;}
+static int path_tuple_compare(const uint16_t*a,const uint16_t*b,unsigned depth){unsigned i;for(i=0;i<depth;i++)if(a[i]!=b[i])return a[i]<b[i]?-1:1;return 0;}
+static int node_rank_before(const wdnp_gbt_node*a,const wdnp_gbt_node*b){if(a->sample_count!=b->sample_count)return a->sample_count>b->sample_count;if(a->depth!=b->depth)return a->depth<b->depth;if(a->root_slot!=b->root_slot)return a->root_slot<b->root_slot;return path_blob_less(a->edge,b->edge,a->depth);}
+static int key_order(const void*aa,const void*bb,void*ctx){wdnp_gbt_database*d=ctx;size_t a=*(const size_t*)aa,b=*(const size_t*)bb;wdnp_gbt_node*x=&d->nodes[a],*y=&d->nodes[b];if(x->depth!=y->depth)return x->depth<y->depth?-1:1;if(x->root_slot!=y->root_slot)return x->root_slot<y->root_slot?-1:1;return path_tuple_compare(x->edge,y->edge,x->depth);}
+/* Portable stable merge sort avoids qsort_r ABI differences and quadratic ranking. */
+static int sort_indices(size_t*v,size_t n,wdnp_gbt_database*d,int rank){size_t width,left,mid,right,i,j,k;size_t*tmp;if(n<2)return 1;tmp=(size_t*)malloc(n*sizeof(size_t));if(!tmp)return 0;for(width=1;width<n;){for(left=0;left<n;left+=2*width){mid=left+width;if(mid>n)mid=n;right=mid+width;if(right>n)right=n;i=left;j=mid;k=left;while(i<mid&&j<right){int cmp;if(rank){wdnp_gbt_node*a=&d->nodes[v[i]],*b=&d->nodes[v[j]];cmp=node_rank_before(a,b)?-1:(node_rank_before(b,a)?1:0);}else cmp=key_order(&v[i],&v[j],d);tmp[k++]=cmp<=0?v[i++]:v[j++];}while(i<mid)tmp[k++]=v[i++];while(j<right)tmp[k++]=v[j++];}memcpy(v,tmp,n*sizeof(size_t));if(width>n/2)break;width*=2;}free(tmp);return 1;}
+static size_t find_compact_node(const wdnp_gbt_node *nodes,size_t count,uint16_t root,const uint16_t *path,unsigned depth){size_t i;for(i=1;i<count;i++)if(node_key_equal(&nodes[i],root,path,depth))return i;return 0;}
+int wdnp_gbt_build_database(const char*const*paths,size_t pc,const wdnp_gbt_config*c,wdnp_gbt_database*out){wdnp_gbt_record*all=NULL;size_t total=0,cap=0,p,i,j,k;size_t *order=NULL,*selected=NULL,selected_n=0;unsigned char*keep=NULL;uint32_t blocks=0;if(!paths||!pc||pc>UINT32_MAX||!c||!out||c->gap_split_us<1000||c->gap_split_us>20000000||!c->min_bursts||!c->min_sessions||c->max_cv_permille<1||c->max_cv_permille>1000)return 0;memset(out,0,sizeof(*out));out->gap_split_us=c->gap_split_us;out->min_bursts=c->min_bursts;out->min_sessions=c->min_sessions;out->max_cv_permille=c->max_cv_permille;out->roots=(uint32_t*)calloc(WDNP_GBT_ROOT_COUNT,sizeof(uint32_t));out->nodes=(wdnp_gbt_node*)calloc(256,sizeof(wdnp_gbt_node));if(!out->roots||!out->nodes)goto fail;out->node_capacity=256;out->node_count=1;
+for(p=0;p<pc;p++){uint64_t complete=0,dropped=0;if(wdnp_gbt_trace_drop_stats(paths[p],&complete,&dropped)){uint64_t total;if(dropped>UINT64_MAX-complete)goto fail;total=complete+dropped;if(total&&dropped>total/100)goto fail;}wdnp_gbt_record*r=NULL;size_t n=0;if(!wdnp_gbt_iter_trace(paths[p],&r,&n,NULL))goto fail;if(total+n>SIZE_MAX/sizeof(*all)){free(r);goto fail;}if(total+n>cap){size_t nc=cap?cap:1024;while(nc<total+n){if(nc>SIZE_MAX/2){free(r);goto fail;}nc*=2;}wdnp_gbt_record*q=(wdnp_gbt_record*)realloc(all,nc*sizeof(*q));if(!q){free(r);goto fail;}all=q;cap=nc;}for(size_t z=0;z<n;z++)r[z].session_index=(uint32_t)(p+1);if(n)memcpy(all+total,r,n*sizeof(*r));total+=n;free(r);}if(!stable_sort_records(all,total))goto fail;
+/* Build burst segments by flow/direction/protocol and timestamp gaps. */
+i=0;while(i<total){size_t group_end=i+1;while(group_end<total&&all[group_end].session_index==all[i].session_index&&all[group_end].flow_id==all[i].flow_id&&all[group_end].direction==all[i].direction&&all[group_end].protocol==all[i].protocol)group_end++;size_t seg=i;while(seg<group_end){size_t end=seg+1;while(end<group_end&&all[end].timestamp_us>all[end-1].timestamp_us&&all[end].timestamp_us-all[end-1].timestamp_us<=c->gap_split_us)end++;if(end-seg>=2){uint64_t first=all[seg].timestamp_us;uint64_t lastblock=UINT64_MAX;for(j=seg;j+1<end;j++){uint64_t bi=(all[j].timestamp_us-first)/GBTR_BLOCK_US;if(bi!=lastblock){blocks++;lastblock=bi;}}
+for(j=seg;j+1<end;j++){uint16_t path[8];unsigned depth;uint32_t root=((uint32_t)all[j].direction*256u+all[j].protocol)*16u+wdnp_gbt_size_bucket(all[j].packet_size);uint16_t root16=(uint16_t)root;uint64_t gap=all[j+1].timestamp_us-all[j].timestamp_us;if(!gap||gap>c->gap_split_us)break;for(depth=0;depth<8&&j+depth+1<end;depth++){size_t ni;uint64_t g=all[j+depth+1].timestamp_us-all[j+depth].timestamp_us;if(!g||g>c->gap_split_us)break;ni=find_node(out,root16,path,depth,1,all[j].direction);if(!ni||!add_gap(&out->nodes[ni],g))goto fail;if(depth==7)break;path[depth]=(uint16_t)(wdnp_gbt_gap_bucket(g)*16u+wdnp_gbt_size_bucket(all[j+depth+1].packet_size));}}
+}seg=end;}i=group_end;}
+/* Second pass counts one support per (burst, ten-second block) and one per session. */
+for(p=0;p<pc;p++){wdnp_gbt_record*r=NULL;size_t n=0;if(!wdnp_gbt_iter_trace(paths[p],&r,&n,NULL)){free(r);goto fail;}for(size_t z=0;z<n;z++)r[z].session_index=(uint32_t)(p+1);if(!stable_sort_records(r,n)){free(r);goto fail;}i=0;while(i<n){size_t ge=i+1;while(ge<n&&r[ge].flow_id==r[i].flow_id&&r[ge].direction==r[i].direction&&r[ge].protocol==r[i].protocol)ge++;size_t s=i;while(s<ge){size_t e=s+1;while(e<ge&&r[e].timestamp_us>r[e-1].timestamp_us&&r[e].timestamp_us-r[e-1].timestamp_us<=c->gap_split_us)e++;if(e-s>=2){uint64_t first=r[s].timestamp_us;for(j=s;j+1<e;j++){uint16_t path[8];unsigned d;uint16_t root=(uint16_t)(((uint32_t)r[j].direction*256u+r[j].protocol)*16u+wdnp_gbt_size_bucket(r[j].packet_size));for(d=0;d<8&&j+d+1<e;d++){uint64_t gap=r[j+d+1].timestamp_us-r[j+d].timestamp_us;size_t ni;if(!gap||gap>c->gap_split_us)break;ni=find_node(out,root,path,d,0,r[j].direction);if(ni){wdnp_gbt_node*nd=&out->nodes[ni];uint64_t block=(r[j+d].timestamp_us-first)/GBTR_BLOCK_US;uint64_t burst_id=((uint64_t)(p+1)<<32)|(uint32_t)(s+1);if(nd->last_burst_id!=burst_id||nd->last_block_index!=block){nd->bursts++;nd->last_burst_id=burst_id;nd->last_block_index=block;}if(nd->last_session!=(uint32_t)(p+1)){nd->sessions++;nd->last_session=(uint32_t)(p+1);}}if(d==7)break;path[d]=(uint16_t)(wdnp_gbt_gap_bucket(gap)*16u+wdnp_gbt_size_bucket(r[j+d+1].packet_size));}}}s=e;}i=ge;}free(r);}
+/* Prune to the strongest 4096 nodes per direction while preserving parents. */
+keep=(unsigned char*)calloc(out->node_count,1);if(!keep)goto fail;for(unsigned dir=0;dir<2;dir++){size_t cnt=0;for(i=1;i<out->node_count;i++)if(out->nodes[i].direction==dir&&out->nodes[i].sample_count)cnt++;order=(size_t*)malloc(cnt*sizeof(size_t));if(cnt&&!order)goto fail;k=0;for(i=1;i<out->node_count;i++)if(out->nodes[i].direction==dir&&out->nodes[i].sample_count)order[k++]=i;if(!sort_indices(order,cnt,out,1))goto fail;if(cnt>WDNP_GBT_MAX_NODES_PER_DIRECTION)cnt=WDNP_GBT_MAX_NODES_PER_DIRECTION;for(i=0;i<cnt;i++)keep[order[i]]=1;free(order);order=NULL;}
+for(i=1;i<out->node_count;i++)if(keep[i]&&out->nodes[i].depth){wdnp_gbt_node*n=&out->nodes[i];size_t parent=find_node(out,n->root_slot,n->edge,n->depth-1,0,n->direction);if(!parent||!keep[parent])goto fail;}
+for(i=1;i<out->node_count;i++)if(keep[i])selected_n++;
+selected=(size_t*)malloc(selected_n*sizeof(size_t));if(selected_n&&!selected)goto fail;k=0;for(i=1;i<out->node_count;i++)if(keep[i])selected[k++]=i;if(!sort_indices(selected,selected_n,out,0))goto fail;
+{size_t new_capacity=selected_n?selected_n+1:2;wdnp_gbt_node*newnodes=(wdnp_gbt_node*)calloc(new_capacity,sizeof(*newnodes));uint32_t*newroots=(uint32_t*)calloc(WDNP_GBT_ROOT_COUNT,sizeof(uint32_t));if(!newnodes||!newroots){free(newnodes);free(newroots);goto fail;}for(i=0;i<selected_n;i++){wdnp_gbt_node*src=&out->nodes[selected[i]],*dst=&newnodes[i+1];*dst=*src;dst->gap_values=NULL;dst->gap_counts=NULL;dst->gap_cap=dst->gap_len=0;dst->last_burst_id=0;dst->last_block_index=0;dst->last_session=0;dst->suffix_link=0;memset(dst->children,0,sizeof(dst->children));if(src->gap_len){dst->gap_values=(uint64_t*)malloc(src->gap_len*sizeof(uint64_t));dst->gap_counts=(uint64_t*)malloc(src->gap_len*sizeof(uint64_t));if(!dst->gap_values||!dst->gap_counts){free(newnodes);free(newroots);goto fail;}memcpy(dst->gap_values,src->gap_values,src->gap_len*sizeof(uint64_t));memcpy(dst->gap_counts,src->gap_counts,src->gap_len*sizeof(uint64_t));dst->gap_len=dst->gap_cap=src->gap_len;}int stable=summarize(dst,c->max_cv_permille);if(stable<0){free(newnodes);free(newroots);goto fail;}if(dst->direction)dst->flags|=WDNP_GBT_FLAG_DIRECTION_IN;if(dst->bursts>=c->min_bursts&&dst->sessions>=c->min_sessions&&stable)dst->flags|=WDNP_GBT_FLAG_ELIGIBLE;else dst->flags&=~WDNP_GBT_FLAG_ELIGIBLE;if(!dst->depth)newroots[dst->root_slot]=(uint32_t)(i+1);}
+/* Rebuild trie children and suffix links after stable node reindexing. */
+for(i=1;i<=selected_n;i++){wdnp_gbt_node*dst=&newnodes[i];if(!dst->depth){dst->suffix_link=0;continue;}size_t parent=find_compact_node(newnodes,i,dst->root_slot,dst->edge,dst->depth-1);if(!parent){for(size_t z=1;z<=i;z++){free(newnodes[z].gap_values);free(newnodes[z].gap_counts);}free(newnodes);free(newroots);goto fail;}newnodes[parent].children[dst->edge[dst->depth-1]]=(uint32_t)i;{uint16_t suffix_root=(uint16_t)(dst->root_slot-(dst->root_slot%WDNP_GBT_SIZE_BUCKETS)+(dst->edge[0]%WDNP_GBT_SIZE_BUCKETS));size_t suffix=find_compact_node(newnodes,i,suffix_root,dst->edge+1,dst->depth-1);if(!suffix){for(size_t z=1;z<=i;z++){free(newnodes[z].gap_values);free(newnodes[z].gap_counts);}free(newnodes);free(newroots);goto fail;}dst->suffix_link=(uint32_t)suffix;}}
+for(i=0;i<out->node_count;i++){free(out->nodes[i].gap_values);free(out->nodes[i].gap_counts);}free(out->nodes);free(out->roots);out->nodes=newnodes;out->roots=newroots;out->node_count=selected_n?selected_n+1:2;out->node_capacity=out->node_count;free(out->index_slots);out->index_slots=NULL;out->index_capacity=0;}
+out->training_block_count=blocks;free(all);free(keep);free(selected);return 1;
+fail:free(all);free(order);free(selected);free(keep);wdnp_gbt_free_database(out);return 0;}
+void wdnp_gbt_free_database(wdnp_gbt_database*d){size_t i;if(!d)return;for(i=0;i<d->node_count;i++){free(d->nodes?d->nodes[i].gap_values:NULL);free(d->nodes?d->nodes[i].gap_counts:NULL);}free(d->nodes);free(d->roots);free(d->index_slots);memset(d,0,sizeof(*d));}
