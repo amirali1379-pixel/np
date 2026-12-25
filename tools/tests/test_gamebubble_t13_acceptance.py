@@ -172,7 +172,7 @@ class T13AcceptanceTests(unittest.TestCase):
         self.assertIn("error", report["techniques"]["N1"]["logic2_timing"])
 
     def test_rejects_missing_logic_direction(self) -> None:
-        with self.assertRaisesRegex(AcceptanceError, "no scored predictions"):
+        with self.assertRaisesRegex(AcceptanceError, "missing Logic/direction groups"):
             run_acceptance(self.write_runs(omit_group=(3, "IN")))
 
     def test_rejects_train_test_hash_overlap(self) -> None:
