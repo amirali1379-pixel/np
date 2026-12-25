@@ -28,6 +28,22 @@ int local_mirror_source(void) { return 7; }
 #define LOCAL_MIRROR_HEADER 7
 '@ | Set-Content -LiteralPath (Join-Path $includeRoot "mirror_buffer.h") -Encoding ascii
 
+    # The local-only manifest is recursive: seed every declared local header
+    # so this positive fixture represents a complete local include tree.
+    $otherLocalHeaders = @(
+        "windivert_config.h", "windivert_device.h",
+        "windivert_ebpf.h", "windivert_ebpf_internal.h",
+        "windivert_l2.h", "windivert_l2_internal.h",
+        "windivert_parser.h", "windivert_parser_internal.h",
+        "windivert_xdp.h", "windivert_xdp_glue.h",
+        "windivert_xdp_inline.h", "relay\windivert_relay_control_hub.h"
+    )
+    foreach ($relative in $otherLocalHeaders) {
+        $headerPath = Join-Path $includeRoot $relative
+        New-Item -ItemType Directory -Force -Path (Split-Path -Parent $headerPath) | Out-Null
+        "#pragma once" | Set-Content -LiteralPath $headerPath -Encoding ascii
+    }
+
     & pwsh -NoProfile -File $scriptPath -RepositoryRoot $repoRoot -BuildRoot $buildRoot -InventoryOnly
     $completeExit = $LASTEXITCODE
     if ($completeExit -ne 0) {
