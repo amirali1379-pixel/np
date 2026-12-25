@@ -29,7 +29,7 @@
 
 - کدهای تکمیل‌شدهٔ T3 تا T6 فعلاً روی شاخهٔ اعتبارسنجی `validation/gamebubble-anchor-tick-only` هستند؛ هنوز به شاخهٔ اصلی کار `feat/np-gamebubble-full-coexistence` منتقل نشده‌اند.
 - T6 در commit `7b7f097d35eab131e38247c7b9784b4e33138546` تکمیل و با هر دو Workflow سبز اعتبارسنجی شد: Pattern Memory `51806627831` و Logic 3 `51806627843`.
-- T2 همچنان BLOCKED است؛ تغییر Anchor/Deadline shift بازگردانده شده و هیچ فرمول Predictor تغییر نکرده است. T3 تا T11 مستقل از T2 در CI سبز هستند. آخرین HEAD کد اعتبارسنجی‌شده `32de3bc296b0c069d1cb3e45b71dfd0ab8bcf59d` با Logic 3 `51830116811` و Pattern Memory `51830116839` هر دو `success` شد. T11 اتصال Production برای N1/N6 را نیز تکمیل کرد. Build کامل DLL به‌علت فایل‌های محلیِ خارج از Snapshot در CI اجرا نمی‌شود؛ `LOCAL-VERIFY` باقی است.
+- T2 همچنان BLOCKED است؛ تغییر Anchor/Deadline shift بازگردانده شده و هیچ فرمول Predictor تغییر نکرده است. T3 تا T12 مستقل از T2 در CI سبز هستند. آخرین HEAD کد اعتبارسنجی‌شده `c7e59507510c8826af30156523133f21b687bf7e` است؛ Logic 3 run `51832996231` و Pattern Memory run `51832956422` هر دو `success` شدند. T11 اتصال N1/N6 و T12 اتصال Soft Blend/Drift Guard تکمیل شده‌اند. Build کامل DLL به‌علت فایل‌های محلیِ خارج از Snapshot در CI اجرا نمی‌شود؛ `LOCAL-VERIFY` باقی است. پیشرفت چک‌لیست اصلی: ۱۳ از ۱۵ مورد (۸۶٫۷٪)؛ T2 مسدود و T13 باقی است.
 - Build کامل DLL با چیدمان محلی کاربر همچنان `LOCAL-VERIFY` است؛ GitHub Local-layout include/staging gate سبز است، اما جای Build کامل پروژهٔ محلی را نمی‌گیرد.
 
 ## یادداشت تاریخی: اصلاح تست‌های T6 در HEAD `43a0ce8b7133012b9aa7eb022ba75331954bf122` (جایگزین‌شده)
@@ -77,8 +77,8 @@
 | T9 — N1 Kalman و N6 Conditional | تکمیل‌شده؛ اتصال Production در T11 | Header خالص، State جداگانهٔ TX/RX داخل Flow، Reset جهتی، IMM سه‌مدلی N1، جدول ۱۶×۵ N6، warm-up هشت نمونه و تست GCC/MSVC. جزئیات اتصال، معیار ۶۴ نمونه‌ای و CI جدید در T11 ثبت شده است. |
 | T10 — N2 Conformal و N3 Hazard | N3 production cache/Spin Poll و N2 production Capture/Schedule سبز؛ Build کامل DLL = LOCAL-VERIFY | N2 دو محل Schedule مشخص دارد. برای N3، شروع Spin و سقف Lead فعلی بدون تغییر می‌ماند؛ q10 فقط Shadow telemetry است. در Active فقط پایان Spin کوتاه می‌شود: `end = max(deadline, min(current_end, LastArrival + q90))`. بنابراین پایان هرگز قبل از Deadline نمی‌رود و شروع Spin هرگز جلوتر نمی‌آید. جزئیات مالکیت Flow و انتشار Cache باید با Flow صاحب earliest directional deadline سازگار باشد. |
 | T11 — اتصال N1/N6 و تکمیل Expertهای Logic 2 | تکمیل‌شده در validation branch؛ CI سبز | N1/N6 در Logic 1/3 با ۶۴ نمونهٔ paired و بهبود EWMA حداقل ۵٪؛ Logic 3 همچنان تابع Gate موجود است. در Logic 2، Candidateهای N1/N6 به Slotهای 20/21 افزوده شدند؛ Memory در Slot 19 و Fixed-Share/Union ظرفیت 22 دارند. N4، Fixed-Share و Memory Expert موجود حفظ شدند. |
-| T12 — Soft Blend و Drift Guard | در انتظار اجرا | هر دو پیش‌فرض Off؛ فقط Deadline، State پایه دست‌نخورده، Drift Guard مستقل Flow/جهت و ۲۵۶ Packet Shadow. |
-| T13 — پذیرش نهایی و تحویل | در انتظار T12 و آزمون Sessionهای دیده‌نشده | آزمون Off/Shadow/Active، MAE/p95/Hit/False Arm و p99 Logic 2؛ Full DLL و Runtime واقعی Windows هنوز LOCAL-VERIFY هستند. |
+| T12 — Soft Blend و Drift Guard | تکمیل‌شده؛ Portable GCC، MSVC Regression/syntax، Windows Golden و Pattern Memory CI سبز | Blend فقط Deadline در Logic 0/1/3؛ Drift Guard با ۱۶ نمونهٔ paired و Shadow دقیقاً ۲۵۶ Packet؛ State در Manager table مستقل از Flow؛ Status JSON و Config validation تست شده‌اند. |
+| T13 — پذیرش نهایی و تحویل | در انتظار Sessionهای دیده‌نشده و Local-Verify | آزمون Off/Shadow/Active، MAE/p95/Hit/False Arm و p99 Logic 2؛ Full DLL و Runtime واقعی Windows هنوز LOCAL-VERIFY هستند. |
 
 ### جزئیات T1
 
@@ -395,6 +395,17 @@ f->CurrentNode = node;
 **Drift Guard** (`PatternMemoryDriftGuard`): جدا برای هر Flow و جهت، در ۱۶ پیش‌بینی امتیازدهی‌شده خطای Memory را با خطای پیش‌بینی پایه همان Packet مقایسه کن. اگر میانگین خطای Memory بیشتر بود، Memory برای ۲۵۶ Packet در آن Flow فقط Shadow شود و شمارنده‌اش در status بیاید. Node دیتابیس از Runtime تغییر نکند؛ فراموشی فقط کار Trainer است (T6).
 
 تست: الگوی تغییرکرده باید Guard را فعال کند؛ الگوی ثابت نباید.
+
+### اجرای Production و اعتبارسنجی T12 — تکمیل‌شده
+
+- Config در `WDNP_CFG_GAME_BUBBLE` اضافه شد: `PatternMemoryBlendMode` با مقادیر ۰=Off، ۱=Shadow، ۲=Active و `PatternMemoryDriftGuard` با پیش‌فرض FALSE. Validator بازهٔ Blend را به ۰..۲ و Guard را به Boolean محدود می‌کند. هر دو پیش‌فرض خاموش‌اند.
+- Soft Blend در `WdnpGbMemoryApplyDeadlineEx` فقط برای Logic 0/1/3 اجرا می‌شود. وزن دقیق از `SampleCount` نود دیتابیس می‌آید: ۸ نمونه یا کمتر وزن صفر، ۲۰ نمونه وزن ۰٫۵ و ۳۲ نمونه یا بیشتر وزن ۱. در حالت Shadow، Deadline ترکیبی فقط در Runtime state نگهداری می‌شود و Deadline پایه تغییر نمی‌کند. اگر Deadline پایه صفر باشد، ColdArm فعلی مرجع می‌ماند. در Logic 2 Soft Blend اعمال نمی‌شود؛ رفتار Expert-weighted موجود حفظ شده است.
+- Drift Guard در هر Flow و جهت، خطای `PredictedIntervalUs` حافظه و Forecast پایهٔ همان Packet را با خطای مطلق مقایسه می‌کند. فقط پیش‌بینی‌های معتبر و غیر idle وارد پنجره می‌شوند؛ تغییر Logic selector پنجرهٔ paired را از نو شروع می‌کند تا Forecast دو Logic با هم مقایسه نشوند. اگر مجموع خطای Memory در ۱۶ نمونه از پایه بیشتر باشد، Memory برای ۲۵۶ Packet همان Flow/جهت Shadow می‌شود؛ Packet فعال‌سازی هم جزو همین ۲۵۶ Packet است. اگر Memory بدتر نباشد، Guard فعال نمی‌شود.
+- State جدید Drift/Blend داخل جدول Runtime متعلق به `WDNP_GB_MEMORY` و با کلید pointer پایدار هر جهت نگهداری می‌شود؛ هیچ فیلدی به `WDNP_GB_MEMORY_FLOW` یا `WDNP_GB_FLOW` اضافه نشد. Lookup معمول Flow از مسیر atomic fast-path است و فقط تخصیص Slot جدید Lock می‌گیرد. این کار Golden چهار Logic و layout Flow را حفظ می‌کند. در Logic 2، Candidate حافظه همچنان Publish/Score می‌شود؛ هنگام فعال بودن Guard فقط خروجی Candidate از Union و Fixed-Share کنار گذاشته می‌شود، بدون Reset یا تغییر Mode خود Expert.
+- Status JSON شمارنده‌های `drift_guard_activations` و `drift_guard_shadowed_packets` را به تفکیک Logic و جهت گزارش می‌کند. هیچ GBPM node، نسخهٔ فایل، Trainer، قانون Forgetting یا فرمول Predictor تغییر نکرده است.
+- تست‌ها: `test_pattern_memory_drift_guard` (۱۶ نمونه، فعال‌سازی، شمارش دقیق ۲۵۶ Packet، عدم فعال‌سازی وقتی Memory بهتر است، idle exclusion و خاموش‌کردن Guard)، تست وزن Blend برای ۸/۲۰/۳۲ نمونه، تست Status JSON، تست Config ranges و `check_gamebubble_memory_t12_wiring.py`. `check_gamebubble_logic2_isolation.py` نیز Hook جدید را محدود و صریح بررسی می‌کند.
+- CI روی HEAD `c7e59507510c8826af30156523133f21b687bf7e`: Logic 3 run `51832996231` — Portable GCC PASS، MSVC Regression PASS، MSVC syntax-check همهٔ سورس‌های Stage‌شده PASS، DNS bridge compile PASS، Logic 2 isolation PASS. Pattern Memory run `51832956422` — Windows Inventory gate PASS، Pattern Memory Python PASS، Golden چهار Logic PASS.
+- Build کامل DLL در CI به‌علت نبود Inventory کامل فایل‌های محلی اجرا نشد؛ این مورد PASS محسوب نمی‌شود و `LOCAL-VERIFY` باقی است. Off/Shadow/Active روی Sessionهای دیده‌نشده و معیارهای نهایی MAE/p95/Hit/False Arm هنوز جزو T13 هستند.
 
 ## T13: قبولی و تحویل
 
