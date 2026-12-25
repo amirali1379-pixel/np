@@ -177,16 +177,27 @@ static BOOL check_legacy_database(const char *path)
     memory = WdnpGbMemoryStart(path, 1u, 2u, GBM_TEST_GAP_SPLIT_US,
         GBM_TEST_MIN_BURSTS, GBM_TEST_MIN_SESSIONS,
         GBM_TEST_MAX_CV_PERMILLE);
-    if (!memory) return FALSE;
+    if (!memory) {
+        fprintf(stderr, "LEGACY LOAD FAILED: %s\\n", path);
+        return FALSE;
+    }
     ZeroMemory(&flow, sizeof(flow));
     WdnpGbMemoryObserve(memory, &flow, 0u, GBM_TEST_PROTOCOL,
         GBM_TEST_PACKET_SIZE, 1000000ULL, 0u);
-    if (flow.CurrentNode == 0u || flow.PredictedDeadlineUs != 0u)
+    if (flow.CurrentNode == 0u || flow.PredictedDeadlineUs != 0u) {
+        fprintf(stderr, "LEGACY ROOT STATE: node=%u deadline=%llu p50=%llu\\n",
+            flow.CurrentNode, (unsigned long long)flow.PredictedDeadlineUs,
+            (unsigned long long)flow.PredictedIntervalUs);
         goto done;
+    }
     WdnpGbMemoryObserve(memory, &flow, 0u, GBM_TEST_PROTOCOL,
         GBM_TEST_PACKET_SIZE, 1001000ULL, 0u);
-    if (flow.PredictedDeadlineUs <= 1001000ULL)
+    if (flow.PredictedDeadlineUs <= 1001000ULL) {
+        fprintf(stderr, "LEGACY CHILD STATE: node=%u deadline=%llu p50=%llu\\n",
+            flow.CurrentNode, (unsigned long long)flow.PredictedDeadlineUs,
+            (unsigned long long)flow.PredictedIntervalUs);
         goto done;
+    }
     ok = TRUE;
 done:
     WdnpGbMemoryStop(memory);
