@@ -110,7 +110,7 @@ WDNP_GB_TECH_INLINE int WdnpGameBubbleTechConformalObserve(
     error_flag = error_us > threshold_us;
 
     alpha = state->Alpha;
-    if (!WdnpGameBubbleTechFinite(alpha) || alpha <= 0.0)
+    if (!(alpha >= 0.0 && alpha <= 1.0))
         alpha = WDNP_GB_TECH_CONFORMAL_INITIAL_ALPHA;
     alpha += WDNP_GB_TECH_CONFORMAL_ALPHA_STEP *
         (WDNP_GB_TECH_CONFORMAL_TARGET_ERROR - (error_flag ? 1.0 : 0.0));
