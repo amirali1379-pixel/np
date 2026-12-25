@@ -14,7 +14,7 @@ sys.modules[spec.name] = gb
 spec.loader.exec_module(gb)
 
 
-def write_trace(path, session):
+def write_trace(path, session, footer=True):
     rows = []
     for burst in range(10):
         base = 1_000_000 + burst * 500_000 + session * 100
@@ -25,7 +25,10 @@ def write_trace(path, session):
         stream.write(gb.GBTR_HEADER.pack(gb.GBTR_MAGIC, 1, 32, 20, 0, 0, 0))
         for row in rows:
             stream.write(gb.GBTR_RECORD.pack(*row))
-        stream.write(gb.GBTR_FOOTER.pack(gb.GBTR_FOOTER_MAGIC, 24, len(rows), 0))
+        if footer:
+            stream.write(gb.GBTR_FOOTER.pack(gb.GBTR_FOOTER_MAGIC, 24, len(rows), 0))
+        else:
+            stream.write(b"\\xAA\\xBB\\xCC")
 
 
 def digest(path):
@@ -43,6 +46,7 @@ def main():
         traces = [traces_dir / f"traffic-trace-{i:03}.bin" for i in range(3)]
         for i, path in enumerate(traces):
             write_trace(path, i)
+        write_trace(traces_dir / "traffic-trace-live.bin", 99, footer=False)
         candidate = root / "candidate.gbpm"
         expected = root / "expected.gbpm"
 
