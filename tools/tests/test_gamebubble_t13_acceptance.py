@@ -37,7 +37,6 @@ class T13AcceptanceTests(unittest.TestCase):
                    omit_group: tuple[int, str] | None = None) -> Path:
         off_rows: list[dict[str, int | str]] = []
         shadow_rows: list[dict[str, int | str]] = []
-        active_rows: list[dict[str, int | str]] = []
         for session in (1, 2):
             for logic in range(4):
                 for direction in ("OUT", "IN"):
@@ -46,14 +45,7 @@ class T13AcceptanceTests(unittest.TestCase):
                     for position, timestamp in enumerate((1000, 2000, 3000), 1):
                         actual_interval = 0 if position == 1 else 1000
                         predicted = 1100 if position < 3 else 1000
-                        if no_improvement:
-                            active_predicted = predicted
-                        elif active_regression and logic == 2 and direction == "IN" and position < 3:
-                            active_predicted = 1200
-                        else:
-                            active_predicted = 1000 if position < 3 else predicted
                         next_off = timestamp + predicted if position < 3 else 0
-                        next_active = timestamp + active_predicted if position < 3 else 0
                         base = {
                             "session": session,
                             "flow": str(100 + logic * 2 + (direction == "IN")),
@@ -63,7 +55,6 @@ class T13AcceptanceTests(unittest.TestCase):
                         }
                         off_rows.append({**base, "next_arrival_us": next_off})
                         shadow_rows.append({**base, "next_arrival_us": next_off})
-                        active_rows.append({**base, "next_arrival_us": next_active})
         if shadow_mismatch:
             shadow_rows[0]["next_arrival_us"] = int(shadow_rows[0]["next_arrival_us"]) + 1
 
@@ -75,32 +66,53 @@ class T13AcceptanceTests(unittest.TestCase):
                 writer.writerows(rows)
             return name
 
+        def write_timing(name: str, rows: list[dict[str, int | str]]) -> str:
+            path = self.root / name
+            with path.open("w", newline="", encoding="utf-8") as stream:
+                writer = csv.DictWriter(stream, fieldnames=TIMING_FIELDS)
+                writer.writeheader()
+                for row in rows:
+                    process = 2000 if slow_logic2 and int(row["logic"]) == 2 else 10
+                    writer.writerow({
+                        "session": row["session"], "flow": row["flow"],
+                        "dir": row["dir"], "logic": row["logic"],
+                        "process_us": process, "spin_mode": 0,
+                        "previous_forecast": 0, "prearrival_coverage_us": 0,
+                    })
+            return name
+
         off_path = write_replay("off.csv", off_rows)
         shadow_path = write_replay("shadow.csv", shadow_rows)
-        active_path = write_replay("active.csv", active_rows)
-        timing_path = self.root / "active-timings.csv"
-        with timing_path.open("w", newline="", encoding="utf-8") as stream:
-            writer = csv.DictWriter(stream, fieldnames=TIMING_FIELDS)
-            writer.writeheader()
-            for row in active_rows:
-                process = 2000 if slow_logic2 and int(row["logic"]) == 2 else 10
-                writer.writerow({
-                    "session": row["session"], "flow": row["flow"],
-                    "dir": row["dir"], "logic": row["logic"],
-                    "process_us": process, "spin_mode": 0,
-                    "previous_forecast": 0, "prearrival_coverage_us": 0,
-                })
+        techniques = {}
+        for technique, logics in TECHNIQUE_LOGICS.items():
+            applicable = set(logics)
+            active_rows: list[dict[str, int | str]] = []
+            for row in off_rows:
+                logic = int(row["logic"])
+                direction = str(row["dir"])
+                position = int(row["pos_in_burst"])
+                timestamp = int(row["timestamp_us"])
+                next_off = int(row["next_arrival_us"])
+                if no_improvement or logic not in applicable:
+                    next_active = next_off
+                elif active_regression and logic == 2 and direction == "IN" and position < 3:
+                    next_active = timestamp + 1200
+                else:
+                    next_active = timestamp + 1000 if position < 3 else 0
+                active_rows.append({**row, "next_arrival_us": next_active})
+
+            active_path = write_replay(f"active-{technique}.csv", active_rows)
+            timing_path = write_timing(f"active-{technique}-timings.csv", active_rows)
+            techniques[technique] = {
+                "off": {"csv": off_path},
+                "shadow": {"csv": shadow_path},
+                "active": {"csv": active_path, "timings": timing_path},
+            }
+
         manifest = {
             "train_traces": ["train.gbtr"],
             "test_traces": ["test-a.gbtr", "test-b.gbtr"],
-            "techniques": {
-                technique: {
-                    "off": {"csv": off_path},
-                    "shadow": {"csv": shadow_path},
-                    "active": {"csv": active_path, "timings": "active-timings.csv"},
-                }
-                for technique in TECHNIQUE_LOGICS
-            },
+            "techniques": techniques,
         }
         manifest_path = self.root / "manifest.json"
         manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
