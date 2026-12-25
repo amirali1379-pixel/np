@@ -334,6 +334,7 @@ def main() -> int:
             "min_sessions": checked.min_sessions,
             "training_session_count": checked.training_session_count,
             "max_cv_permille": checked.max_cv_permille,
+            "decay_permille": args.decay_permille,
             "active_flags_require_promotion_report": True,
             "consumed_files": [{"name": p.name, "path": str(p.resolve()), "sha256": h}
                                for p, h in ([(path, expected_hashes[path.name])
