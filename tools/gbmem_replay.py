@@ -79,6 +79,9 @@ def main() -> int:
         parser.error("a test trace changed while Replay was reading it")
 
     baseline_sidecar_paths = [path.resolve() for path in args.baseline_csv]
+    for baseline_path in baseline_sidecar_paths:
+        if not baseline_path.is_file():
+            parser.error(f"baseline sidecar not found: {baseline_path}")
     baseline_sidecar_names = [path.name for path in baseline_sidecar_paths]
     if len(set(baseline_sidecar_names)) != len(baseline_sidecar_names):
         parser.error("baseline sidecar basenames must be unique")
