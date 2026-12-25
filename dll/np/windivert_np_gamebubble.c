@@ -4070,7 +4070,8 @@ static double npgb_l2_union_predict(WDNP_GB_FLOW *f, BOOL outbound,
     BOOL bias_correction_enabled, BOOL post_gap_holt_enabled, BOOL grid_enabled,
     BOOL length_enabled, BOOL mode_enabled, BOOL reverse_lag_enabled,
     BOOL empirical_quantile_enabled, double memory_candidate_us,
-    UINT32 memory_mode, UINT32 fixed_share_mode)
+    UINT32 memory_mode, UINT32 fixed_share_mode, UINT32 packet_size,
+    const WDNP_CFG_GAME_BUBBLE *gc, const NPGB_DIRECTION_CFG *dc)
 {
     double candidate[WDNP_GB_L2_MAX_BLEND_EXPERT_COUNT] = {0};
     double error20[WDNP_GB_L2_MAX_BLEND_EXPERT_COUNT] = {0};
@@ -4090,10 +4091,18 @@ static double npgb_l2_union_predict(WDNP_GB_FLOW *f, BOOL outbound,
     UINT8 *bias_pending_regime;
     WDNP_GB_TECH_MEMORY_EXPERT_STATE *memory_state;
     WDNP_GB_TECH_FIXED_SHARE_STATE *fixed_state;
+    WDNP_GB_TECH_EXPERT_COMPARE_STATE *compare_state;
+    UINT32 kalman_mode, conditional_mode;
+    double kalman_candidate = 0.0, conditional_candidate = 0.0;
+    BOOL kalman_valid = FALSE, conditional_valid = FALSE;
     BOOL memory_candidate_valid = FALSE;
-    if (!f) return post;
+    if (!f || !gc || !dc) return post;
     if (memory_mode > 2u) memory_mode = 0u;
     if (fixed_share_mode > 2u) fixed_share_mode = 0u;
+    kalman_mode = outbound ? gc->TechKalmanOutboundMode : gc->TechKalmanInboundMode;
+    conditional_mode = outbound ? gc->TechConditionalOutboundMode : gc->TechConditionalInboundMode;
+    if (kalman_mode > 2u) kalman_mode = 0u;
+    if (conditional_mode > 2u) conditional_mode = 0u;
     if (outbound) {
         candidate[0]=f->TxHoltPredIntervalUs; candidate[1]=f->TxFastPredIntervalUs;
         candidate[2]=f->TxLongPredIntervalUs; candidate[3]=f->TxPllPredIntervalUs;
@@ -4119,6 +4128,7 @@ static double npgb_l2_union_predict(WDNP_GB_FLOW *f, BOOL outbound,
         bias_pending_regime=&f->TxL2BiasPendingRegime;
         memory_state=&f->Tech.TxMemoryExpert;
         fixed_state=&f->Tech.TxFixedShare;
+        compare_state=&f->Tech.TxExpertCompare;
     } else {
         candidate[0]=f->RxHoltPredIntervalUs; candidate[1]=f->RxFastPredIntervalUs;
         candidate[2]=f->RxLongPredIntervalUs; candidate[3]=f->RxPllPredIntervalUs;
@@ -4144,6 +4154,7 @@ static double npgb_l2_union_predict(WDNP_GB_FLOW *f, BOOL outbound,
         bias_pending_regime=&f->RxL2BiasPendingRegime;
         memory_state=&f->Tech.RxMemoryExpert;
         fixed_state=&f->Tech.RxFixedShare;
+        compare_state=&f->Tech.RxExpertCompare;
     }
     if (regime >= 4u) regime = 0u;
     memory_candidate_valid = WdnpGameBubbleTechMemoryExpertPublish(
