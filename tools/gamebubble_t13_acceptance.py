@@ -400,6 +400,12 @@ def validate_pattern_memory_report(manifest: dict[str, Any],
     replay_report = json.loads(report_path.read_text(encoding="utf-8"))
     if replay_report.get("format") != "gbmem-replay-v1":
         raise AcceptanceError("Pattern Memory report format must be gbmem-replay-v1")
+    if replay_report.get("training_sessions") != sorted(train_names):
+        raise AcceptanceError("Pattern Memory report training session list does not match manifest")
+    if replay_report.get("training_session_order") != train_names:
+        raise AcceptanceError("Pattern Memory report training session order does not match manifest")
+    if replay_report.get("test_sessions") != sorted(test_names):
+        raise AcceptanceError("Pattern Memory report test session list does not match manifest")
     if replay_report.get("training_session_sha256") != train_hashes:
         raise AcceptanceError("Pattern Memory report training SHA-256 does not match manifest traces")
     if replay_report.get("test_session_sha256") != test_hashes:
@@ -421,6 +427,10 @@ def validate_pattern_memory_report(manifest: dict[str, Any],
         raise AcceptanceError("Pattern Memory report has no prefix-node promotion gates")
     if not isinstance(node_results, dict) or set(node_results) != set(node_flags):
         raise AcceptanceError("Pattern Memory node promotion flags/results are inconsistent")
+    if any(not isinstance(stats, dict) for stats in aggregate_results.values()):
+        raise AcceptanceError("Pattern Memory aggregate metrics contain a non-object entry")
+    if any(not isinstance(stats, dict) for stats in node_results.values()):
+        raise AcceptanceError("Pattern Memory prefix-node metrics contain a non-object entry")
 
     failures: list[str] = []
     if replay_report.get("sessions_disjoint") is not True:
