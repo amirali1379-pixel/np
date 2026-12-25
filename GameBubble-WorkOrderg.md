@@ -1,6 +1,6 @@
 # دستور کار اجرایی: ارتقای GameBubble و Pattern Memory (نسخه ۳)
 
-ریپو `amirali1379-pixel/np`، شاخه `feat/np-gamebubble-full-coexistence`، مبنا کامیت `825c3f0`.
+ریپو `amirali1379-pixel/np`، شاخهٔ اجرایی و مرجع فعلی `validation/gamebubble-anchor-tick-only`. این سند فقط وضعیت همین شاخه را دنبال می‌کند؛ شاخهٔ `feat/np-gamebubble-full-coexistence` و داده/نتایج قبلی مبنای تغییرات این مرحله نیستند.
 
 ## ۰. قرارداد کار
 
@@ -27,10 +27,16 @@
 
 ## وضعیت جاری — 2026-12-25
 
-- کدهای تکمیل‌شدهٔ T3 تا T12 و Harness پذیرش T13 فعلاً روی شاخهٔ اعتبارسنجی `validation/gamebubble-anchor-tick-only` هستند؛ هنوز به شاخهٔ اصلی کار `feat/np-gamebubble-full-coexistence` منتقل نشده‌اند.
-- T6 در commit `7b7f097d35eab131e38247c7b9784b4e33138546` تکمیل و با هر دو Workflow سبز اعتبارسنجی شد: Pattern Memory `51806627831` و Logic 3 `51806627843`.
-- T2 همچنان BLOCKED است؛ تغییر Anchor/Deadline shift بازگردانده شده و هیچ فرمول Predictor تغییر نکرده است. T3 تا T12 مستقل از T2 در CI سبز هستند. آخرین HEAD کد T12 اعتبارسنجی‌شده `c7e59507510c8826af30156523133f21b687bf7e` است؛ Logic 3 run `51832996231` و Pattern Memory run `51832956422` هر دو `success` شدند. T11 اتصال N1/N6 و T12 اتصال Soft Blend/Drift Guard تکمیل شده‌اند. برای T13، Harness پذیرش held-out در HEAD فعلی اضافه شده و تست‌های آن در Pattern Memory run `51833810111` با ۶۲ تست و ۳ Skip سبز شدند؛ اجرای دادهٔ واقعی هنوز انجام نشده است. Build کامل DLL به‌علت فایل‌های محلیِ خارج از Snapshot در CI اجرا نمی‌شود؛ `LOCAL-VERIFY` باقی است. پیشرفت چک‌لیست اصلی: ۱۳ از ۱۵ مورد (۸۶٫۷٪)؛ T2 مسدود و T13 باقی است.
-- Build کامل DLL با چیدمان محلی کاربر همچنان `LOCAL-VERIFY` است؛ GitHub Local-layout include/staging gate سبز است، اما جای Build کامل پروژهٔ محلی را نمی‌گیرد.
+- مرجع اجرایی: همین شاخهٔ `validation/gamebubble-anchor-tick-only` و همین فایل. هیچ تغییر یا انتقالی به شاخهٔ `feat/np-gamebubble-full-coexistence` در این مرحله انجام نشده است.
+- T2 همچنان **BLOCKED** است؛ آزمایش Anchor/Deadline-shift رد و Rollback شده است. هیچ فرمول Predictor در Logic 0/1/2/3 برای عبور از T2 تغییر داده نمی‌شود.
+- T3 تا T12 تکمیل شده‌اند؛ اتصال Production برای N1/N6، N2/N3، N4/N5/Memory Expert در Logic 2 و T12 Soft Blend/Drift Guard در کد وجود دارد. وضعیت هر قابلیت و قیدهای آن در بخش تسک مربوطه ثبت شده است.
+- T13 هنوز **PENDING** است؛ Harness فقط آماده و تست‌شده است، نه قبولی عملکردی. در تغییرات اخیر، تکراری بودن محتوای Traceهای آموزش رد می‌شود، گزارش معیارها حتی هنگام Fail حفظ می‌شود، ماتریس Logic مجاز هر تکنیک صریح شده و هر Session آزمون باید هر ۸ گروه Logic×Direction را داشته باشد. `DriftGuard` چون Boolean guard است و Predictor مستقل سه‌حالته نیست، از ماتریس Active predictor جدا نگه داشته شده و معیار ۱۶/۲۵۶ آن در T12 می‌ماند.
+- CI آخرین HEAD ثبت‌شدهٔ این سند، `df072e8d61cdd2d49703056dae4325c3b359baaa`:
+  - Logic 3 run `51834856826`: Portable GCC برابر `PASS=34 FAIL=0` و DNS bridge compile موفق؛ MSVC Regression و Local-layout syntax/staging در زمان این ثبت هنوز در حال اجرا هستند.
+  - Pattern Memory run `51834856903`: Windows Inventory gate و Python suite موفق؛ Python برابر `64 tests, OK (skipped=3)`. Windows Golden چهار Logic در زمان این ثبت هنوز در حال اجراست.
+  - جفت Workflow قبلی روی HEAD `a67b341d78fb1dc107599c110cbaa3cb4deb56ed` هر دو کامل و `success` شدند: Logic 3 `51834423840` و Pattern Memory `51834423831`. این موفقیت جای نتیجهٔ در حال اجرای HEAD جدیدتر را نمی‌گیرد.
+- Build کامل DLL با چیدمان محلی کاربر همچنان `LOCAL-VERIFY` است. CI فقط Inventory gate، syntax/staging و تست‌های مستقل را بررسی می‌کند و Build کامل پروژهٔ محلی را اثبات نمی‌کند.
+- پیشرفت چک‌لیست اصلی: ۱۳ از ۱۵ مورد (۸۶٫۷٪)؛ T2 مسدود و T13 باقی است. این درصد فقط شمارش وضعیت تسک‌هاست، نه درصد قبولی عملکردی.
 
 ## یادداشت تاریخی: اصلاح تست‌های T6 در HEAD `43a0ce8b7133012b9aa7eb022ba75331954bf122` (جایگزین‌شده)
 
@@ -78,7 +84,7 @@
 | T10 — N2 Conformal و N3 Hazard | N3 production cache/Spin Poll و N2 production Capture/Schedule سبز؛ Build کامل DLL = LOCAL-VERIFY | N2 دو محل Schedule مشخص دارد. برای N3، شروع Spin و سقف Lead فعلی بدون تغییر می‌ماند؛ q10 فقط Shadow telemetry است. در Active فقط پایان Spin کوتاه می‌شود: `end = max(deadline, min(current_end, LastArrival + q90))`. بنابراین پایان هرگز قبل از Deadline نمی‌رود و شروع Spin هرگز جلوتر نمی‌آید. جزئیات مالکیت Flow و انتشار Cache باید با Flow صاحب earliest directional deadline سازگار باشد. |
 | T11 — اتصال N1/N6 و تکمیل Expertهای Logic 2 | تکمیل‌شده در validation branch؛ CI سبز | N1/N6 در Logic 1/3 با ۶۴ نمونهٔ paired و بهبود EWMA حداقل ۵٪؛ Logic 3 همچنان تابع Gate موجود است. در Logic 2، Candidateهای N1/N6 به Slotهای 20/21 افزوده شدند؛ Memory در Slot 19 و Fixed-Share/Union ظرفیت 22 دارند. N4، Fixed-Share و Memory Expert موجود حفظ شدند. |
 | T12 — Soft Blend و Drift Guard | تکمیل‌شده؛ Portable GCC، MSVC Regression/syntax، Windows Golden و Pattern Memory CI سبز | Blend فقط Deadline در Logic 0/1/3؛ Drift Guard با ۱۶ نمونهٔ paired و Shadow دقیقاً ۲۵۶ Packet؛ State در Manager table مستقل از Flow؛ Status JSON و Config validation تست شده‌اند. |
-| T13 — پذیرش نهایی و تحویل | Harness اضافه شد؛ ۶۲ تست Python PASS (۳ Skip)؛ اجرای واقعی BLOCKED تا دریافت Sessionهای دیده‌نشده و Local-Verify | `tools/gamebubble_t13_acceptance.py` جدایی Hash آموزش/آزمون، Off=Shadow، عدم Regression در Active برای هر Logic/جهت و شرط p99 پردازش L2 را کنترل می‌کند. Full DLL و Runtime واقعی Windows هنوز LOCAL-VERIFY هستند. |
+| T13 — پذیرش نهایی و تحویل | Harness تکمیل و سخت‌گیرانه‌تر شد؛ ۶۴ تست Python PASS (۳ Skip) روی HEAD df072؛ Windows Golden/MSVC روی HEAD جدیدتر در حال اعتبارسنجی؛ اجرای واقعی همچنان PENDING تا Sessionهای دیده‌نشده | `tools/gamebubble_t13_acceptance.py` جدایی Hash آموزش/آزمون، Off=Shadow، عدم Regression در Active برای هر Logic/جهت و شرط p99 پردازش L2 را کنترل می‌کند. Full DLL و Runtime واقعی Windows هنوز LOCAL-VERIFY هستند. |
 
 ### جزئیات T1
 
