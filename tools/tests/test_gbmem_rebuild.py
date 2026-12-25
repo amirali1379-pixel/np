@@ -145,7 +145,7 @@ class PatternMemoryRebuildTests(unittest.TestCase):
                 self.assertEqual(main(), 0)
             merged = load_database(candidate)
             self.assertEqual(len(merged.processed_trace_hashes), 3)
-            self.assertEqual(merged.training_session_count, 2)
+            self.assertEqual(merged.training_session_count, 3)
             recovery_path = candidate.with_suffix(candidate.suffix + ".recovered.json")
             recovery = json.loads(recovery_path.read_text(encoding="utf-8"))
             self.assertEqual(recovery["recovered_sessions"], [interrupted.name])
