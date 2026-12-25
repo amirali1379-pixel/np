@@ -202,7 +202,7 @@ static int NpConfigValidateGameBubbleIni(const char *path,
                    npcfgv_iequals(key, "TechFixedShareInboundMode") ||
                    npcfgv_iequals(key, "TechFixedShareOutboundMode") ||
                    npcfgv_iequals(key, "TechConditionalInboundMode") ||
-                   npcfgv_iequals(key, "TechConditionalOutboundMode") ||) {
+                   npcfgv_iequals(key, "TechConditionalOutboundMode")) {
             minimum = 0; maximum = 2; range = "0..2 (Off/Shadow/Active)";
         } else if (npcfgv_iequals(key, "PatternMemoryColdPackets")) {
             minimum = 1; maximum = 8; range = "1..8";
