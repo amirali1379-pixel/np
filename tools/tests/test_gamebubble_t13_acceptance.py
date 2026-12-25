@@ -263,6 +263,34 @@ class T13AcceptanceTests(unittest.TestCase):
                 timing["minimum_prediction_lead_us"],
             )
 
+    def test_rejects_nonfinite_aggregate_pattern_memory_metrics(self) -> None:
+        manifest_path = self.write_runs()
+        report_path = self.root / "pattern-memory-report.json"
+        report = json.loads(report_path.read_text(encoding="utf-8"))
+        report["results"]["out_logic0"]["memory_p50_abs_error_us"] = float("nan")
+        report_path.write_text(json.dumps(report), encoding="utf-8")
+
+        result = run_acceptance(manifest_path)
+        self.assertFalse(result["passed"])
+        self.assertTrue(any(
+            "memory_p50_abs_error_us must be a finite non-negative number" in failure
+            for failure in result["failures"]
+        ))
+
+    def test_rejects_nonfinite_metrics_in_unpromoted_pattern_memory_node(self) -> None:
+        manifest_path = self.write_runs()
+        report_path = self.root / "pattern-memory-report.json"
+        report = json.loads(report_path.read_text(encoding="utf-8"))
+        report["node_results"]["out_logic0_node1"]["memory_p95_abs_error_us"] = float("nan")
+        report_path.write_text(json.dumps(report), encoding="utf-8")
+
+        result = run_acceptance(manifest_path)
+        self.assertFalse(result["passed"])
+        self.assertTrue(any(
+            "out_logic0_node1: memory_p95_abs_error_us must be a finite non-negative number"
+            in failure for failure in result["failures"]
+        ))
+
     def test_acceptance_accepts_per_logic_replay_csv_sets(self) -> None:
         manifest_path = self.write_runs()
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
