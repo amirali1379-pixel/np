@@ -2478,9 +2478,6 @@ static VOID npgb_atomic_min_deadline(volatile LONG64 *target, UINT64 value)
 
 
 
-static UINT64 npgb_hazard_spin_end(const WDNP_GB_FLOW *flow,
-    BOOL outbound, UINT64 deadline_us, const WDNP_CFG_GAME_BUBBLE *gc);
-
 /* Rebuild all published minima from the per-flow source of truth.
  * Caller holds gb->Lock. The atomic-min fast publication below can only
  * move a deadline earlier; when its current minimum moves later or vanishes,
@@ -2533,38 +2530,6 @@ static VOID npgb_recompute_deadline_caches_locked(WDNP_GAMEBUBBLE *gb)
     InterlockedExchange64((volatile LONG64 *)&gb->EarliestNextArrivalUs,
                           (LONG64)earliest);
     gb->EarliestFlowIdx = earliest_idx;
-    {
-        UINT32 tx_owner = 0xFFFFFFFFu, rx_owner = 0xFFFFFFFFu;
-        BOOL tx_tied = FALSE, rx_tied = FALSE;
-        UINT64 tx_spin_end = 0u, rx_spin_end = 0u;
-        for (i = 0; i < active_count; i++) {
-            UINT32 flow_idx = gb->ActiveIndices[i];
-            const WDNP_GB_FLOW *flow;
-            if (flow_idx >= WDNP_GB_BUCKETS) continue;
-            flow = &gb->Flows[flow_idx];
-            if (!flow->InUse) continue;
-            if (earliest_tx != 0u && flow->TxEligibleDeadlineUs == earliest_tx) {
-                if (tx_owner == 0xFFFFFFFFu) tx_owner = flow_idx;
-                else tx_tied = TRUE;
-            }
-            if (earliest_rx != 0u && flow->RxEligibleDeadlineUs == earliest_rx) {
-                if (rx_owner == 0xFFFFFFFFu) rx_owner = flow_idx;
-                else rx_tied = TRUE;
-            }
-        }
-        if (tx_tied) tx_owner = 0xFFFFFFFEu;
-        if (rx_tied) rx_owner = 0xFFFFFFFEu;
-        if (tx_owner != 0xFFFFFFFFu && tx_owner != 0xFFFFFFFEu)
-            tx_spin_end = npgb_hazard_spin_end(&gb->Flows[tx_owner], TRUE,
-                earliest_tx, gb->Cfg ? &gb->Cfg->GameBubble : NULL);
-        if (rx_owner != 0xFFFFFFFFu && rx_owner != 0xFFFFFFFEu)
-            rx_spin_end = npgb_hazard_spin_end(&gb->Flows[rx_owner], FALSE,
-                earliest_rx, gb->Cfg ? &gb->Cfg->GameBubble : NULL);
-        gb->TxEarliestFlowIdx = tx_owner;
-        gb->RxEarliestFlowIdx = rx_owner;
-        InterlockedExchange64((volatile LONG64 *)&gb->TxSpinEndUs, (LONG64)tx_spin_end);
-        InterlockedExchange64((volatile LONG64 *)&gb->RxSpinEndUs, (LONG64)rx_spin_end);
-    }
 }rx);
     InterlockedExchange64((volatile LONG64 *)&gb->EarliestNextArrivalUs,
                           (LONG64)earliest);
@@ -2582,21 +2547,11 @@ static VOID npgb_publish_flow_deadline_locked(WDNP_GAMEBUBBLE *gb,
 {
     volatile LONG64 *directional_cache;
     UINT64 cached_directional, cached_combined;
-    volatile LONG64 *spin_end_cache;
-    UINT32 *owner_index, flow_idx;
-    UINT64 cached_before, cached_after;
 
     if (!gb || !f) return;
     directional_cache = outbound ?
         (volatile LONG64 *)&gb->TxEarliestNextArrivalUs :
         (volatile LONG64 *)&gb->RxEarliestNextArrivalUs;
-    spin_end_cache = outbound ?
-        (volatile LONG64 *)&gb->TxSpinEndUs :
-        (volatile LONG64 *)&gb->RxSpinEndUs;
-    owner_index = outbound ? &gb->TxEarliestFlowIdx : &gb->RxEarliestFlowIdx;
-    flow_idx = (UINT32)(f - gb->Flows);
-    cached_before = (UINT64)InterlockedCompareExchange64(
-        directional_cache, 0, 0);
 
     if (new_deadline != 0) {
         if (outbound)
@@ -2606,26 +2561,6 @@ static VOID npgb_publish_flow_deadline_locked(WDNP_GAMEBUBBLE *gb,
         npgb_atomic_min_deadline(directional_cache, new_deadline);
         npgb_atomic_min_deadline(
             (volatile LONG64 *)&gb->EarliestNextArrivalUs, new_deadline);
-        cached_after = (UINT64)InterlockedCompareExchange64(
-            directional_cache, 0, 0);
-        if (new_deadline == cached_after) {
-            if (cached_before == 0u || new_deadline < cached_before ||
-                *owner_index == 0xFFFFFFFFu) {
-                *owner_index = flow_idx;
-                InterlockedExchange64(spin_end_cache,
-                    (LONG64)npgb_hazard_spin_end(f, outbound, new_deadline,
-                        gb->Cfg ? &gb->Cfg->GameBubble : NULL));
-            } else if (*owner_index == flow_idx) {
-                InterlockedExchange64(spin_end_cache,
-                    (LONG64)npgb_hazard_spin_end(f, outbound, new_deadline,
-                        gb->Cfg ? &gb->Cfg->GameBubble : NULL));
-            } else if (*owner_index != 0xFFFFFFFEu) {
-                /* Equal earliest deadlines are ambiguous; retain the old
-                 * full miss window rather than shortening for one Flow. */
-                *owner_index = 0xFFFFFFFEu;
-                InterlockedExchange64(spin_end_cache, 0);
-            }
-        }
     }
 
     if (old_deadline == 0 ||
@@ -3054,6 +2989,84 @@ static UINT64 npgb_hazard_spin_end(const WDNP_GB_FLOW *flow,
     return WdnpGameBubbleTechHazardSpinEnd(
         deadline_us, last_arrival, state->Q90Us, miss_timeout);
 }
+
+static VOID npgb_update_n3_spin_cache_locked(WDNP_GAMEBUBBLE *gb,
+    BOOL outbound, UINT64 old_minimum, WDNP_GB_FLOW *current_flow)
+{
+    volatile LONG64 *deadline_cache, *spin_end_cache;
+    UINT32 *owner_index, current_idx = 0xFFFFFFFFu, owner;
+    UINT64 new_minimum;
+    BOOL owner_valid;
+
+    if (!gb) return;
+    deadline_cache = outbound ?
+        (volatile LONG64 *)&gb->TxEarliestNextArrivalUs :
+        (volatile LONG64 *)&gb->RxEarliestNextArrivalUs;
+    spin_end_cache = outbound ?
+        (volatile LONG64 *)&gb->TxSpinEndUs :
+        (volatile LONG64 *)&gb->RxSpinEndUs;
+    owner_index = outbound ? &gb->TxEarliestFlowIdx : &gb->RxEarliestFlowIdx;
+    new_minimum = (UINT64)InterlockedCompareExchange64(deadline_cache, 0, 0);
+
+    if (new_minimum == 0u) {
+        *owner_index = 0xFFFFFFFFu;
+        InterlockedExchange64(spin_end_cache, 0);
+        return;
+    }
+    if (current_flow) current_idx = (UINT32)(current_flow - gb->Flows);
+    owner = *owner_index;
+    owner_valid = owner < WDNP_GB_BUCKETS && gb->Flows[owner].InUse &&
+        (outbound ? gb->Flows[owner].TxEligibleDeadlineUs :
+                    gb->Flows[owner].RxEligibleDeadlineUs) == new_minimum;
+
+    if (new_minimum == old_minimum && owner_valid) {
+        if (current_idx == owner) {
+            InterlockedExchange64(spin_end_cache,
+                (LONG64)npgb_hazard_spin_end(current_flow, outbound,
+                    new_minimum, gb->Cfg ? &gb->Cfg->GameBubble : NULL));
+        } else if (current_flow &&
+            (outbound ? current_flow->TxEligibleDeadlineUs :
+                        current_flow->RxEligibleDeadlineUs) == new_minimum) {
+            /* Two flows share the earliest deadline. Do not shorten the
+             * global Spin tail based on only one of them. */
+            *owner_index = 0xFFFFFFFEu;
+            InterlockedExchange64(spin_end_cache, 0);
+        }
+        return;
+    }
+
+    {
+        UINT32 i, active_count, found_idx = 0xFFFFFFFFu;
+        BOOL tied = FALSE;
+        UINT64 spin_end = 0u;
+        active_count = gb->ActiveCount;
+        if (active_count > WDNP_GB_BUCKETS) active_count = WDNP_GB_BUCKETS;
+        for (i = 0u; i < active_count; ++i) {
+            UINT32 idx = gb->ActiveIndices[i];
+            WDNP_GB_FLOW *flow;
+            UINT64 flow_deadline;
+            if (idx >= WDNP_GB_BUCKETS) continue;
+            flow = &gb->Flows[idx];
+            if (!flow->InUse) continue;
+            flow_deadline = outbound ? flow->TxEligibleDeadlineUs :
+                                       flow->RxEligibleDeadlineUs;
+            if (flow_deadline != new_minimum) continue;
+            if (found_idx != 0xFFFFFFFFu) {
+                tied = TRUE;
+                break;
+            }
+            found_idx = idx;
+        }
+        if (!tied && found_idx != 0xFFFFFFFFu)
+            spin_end = npgb_hazard_spin_end(&gb->Flows[found_idx],
+                outbound, new_minimum,
+                gb->Cfg ? &gb->Cfg->GameBubble : NULL);
+        *owner_index = tied ? 0xFFFFFFFEu : found_idx;
+        InterlockedExchange64(spin_end_cache, (LONG64)spin_end);
+    }
+}
+
+
 
 static VOID npgb_update_flow_schedule_locked(WDNP_GAMEBUBBLE *gb,
                                                WDNP_GB_FLOW *f,
@@ -6377,9 +6390,13 @@ VOID WdnpGameBubbleOnCapturePacket(WDNP_GAMEBUBBLE *gb, WDNP_CORE *core,
         WDNP_GB_FLOW *existing;
         WDNP_GB_FLOW *memory_flow;
         WDNP_GB_FLOW *baseline_flow;
+        WDNP_GB_FLOW *hazard_flow;
         UINT32 memory_logic;
         UINT64 baseline_deadline = 0;
         UINT64 last_arrival = 0;
+        UINT64 old_n3_minimum = (UINT64)InterlockedCompareExchange64(
+            dir == 0u ? &gb->TxEarliestNextArrivalUs :
+                        &gb->RxEarliestNextArrivalUs, 0, 0);
         EnterCriticalSection(&gb->Lock);
         existing = npgb_find(gb, key, FALSE);
         if (existing)
@@ -6402,26 +6419,21 @@ VOID WdnpGameBubbleOnCapturePacket(WDNP_GAMEBUBBLE *gb, WDNP_CORE *core,
                 WdnpGbMemoryObserve(gb->PatternMemory, &memory_flow->PatternMemory[dir],
                     dir, key->Protocol, pkt_len, now_us, memory_logic);
         }
-        {
-            WDNP_GB_FLOW *hazard_flow = memory_flow ? memory_flow : existing;
-            UINT32 hazard_mode = dir == 0u ?
-                gb->Cfg->GameBubble.TechHazardOutboundMode :
-                gb->Cfg->GameBubble.TechHazardInboundMode;
-            if (hazard_flow) {
-                UINT64 interval_us = last_arrival != 0u ?
-                    now_us - last_arrival : 0u;
-                UINT64 idle_limit_us = (UINT64)(dir == 0u ?
-                    gb->Cfg->GameBubble.OutboundIdleResetMs :
-                    gb->Cfg->GameBubble.InboundIdleResetMs) * 1000ULL;
-                npgb_hazard_observe(hazard_flow, &gb->Cfg->GameBubble,
-                    dir == 0u, now_us, interval_us,
-                    idle_limit_us != 0u && interval_us >= idle_limit_us);
-            } else if (hazard_mode == 0u) {
-                /* No flow state exists yet; there is nothing to retain. */
-            }
+        hazard_flow = memory_flow ? memory_flow : existing;
+        if (hazard_flow) {
+            UINT64 interval_us = last_arrival != 0u ? now_us - last_arrival : 0u;
+            UINT64 idle_limit_us = (UINT64)(dir == 0u ?
+                gb->Cfg->GameBubble.OutboundIdleResetMs :
+                gb->Cfg->GameBubble.InboundIdleResetMs) * 1000ULL;
+            npgb_hazard_observe(hazard_flow, &gb->Cfg->GameBubble,
+                dir == 0u, now_us, interval_us,
+                idle_limit_us != 0u && interval_us >= idle_limit_us);
         }
         npgb_observe_tcp_rtt(gb, core, key, rtt_key, dir, raw, l4_off, pkt_len, now_us);
         WdnpGameBubbleOnPacket(gb, core, key, rtt_key, dir, pkt_len, now_us);
+        if (!hazard_flow) hazard_flow = npgb_find(gb, key, FALSE);
+        npgb_update_n3_spin_cache_locked(gb, dir == 0u,
+            old_n3_minimum, hazard_flow);
         if (gb->TrafficTrace) {
             baseline_flow = memory_flow ? memory_flow : npgb_find(gb, key, FALSE);
             if (baseline_flow) {
