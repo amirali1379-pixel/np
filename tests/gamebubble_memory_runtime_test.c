@@ -142,8 +142,8 @@ static VOID dump_training_status(const WCHAR *directory)
     if (file == INVALID_HANDLE_VALUE) return;
     if (ReadFile(file, buffer, sizeof(buffer) - 1u, &read_bytes, NULL) &&
         read_bytes != 0u) {
-        buffer[read_bytes] = '\\0';
-        fprintf(stderr, "TRAINING STATUS LOG:\\n%s\\n", buffer);
+        buffer[read_bytes] = '\0';
+        fprintf(stderr, "TRAINING STATUS LOG:\n%s\n", buffer);
     }
     CloseHandle(file);
 }
