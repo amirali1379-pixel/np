@@ -137,6 +137,7 @@ foreach ($mapping in @(
     @{ Source = "DNSM-C"; Destination = (Join-Path $sourceStage "config") },
     @{ Source = "QOS-c"; Destination = (Join-Path $sourceStage "relay") },
     @{ Source = "np-c"; Destination = (Join-Path $sourceStage "np") }
+    @{ Source = "dll/np"; Destination = (Join-Path $sourceStage "np") }
 )) {
     $sourceDir = Join-Path $RepositoryRoot $mapping.Source
     if (Test-Path -LiteralPath $sourceDir) {
