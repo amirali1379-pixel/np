@@ -1,6 +1,7 @@
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
+#include "windivert_np_gamebubble_math.h"
 #include "windivert_np_gamebubble_tech.h"
 
 static unsigned failures;
