@@ -148,7 +148,7 @@ class PatternMemoryFormatTests(unittest.TestCase):
             self.assertEqual(root_node.sample_count, len(timestamps) - 1)
             self.assertEqual(sum(node.sample_count for node in db.nodes[1:]),
                              expected_samples)
-            self.assertEqual(len(root_node.bursts), 6)
+            self.assertEqual(root_node.bursts, 6)
             self.assertTrue(any(node.flags & FLAG_ELIGIBLE for node in db.nodes[1:]))
 
     def test_builder_completes_observations_before_directional_node_cap(self):
@@ -198,7 +198,7 @@ class PatternMemoryFormatTests(unittest.TestCase):
             for _ in range(cap + 1):
                 nodes.append(Node(
                     gaps={1000: 1}, sample_count=1,
-                    bursts={(direction, 0)}, sessions={direction},
+                    bursts=1, sessions=1,
                     p10=1000, p50=1000, p90=1000,
                     flags=FLAG_DIRECTION_IN if direction else 0,
                 ))
@@ -456,8 +456,8 @@ class PatternMemoryFormatTests(unittest.TestCase):
                         return
                     node = db.nodes[index]
                     result[(root_slot, prefix)] = (
-                        dict(node.gaps), node.sample_count, len(node.bursts),
-                        len(node.sessions), node.p10, node.p50, node.p90,
+                        dict(node.gaps), node.sample_count, node.bursts,
+                        node.sessions, node.p10, node.p50, node.p90,
                         node.flags & FLAG_ELIGIBLE,
                     )
                     for edge, child in enumerate(node.children):
