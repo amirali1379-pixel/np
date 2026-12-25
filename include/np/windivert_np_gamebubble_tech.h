@@ -73,7 +73,6 @@ WDNP_GB_TECH_INLINE void WdnpGameBubbleTechConformalReset(
 {
     if (!state) return;
     memset(state, 0, sizeof(*state));
-    state->Alpha = WDNP_GB_TECH_CONFORMAL_INITIAL_ALPHA;
 }
 
 /* Online conformal residual ring. The current error indicator is evaluated
@@ -110,7 +109,7 @@ WDNP_GB_TECH_INLINE int WdnpGameBubbleTechConformalObserve(
     error_flag = error_us > threshold_us;
 
     alpha = state->Alpha;
-    if (!(alpha >= 0.0 && alpha <= 1.0))
+    if (!(alpha >= 0.01 && alpha <= 0.50))
         alpha = WDNP_GB_TECH_CONFORMAL_INITIAL_ALPHA;
     alpha += WDNP_GB_TECH_CONFORMAL_ALPHA_STEP *
         (WDNP_GB_TECH_CONFORMAL_TARGET_ERROR - (error_flag ? 1.0 : 0.0));
