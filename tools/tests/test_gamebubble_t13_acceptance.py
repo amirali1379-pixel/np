@@ -263,6 +263,16 @@ class T13AcceptanceTests(unittest.TestCase):
                 timing["minimum_prediction_lead_us"],
             )
 
+    def test_rejects_fractional_pattern_memory_min_samples(self) -> None:
+        manifest_path = self.write_runs()
+        report_path = self.root / "pattern-memory-report.json"
+        report = json.loads(report_path.read_text(encoding="utf-8"))
+        report["min_samples"] = 100.9
+        report_path.write_text(json.dumps(report), encoding="utf-8")
+
+        with self.assertRaisesRegex(AcceptanceError, "min_samples must be an integer"):
+            run_acceptance(manifest_path)
+
     def test_rejects_nonfinite_aggregate_pattern_memory_metrics(self) -> None:
         manifest_path = self.write_runs()
         report_path = self.root / "pattern-memory-report.json"
