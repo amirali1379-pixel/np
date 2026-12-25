@@ -278,11 +278,58 @@ def main() -> int:
             "if (!idle_gap)\n                        gb->PostArmJitterUs = (1.0 - arm_jitter_alpha) *\n                        gb->PostArmJitterUs + arm_jitter_alpha * (double)ae;",
             "gb->PostArmJitterUs = (1.0 - arm_jitter_alpha) *\n                        gb->PostArmJitterUs + arm_jitter_alpha * (double)ae;")
         return body
+    def normalize_n1_n6_expert_wiring(body: str, is_post_path: bool) -> str:
+        observe_calls = (
+            "        npgb_tech_observe_interval(f, gc, dc, TRUE, model_logic, delta, idle_gap);\n",
+            "        npgb_tech_observe_interval(f, gc, dc, FALSE, model_logic, delta, idle_gap);\n",
+        )
+        tx_publish = """            {
+                double kalman_candidate = 0.0, conditional_candidate = 0.0;
+                BOOL kalman_valid = FALSE, conditional_valid = FALSE;
+                npgb_tech_publish_candidates(f, gc, dc, TRUE, model_logic,
+                    pkt_len, p, &kalman_candidate, &kalman_valid,
+                    &conditional_candidate, &conditional_valid);
+                (void)kalman_valid;
+                (void)conditional_valid;
+                p = npgb_tech_select_candidate(f, gc, TRUE, model_logic,
+                    p, kalman_candidate, conditional_candidate);
+            }
+"""
+        rx_publish = """            {
+                double kalman_candidate = 0.0, conditional_candidate = 0.0;
+                BOOL kalman_valid = FALSE, conditional_valid = FALSE;
+                npgb_tech_publish_candidates(f, gc, dc, FALSE, model_logic,
+                    pkt_len, p, &kalman_candidate, &kalman_valid,
+                    &conditional_candidate, &conditional_valid);
+                (void)kalman_valid;
+                (void)conditional_valid;
+                p = npgb_tech_select_candidate(f, gc, FALSE, model_logic,
+                    p, kalman_candidate, conditional_candidate);
+            }
+"""
+        if is_post_path:
+            if any(body.count(call) != 1 for call in observe_calls):
+                raise AssertionError("Logic 1/3 N1/N6 observation hooks changed unexpectedly")
+            if body.count(tx_publish) != 1 or body.count(rx_publish) != 1:
+                raise AssertionError("Logic 1/3 N1/N6 publish/select blocks changed unexpectedly")
+            for call in observe_calls:
+                body = body.replace(call, "", 1)
+            body = body.replace(tx_publish, "", 1)
+            body = body.replace(rx_publish, "", 1)
+        elif any(token in body for token in (
+            "npgb_tech_observe_interval(", "npgb_tech_publish_candidates(",
+            "npgb_tech_select_candidate(")):
+            raise AssertionError("Logic 0 Pre path must not acquire N1/N6 predictor hooks")
+        return body
+
     for marker in ("static VOID WdnpGameBubbleOnPacketPost64641ad(","static VOID WdnpGameBubbleOnPacketPre64641ad("):
         base_function = extract_function(base_c,marker)
         head_function = extract_function(head_c,marker)
-        if normalize_idle_gap_error_guards(head_function) != base_function:
-            raise AssertionError(f"protected shared production function changed beyond idle-gap diagnostic guards: {marker}")
+        is_post_path = "Post64641ad" in marker
+        normalized = normalize_idle_gap_error_guards(head_function)
+        normalized = normalize_n1_n6_expert_wiring(normalized, is_post_path)
+        if normalized != base_function:
+            raise AssertionError(f"protected shared production function changed beyond explicitly guarded N1/N6 and idle-gap hooks: {marker}")
 
     # Tick's stable-cadence anchor may rebuild only EligibleDeadlineUs.
     # Normalize exactly the old three assignments per direction; every other
