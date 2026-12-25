@@ -610,12 +610,8 @@ class T13AcceptanceTests(unittest.TestCase):
             writer = csv.DictWriter(stream, fieldnames=REPLAY_FIELDS)
             writer.writeheader()
             writer.writerows(rows)
-        report = run_acceptance(manifest_path)
-        self.assertFalse(report["passed"])
-        self.assertTrue(any(
-            "does not match its GBTR source" in failure
-            for failure in report["failures"]
-        ))
+        with self.assertRaisesRegex(AcceptanceError, "does not match its GBTR source"):
+            run_acceptance(manifest_path)
 
     def test_rejects_train_test_hash_overlap(self) -> None:
         manifest_path = self.write_runs()
