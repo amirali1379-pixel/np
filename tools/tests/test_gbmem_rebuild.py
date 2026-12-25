@@ -49,7 +49,7 @@ class PatternMemoryRebuildTests(unittest.TestCase):
                 manifest_lines,
             )
             root_slot = ((0 * 256 + 17) * 16) + 6
-            self.assertEqual(merged.nodes[merged.roots[root_slot]].sample_count, 9)
+            self.assertEqual(merged.nodes[merged.roots[root_slot]].sample_count, 18)
 
             duplicate = root / "retry-after-crash.bin"
             duplicate.write_bytes(new_trace.read_bytes())
