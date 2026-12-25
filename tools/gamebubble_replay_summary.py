@@ -174,6 +174,12 @@ def summarize(csv_path: pathlib.Path, timing_path: pathlib.Path | None,
         "processing_p99_us": percentile(processing, 99),
     }
     result.update(spin_metrics)
+    print_values = dict(result)
+    print_values.setdefault("spin_mode_values", [])
+    print_values.setdefault("prearrival_coverage_pct_out", 0.0)
+    print_values.setdefault("prearrival_coverage_pct_in", 0.0)
+    print_values.setdefault("spin_poll_active_us_out", 0)
+    print_values.setdefault("spin_poll_active_us_in", 0)
     print(
         "REPLAY rows={rows} sessions={sessions} flows={flows} "
         "MAE_us={mae_us:.2f} p50={p50_abs_error_us:.2f} "
@@ -183,12 +189,7 @@ def summarize(csv_path: pathlib.Path, timing_path: pathlib.Path | None,
         "deadlines_OUT/IN={deadlines_out}/{deadlines_in} "
         "spin_mode={spin_mode_values} prearrival_coverage_OUT/IN={prearrival_coverage_pct_out:.2f}/{prearrival_coverage_pct_in:.2f}% "
         "spin_poll_active_us_OUT/IN={spin_poll_active_us_out}/{spin_poll_active_us_in}".format(
-            **result,
-            spin_mode_values=result.get("spin_mode_values", []),
-            prearrival_coverage_pct_out=result.get("prearrival_coverage_pct_out", 0.0),
-            prearrival_coverage_pct_in=result.get("prearrival_coverage_pct_in", 0.0),
-            spin_poll_active_us_out=result.get("spin_poll_active_us_out", 0),
-            spin_poll_active_us_in=result.get("spin_poll_active_us_in", 0),
+            **print_values
         )
     )
     return result
