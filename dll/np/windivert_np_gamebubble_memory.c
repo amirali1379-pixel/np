@@ -2212,17 +2212,10 @@ UINT64 WdnpGbMemoryApplyDeadlineEx(WDNP_GB_MEMORY *m,
     UINT32 flags;
     BOOL cold_eligible, blend_shadow, blend_active;
     UINT64 result = incumbent_deadline_us;
+    WDNP_GB_MEMORY_DRIFT_STATE *drift_state = NULL;
     if (f) {
         f->MemoryOverrideActive = 0u;
         f->IncumbentDeadlineUs = incumbent_deadline_us;
-        f->ShadowBlendedDeadlineUs = 0u;
-        if (!drift_guard_enabled) {
-            f->DriftGuardActive = 0u;
-            f->DriftShadowPacketsRemaining = 0u;
-            f->DriftSamples = 0u;
-            f->DriftMemoryErrorSumUs = 0u;
-            f->DriftBaseErrorSumUs = 0u;
-        }
     }
     if (!m || !f || direction > 1u || logic > 3u)
         return result;
@@ -2231,7 +2224,20 @@ UINT64 WdnpGbMemoryApplyDeadlineEx(WDNP_GB_MEMORY *m,
     blend_active = (blend_mode == 2u && logic != 2u);
 
     AcquireSRWLockShared(&m->DatabaseLock);
-    if (drift_guard_enabled && f->DriftGuardActive)
+    drift_state = gbm_drift_state_get(m, f);
+    if (!drift_state)
+        goto done;
+    if (f->LastTimestampUs == 0u)
+        ZeroMemory(drift_state, sizeof(*drift_state));
+    drift_state->ShadowBlendedDeadlineUs = 0u;
+    if (!drift_guard_enabled) {
+        drift_state->DriftGuardActive = 0u;
+        drift_state->DriftShadowPacketsRemaining = 0u;
+        drift_state->DriftSamples = 0u;
+        drift_state->DriftMemoryErrorSumUs = 0u;
+        drift_state->DriftBaseErrorSumUs = 0u;
+    }
+    if (drift_guard_enabled && drift_state->DriftGuardActive)
         goto done;
     if (f->DatabaseGeneration != m->Generation ||
         (mode != 2u && !(mode == 1u && blend_shadow)) ||
@@ -2260,17 +2266,17 @@ UINT64 WdnpGbMemoryApplyDeadlineEx(WDNP_GB_MEMORY *m,
      * incumbent. Active blends only Logic 0/1/3 deadlines. Logic 2 retains its
      * existing memory behavior and uses the weighted expert portfolio. */
     if (blend_shadow) {
-        f->ShadowBlendedDeadlineUs = cold_eligible ?
+        drift_state->ShadowBlendedDeadlineUs = cold_eligible ?
             f->PredictedDeadlineUs :
             WdnpGbMemoryBlendDeadline(incumbent_deadline_us,
-                f->PredictedDeadlineUs, f->PredictionSampleCount);
+                f->PredictedDeadlineUs, m->Nodes[f->CurrentNode].SampleCount);
         goto done;
     }
     if (mode != 2u)
         goto done;
     if (blend_active && !cold_eligible) {
         result = WdnpGbMemoryBlendDeadline(incumbent_deadline_us,
-            f->PredictedDeadlineUs, f->PredictionSampleCount);
+            f->PredictedDeadlineUs, m->Nodes[f->CurrentNode].SampleCount);
         if (result == incumbent_deadline_us)
             goto done;
     } else {
