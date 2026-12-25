@@ -240,6 +240,14 @@ f->CurrentNode = node;
 
 تست: Context دیده‌نشده در وسط Stream؛ پیش‌بینی باید حداکثر بعد از دو Packet برگردد.
 
+## CI پس از اتصال Config decay — HEAD `7b7f097d35eab131e38247c7b9784b4e33138546`
+
+- Workflow Pattern Memory: هر سه Job سبز — Windows inventory gate، Python Pattern Memory tests و Windows Golden/C Runtime.
+- Windows Golden شامل Production Logic 0/1/2/3 bit-identical probe، C Runtime/Reload/Concurrency و Offline GBPM wrapper/invalid-trace filtering است؛ همه Pass شدند.
+- Workflow Logic 3: Portable Logic 3 math tests، DNS bridge MSVC و Local-layout include/staging validation سبز هستند. Job «GameBubble regressions (MSVC)» هنوز در حال اجراست؛ تا پایان آن کل Workflow را سبز اعلام نمی‌کنم.
+- `PatternMemoryDecayPermille` در Config و Command Line متصل است؛ تست‌های Config range و C Runtime forwarding مقدار 750 را در Command واقعی بررسی می‌کنند. تست CLI مستقل مقدار 500 را اجرا می‌کند.
+
+---
 ## ثبت اجرای T6 — وضعیت پیاده‌سازی
 
 **پیاده‌سازی انجام شده؛ CI آخرین HEAD هنوز در حال اجراست.**
