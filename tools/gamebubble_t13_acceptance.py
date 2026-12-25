@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Fail-closed held-out-session acceptance for GameBubble Off/Shadow/Active runs.
 
-Manifest paths are relative to the manifest file unless absolute. Each technique
-must provide three production replay CSVs generated against the same ordered
-held-out GBTR sessions. Active runs also require their production timing CSV.
+Manifest paths are relative to the manifest file unless absolute. N1-N6,
+MemoryExpert, and SoftBlend provide replay and timing CSVs for Off/Shadow/Active
+against the same ordered held-out GBTR sessions. PatternMemory is checked using
+the hash-bound gbmem_replay.py report; DriftGuard has its separate T12 gate.
 """
 from __future__ import annotations
 
