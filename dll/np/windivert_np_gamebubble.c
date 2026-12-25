@@ -2356,7 +2356,8 @@ BOOL WdnpGameBubbleInit(WDNP_GAMEBUBBLE *gb, WDNP_CONFIG *cfg)
         cfg->GameBubble.PatternMemoryGapSplitUs,
         cfg->GameBubble.PatternMemoryMinBursts,
         cfg->GameBubble.PatternMemoryMinSessions,
-        cfg->GameBubble.PatternMemoryMaxCvPermille);
+        cfg->GameBubble.PatternMemoryMaxCvPermille,
+        cfg->GameBubble.PatternMemoryDecayPermille);
     if (!gb->PatternMemory)
         WdxControlLogAt(CC_LOG_ERROR,
             "GameBubble database initialization failed (in=%u out=%u err=%lu); prediction remains fail-closed.\n",
