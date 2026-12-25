@@ -24,19 +24,22 @@
 - Trace واقعی را کاربر می‌دهد. تا وقتی نداده‌ای، با Trace مصنوعی تست کن، تکنیک‌ها Off بمانند و منتظر نمان.
 - در پایان `tools/run_local_verify.ps1` تحویل بده: Build کامل x64 Release و همه تست‌های ویندوزی با یک اجرا، خروجی در یک فایل `local-verify.log`، و خط آخر `RESULT=PASS` یا `RESULT=FAIL`.
 
-## به‌روزرسانی پس از اصلاح تست‌های T6 — HEAD `43a0ce8b7133012b9aa7eb022ba75331954bf122`
+## وضعیت جاری — 2026-12-25
 
-اصلاحات تستی روی همان semantics جدید T6 انجام شد؛ هیچ Assertion مربوط به صحت Loader یا پیش‌بینی حذف نشده است:
+- کدهای تکمیل‌شدهٔ T3 تا T6 فعلاً روی شاخهٔ اعتبارسنجی `validation/gamebubble-anchor-tick-only` هستند؛ هنوز به شاخهٔ اصلی کار `feat/np-gamebubble-full-coexistence` منتقل نشده‌اند.
+- T6 در commit `7b7f097d35eab131e38247c7b9784b4e33138546` تکمیل و با هر دو Workflow سبز اعتبارسنجی شد: Pattern Memory `51806627831` و Logic 3 `51806627843`.
+- T2 همچنان BLOCKED است؛ T7 هنوز شروع نشده است.
+- Build کامل DLL با چیدمان محلی کاربر همچنان `LOCAL-VERIFY` است؛ GitHub Local-layout include/staging gate سبز است، اما جای Build کامل پروژهٔ محلی را نمی‌گیرد.
 
-- Merge decay: تست‌ها اکنون Trace SHA256 واقعی دارند؛ تست مقایسهٔ Incremental با Full Rebuild صریحاً decay=1000 می‌خواهد، چون مقایسهٔ Histogram بعد از decay=900 با Full Rebuild از نظر ریاضی برابر نیست.
-- Prefix replay: Root در دادهٔ چندقله‌ای طبق قانون T6 می‌تواند Eligible شود؛ انتظار تست به خروجی واقعی خوشهٔ غالب تغییر کرد.
-- Suffix fallback: Fixture از ۶ Flow با تقسیم ۵۰/۵۰ به ۱۳ Flow با نسبت ۱۰/۳ تغییر کرد تا Node میانی طبق شرط حداقل ۲۵٪ دو خوشه نشود و واقعاً غیر Eligible بماند؛ Child انتهایی همچنان نمونهٔ مستقل کافی دارد.
-- C legacy v4/v5: Fixture مخصوص با Root ناپایدار و Child پایدار ساخته شد؛ انتظار Runtime حفظ شد، بدون دست‌کاری Loader یا Prediction.
-- CI روی HEAD `43a0ce8`: `pattern-memory-tests` سبز (۵۲ تست)، `windows-inventory-gate` سبز، و تمام Jobهای Workflow Logic 3 سبز شده‌اند. `gamebubble-windows-golden` هنوز در حال اجراست؛ نتیجهٔ نهایی Windows Golden هنوز اعلام نمی‌شود.
+## یادداشت تاریخی: اصلاح تست‌های T6 در HEAD `43a0ce8b7133012b9aa7eb022ba75331954bf122` (جایگزین‌شده)
 
-**T6 هنوز تکمیل نیست.** الگوریتم دوخوشه‌ای و decay در کد هستند، اما دو الزام Work Order هنوز باید تکمیل و تست شوند: رد کردن Session با Drop rate بیشتر از ۱٪ همراه دلیل دقیق در status؛ و آزمون پنج‌بارهٔ تکرار یکسان که Node count و اندازهٔ GBPM را ثابت نگه دارد. تا این دو مورد و Windows Golden سبز نشوند، T6 و انتشار Gateway بسته نمی‌شوند.
+این بخش وضعیت میانی را ثبت می‌کند. Drop gate، تست پنج Retry، اتصال Config decay و Windows Golden بعداً تکمیل شدند؛ وضعیت معتبر نهایی در بخش «ثبت اجرای T6 — تکمیل و اعتبارسنجی» آمده است.
 
 ---
+
+## یادداشت تاریخی: بازبینی پس از T5 در HEAD `84c2c9fd37d90fe87d4f5b9518ff47749e0268c4` (موارد رفع‌شده)
+
+خطاهای زیر مربوط به یک HEAD آزمایشی قدیمی‌اند و نباید به‌عنوان وضعیت فعلی خوانده شوند. Merge identity، Prefix/Suffix fixtures، Legacy v4 fixture و تست‌های CI در مراحل بعد اصلاح شدند؛ Workflowهای فعلی T6 سبز هستند.
 ## ثبت بازبینی پس از T5 — HEAD `84c2c9fd37d90fe87d4f5b9518ff47749e0268c4`
 
 این یادداشت وضعیت واقعی آخرین CI را جایگزین ادعای قبولی قبلی نمی‌کند؛ آن را محدود و دقیق می‌کند:
@@ -47,7 +50,7 @@
 - بنابراین وضعیت T5 در این HEAD **قبولی نهایی ندارد**؛ برچسب «CI سبز» در ردیف T5 تا رفع موارد بالا معتبر نیست. T3/T4 نیز به‌دلیل وابستگی به این Branch، فعلاً فقط «پیاده‌سازی‌شده، نیازمند CI سبز مجدد» محسوب می‌شوند.
 - تا این ثبت، هیچ تغییری در فرمول پیش‌بینی Logic 0/1/2/3 انجام نشده است. هر اصلاح بعدی باید در لایهٔ فایل/Trainer/Memory باشد و تست Regression موجود را حفظ کند.
 
-### خطاهای باز برای رفع
+### خطاهای آن HEAD (تاریخی؛ دیگر باز نیستند)
 
 1. **Legacy v4 C loader:** قالب واقعی v4 را از سازندهٔ fixture و تاریخچهٔ Format استخراج کن؛ اندازهٔ Node را حدس نزن. Loader باید CRC را روی بایت‌های دقیق فایل قدیمی حساب کند و بعد فیلدهای افزوده را صفر کند.
 2. **Merge identity:** تست‌های Merge باید Trace hash واقعی داشته باشند یا مسیر Merge بدون هویت را صریحاً رد کنند؛ شرط Idempotence را حذف نکن و Hash ساختگی نساز.
@@ -67,6 +70,7 @@
 | T3 — Cache پس از Eviction | تکمیل‌شده؛ CI سبز | پس از Eviction، Cacheهای TX/RX و کمینهٔ کلی Deadline از Flowهای فعال دوباره محاسبه می‌شوند. تست Production-linked پنجرهٔ Probe را پر می‌کند، Flow خارج از پنجره را نگه می‌دارد و هر سه Cache را بعد از Eviction بررسی می‌کند. |
 | T4 — آموزش کل Stream | تکمیل‌شده؛ همراه T5 اعتبارسنجی شد | آموزش از تمام Startهای Stream، شمارش Blockهای ۱۰ثانیه‌ای، دو Pass با SQLite موقت و Prune پس از شمارش کامل؛ سقف 4096 برای هر جهت و Parent closure. تست 60s، High-cardinality، Tie/Depth و Merge سبز هستند. |
 | T5 — GBPM v6 و Suffix Link | تکمیل‌شده در validation branch؛ CI سبز | v6 با سه فیلد جدید؛ Loader v4/v5 با SuffixLink=0؛ Backup پیش از Atomic Publish؛ Suffix fallback؛ Cooldown سی‌ودو Packet؛ برابری Bucketهای C/Python. تست‌های C و Python سبز هستند. |
+| T6 — کیفیت داده و Merge | تکمیل‌شده در validation branch؛ CI سبز | دوخوشه‌ای، Decay قابل تنظیم، Drop gate بیش از ۱٪، SHA256 idempotence و پنج Retry بدون تغییر DB؛ Config→C Trainer→Python CLI. Pattern Memory و Logic 3 CI سبز. |
 
 ### جزئیات T1
 
@@ -250,7 +254,7 @@ f->CurrentNode = node;
 ---
 ## ثبت اجرای T6 — تکمیل و اعتبارسنجی
 
-<badge color="success">PASS — CI سبز</badge>
+**وضعیت: PASS — CI سبز**
 
 کد T6 روی validation branch در commit `7b7f097d35eab131e38247c7b9784b4e33138546` تکمیل شد. دو Workflow مربوط به این commit سبز هستند:
 
