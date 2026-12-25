@@ -578,24 +578,61 @@ def validate_pattern_memory_report(manifest: dict[str, Any],
     if replay_report.get("sessions_disjoint") is not True:
         failures.append("Pattern Memory replay report does not confirm disjoint sessions")
 
+    def validate_stats_values(label: str, stats: dict[str, Any]) -> dict[str, float | int | None]:
+        paired_samples = stats.get("paired_samples")
+        if (not isinstance(paired_samples, int) or isinstance(paired_samples, bool) or
+                paired_samples < 0):
+            failures.append(
+                f"Pattern Memory {label}: paired_samples must be a non-negative integer"
+            )
+
+        values: dict[str, float | int | None] = {}
+        for key in (
+            "memory_p50_abs_error_us", "baseline_p50_abs_error_us",
+            "memory_p95_abs_error_us", "baseline_p95_abs_error_us",
+        ):
+            value = stats.get(key)
+            if (isinstance(value, bool) or not isinstance(value, (int, float)) or
+                    not math.isfinite(float(value)) or value < 0):
+                failures.append(
+                    f"Pattern Memory {label}: {key} must be a finite non-negative number"
+                )
+                values[key] = None
+            else:
+                values[key] = float(value)
+
+        for key in (
+            "memory_misses", "baseline_misses",
+            "memory_false_arms", "baseline_false_arms",
+        ):
+            value = stats.get(key)
+            if not isinstance(value, int) or isinstance(value, bool) or value < 0:
+                failures.append(
+                    f"Pattern Memory {label}: {key} must be a non-negative integer"
+                )
+                values[key] = None
+            else:
+                values[key] = value
+        return values
+
     def check_stats(label: str, stats: dict[str, Any]) -> None:
         paired_samples = stats.get("paired_samples")
-        if (not isinstance(paired_samples, int) or
+        if (not isinstance(paired_samples, int) or isinstance(paired_samples, bool) or
                 paired_samples < min_samples):
             failures.append(
                 f"Pattern Memory {label}: paired_samples below min_samples "
                 f"({paired_samples} < {min_samples})"
             )
-        checks = (
-            ("memory_p50_abs_error_us", "baseline_p50_abs_error_us", "P50"),
-            ("memory_p95_abs_error_us", "baseline_p95_abs_error_us", "P95"),
-        )
+        values = validate_stats_values(label, stats)
         if stats.get("promotion_eligible") is not True:
             failures.append(f"Pattern Memory {label}: promotion_eligible is false")
-        for memory_key, baseline_key, metric_name in checks:
-            memory_value = stats.get(memory_key)
-            baseline_value = stats.get(baseline_key)
-            if (memory_value is None or baseline_value is None or
+        for memory_key, baseline_key, metric_name in (
+            ("memory_p50_abs_error_us", "baseline_p50_abs_error_us", "P50"),
+            ("memory_p95_abs_error_us", "baseline_p95_abs_error_us", "P95"),
+        ):
+            memory_value = values[memory_key]
+            baseline_value = values[baseline_key]
+            if (memory_value is not None and baseline_value is not None and
                     memory_value >= baseline_value):
                 failures.append(
                     f"Pattern Memory {label}: {metric_name} did not improve "
@@ -605,9 +642,10 @@ def validate_pattern_memory_report(manifest: dict[str, Any],
             ("memory_misses", "baseline_misses", "misses"),
             ("memory_false_arms", "baseline_false_arms", "false arms"),
         ):
-            memory_value = stats.get(memory_key)
-            baseline_value = stats.get(baseline_key)
-            if memory_value is None or baseline_value is None or memory_value > baseline_value:
+            memory_value = values[memory_key]
+            baseline_value = values[baseline_key]
+            if (memory_value is not None and baseline_value is not None and
+                    memory_value > baseline_value):
                 failures.append(
                     f"Pattern Memory {label}: {metric_name} regressed "
                     f"(memory={memory_value}, baseline={baseline_value})"
@@ -627,6 +665,7 @@ def validate_pattern_memory_report(manifest: dict[str, Any],
         if passed is True:
             check_stats(key, stats)
         elif passed is False:
+            validate_stats_values(key, stats)
             if stats.get("promotion_eligible") is not False:
                 failures.append(
                     f"Pattern Memory prefix-node flag/result mismatch: {key}"
