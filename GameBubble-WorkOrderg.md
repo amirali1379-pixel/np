@@ -23,6 +23,7 @@
 - چیزی که فقط روی ویندوز قابل بررسی است را با برچسب `LOCAL-VERIFY` در یک فهرست جمع کن و کار را ادامه بده. آن را «موفق» ننویس.
 - Trace واقعی را کاربر می‌دهد. تا وقتی نداده‌ای، با Trace مصنوعی تست کن، تکنیک‌ها Off بمانند و منتظر نمان.
 - در پایان `tools/run_local_verify.ps1` تحویل بده: Build کامل x64 Release و همه تست‌های ویندوزی با یک اجرا، خروجی در یک فایل `local-verify.log`، و خط آخر `RESULT=PASS` یا `RESULT=FAIL`.
+- در نسخهٔ بررسی‌شدهٔ این فایل، بخش مستقلی با عنوان `0.2` وجود ندارد. تا زمان افزودن متن رسمی آن، هیچ دستور یا معیار ساختگی به‌جای آن اجرا نمی‌شود؛ تست‌های قابل‌اجرا طبق 0.1 و وضعیتشان صریح ثبت می‌شود.
 
 ## وضعیت جاری — 2026-12-25
 
@@ -89,7 +90,7 @@
 - در `windivert_np_gamebubble_logic2.inc`، تابع `npgb_update_flow_schedule_l2_locked` بلوک L3 residual-sigma را برای مسیر Logic 3 نیز دارد؛ برای Logic 2، empirical offset وابسته به `WDNP_GB_L2_DISABLE_N5_EMPIRICAL_QUANTILE` را اعمال می‌کند. پس از آن، `WdnpGameBubbleOnPacketLogic2Post` برای Logic 2، `npgb_l2_apply_sigma_deadline` را اجرا می‌کند که Sigma جداگانهٔ L2 و ماسک `WDNP_GB_L2_DISABLE_SIGMA_DEADLINE_SHIFT` را بررسی می‌کند.
 - بنابراین وجود L3-sigma در Scheduler مشترک قطعی است؛ عبارت قبلی Work Order که آن را انکار می‌کرد اشتباه بود و با این اصلاح جایگزین شد. وجود بلوک‌های مشابه در Scheduler اختصاصی L2 به‌تنهایی مجوز حذف یا ادغام آن‌ها نیست؛ مسیر فراخوانی و selector باید بررسی شود تا هیچ Shift دوبار اعمال یا حذف نشود.
 - Tick Anchor فعلی در هر جهت `NextArrivalUs`، `EnsemblePredIntervalUs` و `EligibleDeadlineUs` را بازنویسی می‌کند؛ در نتیجه می‌تواند Transform قبلی Deadline را پاک کند. اصلاح باید بدون تغییر Predictor/Ensemble و با حفظ دقیق Transformهای مجاز همان Selector انجام شود.
-- آزمایش قبلی T2 در کامیت `cf97e47` در سناریوی noisy، MAE را از `1485.56` به `1487.44` تغییر داد و پوشش Logic 3 نیز در چند اجرای Replay افت کرد؛ Job قابل‌حمل `51788189465` به همین Safety Regression رد شد. همان CI، تست `check_gamebubble_logic2_isolation.py` را نیز به‌دلیل تغییر Scheduler مشترک فراتر از Hook مجاز Pattern Memory رد کرد. این دو شکست جدا ثبت می‌شوند؛ هیچ‌کدام با حذف Assertion یا تضعیف تست قابل قبول نیست. پس از بازگردانی T2، CI مبنای `2a9b810` برای Logic 3 و Pattern Memory سبز شد.
+- آزمایش T2 در کامیت `cf97e47572f0694948736e7a0fecaa52aa8f23ea` رد شد و تغییرات آن بازگردانده شد. لاگ Safety در سناریوی noisy مقایسهٔ صریح L1/L3 را ثبت می‌کند: `MAE=1485.56/1487.44µs` (L1/L3؛ اختلاف `+1.88µs` به زیان L3). همان Assertionها `coverage` و `early/late` را نیز می‌سنجند؛ نمونهٔ ثبت‌شده `coverage=65.00/65.88%` و `early=33.72/32.84%` و `late=0/0%` است. اجرای چند sweep دیگر نیز برای L3 Coverageهای متفاوت و بعضاً افت Safety ثبت کرده است. این اعداد معیار مقایسهٔ L1/L3 در آزمایش ردشده‌اند، نه یک اندازه‌گیری مستقل Spin-time قبل/بعد. `estimated_spin_us` در Replay عمومی گزارش می‌شود، اما T2 هنوز قبل/بعدِ اختصاصیِ زمان Spin و سهم Spin واقع‌شده پیش از Packet را به‌صورت جفت‌شده ثبت نکرده است؛ بنابراین هیچ ادعای عددی دربارهٔ بهبود/افت Spin از این آزمایش نمی‌کنیم. معیار لازم برای هر تلاش آیندهٔ T2: حفظ bit-exact `NextArrivalUs` و `EnsemblePredIntervalUs`، MAE، coverage داخل بازهٔ واقعی شروع Spin تا پایان آن، درصد Packetهایی که Spin پیش از Arrival شروع شده، مجموع و p95 زمان Spin، false-arm و early/late؛ همه به تفکیک Logic/جهت و روی Trace یکسان. تست `check_gamebubble_logic2_isolation.py` نیز در همان Job به‌دلیل تغییر Scheduler مشترک فراتر از Hook مجاز Pattern Memory رد شد. هیچ Assertionی برای سبزشدن حذف یا تضعیف نمی‌شود. پس از بازگردانی T2، مبنای قبلی Logic 3 و Pattern Memory سبز شد.
 - تغییر آزمایشی T2 و تست موقت آن در کامیت بازگردانی حذف شده‌اند. وضعیت T2 عمداً BLOCKED است؛ هیچ ادعای قبولی برای آن وجود ندارد.
 
 ### تاریخچهٔ کارهای این مرحله
@@ -336,7 +337,7 @@ f->CurrentNode = node;
 ## T10: N2 (Conformal) و N3 (Hazard) — فقط Window و زمان Spin
 
 **N2:** حلقه ۶۴ تایی `|actual-pred|`. `err = |actual-pred| > w`. `a += 0.01*(0.10 - err)`، محدود به [0.01,0.50]. `w = quantile(1-a)`، محدود به Min و Jitter Ceiling همان جهت. حداقل ۱۶ نمونه. محل اعمال: بعد از محاسبه `window` در دو تابع Schedule.
-**N3:** حلقه ۶۴ تایی interval. زمان شروع Spin هرگز دیرتر از `LastArrival + q10` و پایان Spin حداکثر `LastArrival + q90`، در محدوده Lead و Miss timeout فعلی. حداقل ۳۲ نمونه. Deadline تغییر نکند.
+**N3 (طبق تصمیم صریح کاربر):** حلقهٔ ۶۴ تایی interval و حداقل ۳۲ نمونه. سقف Lead فعلی حفظ شود؛ N3 زمان شروع Spin را تغییر نمی‌دهد و هرگز Spin را زودتر آغاز نمی‌کند. فقط پایان Spin کوتاه می‌شود: `end = max(deadline, min(current_end, LastArrival + q90))`. `q10` فقط در گزارش Shadow ثبت می‌شود و در محاسبهٔ Start/End یا Deadline مصرف نمی‌شود. `EligibleDeadline` و پیش‌بینی پایه تغییر نمی‌کنند. در حالت Off/Shadow رفتار زمان‌بندی دقیقاً رفتار فعلی می‌ماند؛ فقط گزارش Shadow مجاز است.
 
 مرتب‌سازی فقط آرایه ۶۴ تایی روی Stack.
 
