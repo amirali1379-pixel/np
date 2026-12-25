@@ -195,6 +195,12 @@ def validate_sessions(rows: list[dict[str, int | str]], test_count: int, path: p
 
 def validate_full_logic_matrix(rows: list[dict[str, int | str]],
                               test_count: int, path: pathlib.Path) -> None:
+    seen: set[tuple[int | str, ...]] = set()
+    for row in rows:
+        identity = tuple(row[field] for field in IDENTITY_FIELDS)
+        if identity in seen:
+            raise AcceptanceError(f"{path}: duplicate replay row across CSV parts: {identity}")
+        seen.add(identity)
     for session in range(1, test_count + 1):
         actual = {
             (row["logic"], row["dir"])
