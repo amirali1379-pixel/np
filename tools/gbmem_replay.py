@@ -124,11 +124,13 @@ def main() -> int:
                 flow_id = _flow_id(row["flow_id"])
                 direction = _direction(row["direction"])
                 timestamp_us = int(row["timestamp_us"])
-                packet_key = (session, flow_id, direction, timestamp_us)
+                packet_key = (session, flow_id, direction, logic, timestamp_us)
                 if packet_key in baseline_packet_keys:
-                    parser.error(f"{baseline_path}: duplicate baseline row for one trace packet")
+                    parser.error(
+                        f"{baseline_path}: duplicate baseline row for one trace packet/Logic"
+                    )
                 baseline_packet_keys.add(packet_key)
-                key = (session, flow_id, direction, logic, timestamp_us)
+                key = packet_key
                 raw_deadline = (row.get("baseline_deadline_us") or "").strip()
                 baseline[key] = int(raw_deadline) if raw_deadline else None
                 rows_in_file += 1
@@ -142,13 +144,15 @@ def main() -> int:
     expected_packet_keys = set()
     for path in test:
         for row in iter_trace(path):
-            expected_packet_keys.add((
-                path.name, row["flow_id"], row["direction"], row["timestamp_us"]))
+            for logic in range(4):
+                expected_packet_keys.add((
+                    path.name, row["flow_id"], row["direction"],
+                    logic, row["timestamp_us"]))
     if baseline_packet_keys != expected_packet_keys:
         missing_count = len(expected_packet_keys - baseline_packet_keys)
         extra_count = len(baseline_packet_keys - expected_packet_keys)
         parser.error(
-            "baseline sidecars must contain exactly one row for every test trace packet "
+            "baseline sidecars must contain exactly one row for every test trace packet and Logic "
             f"(missing={missing_count}, extra={extra_count})")
 
     def new_stats():
