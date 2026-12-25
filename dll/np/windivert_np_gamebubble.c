@@ -2116,10 +2116,22 @@ static DWORD WINAPI npgb_training_worker(LPVOID context)
 {
     WDNP_GAMEBUBBLE *gb = (WDNP_GAMEBUBBLE *)context;
     HANDLE stop_event;
+    BOOL startup_pass = TRUE;
     if (!gb || !gb->TrainingStopEvent) return 1u;
     stop_event = gb->TrainingStopEvent;
     for (;;) {
-        DWORD wait = WaitForSingleObject(stop_event, 600000u);
+        DWORD interval_ms = gb->Cfg && gb->Cfg->GameBubble.PatternMemoryTrainingIntervalSeconds
+            ? gb->Cfg->GameBubble.PatternMemoryTrainingIntervalSeconds * 1000u
+            : 600000u;
+        DWORD wait;
+        if (startup_pass) {
+            wait = WaitForSingleObject(stop_event, 0u);
+            if (wait == WAIT_OBJECT_0) break;
+            wait = WAIT_TIMEOUT;
+        } else {
+            wait = WaitForSingleObject(stop_event, interval_ms);
+        }
+        startup_pass = FALSE;
         WDNP_GB_TRACE *replacement, *completed;
         WCHAR trace_directory[MAX_PATH];
         if (wait == WAIT_OBJECT_0) break;

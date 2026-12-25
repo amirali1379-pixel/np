@@ -31,6 +31,37 @@ def write_trace(path: Path, session_index: int, direction: int = 0) -> None:
 
 
 class PatternMemoryFormatTests(unittest.TestCase):
+    def test_training_interval_and_storage_contract_are_wired(self):
+        root = Path(__file__).resolve().parents[2]
+        header = (root / "include/np/windivert_np_config.h").read_text(encoding="utf-8")
+        config_loader = (root / "dll/np/windivert_np_config.c").read_text(encoding="utf-8")
+        worker = (root / "dll/np/windivert_np_gamebubble.c").read_text(encoding="utf-8")
+        memory = (root / "dll/np/windivert_np_gamebubble_memory.c").read_text(encoding="utf-8")
+        self.assertIn("PatternMemoryTrainingIntervalSeconds", header)
+        self.assertIn('"PatternMemoryTrainingIntervalSeconds", 600', config_loader)
+        self.assertIn("PatternMemoryTrainingIntervalSeconds * 1000u", worker)
+        self.assertIn("GBM_STORAGE_CAP_BYTES (512ULL * 1024ULL * 1024ULL)", memory)
+        self.assertIn("gbm_enforce_storage_cap(trace_directory, m->Path, stderr_path)", memory)
+
+    def test_wide_printf_literals_never_use_narrow_percent_s(self):
+        import re
+        root = Path(__file__).resolve().parents[2]
+        sources = (
+            "dll/np/windivert_np_gamebubble_memory.c",
+            "dll/np/windivert_np_gamebubble_trace.c",
+            "np-c/windivert_np_gamebubble_memory.c",
+            "np-c/windivert_np_gamebubble_trace.c",
+            "tests/gamebubble_memory_runtime_test.c",
+        )
+        literal = re.compile(r'L"(?:\\.|[^"\\])*"')
+        for relative in sources:
+            source = (root / relative).read_text(encoding="utf-8")
+            for match in literal.finditer(source):
+                self.assertNotRegex(
+                    match.group(0), r"(?<!%)%s",
+                    f"{relative}: narrow %s in wide literal {match.group(0)!r}",
+                )
+
     def test_multisession_trie_roundtrip_and_active_promotion(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -171,14 +202,14 @@ class PatternMemoryFormatTests(unittest.TestCase):
             dropped.write_bytes(raw)
 
             accepted, recovered, rejected = _filter_trainable_traces(
-                [valid_a, dropped, valid_b], require_complete=True)
-            self.assertEqual(accepted, [valid_a, valid_b])
-            self.assertEqual(recovered, [])
-            self.assertEqual([item[0] for item in rejected], ["dropped.bin"])
+                [valid_a, dropped, valid_b], require_complete=False)
+            self.assertEqual(accepted, [valid_a, dropped, valid_b])
+            self.assertEqual(recovered, ["dropped.bin"])
+            self.assertEqual(rejected, [])
             db = build_database(accepted, min_bursts=5, min_sessions=2)
             self.assertGreater(sum(node.sample_count for node in db.nodes), 0)
 
-    def test_dropped_or_incomplete_trace_is_not_trainable(self):
+    def test_dropped_trace_recovers_complete_records_for_training(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
             dropped = root / "dropped.bin"
@@ -186,11 +217,17 @@ class PatternMemoryFormatTests(unittest.TestCase):
             raw = bytearray(dropped.read_bytes())
             footer_offset = len(raw) - GBTR_FOOTER.size
             fields = list(GBTR_FOOTER.unpack_from(raw, footer_offset))
-            fields[3] = 1
+            fields[3] = 2
             GBTR_FOOTER.pack_into(raw, footer_offset, *fields)
             dropped.write_bytes(raw)
-            with self.assertRaisesRegex(ValueError, "dropped records"):
-                list(iter_trace(dropped))
+            with warnings.catch_warnings(record=True) as caught:
+                warnings.simplefilter("always")
+                recovered_rows = list(iter_trace(dropped))
+            self.assertTrue(recovered_rows)
+            self.assertTrue(all(row["recovered"] for row in recovered_rows))
+            self.assertTrue(any("2 dropped records" in str(w.message)
+                                for w in caught))
+
             incomplete = root / "incomplete.bin"
             write_trace(incomplete, 1)
             complete_bytes = incomplete.read_bytes()[:-GBTR_FOOTER.size]

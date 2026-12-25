@@ -1,6 +1,9 @@
 #include <windows.h>
 #include <stdio.h>
 #include <string.h>
+#include <wchar.h>
+#include <stdint.h>
+#include <winioctl.h>
 #include "windivert_np_gamebubble_memory.h"
 
 #define GBM_TEST_GAP_SPLIT_US 200000u
@@ -11,6 +14,146 @@
 #define GBM_TEST_PACKET_SIZE 100u
 #define GBM_TEST_WORKERS 4u
 #define GBM_TEST_ITERATIONS 2000u
+
+#pragma pack(push, 1)
+typedef struct _GBTR_TEST_HEADER {
+    UINT32 Magic;
+    UINT16 Version;
+    UINT16 HeaderBytes;
+    UINT32 RecordBytes;
+    UINT32 Flags;
+    UINT64 Salt;
+    UINT64 Reserved;
+} GBTR_TEST_HEADER;
+typedef struct _GBTR_TEST_RECORD {
+    UINT64 TimestampUs;
+    UINT32 FlowId;
+    UINT32 PacketSize;
+    UINT8 Direction;
+    UINT8 Protocol;
+    UINT16 Reserved;
+} GBTR_TEST_RECORD;
+#pragma pack(pop)
+
+static int write_killed_trace(const char *path)
+{
+    HANDLE file;
+    GBTR_TEST_HEADER header = { 0x52544247u, 1u, 32u, 20u, 0u, 0u, 0u };
+    GBTR_TEST_RECORD records[9];
+    DWORD written = 0;
+    UINT32 flow, packet;
+    file = CreateFileA(path, GENERIC_WRITE, FILE_SHARE_READ, NULL,
+        CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (file == INVALID_HANDLE_VALUE) return 20;
+    if (!WriteFile(file, &header, sizeof(header), &written, NULL) ||
+        written != sizeof(header)) { CloseHandle(file); return 21; }
+    for (flow = 0; flow < 3u; ++flow) {
+        for (packet = 0; packet < 3u; ++packet) {
+            GBTR_TEST_RECORD *record = &records[flow * 3u + packet];
+            record->TimestampUs = 50000000ULL + (UINT64)flow * 1000000ULL +
+                (UINT64)packet * (packet == 2u ? 3000ULL : 1000ULL);
+            record->FlowId = flow + 1u;
+            record->PacketSize = GBM_TEST_PACKET_SIZE;
+            record->Direction = 0u;
+            record->Protocol = GBM_TEST_PROTOCOL;
+            record->Reserved = 0u;
+        }
+    }
+    if (!WriteFile(file, records, sizeof(records), &written, NULL) ||
+        written != sizeof(records) || !FlushFileBuffers(file)) {
+        CloseHandle(file); return 22;
+    }
+    /* Parent terminates this writer before it can append a GBTR footer. */
+    Sleep(INFINITE);
+    CloseHandle(file);
+    return 0;
+}
+
+static BOOL launch_killed_trace_writer(const WCHAR *trace_path)
+{
+    char executable[MAX_PATH], path[MAX_PATH], command[MAX_PATH * 3];
+    STARTUPINFOA startup;
+    PROCESS_INFORMATION process;
+    DWORD wait;
+    LARGE_INTEGER size;
+    HANDLE trace_file = INVALID_HANDLE_VALUE;
+    UINT32 attempts;
+    if (!GetModuleFileNameA(NULL, executable, MAX_PATH)) return FALSE;
+    if (!WideCharToMultiByte(CP_ACP, 0, trace_path, -1,
+            path, MAX_PATH, NULL, NULL)) return FALSE;
+    if (sprintf_s(command, sizeof(command),
+            "\"%s\" --write-killed-trace \"%s\"", executable, path) < 0)
+        return FALSE;
+    ZeroMemory(&startup, sizeof(startup));
+    ZeroMemory(&process, sizeof(process));
+    startup.cb = sizeof(startup);
+    if (!CreateProcessA(executable, command, NULL, NULL, FALSE,
+            CREATE_NO_WINDOW, NULL, NULL, &startup, &process))
+        return FALSE;
+    for (attempts = 0u; attempts < 100u; ++attempts) {
+        trace_file = CreateFileW(trace_path, GENERIC_READ,
+            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+            NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+        if (trace_file != INVALID_HANDLE_VALUE &&
+            GetFileSizeEx(trace_file, &size) &&
+            size.QuadPart >= (LONGLONG)(sizeof(GBTR_TEST_HEADER) +
+                                        9u * sizeof(GBTR_TEST_RECORD)))
+            break;
+        if (trace_file != INVALID_HANDLE_VALUE) CloseHandle(trace_file);
+        trace_file = INVALID_HANDLE_VALUE;
+        Sleep(50u);
+    }
+    if (trace_file != INVALID_HANDLE_VALUE) CloseHandle(trace_file);
+    if (attempts == 100u) {
+        TerminateProcess(process.hProcess, 23u);
+        WaitForSingleObject(process.hProcess, 5000u);
+        CloseHandle(process.hThread);
+        CloseHandle(process.hProcess);
+        return FALSE;
+    }
+    if (!TerminateProcess(process.hProcess, 24u)) {
+        CloseHandle(process.hThread);
+        CloseHandle(process.hProcess);
+        return FALSE;
+    }
+    wait = WaitForSingleObject(process.hProcess, 5000u);
+    CloseHandle(process.hThread);
+    CloseHandle(process.hProcess);
+    return wait == WAIT_OBJECT_0;
+}
+
+static BOOL create_empty_csv(const WCHAR *path)
+{
+    HANDLE file = CreateFileW(path, GENERIC_WRITE, FILE_SHARE_READ, NULL,
+        CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (file == INVALID_HANDLE_VALUE) return FALSE;
+    CloseHandle(file);
+    return TRUE;
+}
+
+static BOOL create_sparse_overflow_file(const WCHAR *path)
+{
+    HANDLE file;
+    LARGE_INTEGER end;
+    DWORD returned = 0;
+    file = CreateFileW(path, GENERIC_WRITE, FILE_SHARE_READ, NULL,
+        CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (file == INVALID_HANDLE_VALUE) return FALSE;
+    if (!DeviceIoControl(file, FSCTL_SET_SPARSE, NULL, 0, NULL, 0,
+                         &returned, NULL)) {
+        CloseHandle(file);
+        return FALSE;
+    }
+    end.QuadPart = 513LL * 1024LL * 1024LL;
+    if (!SetFilePointerEx(file, end, NULL, FILE_BEGIN) || !SetEndOfFile(file)) {
+        CloseHandle(file);
+        return FALSE;
+    }
+    CloseHandle(file);
+    return TRUE;
+}
+
+
 
 #define CHECK(condition, message) \
     do { \
@@ -103,6 +246,8 @@ static DWORD WINAPI memory_worker(LPVOID parameter)
 
 int main(int argc, char **argv)
 {
+    if (argc == 3 && strcmp(argv[1], "--write-killed-trace") == 0)
+        return write_killed_trace(argv[2]);
     WDNP_GB_MEMORY *memory = NULL;
     WDNP_GB_MEMORY *empty_memory = NULL;
     WDNP_GB_MEMORY *training_memory = NULL;
@@ -117,7 +262,9 @@ int main(int argc, char **argv)
     char diagnostic_path[MAX_PATH], diagnostic_result[32], diagnostic_stage[96];
     char training_database[MAX_PATH];
     WCHAR builder_path[MAX_PATH], training_directory[MAX_PATH];
-    WCHAR training_trace[MAX_PATH], retry_trace[MAX_PATH], junk_log[MAX_PATH];
+    WCHAR training_trace[MAX_PATH], retry_trace[MAX_PATH], second_trace[MAX_PATH];
+    WCHAR csv_path[MAX_PATH], second_csv_path[MAX_PATH], junk_log[MAX_PATH];
+    WCHAR quota_path[MAX_PATH];
     UINT32 diagnostic_error, diagnostic_nodes, diagnostic_eligible;
     HANDLE threads[GBM_TEST_WORKERS];
     GBM_WORKER_CONTEXT contexts[GBM_TEST_WORKERS];
@@ -328,14 +475,18 @@ int main(int argc, char **argv)
     CHECK(training_memory != NULL,
         "incremental training memory failed to load prior GBPM");
     CHECK(_snwprintf_s(training_trace, MAX_PATH, _TRUNCATE,
-        L"%s\\traffic-trace-cycle-0003.bin", training_directory) >= 0,
+        L"%ls\\traffic-trace-cycle-0003.bin", training_directory) >= 0,
         "live trace path construction failed");
     CHECK(_snwprintf_s(retry_trace, MAX_PATH, _TRUNCATE,
-        L"%s\\retry-copy.bin", training_directory) >= 0,
+        L"%ls\\retry-copy.bin", training_directory) >= 0,
         "retry trace path construction failed");
     CHECK(_snwprintf_s(junk_log, MAX_PATH, _TRUNCATE,
-        L"%s\\traffic-trace-junk.log", training_directory) >= 0,
+        L"%ls\\traffic-trace-junk.log", training_directory) >= 0,
         "trace junk manifest path construction failed");
+    CHECK(_snwprintf_s(csv_path, MAX_PATH, _TRUNCATE,
+        L"%ls\\traffic-trace-cycle-0003-baseline.csv", training_directory) >= 0 &&
+        create_empty_csv(csv_path),
+        "could not create first-round CSV sidecar");
     CHECK(CopyFileW(training_trace, retry_trace, FALSE),
         "could not preserve trace bytes for crash-retry test");
     generation1 = WdnpGbMemoryGeneration(training_memory);
@@ -354,8 +505,34 @@ int main(int argc, char **argv)
     CHECK(WdnpGbMemoryGeneration(training_memory) != generation1,
         "duplicate-only retry did not validate and republish the existing model");
     CHECK(GetFileAttributesW(junk_log) != INVALID_FILE_ATTRIBUTES &&
-          GetFileAttributesW(training_trace) == INVALID_FILE_ATTRIBUTES,
-        "successfully trained BIN was not retired into the junk manifest");
+          GetFileAttributesW(training_trace) == INVALID_FILE_ATTRIBUTES &&
+          GetFileAttributesW(csv_path) == INVALID_FILE_ATTRIBUTES,
+        "first-round consumed BIN and matching CSV were not retired");
+
+    CHECK(_snwprintf_s(second_trace, MAX_PATH, _TRUNCATE,
+        L"%ls\\traffic-trace-cycle-0004.bin", training_directory) >= 0,
+        "second-round killed trace path construction failed");
+    CHECK(_snwprintf_s(second_csv_path, MAX_PATH, _TRUNCATE,
+        L"%ls\\traffic-trace-cycle-0004-baseline.csv", training_directory) >= 0 &&
+        create_empty_csv(second_csv_path),
+        "could not create second-round CSV sidecar");
+    CHECK(launch_killed_trace_writer(second_trace),
+        "capture writer child could not be killed after flushing complete records");
+    CHECK(_snwprintf_s(quota_path, MAX_PATH, _TRUNCATE,
+        L"%ls\\archive\\quota-overflow.tmp", training_directory) >= 0 &&
+        create_sparse_overflow_file(quota_path),
+        "could not create sparse quota-overflow fixture");
+    generation1 = WdnpGbMemoryGeneration(training_memory);
+    CHECK(WdnpGbMemoryTrainFromTraceDirectory(training_memory,
+        training_directory),
+        "second training cycle failed to recover and merge the killed capture");
+    CHECK(WdnpGbMemoryGeneration(training_memory) != generation1,
+        "second training cycle did not publish a merged generation");
+    CHECK(GetFileAttributesW(second_trace) == INVALID_FILE_ATTRIBUTES &&
+          GetFileAttributesW(second_csv_path) == INVALID_FILE_ATTRIBUTES,
+        "second-round recovered BIN and matching CSV were not retired");
+    CHECK(GetFileAttributesW(quota_path) == INVALID_FILE_ATTRIBUTES,
+        "512 MiB recursive storage cap did not remove the oldest overflow file");
     WdnpGbMemoryStop(training_memory);
     training_memory = NULL;
     SetEnvironmentVariableW(L"NP_GBPM_BUILDER", NULL);

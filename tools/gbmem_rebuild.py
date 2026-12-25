@@ -68,6 +68,10 @@ def main() -> int:
                         help="reject traces without a clean footer; never train from recovered/incomplete sessions")
     parser.add_argument("--require-training-data", action="store_true",
                         help="refuse to publish a database unless at least one learned pattern observation exists")
+    parser.add_argument("--consumed-manifest", type=Path,
+                        help="atomically write the exact consumed/duplicate file names and SHA256 values")
+    parser.add_argument("--quarantine-directory", type=Path,
+                        help="move unreadable traces here after recording their reason")
     args = parser.parse_args()
 
     if bool(args.traces) == bool(args.from_database):
@@ -78,6 +82,23 @@ def main() -> int:
         parser.error("Active promotion requires original ordered Train trace files, not a GBPM raw-sample rebuild")
 
     temp = None
+    duplicate_files = []
+    quarantined_files = []
+
+    def write_manifest(consumed, duplicates):
+        manifest = (args.consumed_manifest or
+                    args.output.with_suffix(args.output.suffix + ".consumed.tsv"))
+        manifest.parent.mkdir(parents=True, exist_ok=True)
+        lines = ["GBPM-CONSUMED-V1"]
+        lines.extend(f"consumed\t{path.resolve()}\t{digest}"
+                     for path, digest in consumed)
+        lines.extend(f"duplicate\t{path.resolve()}\t{digest}"
+                     for path, digest in duplicates)
+        temporary = manifest.with_name(manifest.name + ".tmp")
+        temporary.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        temporary.replace(manifest)
+        return manifest
+
     try:
         if args.from_database:
             source_path = args.from_database.resolve()
@@ -119,6 +140,7 @@ def main() -> int:
             for trace_path in sorted(traces, key=lambda item: item.name):
                 trace_hash = _sha256_file(trace_path)
                 if trace_hash in seen_trace_hashes:
+                    duplicate_files.append((trace_path, trace_hash))
                     continue
                 seen_trace_hashes.add(trace_hash)
                 unique_traces.append(trace_path)
@@ -135,9 +157,24 @@ def main() -> int:
         recovered_sessions = []
         rejected_sessions = []
         if not args.from_database:
+            candidate_traces = list(traces)
             traces, recovered_sessions, rejected_sessions = _filter_trainable_traces(
                 traces, args.require_complete_traces)
             if rejected_sessions:
+                if args.quarantine_directory:
+                    args.quarantine_directory.mkdir(parents=True, exist_ok=True)
+                    by_name = {path.name: path for path in candidate_traces}
+                    for name, reason in rejected_sessions:
+                        source = by_name.get(name)
+                        if source is None or not source.exists():
+                            continue
+                        digest = _sha256_file(source)
+                        target = args.quarantine_directory / source.name
+                        if target.exists():
+                            target = args.quarantine_directory / f"{source.stem}-{digest[:12]}{source.suffix}"
+                        shutil.move(str(source), str(target))
+                        quarantined_files.append({"name": target.name, "sha256": digest,
+                                                  "reason": reason})
                 print(json.dumps({
                     "event": "trace_filter",
                     "accepted_sessions": len(traces),
@@ -156,19 +193,32 @@ def main() -> int:
             unseen = [(path, digest) for path, digest in expected_hashes.items()
                       if digest not in processed]
             if not unseen:
+                path_by_name = {path.name: path for path in traces}
+                duplicate_files.extend((path_by_name[name], digest)
+                                       for name, digest in expected_hashes.items())
                 args.output.parent.mkdir(parents=True, exist_ok=True)
                 duplicate_staging = args.output.with_name(
                     args.output.name + ".duplicate.tmp")
                 shutil.copyfile(args.merge_database, duplicate_staging)
                 duplicate_staging.replace(args.output)
+                load_database(args.output)
+                manifest = write_manifest([], duplicate_files)
                 print(json.dumps({
                     "database": str(args.output),
                     "status": "duplicate-only",
                     "skipped_duplicate_traces": len(traces),
                     "processed_trace_count": len(processed),
+                    "consumed_files": [],
+                    "duplicate_files": [{"name": p.name, "path": str(p.resolve()), "sha256": h}
+                                        for p, h in duplicate_files],
+                    "consumed_manifest": str(manifest),
                 }, indent=2))
                 return 0
             unseen_names = {name for name, _ in unseen}
+            path_by_name = {path.name: path for path in traces}
+            duplicate_files.extend((path_by_name[name], digest)
+                                   for name, digest in expected_hashes.items()
+                                   if digest in processed)
             traces = [path for path in traces if path.name in unseen_names]
             expected_hashes = {path.name: _sha256_file(path) for path in traces}
         db = build_database(traces, gap_split_us, min_bursts,
@@ -221,6 +271,11 @@ def main() -> int:
         recovery_path.write_text(json.dumps(recovery_metadata, indent=2) + "\n",
                                  encoding="utf-8")
         checked = load_database(args.output)
+        manifest = write_manifest(
+            [(path, expected_hashes[path.name]) for path in traces]
+                if expected_hashes else [],
+            duplicate_files,
+        )
         eligible = sum(bool(n.flags & 1) for n in checked.nodes[1:])
         burst_count = len(set().union(*(n.bursts for n in db.nodes[1:])))
         active = {f"{d}_logic{logic}": sum(
@@ -250,6 +305,13 @@ def main() -> int:
             "training_session_count": checked.training_session_count,
             "max_cv_permille": checked.max_cv_permille,
             "active_flags_require_promotion_report": True,
+            "consumed_files": [{"name": p.name, "path": str(p.resolve()), "sha256": h}
+                               for p, h in ([(path, expected_hashes[path.name])
+                                             for path in traces] if expected_hashes else [])],
+            "duplicate_files": [{"name": p.name, "path": str(p.resolve()), "sha256": h}
+                                for p, h in duplicate_files],
+            "quarantined_files": quarantined_files,
+            "consumed_manifest": str(manifest),
         }, indent=2))
         return 0
     finally:

@@ -132,27 +132,53 @@ class GameBubbleMemoryCRuntimeTests(unittest.TestCase):
             self.assertEqual(
                 executed.returncode,
                 0,
-                msg=f"GameBubble C runtime test failed:\n{executed.stdout}\n{executed.stderr}",
+                msg=(
+                    f"GameBubble C runtime test failed:\n{executed.stdout}\n{executed.stderr}\n"
+                    + ((training_directory / "gbmem-builder-stderr.txt").read_text(
+                        encoding="utf-8", errors="replace")
+                       if (training_directory / "gbmem-builder-stderr.txt").exists()
+                       else "builder stderr file missing")
+                    + ((training_directory / "gbmem-status.txt").read_text(
+                        encoding="utf-8", errors="replace")
+                       if (training_directory / "gbmem-status.txt").exists()
+                       else "status file missing")
+                ),
             )
             self.assertIn("PASS GameBubble Pattern Memory C runtime", executed.stdout)
             trained_database = Path(str(database_a) + ".training")
             self.assertTrue(trained_database.is_file(),
                             "native 10-minute trainer did not publish its GBPM")
             trained = load_database(trained_database)
-            self.assertEqual(trained.training_session_count, 3)
-            self.assertEqual(len(trained.processed_trace_hashes), 3)
+            self.assertEqual(trained.training_session_count, 4)
+            self.assertEqual(len(trained.processed_trace_hashes), 4)
             junk_log = training_directory / "traffic-trace-junk.log"
             self.assertTrue(junk_log.is_file(),
                             "native trainer did not create the junk manifest")
             junk_contents = junk_log.read_text(encoding="utf-8")
             self.assertEqual(
                 junk_contents.count("traffic-trace-cycle-0003.bin\t"), 1,
-                "crash retry duplicated the junk manifest entry",
+                f"duplicate retry counted the first trace more than once: {junk_contents!r}",
             )
-            self.assertFalse(
-                (training_directory / "traffic-trace-cycle-0003.bin").exists(),
-                "native trainer left the processed raw BIN in the live directory",
+            self.assertEqual(
+                junk_contents.count("traffic-trace-cycle-0004.bin"), 1,
+                f"killed-capture trace was not retired exactly once: {junk_contents!r}",
             )
+            status = (training_directory / "gbmem-status.txt").read_text(encoding="utf-8")
+            self.assertIn("python=", status)
+            self.assertIn("builder=", status)
+            self.assertIn("exit_code=0", status)
+            self.assertIn("eligible_nodes=", status)
+            self.assertIn("consumed_files=1", status)
+            self.assertIn("deleted_files=2", status)
+            self.assertIn("quota_forced_delete=", status)
+            for trace_name in ("traffic-trace-cycle-0003.bin",
+                               "traffic-trace-cycle-0004.bin",
+                               "traffic-trace-cycle-0003-baseline.csv",
+                               "traffic-trace-cycle-0004-baseline.csv"):
+                self.assertFalse(
+                    (training_directory / trace_name).exists(),
+                    f"native trainer left processed file {trace_name}",
+                )
 
 
 if __name__ == "__main__":

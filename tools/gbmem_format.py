@@ -123,8 +123,8 @@ def iter_trace(path: Path) -> Iterator[dict]:
         payload = body_end - GBTR_HEADER.size
         complete = payload - payload % GBTR_RECORD.size
         partial_bytes = payload - complete
-        recovered = footer is None
-        if recovered:
+        recovered = footer is None or (footer is not None and footer[3] > 0)
+        if footer is None:
             import warnings
             warnings.warn(
                 f"{path}: missing GBTR footer; recovering {complete // GBTR_RECORD.size} complete records"
@@ -132,12 +132,17 @@ def iter_trace(path: Path) -> Iterator[dict]:
                 RuntimeWarning,
             )
         elif partial_bytes:
-            raise ValueError(f"{path}: footer exists but trace body ends with a partial record")
+            raise ValueError(f"{path}: trace body ends with a partial record before its footer")
         if footer is not None:
-            if footer[3] != 0:
-                raise ValueError(f"{path}: trace reports {footer[3]} dropped records; exclude it from training")
             if footer[2] != complete // GBTR_RECORD.size:
                 raise ValueError(f"{path}: footer record count does not match file contents")
+            if footer[3] > 0:
+                import warnings
+                warnings.warn(
+                    f"{path}: trace reports {footer[3]} dropped records; recovering "
+                    f"{complete // GBTR_RECORD.size} complete records",
+                    RuntimeWarning,
+                )
         stream.seek(GBTR_HEADER.size)
         remaining = complete
         while remaining:

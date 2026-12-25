@@ -29,10 +29,12 @@ class PatternMemoryRebuildTests(unittest.TestCase):
 
             new_trace = root / "cycle-0003.bin"
             write_trace(new_trace, 2)
+            manifest = root / "cycle.consumed.tsv"
             argv = [
                 "gbmem_rebuild.py", str(new_trace),
                 "--merge-database", str(database_path),
                 "--output", str(database_path),
+                "--consumed-manifest", str(manifest),
                 "--require-complete-traces", "--require-training-data",
             ]
             with patch("sys.argv", argv):
@@ -40,22 +42,60 @@ class PatternMemoryRebuildTests(unittest.TestCase):
             merged = load_database(database_path)
             self.assertEqual(merged.training_session_count, 3)
             self.assertEqual(len(merged.processed_trace_hashes), 3)
+            manifest_lines = manifest.read_text(encoding="utf-8").splitlines()
+            self.assertEqual(manifest_lines[0], "GBPM-CONSUMED-V1")
+            self.assertIn(
+                f"consumed\t{new_trace.resolve()}\t{hashlib.sha256(new_trace.read_bytes()).hexdigest()}",
+                manifest_lines,
+            )
             root_slot = ((0 * 256 + 17) * 16) + 6
             self.assertEqual(merged.nodes[merged.roots[root_slot]].sample_count, 9)
 
             duplicate = root / "retry-after-crash.bin"
             duplicate.write_bytes(new_trace.read_bytes())
             before_retry = database_path.read_bytes()
+            retry_manifest = root / "retry.consumed.tsv"
             retry_argv = [
                 "gbmem_rebuild.py", str(duplicate),
                 "--merge-database", str(database_path),
                 "--output", str(database_path),
+                "--consumed-manifest", str(retry_manifest),
                 "--require-complete-traces", "--require-training-data",
             ]
             with patch("sys.argv", retry_argv):
                 self.assertEqual(main(), 0)
             self.assertEqual(database_path.read_bytes(), before_retry)
             self.assertEqual(load_database(database_path).training_session_count, 3)
+            retry_lines = retry_manifest.read_text(encoding="utf-8").splitlines()
+            self.assertEqual(len(retry_lines), 2)
+            self.assertTrue(retry_lines[1].startswith("duplicate\t"))
+            self.assertIn(hashlib.sha256(duplicate.read_bytes()).hexdigest(), retry_lines[1])
+
+    def test_unreadable_trace_is_quarantined_and_valid_traces_train(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            good = [root / "good-a.bin", root / "good-b.bin"]
+            for index, path in enumerate(good):
+                write_trace(path, index)
+            corrupt = root / "corrupt.bin"
+            corrupt.write_bytes(b"not-a-GBTR-file")
+            quarantine = root / "quarantine"
+            output = root / "memory.gbpm"
+            manifest = root / "consumed.tsv"
+            argv = [
+                "gbmem_rebuild.py", *(str(path) for path in [*good, corrupt]),
+                "--output", str(output),
+                "--consumed-manifest", str(manifest),
+                "--quarantine-directory", str(quarantine),
+                "--require-training-data",
+            ]
+            with patch("sys.argv", argv):
+                self.assertEqual(main(), 0)
+            self.assertFalse(corrupt.exists())
+            self.assertTrue((quarantine / corrupt.name).is_file())
+            lines = manifest.read_text(encoding="utf-8").splitlines()
+            self.assertEqual(len(lines), 3)
+            self.assertTrue(all(line.startswith("consumed\t") for line in lines[1:]))
 
     def test_compact_database_does_not_claim_to_contain_raw_retraining_samples(self):
         with tempfile.TemporaryDirectory() as td:

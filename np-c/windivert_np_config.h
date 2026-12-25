@@ -1158,6 +1158,7 @@ typedef struct {
     UINT32 PatternMemoryMinBursts;
     UINT32 PatternMemoryMinSessions;
     UINT32 PatternMemoryMaxCvPermille;
+    UINT32 PatternMemoryTrainingIntervalSeconds; /* default 600; 1..86400 */
     CHAR   PatternMemoryDatabasePath[260];
 } WDNP_CFG_GAME_BUBBLE;
 

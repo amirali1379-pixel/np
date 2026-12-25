@@ -214,7 +214,7 @@ static BOOL gbtr_resolve_directory(const WDNP_CFG_GAME_BUBBLE *cfg,
             return FALSE;
         }
         if (_snwprintf_s(expanded, MAX_PATH, _TRUNCATE,
-                         L"%s\\NP\\GameBubble", local) < 0) return FALSE;
+                         L"%ls\\NP\\GameBubble", local) < 0) return FALSE;
     }
     if (wcslen(expanded) >= MAX_PATH) return FALSE;
     {
