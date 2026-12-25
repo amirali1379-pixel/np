@@ -1189,6 +1189,34 @@ static UINT32 gbm_manifest_count(const WCHAR *manifest_path,
     return count;
 }
 
+static VOID gbm_append_builder_command(const WCHAR *trace_directory,
+                                      const WCHAR *command)
+{
+    WCHAR status_path[MAX_PATH];
+    char utf8_command[32768];
+    char line[32768 + 32];
+    HANDLE file;
+    DWORD written = 0;
+    int converted, length;
+    if (!trace_directory || !command ||
+        _snwprintf_s(status_path, MAX_PATH, _TRUNCATE,
+            L"%ls\\gbmem-status.txt", trace_directory) < 0)
+        return;
+    converted = WideCharToMultiByte(CP_UTF8, 0, command, -1,
+        utf8_command, (int)sizeof(utf8_command), NULL, NULL);
+    if (converted <= 1) return;
+    length = _snprintf_s(line, sizeof(line), _TRUNCATE,
+        "builder_command=%s\\r\\n", utf8_command);
+    if (length <= 0) return;
+    file = CreateFileW(status_path, FILE_APPEND_DATA,
+        FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_ALWAYS,
+        FILE_ATTRIBUTE_NORMAL, NULL);
+    if (file == INVALID_HANDLE_VALUE) return;
+    (void)WriteFile(file, line, (DWORD)length, &written, NULL);
+    CloseHandle(file);
+}
+
+
 static VOID gbm_append_training_status(const WCHAR *trace_directory,
     const WCHAR *python, const WCHAR *builder, const WCHAR *stderr_path,
     DWORD exit_code, UINT32 consumed, UINT32 deleted, UINT32 eligible)
@@ -1590,6 +1618,7 @@ int WdnpGbMemoryTrainFromTraceDirectoryEx(WDNP_GB_MEMORY *m,
     startup.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
     startup.hStdOutput = stderr_file;
     startup.hStdError = stderr_file;
+    gbm_append_builder_command(trace_directory, command);
     if (!CreateProcessW(python, command, NULL, NULL, TRUE, CREATE_NO_WINDOW,
                         NULL, NULL, &startup, &process)) {
         DWORD error = GetLastError();
