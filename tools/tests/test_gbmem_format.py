@@ -9,7 +9,8 @@ from pathlib import Path
 from tools.gbmem_rebuild import _filter_trainable_traces
 from tools.gbmem_format import (
     GBTR_HEADER, GBTR_RECORD, GBTR_FOOTER, GBTR_MAGIC, GBTR_FOOTER_MAGIC,
-    FLAG_ELIGIBLE, MAX_DEPTH, MAX_NODES_PER_DIRECTION, ROOT_COUNT, SIZE_BUCKETS,
+    FLAG_DIRECTION_IN, FLAG_ELIGIBLE, MAX_DEPTH, MAX_NODES_PER_DIRECTION,
+    ROOT_COUNT, SIZE_BUCKETS,
     GAP_EDGES_US, Database, Node, _prune_database_nodes, build_database,
     gap_bucket, size_bucket, iter_trace, load_database, merge_databases,
     predict_rows, save_database, set_active_masks,
@@ -135,7 +136,7 @@ class PatternMemoryFormatTests(unittest.TestCase):
             db = build_database([trace], gap_split_us=200_000,
                                 min_bursts=5, min_sessions=1,
                                 max_cv_permille=500)
-            root_slot = ((0 * 256 + 17) * 16) + size_bucket(100)
+            root_slot = ((0 * 256 + 17) * SIZE_BUCKETS) + size_bucket(100)
             root_node = db.nodes[db.roots[root_slot]]
             expected_samples = sum(
                 min(MAX_DEPTH, len(timestamps) - start_index - 1)
@@ -196,7 +197,7 @@ class PatternMemoryFormatTests(unittest.TestCase):
                     gaps={1000: 1}, sample_count=1,
                     bursts={(direction, 0)}, sessions={direction},
                     p10=1000, p50=1000, p90=1000,
-                    flags=(1 << 16) if direction else 0,
+                    flags=FLAG_DIRECTION_IN if direction else 0,
                 ))
             roots[root_slot] = first
             for offset in range(cap):
