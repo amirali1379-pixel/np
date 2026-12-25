@@ -1446,6 +1446,12 @@ int WdnpGbMemoryTrainFromTraceDirectoryEx(WDNP_GB_MEMORY *m,
         SetLastError(result.Win32Error ? result.Win32Error : ERROR_INVALID_DATA);
         return FALSE;
     }
+    if (strcmp(result.Reason, "no-new-traces-database-preserved") == 0) {
+        gbm_set_diagnostic(m, "trained", result.Stage, ERROR_SUCCESS);
+        gbm_append_training_reason(trace_directory, result.Stage,
+                                   result.Reason, ERROR_SUCCESS);
+        return TRUE;
+    }
     ZeroMemory(&candidate, sizeof(candidate));
     wcscpy_s(candidate.Path, MAX_PATH, candidate_path);
     if (!gbm_load_database(&candidate) ||
