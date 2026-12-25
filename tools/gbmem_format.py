@@ -314,6 +314,23 @@ def _distribution_summary(counts: dict[int, int], max_cv_permille: int):
             primary_stable and secondary_stable)
 
 
+def trace_drop_stats(path: Path) -> tuple[int, int] | None:
+    """Return (complete records, reported drops) for a validated-footer trace."""
+    path = Path(path)
+    size = path.stat().st_size
+    if size < GBTR_HEADER.size + GBTR_FOOTER.size:
+        return None
+    with path.open("rb") as stream:
+        stream.seek(-GBTR_FOOTER.size, 2)
+        raw = stream.read(GBTR_FOOTER.size)
+    if len(raw) != GBTR_FOOTER.size:
+        return None
+    footer = GBTR_FOOTER.unpack(raw)
+    if footer[0] != GBTR_FOOTER_MAGIC:
+        return None
+    return int(footer[2]), int(footer[3])
+
+
 def iter_trace(path: Path) -> Iterator[dict]:
     path = Path(path)
     size = path.stat().st_size
