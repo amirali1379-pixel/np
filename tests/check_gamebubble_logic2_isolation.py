@@ -224,9 +224,9 @@ def main() -> int:
         if normalize_idle_gap_error_guards(head_function) != base_function:
             raise AssertionError(f"protected shared production function changed beyond idle-gap diagnostic guards: {marker}")
 
-    # Pattern Memory is an independent, opt-in deadline layer. The shared
-    # predictor/scheduler body must remain byte-identical after removing only
-    # this exact additive hook; any other scheduler edit still fails.
+    # Pattern Memory remains an independent opt-in layer. T2 moves the old
+    # Logic 3 sigma transform behind the final base deadline and routes it
+    # through the common shift helper; normalize only those exact changes.
     scheduler_marker = "static VOID npgb_update_flow_schedule_locked("
     base_scheduler = extract_function(base_c, scheduler_marker)
     head_scheduler = extract_function(head_c, scheduler_marker)
@@ -244,10 +244,66 @@ def main() -> int:
         else f->RxEligibleDeadlineUs = new_deadline;
     }
 """
+    common_shift_hook = """    new_deadline = npgb_apply_deadline_shifts(
+        gb, f, outbound, model_logic, new_deadline, gc);
+    if (outbound) f->TxEligibleDeadlineUs = new_deadline;
+    else f->RxEligibleDeadlineUs = new_deadline;
+"""
     if head_scheduler.count(memory_deadline_hook) != 1:
         raise AssertionError("shared scheduler must contain exactly one known opt-in Pattern Memory hook")
-    if head_scheduler.replace(memory_deadline_hook, "", 1) != base_scheduler:
-        raise AssertionError("shared scheduler changed beyond the exact additive Pattern Memory hook")
+    if head_scheduler.count(common_shift_hook) != 1:
+        raise AssertionError("shared scheduler must route its final deadline through the common shift helper exactly once")
+    if head_scheduler.count("npgb_apply_deadline_shifts(") != 1:
+        raise AssertionError("shared scheduler has an unexpected number of common deadline-shift calls")
+
+    def extract_braced_block(source: str, marker: str) -> str:
+        start = source.find(marker)
+        if start < 0: raise AssertionError(f"expected block missing: {marker}")
+        opening = source.find("{", start)
+        depth = 0
+        for index in range(opening, len(source)):
+            if source[index] == "{": depth += 1
+            elif source[index] == "}":
+                depth -= 1
+                if depth == 0: return source[start:index + 1]
+        raise AssertionError(f"unterminated block: {marker}")
+
+    old_l3_tx = extract_braced_block(
+        base_scheduler, "if (model_logic == 3u && f->TxEligibleDeadlineUs")
+    old_l3_rx = extract_braced_block(
+        base_scheduler, "if (model_logic == 3u && f->RxEligibleDeadlineUs")
+    if base_scheduler.count(old_l3_tx) != 1 or base_scheduler.count(old_l3_rx) != 1:
+        raise AssertionError("pinned scheduler must contain one old L3 TX/RX sigma block")
+    base_normalized = base_scheduler.replace(old_l3_tx, "", 1).replace(old_l3_rx, "", 1)
+    head_normalized = head_scheduler.replace(memory_deadline_hook, "", 1)
+    head_normalized = head_normalized.replace(common_shift_hook, "", 1)
+    if head_normalized != base_normalized:
+        raise AssertionError("shared scheduler changed beyond Pattern Memory and the exact T2 deadline-shift extraction")
+
+    shift_helper = extract_function(head_c, "static UINT64 npgb_apply_deadline_shifts(")
+    for required in (
+        "logic == 3u", "logic == 2u",
+        "WDNP_GB_L2_DISABLE_N5_EMPIRICAL_QUANTILE",
+        "WDNP_GB_L2_DISABLE_SIGMA_DEADLINE_SHIFT",
+    ):
+        if required not in shift_helper:
+            raise AssertionError(f"common deadline-shift helper is missing {required}")
+    tick_anchor = extract_braced_block(head_c, "if (do_anchor)")
+    if (
+        tick_anchor.count("npgb_apply_deadline_shifts(") != 2
+        or "f->TxNextArrivalUs =" in tick_anchor
+        or "f->RxNextArrivalUs =" in tick_anchor
+        or "f->TxEnsemblePredIntervalUs =" in tick_anchor
+        or "f->RxEnsemblePredIntervalUs =" in tick_anchor
+    ):
+        raise AssertionError("Tick anchor must shift only EligibleDeadlineUs for TX/RX")
+    l2_schedule = extract_function(
+        source_at("HEAD", "dll/np/windivert_np_gamebubble_logic2.inc"),
+        "static VOID npgb_update_flow_schedule_l2_locked(")
+    if l2_schedule.count("npgb_apply_deadline_shifts(") != 1:
+        raise AssertionError("Logic 2 schedule must use the common deadline-shift helper exactly once")
+    if "npgb_l2_apply_sigma_deadline" in head_c:
+        raise AssertionError("obsolete post-schedule L2 sigma helper must be removed")
 
     capture = extract_function(head_c, "VOID WdnpGameBubbleOnCapturePacket(")
     if (
