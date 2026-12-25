@@ -74,8 +74,8 @@ require("BOOL memory_drift_shadow" in l2_union and
         "!memory_drift_shadow" in l2_union and
         "MemoryExpertPublish" in l2_union,
         "Logic 2 must keep scoring Memory while suppressing only its Active candidate")
-require('"drift_guard_activations"' in memory and
-        '"drift_guard_shadowed_packets"' in memory,
+require("drift_guard_activations" in memory and
+        "drift_guard_shadowed_packets" in memory,
         "status JSON must expose Drift Guard activation and shadow packet counters")
 
 print("PASS: T12 soft blend and per-flow drift guard are Off by default and wired without altering the database.")
