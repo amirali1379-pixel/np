@@ -507,6 +507,8 @@ class PatternMemoryFormatTests(unittest.TestCase):
             self.assertEqual(rejected[0][0], "over-one-percent.gbtr")
             self.assertIn("1.485%", rejected[0][1])
             self.assertIn("(3/202 records)", rejected[0][1])
+            with self.assertRaisesRegex(ValueError, "exceeds 1.000%"):
+                build_database([over])
 
     def test_dropped_trace_recovers_complete_records_for_training(self):
         with tempfile.TemporaryDirectory() as td:
