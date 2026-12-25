@@ -450,6 +450,7 @@ BOOL WdnpGameBubbleTestEvictionDeadlineCache(
     if (!flow) goto done;
     outside_idx = (UINT32)(flow - gb->Flows);
     flow->TxEligibleDeadlineUs = 2000ULL;
+    flow->RxEligibleDeadlineUs = 2500ULL;
 
     victim_idx = 0xFFFFFFFFu;
     for (i = 0u; i < collision_count; ++i) {
@@ -475,7 +476,10 @@ BOOL WdnpGameBubbleTestEvictionDeadlineCache(
     if (!flow || !WdnpKeyEqual(&flow->Key, new_key))
         goto done;
 
-    ok = gb->ActiveCount == collision_count + 1u &&
+    ok = flow == &gb->Flows[victim_idx] &&
+         gb->Flows[outside_idx].InUse &&
+         WdnpKeyEqual(&gb->Flows[outside_idx].Key, outside_key) &&
+         gb->ActiveCount == collision_count + 1u &&
          gb->Count == collision_count + 1u &&
          gb->EarliestFlowIdx == outside_idx &&
          (UINT64)InterlockedCompareExchange64(
@@ -483,7 +487,7 @@ BOOL WdnpGameBubbleTestEvictionDeadlineCache(
          (UINT64)InterlockedCompareExchange64(
              (volatile LONG64 *)&gb->TxEarliestNextArrivalUs, 0, 0) == 2000ULL &&
          (UINT64)InterlockedCompareExchange64(
-             (volatile LONG64 *)&gb->RxEarliestNextArrivalUs, 0, 0) == 0ULL;
+             (volatile LONG64 *)&gb->RxEarliestNextArrivalUs, 0, 0) == 2500ULL;
 
 done:
     LeaveCriticalSection(&gb->Lock);
