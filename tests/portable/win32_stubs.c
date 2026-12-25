@@ -208,10 +208,10 @@ BOOL WdnpFlowIsGamePort(const WDNP_CONFIG *cfg, UINT16 port)
 /* Pattern Memory is intentionally off in this measurement fixture. */
 WDNP_GB_MEMORY *WdnpGbMemoryStart(const char *path, uint32_t in_mode,
     uint32_t out_mode, uint32_t gap_split, uint32_t min_bursts,
-    uint32_t min_sessions, uint32_t max_cv)
+    uint32_t min_sessions, uint32_t max_cv, uint32_t decay_permille)
 {
     (void)path; (void)in_mode; (void)out_mode; (void)gap_split;
-    (void)min_bursts; (void)min_sessions; (void)max_cv;
+    (void)min_bursts; (void)min_sessions; (void)max_cv; (void)decay_permille;
     return NULL;
 }
 void WdnpGbMemoryStop(WDNP_GB_MEMORY *memory) { (void)memory; }
