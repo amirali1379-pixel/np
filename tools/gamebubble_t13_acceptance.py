@@ -466,6 +466,9 @@ def run_acceptance(manifest_path: pathlib.Path) -> dict[str, Any]:
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     base = manifest_path.resolve().parent
     train, test = load_traces(manifest, base)
+    pattern_memory_summary, pattern_memory_failures = validate_pattern_memory_report(
+        manifest, base
+    )
     runs = manifest.get("techniques")
     if not isinstance(runs, dict) or not runs:
         raise AcceptanceError("manifest must contain a non-empty techniques object")
@@ -479,8 +482,9 @@ def run_acceptance(manifest_path: pathlib.Path) -> dict[str, Any]:
     report: dict[str, Any] = {
         "train_sessions": len(train),
         "held_out_test_sessions": len(test),
+        "pattern_memory": pattern_memory_summary,
         "techniques": {},
-        "failures": [],
+        "failures": list(pattern_memory_failures),
         "passed": False,
     }
     failures: list[str] = report["failures"]
