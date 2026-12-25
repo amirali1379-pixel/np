@@ -275,6 +275,71 @@ static void test_hazard_spin_end_clamp(void)
           "N3 has no Spin-End without an eligible deadline");
 }
 
+static void test_conformal_window_and_alpha(void)
+{
+    WDNP_GB_TECH_CONFORMAL_STATE state;
+    unsigned i;
+    WdnpGameBubbleTechConformalReset(&state);
+    CHECK(fabs(state.Alpha - 0.10) < 1e-12,
+          "N2 starts at target miscoverage alpha 0.10");
+    for (i = 1u; i <= 15u; ++i)
+        CHECK(WdnpGameBubbleTechConformalObserve(
+            &state, (uint64_t)i * 100u, 1100u, 1000u,
+            200u, 100u, 500u),
+            "N2 accepts a unique forecast residual");
+    CHECK(state.Samples == 15u && state.WidthUs == 0u,
+          "N2 does not publish a width before 16 samples");
+    CHECK(fabs(state.Alpha - 0.115) < 1e-12,
+          "N2 alpha rises by 0.001 for each non-error sample");
+    CHECK(WdnpGameBubbleTechConformalObserve(
+        &state, 1600u, 1100u, 1000u, 200u, 100u, 500u),
+        "N2 publishes at its 16th sample");
+    CHECK(state.Samples == 16u && state.WidthUs == 100u,
+          "N2 quantile is clamped to the direction minimum window");
+    CHECK(fabs(state.Alpha - 0.116) < 1e-12,
+          "N2 updates alpha before computing the new quantile");
+    CHECK(!WdnpGameBubbleTechConformalObserve(
+        &state, 1600u, 9000u, 1000u, 200u, 100u, 500u),
+        "N2 ignores duplicate capture timestamps");
+    CHECK(state.Samples == 16u,
+          "duplicate capture timestamp cannot duplicate conformal residual");
+
+    WdnpGameBubbleTechConformalReset(&state);
+    CHECK(WdnpGameBubbleTechConformalObserve(
+        &state, 100u, 200u, 100u, 50u, 100u, 500u),
+        "N2 records a residual outside its previous width");
+    CHECK(fabs(state.Alpha - 0.091) < 1e-12,
+          "N2 alpha falls by 0.009 when absolute error exceeds w");
+
+    WdnpGameBubbleTechConformalReset(&state);
+    for (i = 1u; i <= 16u; ++i)
+        CHECK(WdnpGameBubbleTechConformalObserve(
+            &state, (uint64_t)i * 100u, 5000u, 1000u,
+            100u, 100u, 500u),
+            "N2 accepts large residuals for conservative window growth");
+    CHECK(state.WidthUs == 500u,
+          "N2 conformal width is capped by the same-direction jitter ceiling");
+    CHECK(fabs(state.Alpha - 0.01) < 1e-12,
+          "N2 alpha has a hard lower bound of 0.01");
+
+    WdnpGameBubbleTechConformalReset(&state);
+    for (i = 1u; i <= 80u; ++i)
+        CHECK(WdnpGameBubbleTechConformalObserve(
+            &state, (uint64_t)i * 100u, 1010u, 1000u,
+            200u, 50u, 1000u),
+            "N2 replaces old residuals in its fixed ring");
+    CHECK(state.Samples == 64u && state.Next == 16u,
+          "N2 residual ring remains bounded at 64 samples");
+    CHECK(state.WidthUs == 50u,
+          "N2 lower clamp is re-applied after ring rollover");
+    CHECK(!WdnpGameBubbleTechConformalObserve(
+        &state, 100u, 9000u, 1000u, 200u, 50u, 1000u),
+        "N2 timestamp rollback resets stale history without accepting the old sample");
+    CHECK(state.Samples == 0u && state.LastObservedAtUs == 100u &&
+          fabs(state.Alpha - 0.10) < 1e-12,
+          "N2 rollback resets ring, width and alpha independently");
+}
+
 static void test_direction_reset(void)
 {
     WDNP_GB_TECH_FLOW_STATE state;
@@ -283,19 +348,24 @@ static void test_direction_reset(void)
     state.RxKalman.Initialized = 1u;
     state.TxConditional.Samples[1][1] = 9u;
     state.RxConditional.Samples[1][1] = 7u;
+    state.TxConformal.Samples = 11u;
+    state.RxConformal.Samples = 13u;
     state.TxHazard.Samples = 17u;
     state.RxHazard.Samples = 23u;
     WdnpGameBubbleTechFlowResetDirection(&state, 1);
     CHECK(state.TxKalman.Initialized == 0u &&
-          state.TxConditional.Samples[1][1] == 0u,
+          state.TxConditional.Samples[1][1] == 0u &&
+          state.TxConformal.Samples == 0u,
           "TX reset clears only TX expert state");
     CHECK(state.RxKalman.Initialized == 1u &&
           state.RxConditional.Samples[1][1] == 7u &&
+          state.RxConformal.Samples == 13u &&
           state.RxHazard.Samples == 23u,
           "TX reset preserves RX expert state");
     WdnpGameBubbleTechFlowResetDirection(&state, 0);
     CHECK(state.RxKalman.Initialized == 0u &&
           state.RxConditional.Samples[1][1] == 0u &&
+          state.RxConformal.Samples == 0u &&
           state.RxHazard.Samples == 0u,
           "RX reset clears RX expert state");
 }
@@ -309,6 +379,7 @@ int main(void)
     test_conditional_idle_gap_and_large_input();
     test_hazard_quantiles_and_ring();
     test_hazard_spin_end_clamp();
+    test_conformal_window_and_alpha();
     test_direction_reset();
     if (failures) {
         fprintf(stderr, "GameBubble N1/N6 expert tests: FAIL (%u)\n", failures);
