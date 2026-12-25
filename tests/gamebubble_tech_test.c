@@ -303,6 +303,21 @@ static void test_conformal_window_and_alpha(void)
         "N2 ignores duplicate capture timestamps");
     CHECK(state.Samples == 16u,
           "duplicate capture timestamp cannot duplicate conformal residual");
+    state.Mode = 1u;
+    CHECK(WdnpGameBubbleTechConformalSelectWindow(
+        &state, 1u, 500u, 100u, 500u) == 500u,
+        "N2 Shadow keeps the existing window unchanged");
+    state.Mode = 2u;
+    CHECK(WdnpGameBubbleTechConformalSelectWindow(
+        &state, 2u, 500u, 100u, 500u) == 100u,
+        "N2 Active selects its trained conformal width");
+    CHECK(WdnpGameBubbleTechConformalSelectWindow(
+        &state, 0u, 500u, 100u, 500u) == 500u,
+        "N2 Off keeps the existing window unchanged");
+    state.Samples = 15u;
+    CHECK(WdnpGameBubbleTechConformalSelectWindow(
+        &state, 2u, 500u, 100u, 500u) == 500u,
+        "N2 Active preserves the old window before 16 samples");
 
     WdnpGameBubbleTechConformalReset(&state);
     CHECK(WdnpGameBubbleTechConformalObserve(
