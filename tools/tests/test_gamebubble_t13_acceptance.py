@@ -152,21 +152,27 @@ class T13AcceptanceTests(unittest.TestCase):
         self.assertTrue(report["passed"])
         self.assertTrue(report["techniques"]["N1"]["off_shadow_bit_identical"])
 
-    def test_rejects_off_shadow_difference(self) -> None:
-        with self.assertRaisesRegex(AcceptanceError, "Off and Shadow"):
-            run_acceptance(self.write_runs(shadow_mismatch=True))
+    def test_reports_off_shadow_difference(self) -> None:
+        report = run_acceptance(self.write_runs(shadow_mismatch=True))
+        self.assertFalse(report["passed"])
+        self.assertTrue(any("Off and Shadow" in failure for failure in report["failures"]))
 
-    def test_rejects_active_without_any_strict_improvement(self) -> None:
-        with self.assertRaisesRegex(AcceptanceError, "did not improve"):
-            run_acceptance(self.write_runs(no_improvement=True))
+    def test_reports_active_without_any_strict_improvement(self) -> None:
+        report = run_acceptance(self.write_runs(no_improvement=True))
+        self.assertFalse(report["passed"])
+        self.assertTrue(any("did not improve" in failure for failure in report["failures"]))
 
-    def test_rejects_active_regression(self) -> None:
-        with self.assertRaisesRegex(AcceptanceError, "Active regressed"):
-            run_acceptance(self.write_runs(active_regression=True))
+    def test_reports_active_regression_with_metrics(self) -> None:
+        report = run_acceptance(self.write_runs(active_regression=True))
+        self.assertFalse(report["passed"])
+        self.assertTrue(any("Active regressed" in failure for failure in report["failures"]))
+        self.assertIn("logic1_in", report["techniques"]["N1"]["groups"])
 
-    def test_rejects_logic2_processing_at_or_above_prediction_lead(self) -> None:
-        with self.assertRaisesRegex(AcceptanceError, "processing p99"):
-            run_acceptance(self.write_runs(slow_logic2=True))
+    def test_reports_logic2_processing_at_or_above_prediction_lead(self) -> None:
+        report = run_acceptance(self.write_runs(slow_logic2=True))
+        self.assertFalse(report["passed"])
+        self.assertTrue(any("processing p99" in failure for failure in report["failures"]))
+        self.assertIn("error", report["techniques"]["N1"]["logic2_timing"])
 
     def test_rejects_missing_logic_direction(self) -> None:
         with self.assertRaisesRegex(AcceptanceError, "no scored predictions"):
