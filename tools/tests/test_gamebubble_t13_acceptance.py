@@ -207,6 +207,8 @@ class T13AcceptanceTests(unittest.TestCase):
         report = run_acceptance(self.write_runs())
         self.assertTrue(report["passed"], report["failures"])
         self.assertEqual(report["held_out_test_sessions"], 2)
+        self.assertEqual(len(report["train_trace_sha256"]), 1)
+        self.assertEqual(len(report["test_trace_sha256"]), 2)
         self.assertTrue(report["techniques"]["N1"]["off_shadow_bit_identical"])
         self.assertTrue(report["techniques"]["N1"]["strict_improvement"])
         self.assertTrue(report["techniques"]["N3"]["strict_improvement"])
