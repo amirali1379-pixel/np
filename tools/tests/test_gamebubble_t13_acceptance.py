@@ -140,9 +140,9 @@ class T13AcceptanceTests(unittest.TestCase):
         for trace in pm_test:
             sidecar = self.root / f"{trace.stem}-baseline.csv"
             sidecar.write_text(
-                "session_id,flow_id,direction,logic,timestamp_us,baseline_deadline_us\\n"
-                f"{trace.name},00000001,OUT,0,1000,2000\\n"
-                "#GBPM_BASELINE_FOOTER,1,0\\n",
+                "session_id,flow_id,direction,logic,timestamp_us,baseline_deadline_us\n"
+                f"{trace.name},00000001,OUT,0,1000,2000\n"
+                "#GBPM_BASELINE_FOOTER,1,0\n",
                 encoding="utf-8",
             )
             pm_sidecars.append(sidecar)
