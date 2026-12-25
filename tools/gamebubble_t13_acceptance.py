@@ -14,7 +14,8 @@ import hashlib
 import json
 import math
 import pathlib
-from collections import defaultdict
+import struct
+from collections import Counter, defaultdict
 from typing import Any
 
 REPLAY_FIELDS = (
@@ -51,6 +52,79 @@ class AcceptanceError(ValueError):
     pass
 
 
+GBTR_HEADER = struct.Struct("<IHHIIQQ")
+GBTR_RECORD = struct.Struct("<QIIBBH")
+GBTR_FOOTER = struct.Struct("<IIQQ")
+GBTR_MAGIC = 0x52544247
+GBTR_VERSION = 1
+GBTR_FOOTER_MAGIC = 0x46544247
+
+
+def read_gbtr_packet_identity(path: pathlib.Path) -> Counter[tuple[int, int, int]]:
+    """Validate a real GBTR v1 container and return (flow, direction, timestamp) counts."""
+    if path.suffix.lower() != ".gbtr":
+        raise AcceptanceError(f"{path}: held-out predictor traces must use the .gbtr format")
+    try:
+        file_size = path.stat().st_size
+        with path.open("rb") as stream:
+            raw_header = stream.read(GBTR_HEADER.size)
+            if len(raw_header) != GBTR_HEADER.size:
+                raise AcceptanceError(f"{path}: truncated GBTR header")
+            magic, version, header_bytes, record_bytes, _flags, _salt, _reserved = (
+                GBTR_HEADER.unpack(raw_header)
+            )
+            if (magic != GBTR_MAGIC or version != GBTR_VERSION or
+                    header_bytes < GBTR_HEADER.size or
+                    record_bytes < GBTR_RECORD.size or record_bytes > 65536):
+                raise AcceptanceError(f"{path}: unsupported or invalid GBTR v1 header")
+            if file_size < header_bytes + GBTR_FOOTER.size:
+                raise AcceptanceError(f"{path}: truncated GBTR container")
+            stream.seek(file_size - GBTR_FOOTER.size)
+            raw_footer = stream.read(GBTR_FOOTER.size)
+            if len(raw_footer) != GBTR_FOOTER.size:
+                raise AcceptanceError(f"{path}: truncated GBTR footer")
+            footer_magic, footer_bytes, records_written, records_dropped = (
+                GBTR_FOOTER.unpack(raw_footer)
+            )
+            if footer_magic != GBTR_FOOTER_MAGIC or footer_bytes != GBTR_FOOTER.size:
+                raise AcceptanceError(f"{path}: missing or invalid GBTR footer")
+            data_bytes = file_size - header_bytes - GBTR_FOOTER.size
+            if data_bytes % record_bytes:
+                raise AcceptanceError(f"{path}: GBTR record area is not record-aligned")
+            actual_records = data_bytes // record_bytes
+            if records_written != actual_records:
+                raise AcceptanceError(
+                    f"{path}: GBTR footer record count mismatch "
+                    f"(footer={records_written}, actual={actual_records})"
+                )
+            if records_dropped:
+                raise AcceptanceError(
+                    f"{path}: incomplete GBTR capture reports {records_dropped} dropped records"
+                )
+            if actual_records == 0:
+                raise AcceptanceError(f"{path}: GBTR trace contains no packet records")
+
+            stream.seek(header_bytes)
+            identities: Counter[tuple[int, int, int]] = Counter()
+            for index in range(actual_records):
+                raw_record = stream.read(record_bytes)
+                if len(raw_record) != record_bytes:
+                    raise AcceptanceError(f"{path}: truncated GBTR record {index}")
+                timestamp_us, flow_id, _packet_size, direction, protocol, _reserved = (
+                    GBTR_RECORD.unpack(raw_record[:GBTR_RECORD.size])
+                )
+                if timestamp_us == 0 or direction > 1 or protocol == 0:
+                    raise AcceptanceError(
+                        f"{path}: invalid GBTR record {index} timestamp/direction/protocol"
+                    )
+                identities[(flow_id, direction, timestamp_us)] += 1
+            if any(count != 1 for count in identities.values()):
+                raise AcceptanceError(f"{path}: duplicate GBTR packet identity")
+            return identities
+    except OSError as error:
+        raise AcceptanceError(f"{path}: cannot read GBTR trace: {error}") from error
+
+
 def percentile(values: list[float], pct: float) -> float:
     if not values:
         return 0.0
@@ -72,7 +146,7 @@ def sha256_file(path: pathlib.Path) -> str:
     return digest.hexdigest()
 
 
-def load_traces(manifest: dict[str, Any], base: pathlib.Path) -> tuple[list[pathlib.Path], list[pathlib.Path]]:
+def load_traces(manifest: dict[str, Any], base: pathlib.Path) -> tuple[list[pathlib.Path], list[pathlib.Path], list[Counter[tuple[int, int, int]]]]:
     train_values = manifest.get("train_traces")
     test_values = manifest.get("test_traces")
     if not isinstance(train_values, list) or not train_values:
@@ -85,6 +159,9 @@ def load_traces(manifest: dict[str, Any], base: pathlib.Path) -> tuple[list[path
         for path in paths:
             if not path.is_file():
                 raise AcceptanceError(f"{label} GBTR file not found: {path}")
+    for path in train:
+        read_gbtr_packet_identity(path)
+    test_packet_identities = [read_gbtr_packet_identity(path) for path in test]
     train_hash_list = [sha256_file(path) for path in train]
     if len(set(train_hash_list)) != len(train_hash_list):
         raise AcceptanceError("train_traces contains duplicate GBTR content")
@@ -95,7 +172,7 @@ def load_traces(manifest: dict[str, Any], base: pathlib.Path) -> tuple[list[path
     overlap = train_hashes.intersection(test_hashes)
     if overlap:
         raise AcceptanceError("train/test GBTR overlap detected by SHA-256")
-    return train, test
+    return train, test, test_packet_identities
 
 
 def load_replay(path: pathlib.Path) -> list[dict[str, int | str]]:
@@ -195,24 +272,44 @@ def validate_sessions(rows: list[dict[str, int | str]], test_count: int, path: p
         )
 
 
-def validate_full_logic_matrix(rows: list[dict[str, int | str]],
-                              test_count: int, path: pathlib.Path) -> None:
+def validate_full_logic_matrix(
+    rows: list[dict[str, int | str]],
+    test_packet_identities: list[Counter[tuple[int, int, int]]],
+    path: pathlib.Path,
+) -> None:
     seen: set[tuple[int | str, ...]] = set()
     for row in rows:
         identity = tuple(row[field] for field in IDENTITY_FIELDS)
         if identity in seen:
             raise AcceptanceError(f"{path}: duplicate replay row across CSV parts: {identity}")
         seen.add(identity)
-    for session in range(1, test_count + 1):
-        actual = {
-            (row["logic"], row["dir"])
-            for row in rows if row["session"] == session
-        }
-        if actual != ALL_GROUPS:
-            missing = sorted(ALL_GROUPS.difference(actual))
+    for session, expected_packets in enumerate(test_packet_identities, 1):
+        session_rows = [row for row in rows if row["session"] == session]
+        actual_groups = {(row["logic"], row["dir"]) for row in session_rows}
+        if actual_groups != ALL_GROUPS:
+            missing = sorted(ALL_GROUPS.difference(actual_groups))
             raise AcceptanceError(
                 f"{path}: held-out session {session} missing Logic/direction groups {missing}"
             )
+        for logic in sorted(ALL_LOGICS):
+            actual_packets: Counter[tuple[int, int, int]] = Counter()
+            for row in session_rows:
+                if row["logic"] != logic:
+                    continue
+                try:
+                    flow_id = int(str(row["flow"]), 10)
+                except ValueError as error:
+                    raise AcceptanceError(
+                        f"{path}: replay flow id must be the decimal FlowId emitted by Production"
+                    ) from error
+                actual_packets[(flow_id, int(row["dir"]), int(row["timestamp_us"]))] += 1
+            if actual_packets != expected_packets:
+                missing_packets = sum((expected_packets - actual_packets).values())
+                extra_packets = sum((actual_packets - expected_packets).values())
+                raise AcceptanceError(
+                    f"{path}: session {session} Logic {logic} does not match its GBTR source "
+                    f"(missing={missing_packets}, extra={extra_packets})"
+                )
 
 
 def row_signature(row: dict[str, int | str]) -> tuple[int | str, ...]:
@@ -550,7 +647,7 @@ def validate_pattern_memory_report(manifest: dict[str, Any],
 def run_acceptance(manifest_path: pathlib.Path) -> dict[str, Any]:
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     base = manifest_path.resolve().parent
-    train, test = load_traces(manifest, base)
+    train, test, test_packet_identities = load_traces(manifest, base)
     pattern_memory_summary, pattern_memory_failures = validate_pattern_memory_report(
         manifest, base
     )
@@ -590,7 +687,7 @@ def run_acceptance(manifest_path: pathlib.Path) -> dict[str, Any]:
                 validate_sessions(part, len(test), csv_path)
             replay_parts[mode] = parts
             loaded[mode] = [row for part in parts for row in part]
-            validate_full_logic_matrix(loaded[mode], len(test), csv_paths[0])
+            validate_full_logic_matrix(loaded[mode], test_packet_identities, csv_paths[0])
 
         off, shadow, active = loaded["off"], loaded["shadow"], loaded["active"]
         signatures = {
