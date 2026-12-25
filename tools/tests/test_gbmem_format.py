@@ -229,7 +229,7 @@ class PatternMemoryFormatTests(unittest.TestCase):
                 records = []
                 for flow in range(1, 7):
                     gaps = ((1000, 2000, 1000, 1000) if flow <= 3 else
-                            (7000, 2000, 4000, 6000))
+                            (7000, 2000, 40000, 6000))
                     sizes = (64, 128, 256, 512, 1024)
                     timestamp = 1_000_000 + session_index * 100_000_000 + flow * 1_000_000
                     records.append((timestamp, flow, sizes[0], 0, 17, 0))
@@ -251,7 +251,7 @@ class PatternMemoryFormatTests(unittest.TestCase):
             root128 = ((0 * 256 + 17) * SIZE_BUCKETS) + size_bucket(128)
             edge_a = gap_bucket(1000) * SIZE_BUCKETS + size_bucket(128)
             edge_b = gap_bucket(2000) * SIZE_BUCKETS + size_bucket(256)
-            edge_x = gap_bucket(4000) * SIZE_BUCKETS + size_bucket(512)
+            edge_x = gap_bucket(40000) * SIZE_BUCKETS + size_bucket(512)
             node_a = db.nodes[db.roots[root64]].children[edge_a]
             node_ab = db.nodes[node_a].children[edge_b]
             node_b = db.nodes[db.roots[root128]].children[edge_b]
@@ -269,7 +269,7 @@ class PatternMemoryFormatTests(unittest.TestCase):
             rows = []
             timestamp = 10_000_000
             for packet_size, delta in ((64, 0), (128, 1000), (256, 3000),
-                                       (512, 7000), (1024, 13000)):
+                                       (512, 43000), (1024, 49000)):
                 rows.append({
                     "session_id": 99, "flow_id": 99, "direction": 0,
                     "protocol": 17, "packet_size": packet_size,
@@ -277,7 +277,7 @@ class PatternMemoryFormatTests(unittest.TestCase):
                 })
             replay = list(predict_rows(db, rows))
             self.assertEqual(replay[3]["node_index"], node_bx)
-            self.assertEqual(replay[3]["memory_deadline_us"], 10_013_000)
+            self.assertEqual(replay[3]["memory_deadline_us"], 10_049_000)
 
     def test_predict_reenables_after_exactly_32_cooldown_packets(self):
         with tempfile.TemporaryDirectory() as td:
