@@ -9,8 +9,10 @@ from pathlib import Path
 from tools.gbmem_rebuild import _filter_trainable_traces
 from tools.gbmem_format import (
     GBTR_HEADER, GBTR_RECORD, GBTR_FOOTER, GBTR_MAGIC, GBTR_FOOTER_MAGIC,
-    FLAG_ELIGIBLE, build_database, iter_trace, load_database, merge_databases, predict_rows, save_database,
-    set_active_masks,
+    FLAG_ELIGIBLE, MAX_DEPTH, MAX_NODES_PER_DIRECTION, ROOT_COUNT, SIZE_BUCKETS,
+    GAP_EDGES_US, Database, Node, _prune_database_nodes, build_database,
+    gap_bucket, size_bucket, iter_trace, load_database, merge_databases,
+    predict_rows, save_database, set_active_masks,
 )
 
 
@@ -77,8 +79,12 @@ class PatternMemoryFormatTests(unittest.TestCase):
             self.assertEqual(loaded.roots, db.roots)
             out_root = ((0 * 256 + 17) * 16) + 6
             in_root = ((1 * 256 + 17) * 16) + 6
-            out_node = loaded.roots[out_root]
-            in_node = loaded.roots[in_root]
+            edge = gap_bucket(1000) * SIZE_BUCKETS + size_bucket(100)
+            out_node = loaded.nodes[loaded.roots[out_root]].children[edge]
+            in_node = loaded.nodes[loaded.roots[in_root]].children[edge]
+            self.assertNotEqual(out_node, 0)
+            self.assertNotEqual(in_node, 0)
+            self.assertTrue(loaded.nodes[out_node].flags & FLAG_ELIGIBLE)
             report = {"node_promotion_eligible": {
                 f"out_logic0_node{out_node}": True,
                 f"in_logic0_node{in_node}": False,
@@ -106,6 +112,109 @@ class PatternMemoryFormatTests(unittest.TestCase):
             self.assertEqual(loaded.raw_records, [])
             self.assertEqual(loaded.training_session_count, 2)
             self.assertLess(output.stat().st_size, 1024 * 1024)
+
+    def test_continuous_60s_stream_learns_every_position_and_10s_blocks(self):
+        with tempfile.TemporaryDirectory() as td:
+            trace = Path(td) / "continuous-60s.gbtr"
+            start = 1_000_000
+            timestamps = [start]
+            pattern = (7800, 7800, 16000)
+            position = 0
+            while timestamps[-1] - start < 60_000_000:
+                timestamps.append(timestamps[-1] + pattern[position % len(pattern)])
+                position += 1
+            records = [(ts, 77, 100, 0, 17, 0) for ts in timestamps]
+            with trace.open("wb") as stream:
+                stream.write(GBTR_HEADER.pack(GBTR_MAGIC, 1, GBTR_HEADER.size,
+                                              GBTR_RECORD.size, 0, 0, 0))
+                for record in records:
+                    stream.write(GBTR_RECORD.pack(*record))
+                stream.write(GBTR_FOOTER.pack(GBTR_FOOTER_MAGIC,
+                                              GBTR_FOOTER.size, len(records), 0))
+
+            db = build_database([trace], gap_split_us=200_000,
+                                min_bursts=5, min_sessions=1,
+                                max_cv_permille=500)
+            root_slot = ((0 * 256 + 17) * 16) + size_bucket(100)
+            root_node = db.nodes[db.roots[root_slot]]
+            expected_samples = sum(
+                min(MAX_DEPTH, len(timestamps) - start_index - 1)
+                for start_index in range(len(timestamps) - 1)
+            )
+            self.assertEqual(root_node.sample_count, len(timestamps) - 1)
+            self.assertEqual(sum(node.sample_count for node in db.nodes[1:]),
+                             expected_samples)
+            self.assertEqual(len(root_node.bursts), 6)
+            self.assertTrue(any(node.flags & FLAG_ELIGIBLE for node in db.nodes[1:]))
+
+    def test_builder_completes_observations_before_directional_node_cap(self):
+        import random
+        with tempfile.TemporaryDirectory() as td:
+            trace = Path(td) / "high-cardinality.gbtr"
+            rng = random.Random(20261225)
+            timestamp = 1_000_000
+            records = []
+            for _ in range(6000):
+                records.append((timestamp, 88, 100, 0, 17, 0))
+                timestamp += rng.choice(GAP_EDGES_US)
+            records.append((timestamp, 88, 100, 0, 17, 0))
+            with trace.open("wb") as stream:
+                stream.write(GBTR_HEADER.pack(GBTR_MAGIC, 1, GBTR_HEADER.size,
+                                              GBTR_RECORD.size, 0, 0, 0))
+                for record in records:
+                    stream.write(GBTR_RECORD.pack(*record))
+                stream.write(GBTR_FOOTER.pack(GBTR_FOOTER_MAGIC,
+                                              GBTR_FOOTER.size, len(records), 0))
+
+            db = build_database([trace], min_bursts=1, min_sessions=1,
+                                max_cv_permille=1000)
+            root_slot = ((0 * 256 + 17) * 16) + size_bucket(100)
+            root_node = db.nodes[db.roots[root_slot]]
+            self.assertEqual(root_node.sample_count, len(records) - 1)
+            self.assertEqual(len(db.nodes) - 1, MAX_NODES_PER_DIRECTION)
+
+            visited = set()
+            stack = [db.roots[root_slot]]
+            while stack:
+                index = stack.pop()
+                if not index:
+                    continue
+                self.assertNotIn(index, visited)
+                visited.add(index)
+                stack.extend(child for child in db.nodes[index].children if child)
+            self.assertEqual(len(visited), len(db.nodes) - 1)
+
+    def test_pruning_caps_each_direction_and_drops_deeper_ties_without_orphans(self):
+        cap = 16
+        nodes = [Node()]
+        roots = [0] * ROOT_COUNT
+        root_slots = (0, 256 * SIZE_BUCKETS)
+        for direction, root_slot in enumerate(root_slots):
+            first = len(nodes)
+            for _ in range(cap + 1):
+                nodes.append(Node(
+                    gaps={1000: 1}, sample_count=1,
+                    bursts={(direction, 0)}, sessions={direction},
+                    p10=1000, p50=1000, p90=1000,
+                    flags=(1 << 16) if direction else 0,
+                ))
+            roots[root_slot] = first
+            for offset in range(cap):
+                nodes[first + offset].children[0] = first + offset + 1
+
+        db = Database(200_000, 1, 1, 500, 2, roots, nodes, [])
+        pruned = _prune_database_nodes(db, max_nodes_per_direction=cap)
+        self.assertEqual(len(pruned.nodes) - 1, 2 * cap)
+        for root_slot in root_slots:
+            visited = 0
+            index = pruned.roots[root_slot]
+            while index:
+                visited += 1
+                child = pruned.nodes[index].children[0]
+                if visited == cap:
+                    self.assertEqual(child, 0)
+                index = child
+            self.assertEqual(visited, cap)
 
     def test_crc_and_truncation_rejected(self):
         with tempfile.TemporaryDirectory() as td:
@@ -293,9 +402,8 @@ class PatternMemoryFormatTests(unittest.TestCase):
                  "protocol": 17, "timestamp_us": 13_000, "packet_size": 100},
             ]
             replay = list(predict_rows(db, rows))
-            self.assertIsNotNone(replay[0]["memory_deadline_us"])
+            self.assertIsNone(replay[0]["memory_deadline_us"])
             self.assertIsNotNone(replay[1]["memory_deadline_us"])
-            self.assertEqual(replay[0]["memory_deadline_us"], 11_000)
             self.assertEqual(replay[1]["memory_deadline_us"], 13_000)
 
 
@@ -310,7 +418,7 @@ class PatternMemoryFormatTests(unittest.TestCase):
             self.assertEqual(db.training_session_count, 2)
             root_index = ((0 * 256 + 17) * 16) + 6
             root_node = db.nodes[db.roots[root_index]]
-            self.assertEqual(root_node.sample_count, 6)
+            self.assertEqual(root_node.sample_count, 12)
 
     def test_incremental_merge_preserves_exact_histograms_and_matches_full_rebuild(self):
         with tempfile.TemporaryDirectory() as td:
@@ -369,7 +477,7 @@ class PatternMemoryFormatTests(unittest.TestCase):
             self.assertEqual(db.raw_records, [])
             self.assertEqual(db.training_session_count, 2)
             root_index = ((0 * 256 + 17) * 16) + 6
-            self.assertEqual(db.nodes[db.roots[root_index]].sample_count, 6)
+            self.assertEqual(db.nodes[db.roots[root_index]].sample_count, 12)
 
 if __name__ == "__main__":
     unittest.main()
