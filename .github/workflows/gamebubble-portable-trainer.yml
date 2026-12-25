@@ -21,3 +21,19 @@ jobs:
           sudo apt-get install -y gcc python3
       - name: Run C/Python differential test
         run: python3 tests/portable/test_core.py
+
+  native-windows-compile:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Configure MSVC
+        uses: ilammy/msvc-dev-cmd@v1
+      - name: Compile native trainer and memory integration
+        shell: cmd
+        run: |
+          cl /nologo /TC /W3 /I include /I include\np /I include\config /c dll\np\windivert_np_gamebubble_trainer_core.c /Fo:%TEMP%\gbt-core.obj
+          if errorlevel 1 exit /b 1
+          cl /nologo /TC /W3 /I include /I include\np /I include\config /c dll\np\windivert_np_gamebubble_memory_trainer.c /Fo:%TEMP%\gbt-native.obj
+          if errorlevel 1 exit /b 1
+          cl /nologo /TC /W3 /I include /I include\np /I include\config /c dll\np\windivert_np_gamebubble_memory.c /Fo:%TEMP%\gbm-memory.obj
