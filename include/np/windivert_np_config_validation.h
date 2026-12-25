@@ -151,6 +151,7 @@ static int NpConfigValidateGameBubbleIni(const char *path,
               npcfgv_iequals(key, "PatternMemoryMinBursts") ||
               npcfgv_iequals(key, "PatternMemoryMinSessions") ||
               npcfgv_iequals(key, "PatternMemoryMaxCvPermille") ||
+              npcfgv_iequals(key, "PatternMemoryDecayPermille") ||
               npcfgv_ends_with(key, "AlphaPermille") ||
               npcfgv_ends_with(key, "BetaPermille") ||
               npcfgv_ends_with(key, "FloorPermille") ||
@@ -189,6 +190,8 @@ static int NpConfigValidateGameBubbleIni(const char *path,
             minimum = 1; maximum = 1000; range = "1..1000";
         } else if (npcfgv_iequals(key, "PatternMemoryMaxCvPermille")) {
             minimum = 1; maximum = 1000; range = "1..1000";
+        } else if (npcfgv_iequals(key, "PatternMemoryDecayPermille")) {
+            minimum = 0; maximum = 1000; range = "0..1000";
         } else if (npcfgv_iequals(key, "L3DeadlineSigmaKPermille")) {
             minimum = 0;
             maximum = 1000;
