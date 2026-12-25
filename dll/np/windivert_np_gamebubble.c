@@ -3064,6 +3064,69 @@ static VOID npgb_update_n3_spin_cache_locked(WDNP_GAMEBUBBLE *gb,
 
 
 
+static VOID npgb_conformal_observe(WDNP_GB_FLOW *f,
+    const WDNP_CFG_GAME_BUBBLE *gc, BOOL outbound, UINT64 observed_at_us,
+    UINT64 actual_interval_us, UINT64 predicted_interval_us)
+{
+    WDNP_GB_TECH_CONFORMAL_STATE *state;
+    UINT32 configured_mode;
+    UINT8 mode;
+    UINT64 fallback_width, minimum_window, jitter_ceiling;
+    if (!f || !gc) return;
+    configured_mode = outbound ? gc->TechConformalOutboundMode :
+                                 gc->TechConformalInboundMode;
+    mode = configured_mode <= 2u ? (UINT8)configured_mode : 0u;
+    state = outbound ? &f->Tech.TxConformal : &f->Tech.RxConformal;
+    if (state->Mode != mode) {
+        WdnpGameBubbleTechConformalReset(state);
+        state->Mode = mode;
+        return;
+    }
+    if (mode == 0u) return;
+
+    fallback_width = outbound ? f->TxEffectiveWindowUs : f->RxEffectiveWindowUs;
+    if (fallback_width == 0u)
+        fallback_width = outbound ? gc->OutboundPreemptWindowUs :
+                                    gc->InboundPreemptWindowUs;
+    minimum_window = outbound ? gc->OutboundAdaptiveWindowMinUs :
+                                 gc->InboundAdaptiveWindowMinUs;
+    jitter_ceiling = outbound ? gc->OutboundJitterWindowCeilingUs :
+                                 gc->InboundJitterWindowCeilingUs;
+    (void)WdnpGameBubbleTechConformalObserve(state, observed_at_us,
+        actual_interval_us, predicted_interval_us, fallback_width,
+        minimum_window, jitter_ceiling);
+    state->Mode = mode;
+}
+
+static VOID npgb_conformal_apply_window(WDNP_GB_FLOW *f,
+    const WDNP_CFG_GAME_BUBBLE *gc, BOOL outbound)
+{
+    const WDNP_GB_TECH_CONFORMAL_STATE *state;
+    UINT32 mode, minimum_window, jitter_ceiling;
+    UINT64 width;
+    if (!f || !gc || !gc->EnablePredictiveTimer) return;
+    if (outbound ? !gc->EnableOutbound : !gc->EnableInbound) return;
+    mode = outbound ? gc->TechConformalOutboundMode :
+                      gc->TechConformalInboundMode;
+    if (mode != 2u) return;
+    state = outbound ? &f->Tech.TxConformal : &f->Tech.RxConformal;
+    if (state->Mode != 2u ||
+        state->Samples < WDNP_GB_TECH_CONFORMAL_MIN_SAMPLES ||
+        state->WidthUs == 0u)
+        return;
+    minimum_window = outbound ? gc->OutboundAdaptiveWindowMinUs :
+                                gc->InboundAdaptiveWindowMinUs;
+    jitter_ceiling = outbound ? gc->OutboundJitterWindowCeilingUs :
+                                gc->InboundJitterWindowCeilingUs;
+    if (minimum_window == 0u) minimum_window = 1u;
+    if (jitter_ceiling < minimum_window) jitter_ceiling = minimum_window;
+    width = state->WidthUs;
+    if (width < minimum_window) width = minimum_window;
+    if (width > jitter_ceiling) width = jitter_ceiling;
+    if (outbound) f->TxEffectiveWindowUs = (UINT32)width;
+    else f->RxEffectiveWindowUs = (UINT32)width;
+}
+
 static VOID npgb_update_flow_schedule_locked(WDNP_GAMEBUBBLE *gb,
                                                WDNP_GB_FLOW *f,
                                                BOOL outbound,
@@ -6418,12 +6481,20 @@ VOID WdnpGameBubbleOnCapturePacket(WDNP_GAMEBUBBLE *gb, WDNP_CORE *core,
         }
         hazard_flow = memory_flow ? memory_flow : existing;
         if (hazard_flow) {
+            BOOL outbound = (dir == 0u);
             UINT64 interval_us = last_arrival != 0u ? now_us - last_arrival : 0u;
-            UINT64 idle_limit_us = (UINT64)(dir == 0u ?
+            UINT64 predicted_arrival = outbound ? hazard_flow->TxNextArrivalUs :
+                                                  hazard_flow->RxNextArrivalUs;
+            UINT64 predicted_interval_us =
+                last_arrival != 0u && predicted_arrival > last_arrival ?
+                    predicted_arrival - last_arrival : 0u;
+            UINT64 idle_limit_us = (UINT64)(outbound ?
                 gb->Cfg->GameBubble.OutboundIdleResetMs :
                 gb->Cfg->GameBubble.InboundIdleResetMs) * 1000ULL;
+            npgb_conformal_observe(hazard_flow, &gb->Cfg->GameBubble,
+                outbound, now_us, interval_us, predicted_interval_us);
             npgb_hazard_observe(hazard_flow, &gb->Cfg->GameBubble,
-                dir == 0u, now_us, interval_us,
+                outbound, now_us, interval_us,
                 idle_limit_us != 0u && interval_us >= idle_limit_us);
         }
         npgb_observe_tcp_rtt(gb, core, key, rtt_key, dir, raw, l4_off, pkt_len, now_us);
@@ -6431,6 +6502,8 @@ VOID WdnpGameBubbleOnCapturePacket(WDNP_GAMEBUBBLE *gb, WDNP_CORE *core,
         if (!hazard_flow) hazard_flow = npgb_find(gb, key, FALSE);
         npgb_update_n3_spin_cache_locked(gb, dir == 0u,
             old_n3_minimum, hazard_flow);
+        npgb_conformal_apply_window(hazard_flow, &gb->Cfg->GameBubble,
+            dir == 0u);
         if (gb->TrafficTrace) {
             baseline_flow = memory_flow ? memory_flow : npgb_find(gb, key, FALSE);
             if (baseline_flow) {
@@ -7206,6 +7279,9 @@ char *WdnpGameBubbleStatsJson(WDNP_GAMEBUBBLE *gb)
     UINT64 rx_holt_cal_n = 0, rx_fast_cal_n = 0, rx_ensemble_cal_n = 0;
     double tx_n3_q10_sum = 0.0, rx_n3_q10_sum = 0.0;
     UINT32 tx_n3_shadow_flows = 0u, rx_n3_shadow_flows = 0u;
+    double tx_n2_alpha_sum = 0.0, rx_n2_alpha_sum = 0.0;
+    double tx_n2_width_sum = 0.0, rx_n2_width_sum = 0.0;
+    UINT32 tx_n2_shadow_flows = 0u, rx_n2_shadow_flows = 0u;
 
     if (!gb) return NULL;
     buf = (char *)HeapAlloc(GetProcessHeap(), 0, cap);
@@ -7226,6 +7302,18 @@ char *WdnpGameBubbleStatsJson(WDNP_GAMEBUBBLE *gb)
             f->Tech.RxHazard.Samples >= WDNP_GB_TECH_HAZARD_MIN_SAMPLES) {
             rx_n3_q10_sum += (double)f->Tech.RxHazard.Q10Us;
             rx_n3_shadow_flows++;
+        }
+        if (f->Tech.TxConformal.Mode == 1u &&
+            f->Tech.TxConformal.Samples >= WDNP_GB_TECH_CONFORMAL_MIN_SAMPLES) {
+            tx_n2_alpha_sum += f->Tech.TxConformal.Alpha;
+            tx_n2_width_sum += (double)f->Tech.TxConformal.WidthUs;
+            tx_n2_shadow_flows++;
+        }
+        if (f->Tech.RxConformal.Mode == 1u &&
+            f->Tech.RxConformal.Samples >= WDNP_GB_TECH_CONFORMAL_MIN_SAMPLES) {
+            rx_n2_alpha_sum += f->Tech.RxConformal.Alpha;
+            rx_n2_width_sum += (double)f->Tech.RxConformal.WidthUs;
+            rx_n2_shadow_flows++;
         }
         if (f->TxArmed || f->RxArmed) armed++;
         if (f->TxHoltCalSamples) {
@@ -7539,6 +7627,22 @@ char *WdnpGameBubbleStatsJson(WDNP_GAMEBUBBLE *gb)
             rx_n3_shadow_flows ? rx_n3_q10_sum / rx_n3_shadow_flows : 0.0,
             (unsigned long long)InterlockedCompareExchange64(&gb->TxSpinEndUs, 0, 0),
             (unsigned long long)InterlockedCompareExchange64(&gb->RxSpinEndUs, 0, 0));
+    }
+    if (n > 0 && n < (int)cap && buf[n - 1] == '}') {
+        buf[n - 1] = '\0';
+        n--;
+        n += _snprintf_s(buf + n, cap - (SIZE_T)n, _TRUNCATE,
+            ",\"n2_conformal_shadow\":{\"tx_mode\":%u,\"rx_mode\":%u,"
+            "\"tx_trained_flows\":%u,\"rx_trained_flows\":%u,"
+            "\"tx_alpha_avg\":%.3f,\"rx_alpha_avg\":%.3f,"
+            "\"tx_width_avg_us\":%.1f,\"rx_width_avg_us\":%.1f}}",
+            (unsigned)gb->Cfg->GameBubble.TechConformalOutboundMode,
+            (unsigned)gb->Cfg->GameBubble.TechConformalInboundMode,
+            (unsigned)tx_n2_shadow_flows, (unsigned)rx_n2_shadow_flows,
+            tx_n2_shadow_flows ? tx_n2_alpha_sum / tx_n2_shadow_flows : 0.0,
+            rx_n2_shadow_flows ? rx_n2_alpha_sum / rx_n2_shadow_flows : 0.0,
+            tx_n2_shadow_flows ? tx_n2_width_sum / tx_n2_shadow_flows : 0.0,
+            rx_n2_shadow_flows ? rx_n2_width_sum / rx_n2_shadow_flows : 0.0);
     }
     if (n > 0 && n < (int)cap && buf[n - 1] == '}') {
         BOOL trace_enabled = FALSE;
