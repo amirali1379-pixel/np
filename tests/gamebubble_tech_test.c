@@ -518,13 +518,14 @@ static void test_l2_union_n1_n6_candidate_slots(void)
 
 static void test_pattern_memory_drift_guard(void)
 {
-    WDNP_GB_MEMORY_FLOW flow, untouched;
-    uint32_t flags = 0u, i;
+    WDNP_GB_MEMORY_DRIFT_STATE flow, untouched;
+    uint32_t flags = 0u, i, shadowed = 0u;
     memset(&flow, 0, sizeof(flow));
     memset(&untouched, 0, sizeof(untouched));
     for (i = 0u; i < WDNP_GBM_DRIFT_SCORE_WINDOW; ++i) {
-        flow.PredictedIntervalUs = 1100u;
-        flags = WdnpGbMemoryDriftObserveStep(&flow, 1000u, 1000u, 1, 1);
+        flags = WdnpGbMemoryDriftObserveStep(
+            &flow, 1100u, 1000u, 1000u, 1, 1);
+        if (flags & WDNP_GBM_DRIFT_FLAG_SHADOWED) ++shadowed;
         if (i + 1u < WDNP_GBM_DRIFT_SCORE_WINDOW)
             CHECK((flags & WDNP_GBM_DRIFT_FLAG_ACTIVATED) == 0u,
                   "Drift Guard waits for all 16 paired scored predictions");
@@ -532,23 +533,22 @@ static void test_pattern_memory_drift_guard(void)
     CHECK((flags & WDNP_GBM_DRIFT_FLAG_ACTIVATED) != 0u &&
           (flags & WDNP_GBM_DRIFT_FLAG_SHADOWED) != 0u &&
           flow.DriftGuardActive == 1u &&
-          flow.DriftShadowPacketsRemaining == 256u &&
-          flow.DriftGuardActivations == 1u,
+          flow.DriftShadowPacketsRemaining == 256u,
           "worse Memory error activates a 256-packet per-flow Shadow window");
     CHECK(untouched.DriftGuardActive == 0u &&
           untouched.DriftShadowPacketsRemaining == 0u,
           "Drift Guard state is isolated between flows and directions");
 
     for (i = 0u; i < 255u; ++i) {
-        flags = WdnpGbMemoryDriftObserveStep(&flow, 0u, 0u, 0, 1);
+        flags = WdnpGbMemoryDriftObserveStep(&flow, 0u, 0u, 0u, 0, 1);
+        if (flags & WDNP_GBM_DRIFT_FLAG_SHADOWED) ++shadowed;
         CHECK((flags & WDNP_GBM_DRIFT_FLAG_SHADOWED) != 0u,
               "Drift Guard remains Shadow during the 256-packet window");
     }
     CHECK(flow.DriftShadowPacketsRemaining == 1u &&
-          flow.DriftGuardActive == 1u &&
-          flow.DriftGuardShadowedPackets == 256u,
+          flow.DriftGuardActive == 1u && shadowed == 256u,
           "activation packet is included in the exact 256-packet Shadow count");
-    flags = WdnpGbMemoryDriftObserveStep(&flow, 0u, 0u, 0, 1);
+    flags = WdnpGbMemoryDriftObserveStep(&flow, 0u, 0u, 0u, 0, 1);
     CHECK((flags & WDNP_GBM_DRIFT_FLAG_SHADOWED) == 0u &&
           flow.DriftShadowPacketsRemaining == 0u &&
           flow.DriftGuardActive == 0u,
@@ -556,8 +556,8 @@ static void test_pattern_memory_drift_guard(void)
 
     memset(&flow, 0, sizeof(flow));
     for (i = 0u; i < WDNP_GBM_DRIFT_SCORE_WINDOW; ++i) {
-        flow.PredictedIntervalUs = 1000u;
-        flags = WdnpGbMemoryDriftObserveStep(&flow, 1000u, 1100u, 1, 1);
+        flags = WdnpGbMemoryDriftObserveStep(
+            &flow, 1000u, 1000u, 1100u, 1, 1);
     }
     CHECK((flags & WDNP_GBM_DRIFT_FLAG_ACTIVATED) == 0u &&
           flow.DriftGuardActive == 0u,
@@ -565,12 +565,13 @@ static void test_pattern_memory_drift_guard(void)
 
     memset(&flow, 0, sizeof(flow));
     for (i = 0u; i < 8u; ++i)
-        (void)WdnpGbMemoryDriftObserveStep(&flow, 1000u, 1000u, 0, 1);
+        (void)WdnpGbMemoryDriftObserveStep(
+            &flow, 1000u, 1000u, 1000u, 0, 1);
     CHECK(flow.DriftSamples == 0u,
           "idle/unscored packets never enter the 16-sample Drift Guard window");
     flow.DriftGuardActive = 1u;
     flow.DriftShadowPacketsRemaining = 100u;
-    (void)WdnpGbMemoryDriftObserveStep(&flow, 0u, 0u, 0, 0);
+    (void)WdnpGbMemoryDriftObserveStep(&flow, 0u, 0u, 0u, 0, 0);
     CHECK(flow.DriftGuardActive == 0u &&
           flow.DriftShadowPacketsRemaining == 0u &&
           flow.DriftSamples == 0u,
