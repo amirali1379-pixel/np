@@ -260,6 +260,24 @@ class T13AcceptanceTests(unittest.TestCase):
         self.assertTrue(any("processing p99" in failure for failure in report["failures"]))
         self.assertIn("error", report["techniques"]["N1"]["logic2_timing"])
 
+    def test_reports_pattern_memory_replay_promotion_failure(self) -> None:
+        manifest_path = self.write_runs()
+        report_path = self.root / "pattern-memory-report.json"
+        pm_report = json.loads(report_path.read_text(encoding="utf-8"))
+        pm_report["promotion_eligible"]["out_logic0"] = False
+        pm_report["results"]["out_logic0"]["memory_p95_abs_error_us"] = 400
+        report_path.write_text(json.dumps(pm_report), encoding="utf-8")
+        report = run_acceptance(manifest_path)
+        self.assertFalse(report["passed"])
+        self.assertTrue(any("Pattern Memory" in failure for failure in report["failures"]))
+        self.assertIn("out_logic0", report["pattern_memory"]["aggregate_promotion_eligible"])
+
+    def test_rejects_pattern_memory_report_hash_mismatch(self) -> None:
+        manifest_path = self.write_runs()
+        (self.root / "pm-test-a.bin").write_bytes(b"changed-after-replay")
+        with self.assertRaisesRegex(AcceptanceError, "test SHA-256"):
+            run_acceptance(manifest_path)
+
     def test_rejects_missing_logic_direction(self) -> None:
         with self.assertRaisesRegex(AcceptanceError, "missing Logic/direction groups"):
             run_acceptance(self.write_runs(omit_group=(3, "IN")))
