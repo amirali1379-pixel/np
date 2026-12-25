@@ -20,7 +20,7 @@ class GameBubbleStorageAndTrainerContractTests(unittest.TestCase):
 
     def test_early_exit_reasons_are_persisted(self):
         self.assertIn("training_stage=%s reason=%s error=%lu", MEMORY)
-        self.assertIn("error=%lu\\\\r\\\\n", MEMORY)
+        self.assertIn("error=%lu\\r\\n", MEMORY)
         for reason in ("builder-not-found", "python-not-found", "no-trace-files",
                        "command-construction-failed", "database-invalid-or-config-mismatch",
                        "zero-learned-pattern-observations", "builder-timeout"):
