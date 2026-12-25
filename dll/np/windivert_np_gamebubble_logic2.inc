@@ -1269,14 +1269,15 @@ static VOID npgb_update_flow_schedule_l2_locked(WDNP_GAMEBUBBLE *gb,
                               f->RxEligibleDeadlineUs;
     if (gb->PatternMemory &&
         (outbound ? gc->PatternMemoryOutboundMode : gc->PatternMemoryInboundMode) != 0u) {
-        new_deadline = WdnpGbMemoryApplyDeadline(
+        new_deadline = WdnpGbMemoryApplyDeadlineEx(
             gb->PatternMemory, &f->PatternMemory[outbound ? 0u : 1u],
             outbound ? 0u : 1u, model_logic,
             outbound ? gc->PatternMemoryOutboundMode : gc->PatternMemoryInboundMode,
             gc->EnablePredictiveTimer,
             outbound ? gc->EnableOutbound : gc->EnableInbound,
             memory_prediction_allowed, gc->PatternMemoryColdArm,
-            gc->PatternMemoryColdPackets, WdnpNowUs(), new_deadline);
+            gc->PatternMemoryColdPackets, gc->PatternMemoryBlendMode,
+            gc->PatternMemoryDriftGuard, WdnpNowUs(), new_deadline);
         if (outbound) f->TxEligibleDeadlineUs = new_deadline;
         else f->RxEligibleDeadlineUs = new_deadline;
     }
