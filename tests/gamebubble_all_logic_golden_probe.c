@@ -1,4 +1,5 @@
 #define UNICODE
+#include <stddef.h>
 #include <winsock2.h>
 #include <windows.h>
 #include <mmsystem.h>
@@ -277,16 +278,37 @@ static const TRACE traces[] = {
     {"bursts",t_bursts,8u},{"change-points",t_change,8u}
 };
 
+#ifdef WDNP_GB_TECH_STATE_VERSION
+#define NPGB_GOLDEN_FLOW_PREFIX_SIZE offsetof(WDNP_GB_FLOW, Tech)
+#else
+#define NPGB_GOLDEN_FLOW_PREFIX_SIZE sizeof(WDNP_GB_FLOW)
+#endif
+
 static VOID encode_flow_state_hex(const WDNP_GB_FLOW *flow, char *output)
 {
     static const char digits[] = "0123456789abcdef";
     const unsigned char *bytes = (const unsigned char *)flow;
     SIZE_T i;
-    for (i = 0; i < sizeof(*flow); ++i) {
+    for (i = 0; i < NPGB_GOLDEN_FLOW_PREFIX_SIZE; ++i) {
         output[i * 2u] = digits[bytes[i] >> 4];
         output[i * 2u + 1u] = digits[bytes[i] & 0x0fu];
     }
-    output[sizeof(*flow) * 2u] = '\0';
+    output[NPGB_GOLDEN_FLOW_PREFIX_SIZE * 2u] = '\0';
+}
+
+static BOOL flow_tech_state_is_zero(const WDNP_GB_FLOW *flow)
+{
+#ifdef WDNP_GB_TECH_STATE_VERSION
+    const unsigned char *bytes;
+    SIZE_T i;
+    if (!flow) return FALSE;
+    bytes = (const unsigned char *)&flow->Tech;
+    for (i = 0; i < sizeof(flow->Tech); ++i)
+        if (bytes[i] != 0u) return FALSE;
+#else
+    (void)flow;
+#endif
+    return TRUE;
 }
 
 
@@ -329,7 +351,7 @@ static BOOL run_case(UINT32 selector, UINT8 direction, const TRACE *trace)
         UINT64 next, deadline;
         UINT32 confidence;
         UINT64 mae0, mae1;
-        char flow_state_hex[sizeof(WDNP_GB_FLOW) * 2u + 1u];
+        char flow_state_hex[NPGB_GOLDEN_FLOW_PREFIX_SIZE * 2u + 1u];
         LONG hash_before, equal_before, now_before;
         hash_before = InterlockedCompareExchange(&g_probe_keyhash_calls, 0, 0);
         equal_before = InterlockedCompareExchange(&g_probe_keyequal_calls, 0, 0);
@@ -397,7 +419,7 @@ static BOOL run_case(UINT32 selector, UINT8 direction, const TRACE *trace)
         encode_flow_state_hex(flow, flow_state_hex);
         printf("%u,%u,%s,%u,%016llx,%016llx,%016llx,%u,"
                "%llu,%llu,%llu,%llu,%016llx,%llu,"
-               "%llu,%llu,%llu,%llu,%016llx,%llu,%s\n",
+               "%llu,%llu,%llu,%llu,%016llx,%llu,%s,%u\n",
             selector, direction, trace->name, i,
             (unsigned long long)double_bits(forecast),
             (unsigned long long)next, (unsigned long long)deadline, confidence,
@@ -413,7 +435,7 @@ static BOOL run_case(UINT32 selector, UINT8 direction, const TRACE *trace)
             (unsigned long long)read_counter(&ab1->L3FallbackToIncumbent),
             (unsigned long long)mae1,
             (unsigned long long)ab1->FinalForecastMaeSamples,
-            flow_state_hex);
+            flow_state_hex, (unsigned)flow_tech_state_is_zero(flow));
     }
     WdnpGameBubbleDestroy(gb);
     HeapFree(GetProcessHeap(), 0, gb);

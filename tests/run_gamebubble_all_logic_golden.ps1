@@ -157,7 +157,7 @@ try {
     $headOutput = Build-Golden $repoRoot "head"
     $baselineLines = [System.IO.File]::ReadAllLines($baselineOutput)
     $headLines = [System.IO.File]::ReadAllLines($headOutput)
-    $fieldNames = @("selector","direction","trace","packet","forecast_bits","next_arrival_us","eligible_deadline_us","confidence_pct","ab0_packets_seen","ab0_eligible","ab0_inside","ab0_fallback","ab0_mae_bits","ab0_mae_samples","ab1_packets_seen","ab1_eligible","ab1_inside","ab1_fallback","ab1_mae_bits","ab1_mae_samples","flow_state_hex")
+    $fieldNames = @("selector","direction","trace","packet","forecast_bits","next_arrival_us","eligible_deadline_us","confidence_pct","ab0_packets_seen","ab0_eligible","ab0_inside","ab0_fallback","ab0_mae_bits","ab0_mae_samples","ab1_packets_seen","ab1_eligible","ab1_inside","ab1_fallback","ab1_mae_bits","ab1_mae_samples","flow_state_hex","tech_state_zero")
     $common = [Math]::Min($baselineLines.Length, $headLines.Length)
     for ($line = 0; $line -lt $common; $line++) {
         if ($baselineLines[$line] -ceq $headLines[$line]) { continue }

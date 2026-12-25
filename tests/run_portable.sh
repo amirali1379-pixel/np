@@ -22,6 +22,12 @@ run_step() {
 
 cd "$ROOT" || exit 2
 
+run_step "GameBubble N1/N6 expert state and math" bash -c '
+    gcc -std=c11 -O2 -Wall -Wextra -Werror -pedantic \
+        tests/gamebubble_tech_test.c -lm -o "$1/gamebubble_tech_test" &&
+    "$1/gamebubble_tech_test"
+' _ "$BUILD_DIR"
+
 run_step "GBTR portable wire-format/replay contract" bash -c '
     gcc -D_POSIX_C_SOURCE=200809L -std=c11 -O2 -Wall -Wextra -Werror -pedantic \
         -Iinclude/np -Itests/portable \

@@ -3116,10 +3116,12 @@ static VOID npgb_reset_direction_models(WDNP_GB_FLOW *f, BOOL outbound,
     BOOL do_bayes, BOOL do_pll, BOOL do_long, BOOL do_robust)
 {
     if (!f) return;
+    WdnpGameBubbleTechFlowResetDirection(&f->Tech, outbound);
     if (outbound) {
         if (do_bayes) npgb_bayes_reset(f, TRUE);
         if (do_pll) npgb_phase_pll_clear(f, TRUE);
         npgb_l3_reset(f, TRUE);
+        WdnpGameBubbleTechFlowResetDirection(&f->Tech, TRUE);
         f->TxLevelUs = f->TxTrendUs = f->TxVarUs = 0.0;
         f->TxSamples = f->TxPredErrors = 0;
         f->TxPredErrSumUs = f->TxNextArrivalUs = 0;
@@ -3146,6 +3148,7 @@ static VOID npgb_reset_direction_models(WDNP_GB_FLOW *f, BOOL outbound,
         if (do_bayes) npgb_bayes_reset(f, FALSE);
         if (do_pll) npgb_phase_pll_clear(f, FALSE);
         npgb_l3_reset(f, FALSE);
+        WdnpGameBubbleTechFlowResetDirection(&f->Tech, FALSE);
         f->RxLevelUs = f->RxTrendUs = f->RxVarUs = 0.0;
         f->RxSamples = f->RxPredErrors = 0;
         f->RxPredErrSumUs = f->RxNextArrivalUs = 0;
@@ -4101,6 +4104,7 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
                 if (do_pll)
                     npgb_phase_pll_clear(f, TRUE);
                 npgb_l3_reset(f, TRUE);
+                WdnpGameBubbleTechFlowResetDirection(&f->Tech, TRUE);
                 f->TxLevelUs = f->TxTrendUs = f->TxVarUs = 0.0;
                 f->TxSamples = f->TxPredErrors = 0;
                 f->TxPredErrSumUs = f->TxNextArrivalUs = 0;
@@ -4633,6 +4637,7 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
                 if (do_pll)
                     npgb_phase_pll_clear(f, FALSE);
                 npgb_l3_reset(f, FALSE);
+                WdnpGameBubbleTechFlowResetDirection(&f->Tech, FALSE);
                 f->RxLevelUs = f->RxTrendUs = f->RxVarUs = 0.0;
                 f->RxSamples = f->RxPredErrors = 0;
                 f->RxPredErrSumUs = f->RxNextArrivalUs = 0;

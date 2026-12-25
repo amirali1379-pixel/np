@@ -1,0 +1,255 @@
+#include <math.h>
+#include <stdio.h>
+#include <string.h>
+#include "windivert_np_gamebubble_tech.h"
+
+static unsigned failures;
+
+#define CHECK(condition, message) do { \
+    if (!(condition)) { \
+        fprintf(stderr, "FAIL: %s\n", message); \
+        failures++; \
+    } \
+} while (0)
+
+static int finite_value(double value)
+{
+    return WdnpGameBubbleTechFinite(value);
+}
+
+static void test_kalman_constant(void)
+{
+    WDNP_GB_TECH_KALMAN_STATE state;
+    double forecast = 0.0;
+    unsigned i;
+    WdnpGameBubbleTechKalmanReset(&state);
+    CHECK(WdnpGameBubbleTechKalmanUpdate(&state, 1000.0, 100.0, 50000.0, 0),
+          "Kalman initializes from first positive interval");
+    CHECK(WdnpGameBubbleTechKalmanPublish(&state, 100.0, 50000.0, &forecast),
+          "Kalman publishes after initialization");
+    for (i = 0; i < 100u; ++i) {
+        CHECK(WdnpGameBubbleTechKalmanScore(&state, 1000.0, 0),
+              "Kalman scores pending constant forecast");
+        CHECK(WdnpGameBubbleTechKalmanUpdate(&state, 1000.0, 100.0, 50000.0, 0),
+              "Kalman updates constant interval");
+        CHECK(WdnpGameBubbleTechKalmanPublish(&state, 100.0, 50000.0, &forecast),
+              "Kalman republishes constant forecast");
+    }
+    CHECK(forecast >= 900.0 && forecast <= 1100.0,
+          "constant cadence remains near its observed interval");
+    CHECK(finite_value(state.MeasurementVarianceUs2) &&
+          state.MeasurementVarianceUs2 >= 10000.0,
+          "measurement variance respects its 100us squared floor");
+    CHECK(finite_value(state.ModelProbability[0]) &&
+          finite_value(state.ModelProbability[1]) &&
+          finite_value(state.ModelProbability[2]),
+          "all IMM model probabilities remain finite");
+    CHECK(fabs(state.ModelProbability[0] + state.ModelProbability[1] +
+               state.ModelProbability[2] - 1.0) < 1e-9,
+          "IMM model probabilities remain normalized");
+}
+
+static void test_kalman_trend_and_shift(void)
+{
+    WDNP_GB_TECH_KALMAN_STATE state;
+    double forecast = 0.0;
+    unsigned i;
+    WdnpGameBubbleTechKalmanReset(&state);
+    CHECK(WdnpGameBubbleTechKalmanUpdate(&state, 1000.0, 100.0, 50000.0, 0),
+          "trend test initializes");
+    CHECK(WdnpGameBubbleTechKalmanPublish(&state, 100.0, 50000.0, &forecast),
+          "trend test initial publish");
+    for (i = 1; i <= 80u; ++i) {
+        double actual = 1000.0 + (double)i * 12.0;
+        (void)WdnpGameBubbleTechKalmanScore(&state, actual, 0);
+        CHECK(WdnpGameBubbleTechKalmanUpdate(&state, actual, 100.0, 50000.0, 0),
+              "Kalman accepts rising cadence");
+        CHECK(WdnpGameBubbleTechKalmanPublish(&state, 100.0, 50000.0, &forecast),
+              "Kalman publishes rising cadence");
+    }
+    CHECK(finite_value(forecast) && forecast >= 100.0 && forecast <= 50000.0,
+          "trend forecast remains finite and bounded");
+    CHECK(state.TrendUs[1] > 0.0,
+          "IMM trend model learns a positive cadence slope");
+
+    for (i = 0; i < 40u; ++i) {
+        (void)WdnpGameBubbleTechKalmanScore(&state, 3000.0, 0);
+        CHECK(WdnpGameBubbleTechKalmanUpdate(&state, 3000.0, 100.0, 50000.0, 0),
+              "Kalman accepts cadence step");
+        CHECK(WdnpGameBubbleTechKalmanPublish(&state, 100.0, 50000.0, &forecast),
+              "Kalman publishes after cadence step");
+    }
+    CHECK(forecast > 1800.0 && forecast <= 50000.0,
+          "noisy/constant IMM bank responds to a cadence step");
+}
+
+static void test_kalman_invalid_and_large_input(void)
+{
+    WDNP_GB_TECH_KALMAN_STATE state;
+    double forecast = 0.0;
+    WdnpGameBubbleTechKalmanReset(&state);
+    CHECK(!WdnpGameBubbleTechKalmanUpdate(&state, 0.0, 100.0, 2000000.0, 0),
+          "zero interval is not admitted to Kalman state");
+    CHECK(WdnpGameBubbleTechKalmanUpdate(&state, 1e300, 100.0, 2000000.0, 0),
+          "very large finite interval is safely bounded before update");
+    CHECK(WdnpGameBubbleTechKalmanPublish(&state, 100.0, 2000000.0, &forecast),
+          "large-input state still publishes");
+    CHECK(finite_value(forecast) && forecast >= 100.0 && forecast <= 2000000.0,
+          "large-input forecast remains finite and inside configured bounds");
+    CHECK(WdnpGameBubbleTechKalmanScore(&state, 1e300, 0),
+          "large actual can be scored without NaN");
+    CHECK(finite_value(state.ErrorEwmaUs),
+          "large prediction error remains finite");
+    CHECK(!WdnpGameBubbleTechKalmanUpdate(&state, 1000.0, 100.0, 2000000.0, 1),
+          "idle-gap interval does not update Kalman");
+    CHECK(!WdnpGameBubbleTechKalmanScore(&state, 1000.0, 0),
+          "idle-gap clears the pending Kalman forecast");
+}
+
+static void test_conditional_cells_and_warmup(void)
+{
+    WDNP_GB_TECH_CONDITIONAL_STATE state;
+    double forecast = 0.0;
+    unsigned i;
+    uint8_t size_bucket = WdnpGameBubbleTechConditionalSizeBucket(128u);
+    uint8_t position_bucket = WdnpGameBubbleTechConditionalPositionBucket(1u);
+    WdnpGameBubbleTechConditionalReset(&state);
+    CHECK(size_bucket == 7u, "size buckets use the shared floor(log2(size)) mapping");
+    CHECK(WdnpGameBubbleTechConditionalSizeBucket(256u) == 8u,
+          "adjacent power-of-two packet sizes use adjacent buckets");
+    CHECK(WdnpGameBubbleTechConditionalPositionBucket(2u) == 1u,
+          "position 2 has its own bucket");
+    CHECK(WdnpGameBubbleTechConditionalPositionBucket(4u) == 2u &&
+          WdnpGameBubbleTechConditionalPositionBucket(8u) == 3u &&
+          WdnpGameBubbleTechConditionalPositionBucket(9u) == 4u,
+          "position buckets are 3-4, 5-8 and 9+");
+
+    for (i = 0; i < 8u; ++i) {
+        CHECK(!WdnpGameBubbleTechConditionalPublish(
+                  &state, 128u, 1u, 100.0, 50000.0, &forecast),
+              "conditional forecast stays unavailable before eight samples");
+        CHECK(WdnpGameBubbleTechConditionalUpdate(
+                  &state, 1000.0, 100.0, 50000.0, 0),
+              "conditional cell accepts a training interval");
+    }
+    CHECK(state.Samples[size_bucket][position_bucket] == 8u,
+          "conditional cell reaches the eight-sample threshold");
+    CHECK(WdnpGameBubbleTechConditionalPublish(
+              &state, 128u, 1u, 100.0, 50000.0, &forecast),
+          "conditional forecast becomes available at eight samples");
+    CHECK(fabs(forecast - 1000.0) < 1e-9,
+          "conditional forecast uses the selected cell EWMA");
+
+    CHECK(WdnpGameBubbleTechConditionalScore(&state, 1200.0, 0),
+          "conditional expert scores its pending forecast");
+    CHECK(WdnpGameBubbleTechConditionalUpdate(
+              &state, 1200.0, 100.0, 50000.0, 0),
+          "conditional expert updates the scored cell");
+    CHECK(fabs(state.IntervalMeanUs[size_bucket][position_bucket] - 1030.0) < 1e-9,
+          "conditional EWMA uses alpha 0.15");
+
+    CHECK(!WdnpGameBubbleTechConditionalPublish(
+              &state, 128u, 2u, 100.0, 50000.0, &forecast),
+          "different packet position has an independent cold cell");
+    CHECK(WdnpGameBubbleTechConditionalUpdate(
+              &state, 4000.0, 100.0, 50000.0, 0),
+          "independent position cell accepts its own sample");
+    CHECK(state.Samples[size_bucket][1] == 1u,
+          "position 2 sample does not contaminate position 1");
+    CHECK(state.Samples[size_bucket][0] == 9u,
+          "position 1 retains its own sample count");
+}
+
+static void test_conditional_idle_gap_and_large_input(void)
+{
+    WDNP_GB_TECH_CONDITIONAL_STATE state;
+    double forecast = 0.0;
+    double old_mean;
+    unsigned i;
+    uint8_t bucket = WdnpGameBubbleTechConditionalSizeBucket(64u);
+    WdnpGameBubbleTechConditionalReset(&state);
+    for (i = 0; i < 8u; ++i) {
+        (void)WdnpGameBubbleTechConditionalPublish(
+            &state, 64u, 1u, 100.0, 2000000.0, &forecast);
+        CHECK(WdnpGameBubbleTechConditionalUpdate(
+            &state, 1000.0, 100.0, 2000000.0, 0),
+            "conditional idle test warms its cell");
+    }
+    CHECK(WdnpGameBubbleTechConditionalPublish(
+        &state, 64u, 1u, 100.0, 2000000.0, &forecast),
+        "conditional idle test has a forecast");
+    old_mean = state.IntervalMeanUs[bucket][0];
+    CHECK(!WdnpGameBubbleTechConditionalScore(&state, 5000.0, 1),
+          "idle-gap sample is not scored");
+    CHECK(!WdnpGameBubbleTechConditionalUpdate(
+        &state, 5000.0, 100.0, 2000000.0, 1),
+        "idle-gap sample is not learned");
+    CHECK(state.Samples[bucket][0] == 8u &&
+          state.IntervalMeanUs[bucket][0] == old_mean,
+          "idle-gap leaves conditional cell unchanged");
+
+    WdnpGameBubbleTechConditionalReset(&state);
+    CHECK(!WdnpGameBubbleTechConditionalPublish(
+        &state, 64u, 1u, 100.0, 2000000.0, &forecast),
+        "cold conditional cell has no forecast");
+    CHECK(!WdnpGameBubbleTechConditionalUpdate(
+        &state, 0.0, 100.0, 2000000.0, 0),
+        "zero interval is not learned");
+    CHECK(WdnpGameBubbleTechConditionalPublish(
+        &state, 64u, 1u, 100.0, 2000000.0, &forecast) == 0,
+        "zero interval did not increase conditional support");
+    CHECK(WdnpGameBubbleTechConditionalUpdate(
+        &state, 1e300, 100.0, 2000000.0, 0),
+        "very large conditional interval is safely bounded");
+    CHECK(state.IntervalMeanUs[bucket][0] == 2000000.0,
+          "conditional mean clamps very large interval to configured maximum");
+    for (i = 1; i < 8u; ++i) {
+        (void)WdnpGameBubbleTechConditionalPublish(
+            &state, 64u, 1u, 100.0, 2000000.0, &forecast);
+        CHECK(WdnpGameBubbleTechConditionalUpdate(
+            &state, 2000000.0, 100.0, 2000000.0, 0),
+            "conditional cell accumulates to its minimum sample count");
+    }
+    CHECK(WdnpGameBubbleTechConditionalPublish(
+        &state, 64u, 1u, 100.0, 2000000.0, &forecast),
+        "conditional cell publishes after eight accepted samples");
+    CHECK(finite_value(forecast) && forecast == 2000000.0,
+          "conditional output remains bounded after large input");
+}
+
+static void test_direction_reset(void)
+{
+    WDNP_GB_TECH_FLOW_STATE state;
+    memset(&state, 0, sizeof(state));
+    state.TxKalman.Initialized = 1u;
+    state.RxKalman.Initialized = 1u;
+    state.TxConditional.Samples[1][1] = 9u;
+    state.RxConditional.Samples[1][1] = 7u;
+    WdnpGameBubbleTechFlowResetDirection(&state, 1);
+    CHECK(state.TxKalman.Initialized == 0u &&
+          state.TxConditional.Samples[1][1] == 0u,
+          "TX reset clears only TX expert state");
+    CHECK(state.RxKalman.Initialized == 1u &&
+          state.RxConditional.Samples[1][1] == 7u,
+          "TX reset preserves RX expert state");
+    WdnpGameBubbleTechFlowResetDirection(&state, 0);
+    CHECK(state.RxKalman.Initialized == 0u &&
+          state.RxConditional.Samples[1][1] == 0u,
+          "RX reset clears RX expert state");
+}
+
+int main(void)
+{
+    test_kalman_constant();
+    test_kalman_trend_and_shift();
+    test_kalman_invalid_and_large_input();
+    test_conditional_cells_and_warmup();
+    test_conditional_idle_gap_and_large_input();
+    test_direction_reset();
+    if (failures) {
+        fprintf(stderr, "GameBubble N1/N6 expert tests: FAIL (%u)\n", failures);
+        return 1;
+    }
+    puts("GameBubble N1/N6 expert tests: PASS");
+    return 0;
+}

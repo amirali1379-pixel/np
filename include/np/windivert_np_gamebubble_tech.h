@@ -1,0 +1,474 @@
+#ifndef WINDIVERT_NP_GAMEBUBBLE_TECH_H
+#define WINDIVERT_NP_GAMEBUBBLE_TECH_H
+
+#include <float.h>
+#include <math.h>
+#include <stdint.h>
+#include <string.h>
+
+#define WDNP_GB_TECH_STATE_VERSION 1u
+#define WDNP_GB_TECH_KALMAN_MODELS 3u
+#define WDNP_GB_TECH_CONDITIONAL_SIZE_BUCKETS 16u
+#define WDNP_GB_TECH_CONDITIONAL_POSITION_BUCKETS 5u
+#define WDNP_GB_TECH_MIN_VARIANCE_US2 10000.0
+#define WDNP_GB_TECH_KALMAN_R_ALPHA 0.05
+#define WDNP_GB_TECH_KALMAN_ERROR_ALPHA 0.05
+#define WDNP_GB_TECH_CONDITIONAL_ALPHA 0.15
+#define WDNP_GB_TECH_CONDITIONAL_MIN_SAMPLES 8u
+
+#if defined(_MSC_VER)
+#define WDNP_GB_TECH_INLINE static __inline
+#else
+#define WDNP_GB_TECH_INLINE static inline
+#endif
+
+typedef struct _WDNP_GB_TECH_KALMAN_STATE {
+    double LevelUs[WDNP_GB_TECH_KALMAN_MODELS];
+    double TrendUs[WDNP_GB_TECH_KALMAN_MODELS];
+    double CovLevelUs2[WDNP_GB_TECH_KALMAN_MODELS];
+    double CovCrossUs2[WDNP_GB_TECH_KALMAN_MODELS];
+    double CovTrendUs2[WDNP_GB_TECH_KALMAN_MODELS];
+    double ModelProbability[WDNP_GB_TECH_KALMAN_MODELS];
+    double MeasurementVarianceUs2;
+    double PendingForecastUs;
+    double ErrorEwmaUs;
+    uint32_t Samples;
+    uint32_t ErrorSamples;
+    uint8_t Initialized;
+    uint8_t PendingValid;
+} WDNP_GB_TECH_KALMAN_STATE;
+
+typedef struct _WDNP_GB_TECH_CONDITIONAL_STATE {
+    double IntervalMeanUs[WDNP_GB_TECH_CONDITIONAL_SIZE_BUCKETS]
+                         [WDNP_GB_TECH_CONDITIONAL_POSITION_BUCKETS];
+    uint32_t Samples[WDNP_GB_TECH_CONDITIONAL_SIZE_BUCKETS]
+                    [WDNP_GB_TECH_CONDITIONAL_POSITION_BUCKETS];
+    double PendingForecastUs;
+    double ErrorEwmaUs;
+    uint32_t ErrorSamples;
+    uint8_t PendingSizeBucket;
+    uint8_t PendingPositionBucket;
+    uint8_t PendingCellValid;
+    uint8_t PendingForecastValid;
+} WDNP_GB_TECH_CONDITIONAL_STATE;
+
+typedef struct _WDNP_GB_TECH_FLOW_STATE {
+    WDNP_GB_TECH_KALMAN_STATE TxKalman;
+    WDNP_GB_TECH_KALMAN_STATE RxKalman;
+    WDNP_GB_TECH_CONDITIONAL_STATE TxConditional;
+    WDNP_GB_TECH_CONDITIONAL_STATE RxConditional;
+} WDNP_GB_TECH_FLOW_STATE;
+
+WDNP_GB_TECH_INLINE int WdnpGameBubbleTechFinite(double value)
+{
+    return value == value && value <= DBL_MAX && value >= -DBL_MAX;
+}
+
+WDNP_GB_TECH_INLINE double WdnpGameBubbleTechClampInterval(
+    double value, double minimum_us, double maximum_us)
+{
+    if (!WdnpGameBubbleTechFinite(minimum_us) || minimum_us < 1.0)
+        minimum_us = 1.0;
+    if (!WdnpGameBubbleTechFinite(maximum_us) || maximum_us < minimum_us)
+        maximum_us = minimum_us;
+    if (!WdnpGameBubbleTechFinite(value)) value = maximum_us;
+    if (value < minimum_us) value = minimum_us;
+    if (value > maximum_us) value = maximum_us;
+    return value;
+}
+
+WDNP_GB_TECH_INLINE void WdnpGameBubbleTechKalmanReset(
+    WDNP_GB_TECH_KALMAN_STATE *state)
+{
+    if (state) memset(state, 0, sizeof(*state));
+}
+
+WDNP_GB_TECH_INLINE int WdnpGameBubbleTechKalmanScore(
+    WDNP_GB_TECH_KALMAN_STATE *state, double actual_us, int idle_gap)
+{
+    double error;
+    if (!state) return 0;
+    if (idle_gap) {
+        state->PendingValid = 0u;
+        return 0;
+    }
+    if (!state->PendingValid) return 0;
+    state->PendingValid = 0u;
+    if (!WdnpGameBubbleTechFinite(actual_us) || actual_us <= 0.0)
+        return 0;
+    error = fabs(actual_us - state->PendingForecastUs);
+    if (!WdnpGameBubbleTechFinite(error)) error = DBL_MAX;
+    if (state->ErrorSamples == 0u)
+        state->ErrorEwmaUs = error;
+    else
+        state->ErrorEwmaUs += WDNP_GB_TECH_KALMAN_ERROR_ALPHA *
+            (error - state->ErrorEwmaUs);
+    if (!WdnpGameBubbleTechFinite(state->ErrorEwmaUs) ||
+        state->ErrorEwmaUs < 0.0)
+        state->ErrorEwmaUs = error;
+    if (state->ErrorSamples < UINT32_MAX) state->ErrorSamples++;
+    return 1;
+}
+
+WDNP_GB_TECH_INLINE int WdnpGameBubbleTechKalmanUpdate(
+    WDNP_GB_TECH_KALMAN_STATE *state, double actual_us,
+    double minimum_us, double maximum_us, int idle_gap)
+{
+    static const double transition[3][3] = {
+        { 0.95, 0.025, 0.025 },
+        { 0.025, 0.95, 0.025 },
+        { 0.025, 0.025, 0.95 }
+    };
+    double predicted_level[3], predicted_trend[3];
+    double predicted_p00[3], predicted_p01[3], predicted_p11[3];
+    double next_probability[3];
+    double measurement, variance, combined_prediction = 0.0;
+    double likelihood_sum = 0.0;
+    uint32_t i, j;
+
+    if (!state || idle_gap || !WdnpGameBubbleTechFinite(actual_us) ||
+        actual_us <= 0.0)
+        return 0;
+    measurement = WdnpGameBubbleTechClampInterval(
+        actual_us, minimum_us, maximum_us);
+
+    if (!state->Initialized) {
+        state->MeasurementVarianceUs2 = WDNP_GB_TECH_MIN_VARIANCE_US2;
+        for (i = 0; i < WDNP_GB_TECH_KALMAN_MODELS; ++i) {
+            state->LevelUs[i] = measurement;
+            state->TrendUs[i] = 0.0;
+            state->CovLevelUs2[i] = WDNP_GB_TECH_MIN_VARIANCE_US2;
+            state->CovCrossUs2[i] = 0.0;
+            state->CovTrendUs2[i] = (i == 1u) ?
+                WDNP_GB_TECH_MIN_VARIANCE_US2 : 0.0;
+            state->ModelProbability[i] = 1.0 / 3.0;
+        }
+        state->Initialized = 1u;
+        state->Samples = 1u;
+        return 1;
+    }
+
+    variance = state->MeasurementVarianceUs2;
+    if (!WdnpGameBubbleTechFinite(variance) ||
+        variance < WDNP_GB_TECH_MIN_VARIANCE_US2)
+        variance = WDNP_GB_TECH_MIN_VARIANCE_US2;
+
+    for (j = 0; j < WDNP_GB_TECH_KALMAN_MODELS; ++j) {
+        double model_probability = 0.0;
+        double mixed_weight[3];
+        double level = 0.0, trend = 0.0;
+        double p00 = 0.0, p01 = 0.0, p11 = 0.0;
+        double q_level, q_trend;
+        double innovation, innovation_variance;
+        double gain_level, gain_trend, exponent;
+        double likelihood_value;
+
+        for (i = 0; i < WDNP_GB_TECH_KALMAN_MODELS; ++i) {
+            double probability = state->ModelProbability[i];
+            if (!WdnpGameBubbleTechFinite(probability) || probability < 0.0)
+                probability = 0.0;
+            model_probability += probability * transition[i][j];
+        }
+        if (!WdnpGameBubbleTechFinite(model_probability) ||
+            model_probability <= DBL_MIN) {
+            model_probability = 1.0 / 3.0;
+            for (i = 0; i < WDNP_GB_TECH_KALMAN_MODELS; ++i)
+                mixed_weight[i] = 1.0 / 3.0;
+        } else {
+            for (i = 0; i < WDNP_GB_TECH_KALMAN_MODELS; ++i) {
+                double probability = state->ModelProbability[i];
+                if (!WdnpGameBubbleTechFinite(probability) || probability < 0.0)
+                    probability = 0.0;
+                mixed_weight[i] = probability * transition[i][j] /
+                    model_probability;
+            }
+        }
+
+        for (i = 0; i < WDNP_GB_TECH_KALMAN_MODELS; ++i) {
+            level += mixed_weight[i] * state->LevelUs[i];
+            trend += mixed_weight[i] * state->TrendUs[i];
+        }
+        for (i = 0; i < WDNP_GB_TECH_KALMAN_MODELS; ++i) {
+            double dl = state->LevelUs[i] - level;
+            double dt = state->TrendUs[i] - trend;
+            p00 += mixed_weight[i] *
+                (state->CovLevelUs2[i] + dl * dl);
+            p01 += mixed_weight[i] *
+                (state->CovCrossUs2[i] + dl * dt);
+            p11 += mixed_weight[i] *
+                (state->CovTrendUs2[i] + dt * dt);
+        }
+
+        q_level = (j == 0u) ? 0.01 * variance :
+                  ((j == 2u) ? variance : 0.0);
+        q_trend = (j == 1u) ? 0.001 * variance : 0.0;
+
+        predicted_level[j] = level + trend;
+        predicted_trend[j] = trend;
+        predicted_p00[j] = p00 + 2.0 * p01 + p11 + q_level;
+        predicted_p01[j] = p01 + p11;
+        predicted_p11[j] = p11 + q_trend;
+        if (!WdnpGameBubbleTechFinite(predicted_p00[j]) ||
+            predicted_p00[j] < WDNP_GB_TECH_MIN_VARIANCE_US2)
+            predicted_p00[j] = WDNP_GB_TECH_MIN_VARIANCE_US2;
+        if (!WdnpGameBubbleTechFinite(predicted_p01[j]))
+            predicted_p01[j] = 0.0;
+        if (!WdnpGameBubbleTechFinite(predicted_p11[j]) ||
+            predicted_p11[j] < 0.0)
+            predicted_p11[j] = 0.0;
+
+        innovation = measurement - predicted_level[j];
+        innovation_variance = predicted_p00[j] + variance;
+        if (!WdnpGameBubbleTechFinite(innovation_variance) ||
+            innovation_variance < WDNP_GB_TECH_MIN_VARIANCE_US2)
+            innovation_variance = WDNP_GB_TECH_MIN_VARIANCE_US2;
+        gain_level = predicted_p00[j] / innovation_variance;
+        gain_trend = predicted_p01[j] / innovation_variance;
+        if (!WdnpGameBubbleTechFinite(gain_level)) gain_level = 0.0;
+        if (!WdnpGameBubbleTechFinite(gain_trend)) gain_trend = 0.0;
+        if (gain_level < 0.0) gain_level = 0.0;
+        if (gain_level > 1.0) gain_level = 1.0;
+
+        state->LevelUs[j] = predicted_level[j] + gain_level * innovation;
+        state->TrendUs[j] = predicted_trend[j] + gain_trend * innovation;
+        state->CovLevelUs2[j] =
+            (1.0 - gain_level) * predicted_p00[j];
+        state->CovCrossUs2[j] =
+            (1.0 - gain_level) * predicted_p01[j];
+        state->CovTrendUs2[j] =
+            predicted_p11[j] - gain_trend * predicted_p01[j];
+
+        if (j != 1u) {
+            state->TrendUs[j] = 0.0;
+            state->CovCrossUs2[j] = 0.0;
+            state->CovTrendUs2[j] = 0.0;
+        }
+        if (!WdnpGameBubbleTechFinite(state->LevelUs[j]))
+            state->LevelUs[j] = measurement;
+        if (!WdnpGameBubbleTechFinite(state->TrendUs[j]))
+            state->TrendUs[j] = 0.0;
+        if (!WdnpGameBubbleTechFinite(state->CovLevelUs2[j]) ||
+            state->CovLevelUs2[j] < WDNP_GB_TECH_MIN_VARIANCE_US2)
+            state->CovLevelUs2[j] = WDNP_GB_TECH_MIN_VARIANCE_US2;
+        if (!WdnpGameBubbleTechFinite(state->CovCrossUs2[j]))
+            state->CovCrossUs2[j] = 0.0;
+        if (!WdnpGameBubbleTechFinite(state->CovTrendUs2[j]) ||
+            state->CovTrendUs2[j] < 0.0)
+            state->CovTrendUs2[j] = 0.0;
+
+        exponent = -0.5 * innovation * innovation / innovation_variance;
+        if (!WdnpGameBubbleTechFinite(exponent) || exponent < -745.0)
+            likelihood_value = 0.0;
+        else
+            likelihood_value = exp(exponent) /
+                sqrt(6.28318530717958647692 * innovation_variance);
+        if (!WdnpGameBubbleTechFinite(likelihood_value) ||
+            likelihood_value < 0.0)
+            likelihood_value = 0.0;
+        next_probability[j] = model_probability * likelihood_value;
+        likelihood_sum += next_probability[j];
+        combined_prediction += model_probability * predicted_level[j];
+    }
+
+    if (!WdnpGameBubbleTechFinite(likelihood_sum) ||
+        likelihood_sum <= DBL_MIN) {
+        for (i = 0; i < WDNP_GB_TECH_KALMAN_MODELS; ++i)
+            state->ModelProbability[i] = 1.0 / 3.0;
+    } else {
+        for (i = 0; i < WDNP_GB_TECH_KALMAN_MODELS; ++i)
+            state->ModelProbability[i] = next_probability[i] / likelihood_sum;
+    }
+
+    {
+        double innovation = measurement - combined_prediction;
+        double updated_variance;
+        if (!WdnpGameBubbleTechFinite(innovation))
+            updated_variance = variance;
+        else
+            updated_variance = (1.0 - WDNP_GB_TECH_KALMAN_R_ALPHA) *
+                variance + WDNP_GB_TECH_KALMAN_R_ALPHA *
+                innovation * innovation;
+        if (!WdnpGameBubbleTechFinite(updated_variance) ||
+            updated_variance < WDNP_GB_TECH_MIN_VARIANCE_US2)
+            updated_variance = WDNP_GB_TECH_MIN_VARIANCE_US2;
+        state->MeasurementVarianceUs2 = updated_variance;
+    }
+    if (state->Samples < UINT32_MAX) state->Samples++;
+    return 1;
+}
+
+WDNP_GB_TECH_INLINE int WdnpGameBubbleTechKalmanPublish(
+    WDNP_GB_TECH_KALMAN_STATE *state, double minimum_us,
+    double maximum_us, double *forecast_us)
+{
+    double forecast = 0.0;
+    uint32_t i;
+    if (!state || !forecast_us || !state->Initialized) return 0;
+    for (i = 0; i < WDNP_GB_TECH_KALMAN_MODELS; ++i) {
+        double probability = state->ModelProbability[i];
+        double candidate = state->LevelUs[i] + state->TrendUs[i];
+        if (!WdnpGameBubbleTechFinite(probability) || probability < 0.0)
+            probability = 0.0;
+        if (!WdnpGameBubbleTechFinite(candidate)) candidate = state->LevelUs[i];
+        if (!WdnpGameBubbleTechFinite(candidate)) candidate = 0.0;
+        forecast += probability * candidate;
+    }
+    if (!WdnpGameBubbleTechFinite(forecast) || forecast <= 0.0) {
+        uint32_t best = 0u;
+        for (i = 1u; i < WDNP_GB_TECH_KALMAN_MODELS; ++i)
+            if (state->ModelProbability[i] > state->ModelProbability[best])
+                best = i;
+        forecast = state->LevelUs[best] + state->TrendUs[best];
+    }
+    forecast = WdnpGameBubbleTechClampInterval(
+        forecast, minimum_us, maximum_us);
+    state->PendingForecastUs = forecast;
+    state->PendingValid = 1u;
+    *forecast_us = forecast;
+    return 1;
+}
+
+WDNP_GB_TECH_INLINE void WdnpGameBubbleTechConditionalReset(
+    WDNP_GB_TECH_CONDITIONAL_STATE *state)
+{
+    if (state) memset(state, 0, sizeof(*state));
+}
+
+WDNP_GB_TECH_INLINE uint8_t WdnpGameBubbleTechConditionalSizeBucket(
+    uint32_t packet_size)
+{
+    uint8_t bucket = 0u;
+    if (packet_size == 0u) return 0u;
+    while (packet_size > 1u &&
+           (uint32_t)bucket + 1u < WDNP_GB_TECH_CONDITIONAL_SIZE_BUCKETS) {
+        packet_size >>= 1;
+        bucket++;
+    }
+    return bucket;
+}
+
+WDNP_GB_TECH_INLINE uint8_t WdnpGameBubbleTechConditionalPositionBucket(
+    uint32_t position)
+{
+    if (position <= 1u) return 0u;
+    if (position == 2u) return 1u;
+    if (position <= 4u) return 2u;
+    if (position <= 8u) return 3u;
+    return 4u;
+}
+
+WDNP_GB_TECH_INLINE int WdnpGameBubbleTechConditionalPublish(
+    WDNP_GB_TECH_CONDITIONAL_STATE *state, uint32_t packet_size,
+    uint32_t position, double minimum_us, double maximum_us,
+    double *forecast_us)
+{
+    uint8_t size_bucket, position_bucket;
+    double forecast;
+    if (!state || !forecast_us || packet_size == 0u || position == 0u) {
+        if (state) {
+            state->PendingCellValid = 0u;
+            state->PendingForecastValid = 0u;
+        }
+        return 0;
+    }
+    size_bucket = WdnpGameBubbleTechConditionalSizeBucket(packet_size);
+    position_bucket = WdnpGameBubbleTechConditionalPositionBucket(position);
+    state->PendingSizeBucket = size_bucket;
+    state->PendingPositionBucket = position_bucket;
+    state->PendingCellValid = 1u;
+    state->PendingForecastValid = 0u;
+    if (state->Samples[size_bucket][position_bucket] <
+        WDNP_GB_TECH_CONDITIONAL_MIN_SAMPLES)
+        return 0;
+    forecast = state->IntervalMeanUs[size_bucket][position_bucket];
+    if (!WdnpGameBubbleTechFinite(forecast) || forecast <= 0.0)
+        return 0;
+    forecast = WdnpGameBubbleTechClampInterval(
+        forecast, minimum_us, maximum_us);
+    state->PendingForecastUs = forecast;
+    state->PendingForecastValid = 1u;
+    *forecast_us = forecast;
+    return 1;
+}
+
+WDNP_GB_TECH_INLINE int WdnpGameBubbleTechConditionalScore(
+    WDNP_GB_TECH_CONDITIONAL_STATE *state, double actual_us, int idle_gap)
+{
+    double error;
+    if (!state) return 0;
+    if (idle_gap) {
+        state->PendingForecastValid = 0u;
+        return 0;
+    }
+    if (!state->PendingForecastValid) return 0;
+    state->PendingForecastValid = 0u;
+    if (!WdnpGameBubbleTechFinite(actual_us) || actual_us <= 0.0)
+        return 0;
+    error = fabs(actual_us - state->PendingForecastUs);
+    if (!WdnpGameBubbleTechFinite(error)) error = DBL_MAX;
+    if (state->ErrorSamples == 0u)
+        state->ErrorEwmaUs = error;
+    else
+        state->ErrorEwmaUs += WDNP_GB_TECH_CONDITIONAL_ALPHA *
+            (error - state->ErrorEwmaUs);
+    if (!WdnpGameBubbleTechFinite(state->ErrorEwmaUs) ||
+        state->ErrorEwmaUs < 0.0)
+        state->ErrorEwmaUs = error;
+    if (state->ErrorSamples < UINT32_MAX) state->ErrorSamples++;
+    return 1;
+}
+
+WDNP_GB_TECH_INLINE int WdnpGameBubbleTechConditionalUpdate(
+    WDNP_GB_TECH_CONDITIONAL_STATE *state, double actual_us,
+    double minimum_us, double maximum_us, int idle_gap)
+{
+    double value, *mean;
+    uint32_t *samples;
+    if (!state) return 0;
+    if (idle_gap) {
+        state->PendingCellValid = 0u;
+        state->PendingForecastValid = 0u;
+        return 0;
+    }
+    if (!state->PendingCellValid) return 0;
+    state->PendingCellValid = 0u;
+    if (!WdnpGameBubbleTechFinite(actual_us) || actual_us <= 0.0)
+        return 0;
+    value = WdnpGameBubbleTechClampInterval(
+        actual_us, minimum_us, maximum_us);
+    mean = &state->IntervalMeanUs[state->PendingSizeBucket]
+                                 [state->PendingPositionBucket];
+    samples = &state->Samples[state->PendingSizeBucket]
+                              [state->PendingPositionBucket];
+    if (*samples == 0u || !WdnpGameBubbleTechFinite(*mean) || *mean <= 0.0)
+        *mean = value;
+    else
+        *mean += WDNP_GB_TECH_CONDITIONAL_ALPHA * (value - *mean);
+    if (!WdnpGameBubbleTechFinite(*mean) || *mean <= 0.0)
+        *mean = value;
+    if (*samples < UINT32_MAX) (*samples)++;
+    return 1;
+}
+
+WDNP_GB_TECH_INLINE void WdnpGameBubbleTechFlowResetDirection(
+    WDNP_GB_TECH_FLOW_STATE *state, int outbound)
+{
+    if (!state) return;
+    if (outbound) {
+        WdnpGameBubbleTechKalmanReset(&state->TxKalman);
+        WdnpGameBubbleTechConditionalReset(&state->TxConditional);
+    } else {
+        WdnpGameBubbleTechKalmanReset(&state->RxKalman);
+        WdnpGameBubbleTechConditionalReset(&state->RxConditional);
+    }
+}
+
+WDNP_GB_TECH_INLINE void WdnpGameBubbleTechFlowResetAll(
+    WDNP_GB_TECH_FLOW_STATE *state)
+{
+    if (state) memset(state, 0, sizeof(*state));
+}
+
+#undef WDNP_GB_TECH_INLINE
+
+#endif

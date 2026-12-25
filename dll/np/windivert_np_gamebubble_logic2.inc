@@ -212,6 +212,7 @@ static VOID npgb_l2_legacy_reset_direction(WDNP_GB_L2_LEGACY_STATE *state, BOOL 
 static VOID npgb_l2_reset_direction_state(WDNP_GB_FLOW *f, BOOL outbound)
 {
     if(!f)return;
+    WdnpGameBubbleTechFlowResetDirection(&f->Tech, outbound);
     npgb_l2_legacy_reset_direction(&f->L2LegacyShadow,outbound);
     npgb_l2_union_reset(f,outbound);
     npgb_l2_residual_reset(f,outbound);
@@ -1431,6 +1432,7 @@ static VOID WdnpGameBubbleOnPacketLogic2Post(WDNP_GAMEBUBBLE *gb, WDNP_CORE *cor
                 if (do_pll)
                     npgb_phase_pll_clear(f, TRUE);
                 npgb_l3_reset(f, TRUE);
+                WdnpGameBubbleTechFlowResetDirection(&f->Tech, TRUE);
                 f->TxLevelUs = f->TxTrendUs = f->TxVarUs = 0.0;
                 f->TxSamples = f->TxPredErrors = 0;
                 f->TxPredErrSumUs = f->TxNextArrivalUs = 0;
@@ -2050,6 +2052,7 @@ static VOID WdnpGameBubbleOnPacketLogic2Post(WDNP_GAMEBUBBLE *gb, WDNP_CORE *cor
                 if (do_pll)
                     npgb_phase_pll_clear(f, FALSE);
                 npgb_l3_reset(f, FALSE);
+                WdnpGameBubbleTechFlowResetDirection(&f->Tech, FALSE);
                 f->RxLevelUs = f->RxTrendUs = f->RxVarUs = 0.0;
                 f->RxSamples = f->RxPredErrors = 0;
                 f->RxPredErrSumUs = f->RxNextArrivalUs = 0;
