@@ -471,6 +471,45 @@ static void test_fixed_share_walk_forward_and_modes(void)
         "Fixed-Share rejects zero and out-of-range candidates");
 }
 
+static void test_memory_expert_walk_forward_isolation(void)
+{
+    WDNP_GB_TECH_MEMORY_EXPERT_STATE state;
+    WdnpGameBubbleTechMemoryExpertReset(&state);
+    CHECK(WdnpGameBubbleTechMemoryExpertPublish(
+        &state, 1u, 1000.0, 100u, 50000u),
+        "Memory Expert Shadow stores an eligible candidate");
+    CHECK(WdnpGameBubbleTechMemoryExpertScore(
+        &state, 1u, 1100.0, 0) &&
+        state.Samples == 1u && fabs(state.ErrorMeanUs - 100.0) < 1e-9,
+        "Memory Expert records its own first walk-forward absolute error");
+    CHECK(WdnpGameBubbleTechMemoryExpertPublish(
+        &state, 1u, 1000.0, 100u, 50000u),
+        "Memory Expert republishes independently");
+    CHECK(WdnpGameBubbleTechMemoryExpertScore(
+        &state, 1u, 900.0, 0) &&
+        state.Samples == 2u && fabs(state.ErrorMeanUs - 100.0) < 1e-9,
+        "Memory Expert uses a bounded running MAE without touching database counters");
+    CHECK(WdnpGameBubbleTechMemoryExpertPublish(
+        &state, 1u, 1000.0, 100u, 50000u),
+        "Memory Expert accepts another pending candidate");
+    CHECK(!WdnpGameBubbleTechMemoryExpertScore(
+        &state, 1u, 9000.0, 1) &&
+        state.Samples == 2u && !state.PendingValid,
+        "Memory Expert excludes idle-gap observations from its score");
+    CHECK(WdnpGameBubbleTechMemoryExpertPublish(
+        &state, 2u, 1200.0, 100u, 50000u) &&
+        state.Samples == 0u && state.ErrorMeanUs == 0.0,
+        "Memory Expert mode transition starts an independent score lifecycle");
+    CHECK(WdnpGameBubbleTechMemoryExpertScore(
+        &state, 2u, 1e300, 0) && finite_value(state.ErrorMeanUs),
+        "Memory Expert safely scores very large finite errors");
+    CHECK(!WdnpGameBubbleTechMemoryExpertPublish(
+        &state, 0u, 1000.0, 100u, 50000u) &&
+        state.Mode == 0u && state.Samples == 0u &&
+        !state.PendingValid && state.ErrorMeanUs == 0.0,
+        "Memory Expert Off clears only its own state");
+}
+
 static void test_direction_reset(void)
 {
     WDNP_GB_TECH_FLOW_STATE state;
@@ -487,19 +526,23 @@ static void test_direction_reset(void)
     state.RxBocpd.Initialized = 1u;
     state.TxFixedShare.Initialized = 1u;
     state.RxFixedShare.Initialized = 1u;
+    state.TxMemoryExpert.PendingValid = 1u;
+    state.RxMemoryExpert.PendingValid = 1u;
     WdnpGameBubbleTechFlowResetDirection(&state, 1);
     CHECK(state.TxKalman.Initialized == 0u &&
           state.TxConditional.Samples[1][1] == 0u &&
           state.TxConformal.Samples == 0u &&
           state.TxBocpd.Initialized == 0u &&
-          state.TxFixedShare.Initialized == 0u,
+          state.TxFixedShare.Initialized == 0u &&
+          state.TxMemoryExpert.PendingValid == 0u,
           "TX reset clears only TX expert state");
     CHECK(state.RxKalman.Initialized == 1u &&
           state.RxConditional.Samples[1][1] == 7u &&
           state.RxConformal.Samples == 13u &&
           state.RxHazard.Samples == 23u &&
           state.RxBocpd.Initialized == 1u &&
-          state.RxFixedShare.Initialized == 1u,
+          state.RxFixedShare.Initialized == 1u &&
+          state.RxMemoryExpert.PendingValid == 1u,
           "TX reset preserves RX expert state");
     WdnpGameBubbleTechFlowResetDirection(&state, 0);
     CHECK(state.RxKalman.Initialized == 0u &&
@@ -507,7 +550,8 @@ static void test_direction_reset(void)
           state.RxConformal.Samples == 0u &&
           state.RxHazard.Samples == 0u &&
           state.RxBocpd.Initialized == 0u &&
-          state.RxFixedShare.Initialized == 0u,
+          state.RxFixedShare.Initialized == 0u &&
+          state.RxMemoryExpert.PendingValid == 0u,
           "RX reset clears RX expert state");
 }
 
@@ -523,6 +567,7 @@ int main(void)
     test_conformal_window_and_alpha();
     test_bocpd_shadow_active_and_lifecycle();
     test_fixed_share_walk_forward_and_modes();
+    test_memory_expert_walk_forward_isolation();
     test_direction_reset();
     if (failures) {
         fprintf(stderr, "GameBubble N1/N6 expert tests: FAIL (%u)\n", failures);
