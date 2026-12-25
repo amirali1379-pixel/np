@@ -1486,6 +1486,7 @@ static VOID WdnpGameBubbleOnPacketLogic2Post(WDNP_GAMEBUBBLE *gb, WDNP_CORE *cor
         if (!idle_gap && model_logic == 3u &&
             f->TxSamples >= dc->PredictionErrorMinSamples && delta >= idle_limit_us)
             idle_gap = TRUE;
+        npgb_tech_observe_interval(f, gc, dc, TRUE, model_logic, delta, idle_gap);
         if (model_logic == 2u) {
             npgb_l2_residual_score(f, TRUE, delta,
                 (gc->L2TechniqueDisableMask & WDNP_GB_L2_DISABLE_RESIDUAL_CORRECTION) == 0u);
@@ -1998,7 +1999,7 @@ static VOID WdnpGameBubbleOnPacketLogic2Post(WDNP_GAMEBUBBLE *gb, WDNP_CORE *cor
                     (gc->L2TechniqueDisableMask & WDNP_GB_L2_DISABLE_N5_EMPIRICAL_QUANTILE) == 0u,
                     f->PatternMemory[0].PredictedIntervalUs,
                     gb->PatternMemory ? gc->PatternMemoryOutboundMode : 0u,
-                    gc->TechFixedShareOutboundMode);
+                    gc->TechFixedShareOutboundMode, pkt_len, gc, dc);
                 npgb_l2_residual_publish(f, TRUE, p);
                 p = npgb_l2_quantile_publish(f, TRUE, p,
                     dc->PredictionMinIntervalUs, dc->PredictionMaxIntervalUs,
@@ -2116,6 +2117,7 @@ static VOID WdnpGameBubbleOnPacketLogic2Post(WDNP_GAMEBUBBLE *gb, WDNP_CORE *cor
         if (!idle_gap && model_logic == 3u &&
             f->RxSamples >= dc->PredictionErrorMinSamples && delta >= idle_limit_us)
             idle_gap = TRUE;
+        npgb_tech_observe_interval(f, gc, dc, FALSE, model_logic, delta, idle_gap);
         if (model_logic == 2u) {
             npgb_l2_residual_score(f, FALSE, delta,
                 (gc->L2TechniqueDisableMask & WDNP_GB_L2_DISABLE_RESIDUAL_CORRECTION) == 0u);
@@ -2625,7 +2627,7 @@ static VOID WdnpGameBubbleOnPacketLogic2Post(WDNP_GAMEBUBBLE *gb, WDNP_CORE *cor
                     (gc->L2TechniqueDisableMask & WDNP_GB_L2_DISABLE_N5_EMPIRICAL_QUANTILE) == 0u,
                     f->PatternMemory[1].PredictedIntervalUs,
                     gb->PatternMemory ? gc->PatternMemoryInboundMode : 0u,
-                    gc->TechFixedShareInboundMode);
+                    gc->TechFixedShareInboundMode, pkt_len, gc, dc);
                 npgb_l2_residual_publish(f, FALSE, p);
                 p = npgb_l2_quantile_publish(f, FALSE, p,
                     dc->PredictionMinIntervalUs, dc->PredictionMaxIntervalUs,
