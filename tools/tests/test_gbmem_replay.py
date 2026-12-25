@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import csv
+import hashlib
 import json
 import tempfile
 import unittest
@@ -53,6 +54,10 @@ class PatternMemoryReplayTests(unittest.TestCase):
             self.assertEqual(report["training_session_order"], ["train-a.bin", "train-b.bin"])
             self.assertEqual(set(report["training_session_sha256"]), {"train-a.bin", "train-b.bin"})
             self.assertEqual(set(report["test_session_sha256"]), {"test-c.bin"})
+            self.assertEqual(
+                report["baseline_sidecar_sha256"],
+                {"test-c-baseline.csv": hashlib.sha256(sidecar.read_bytes()).hexdigest()},
+            )
             self.assertFalse(report["promotion_eligible"]["out_logic0"])
 
     def test_unpaired_memory_misses_are_counted_and_block_promotion(self):
