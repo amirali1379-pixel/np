@@ -78,20 +78,24 @@ foreach ($case in @(
 $l1 = $t2Summaries["logic1"]
 $l3 = $t2Summaries["logic3"]
 foreach ($direction in @("out", "in")) {
+    $coverageKey = "prearrival_coverage_pct_$direction"
+    $activeKey = "spin_poll_active_us_$direction"
+    $p95Key = "spin_poll_p95_interval_us_$direction"
+    $forecastKey = "forecast_intervals_$direction"
     Write-Host ("T2_SPIN_BEFORE_AFTER dir={0} " +
         "L1_coverage_pct={1:N2} L3_coverage_pct={2:N2} " +
         "L1_active_us={3} L3_active_us={4} " +
         "L1_p95_interval_us={5} L3_p95_interval_us={6} " +
         "L1_forecast_intervals={7} L3_forecast_intervals={8}" -f
         $direction.ToUpperInvariant(),
-        $l1.("prearrival_coverage_pct_$direction"),
-        $l3.("prearrival_coverage_pct_$direction"),
-        $l1.("spin_poll_active_us_$direction"),
-        $l3.("spin_poll_active_us_$direction"),
-        $l1.("spin_poll_p95_interval_us_$direction"),
-        $l3.("spin_poll_p95_interval_us_$direction"),
-        $l1.("forecast_intervals_$direction"),
-        $l3.("forecast_intervals_$direction"))
+        $l1.PSObject.Properties[$coverageKey].Value,
+        $l3.PSObject.Properties[$coverageKey].Value,
+        $l1.PSObject.Properties[$activeKey].Value,
+        $l3.PSObject.Properties[$activeKey].Value,
+        $l1.PSObject.Properties[$p95Key].Value,
+        $l3.PSObject.Properties[$p95Key].Value,
+        $l1.PSObject.Properties[$forecastKey].Value,
+        $l3.PSObject.Properties[$forecastKey].Value)
 }
 Write-Host "PASS: T0 production GBTR replay; two unseen sessions; selectors 0/1/2/3 plus mixed IN0/OUT3; both directions must forecast."
 Write-Host "BASELINE=$baselineRoot"
