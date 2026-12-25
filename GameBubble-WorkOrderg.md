@@ -248,24 +248,35 @@ f->CurrentNode = node;
 - `PatternMemoryDecayPermille` در Config و Command Line متصل است؛ تست‌های Config range و C Runtime forwarding مقدار 750 را در Command واقعی بررسی می‌کنند. تست CLI مستقل مقدار 500 را اجرا می‌کند.
 
 ---
-## ثبت اجرای T6 — وضعیت پیاده‌سازی
+## ثبت اجرای T6 — تکمیل و اعتبارسنجی
 
-**پیاده‌سازی انجام شده؛ CI آخرین HEAD هنوز در حال اجراست.**
+<badge color="success">PASS — CI سبز</badge>
 
-- دوخوشه‌ای: `_distribution_summary` روی `log(gap)` با Weighted SSE، حداقل سهم ۲۵٪ برای هر خوشه و فاصلهٔ مرکز هندسی بیش از ۳۰٪ split را انتخاب می‌کند. Quantileهای خوشهٔ بزرگ‌تر در P10/P50/P90 و مرکز/سهم خوشهٔ دوم در Mode2Us/Mode2Permille ذخیره می‌شود؛ Stability هر دو خوشه باید برقرار باشد. در تساوی سهم، انتخاب Primary قطعی و به نفع خوشهٔ gap پایین‌تر است.
-- Decay: Merge پیش‌فرض ۹۰۰/۱۰۰۰ دارد؛ Histogram قدیمی، Block support و Session support پیش از ادغام Scale می‌شوند و Bin/Nodeهای صفر حذف می‌شوند. تست Incremental برابر Full Rebuild را با decay=1000 می‌سنجد؛ تست مستقل decay=500 و decay=0 را بررسی می‌کند.
-- Drop gate: هم `gbmem_rebuild.py` و هم خود `build_database` Session دارای Footer معتبر با نرخ Drop بیشتر از ۱٪ را رد می‌کنند. نرخ از `dropped / (complete + dropped)` محاسبه می‌شود؛ ۱٪ دقیق پذیرفته می‌شود. نام Session و دلیل عددی رد در stderr، خروجی status و فایل `.recovered.json` ثبت می‌شود؛ در صورت درخواست، Trace به Quarantine می‌رود.
-- Idempotence: SHA256 هر Trace مصرف‌شده حفظ می‌شود؛ تکرار Trace فقط به‌عنوان duplicate گزارش می‌شود و DB دوباره Merge نمی‌شود. تست پنج Retry با نام‌های متفاوت ولی بایت یکسان، برابری کامل فایل، Node count و file size را بررسی می‌کند.
-- Packetهای تکراری داخل یک Session حذف نمی‌شوند؛ فقط فایل Trace با SHA256 تکراری از چرخهٔ آموزش مجدد کنار گذاشته می‌شود.
-- `PatternMemoryDecayPermille` اکنون در Config struct، Default=900، INI Load، Validator با بازهٔ `0..1000`، فایل‌های `PacketConfig/np_config.ini`، `np_config.ini` و `np_config I Using This Confige.ini` اضافه شده است. مقدار از `WindivertNpGameBubbleStart` به `WdnpGbMemoryStart` و سپس از Command Line ویندوز به `gbmem_rebuild.py --decay-permille` می‌رسد. تست C با مقدار 750 بررسی می‌کند که همین مقدار در Command ثبت شده؛ تست Python نیز CLI با مقدار 500 را اجرا می‌کند. مقدار 0 مجاز و به معنی حذف کامل پشتیبانی آماری قبلی است.
-- Fixtureهای Prefix/Suffix و C Runtime با رفتار دوخوشه‌ای جدید سازگار شدند؛ تست‌ها برای عبور، Eligibility یا Loader را تضعیف نمی‌کنند. Rootهای چندقله‌ای ممکن است طبق قانون جدید Eligible شوند؛ Fixtureهای نیازمند Root غیر Eligible اکنون نسبت داده‌ای زیر ۲۵٪ برای خوشهٔ اقلیت دارند.
-- تشخیص خطای Trainer ویندوز: مشخص شد Handle خروجی Builder با `CreateFileW(..., lpSecurityAttributes=NULL)` ساخته شده و به Child Process ارث نمی‌رسید؛ بنابراین حتی خطای Python در `gbmem-status.txt` خالی دیده می‌شد. اکنون Handle با `SetHandleInformation(..., HANDLE_FLAG_INHERIT, ...)` قابل‌ارث شده و خط فرمان واقعی Builder نیز برای عیب‌یابی ثبت می‌شود. این تغییر فقط مسیر تشخیص/لاگ Trainer است و روی Packet یا Predictor اثری ندارد.
-- علت واقعی Fail در دومین Merge شناسایی شد: Decay مستقل هر Histogram bin با Floor می‌تواند مجموع Sampleهای باقی‌مانده را کمتر از Block/Session support decayed کند؛ Loader به‌درستی این GBPM را با `GBPM inconsistent node sample counts` رد می‌کرد. اکنون پس از Merge، Block support به `sample_count` و Session support به Block support محدود می‌شود. این Clamp فقط شواهد پشتیبانی را محافظه‌کارانه کم می‌کند؛ Sample یا Eligibility جعلی اضافه نمی‌کند و فرمول Predictor را تغییر نمی‌دهد. تست Decay نیز همین invariant را صریحاً بررسی می‌کند.
-- در همان بازبینی روشن شد `training_session_count` شمارندهٔ هویت/تعداد Traceهای یکتای پردازش‌شده است، نه support آماری Node؛ بنابراین cumulative می‌ماند و با `processed_trace_hashes` هم‌خوان است. فقط Histogram، Block support و Session support هر Node decay می‌شوند. تست C که چهار Trace یکتا را پردازش می‌کند، مقدار ۴ را حفظ می‌کند.
-- در CI مربوط به HEAD `51b3e65`، پس از اصلاح Merge، C Runtime از خطای قبلی عبور کرد؛ دو Fail باقی‌مانده فقط انتظار قدیمی تست‌های Python بود که `training_session_count` را پس از Merge برابر ۲ می‌خواستند. اکنون انتظار تست‌ها به تعداد Traceهای یکتای واقعی (۳) اصلاح شده است؛ HEAD جدید باید دوباره CI شود.
+کد T6 روی validation branch در commit `7b7f097d35eab131e38247c7b9784b4e33138546` تکمیل شد. دو Workflow مربوط به این commit سبز هستند:
 
-**اعتبارسنجی CI:** در HEAD `2fa88f8`، تست‌های Python/Pattern Memory و Inventory Gate سبز شدند؛ Windows Golden به‌علت Fixture قدیمی که Root را در دادهٔ دوخوشه‌ای Eligible می‌کرد Fail شد. Fixtureهای C Runtime در commit `ba9fb9a` اصلاح شدند. نتیجهٔ نهایی Workflowهای HEAD جدید باید قبل از بستن T6 خوانده شود. Build کامل DLL روی چیدمان محلی کاربر همچنان `LOCAL-VERIFY` است.
+- Pattern Memory run `51806627831`: هر سه Job سبز؛ Windows inventory gate، Python Pattern Memory tests و Windows Golden/C Runtime. Python suite در هر دو اجرای Windows تعداد ۵۴ تست را اجرا کرد.
+- Logic 3 run `51806627843`: هر چهار Job سبز؛ Portable Logic 3 math، GameBubble regressions (MSVC)، DNS cache bridge compile و Local-layout include/staging validation.
+- Production Logic 0/1/2/3 bit-identical golden probe در Windows Golden سبز شد.
+- Build کامل DLL روی چیدمان محلی `D:\fix\14\6 data base\dll\windivert.vcxproj` از Snapshot گیت‌هاب قابل اثبات نیست و همچنان `LOCAL-VERIFY` است.
 
+### تغییرات اجراشده
+
+- دوخوشه‌ای: `_distribution_summary` روی `log(gap)` با Weighted SSE، حداقل سهم ۲۵٪ برای هر خوشه و فاصلهٔ مرکز هندسی بیش از ۳۰٪. Quantileهای خوشهٔ بزرگ‌تر در P10/P50/P90 و مرکز/سهم خوشهٔ دوم در Mode2Us/Mode2Permille ذخیره می‌شود؛ Stability هر دو خوشه باید برقرار باشد. در تساوی سهم، انتخاب Primary قطعی و به نفع خوشهٔ gap پایین‌تر است.
+- Decay: Histogram، Block support و Session support قدیمی Nodeها با `PatternMemoryDecayPermille` Scale می‌شوند و Bin/Nodeهای صفر حذف می‌شوند. Clamp محافظه‌کارانه تضمین می‌کند `sessions <= bursts <= sample_count` پس از rounding مستقل برقرار بماند. `training_session_count` و Trace hashes cumulative می‌مانند، چون شمارندهٔ هویت/تعداد Traceهای یکتا هستند، نه support آماری.
+- Drop gate: هم `gbmem_rebuild.py` و هم `build_database` Session دارای Footer معتبر با Drop rate بیشتر از ۱٪ را رد می‌کنند. نرخ از `dropped / (complete + dropped)` محاسبه می‌شود؛ ۱٪ دقیق پذیرفته می‌شود. نام Session و دلیل عددی رد در status و `.recovered.json` ثبت می‌شود؛ در صورت درخواست Trace به Quarantine می‌رود.
+- Idempotence: SHA256 هر Trace مصرف‌شده حفظ می‌شود؛ Trace تکراری دوباره Merge نمی‌شود. تست پنج Retry با نام‌های متفاوت ولی بایت یکسان، برابری کامل فایل، Node count و file size را بررسی می‌کند. Packetهای تکراری داخل یک Session حذف نمی‌شوند.
+- `PatternMemoryDecayPermille`: در Config struct، Default=900، INI Load، Validator با بازهٔ `0..1000` و فایل‌های `PacketConfig/np_config.ini`، `np_config.ini` و `np_config I Using This Confige.ini` اضافه شده است. مقدار از Config به `WdnpGbMemoryStart` و Command Line ویندوز (`--decay-permille`) می‌رسد. تست C انتقال مقدار 750 و تست Python مقدار 500 را بررسی می‌کند؛ مقدار 0 مجاز است.
+- خروجی Builder اکنون در status قابل مشاهده است: Handle stdout/stderr به Child Process ارث داده می‌شود و Command واقعی برای عیب‌یابی ثبت می‌شود.
+- Fixtureهای Prefix/Suffix و C Runtime با semantics دوخوشه‌ای جدید تطبیق داده شدند؛ هیچ Assertion، Eligibility gate یا Loader check برای سبز شدن حذف/شل نشده است.
+
+### علت و اصلاح Regressionهای حین کار
+
+- Decay مستقل هر Histogram bin با Floor می‌توانست مجموع Sampleهای باقی‌مانده را کمتر از Block/Session support کند؛ Loader به‌درستی DB ناسازگار را رد می‌کرد. Supportها اکنون به Sample و یکدیگر Clamp می‌شوند، بدون ساختن Sample یا Eligibility جعلی.
+- `training_session_count` به‌صورت cumulative حفظ می‌شود تا با تعداد Traceهای یکتا و `processed_trace_hashes` سازگار بماند؛ فقط آمار Node decay می‌شود.
+- Handle خروجی Builder ابتدا قابل‌ارث نبود و متن خطای Python به status نمی‌رسید؛ این مسیر اصلاح و خطای واقعی آشکار شد.
+- C Runtime Fixtureهای Root غیر Eligible با نسبت نمونه‌ای زیر ۲۵٪ برای خوشهٔ اقلیت ساخته شدند تا تست همان رفتار موردنظرش را بدون تضعیف Runtime بررسی کند.
+
+**نتیجه:** T6 بسته شد. T2 همچنان BLOCKED و Build کامل DLL روی چیدمان محلی همچنان `LOCAL-VERIFY` است؛ این دو وضعیت با PASS شدن T6 تغییر نمی‌کنند.
 ---
 
 - دو قله: اگر دو خوشه Histogram لگاریتمی هرکدام ≥25% نمونه و فاصله مرکزها >30% بود: `P50/P10/P90` از خوشه بزرگ‌تر، `Mode2*` از دومی. Stability داخل هر خوشه سنجیده شود.
