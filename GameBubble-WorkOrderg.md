@@ -616,3 +616,13 @@ Deviations from this document:
 
 - CI اصلاح Parser در HEAD `e4cd1bdc7d060d5372d23563d46a3eb8bd6014b6`: Pattern Memory run `51841619393` و Logic 3 run `51841619601` هر دو با تمام Jobها `success` شدند. Python `90 tests, OK (skipped=3)`؛ Windows Golden چهار Logic، Inventory، Portable GCC، MSVC Regression، Local-layout include/staging و DNS bridge compile همگی PASS.
 - CI تکراری HEAD مستندات `85f05ce24f9bccf046486d6eaaa2fb9f6a8fc49b`: Pattern Memory run `51841669330` و Logic 3 run `51841669331` هر دو `success`؛ Python `90 tests, OK (skipped=3)` و Golden/Inventory موفق. بنابراین اصلاح Parser و تست آن روی HEAD فعلی مستندات نیز CI سبز دارند.
+
+
+---
+
+### سخت‌گیری عددی گزارش Pattern Memory در T13 — 2026-12-26
+
+- نقص کشف‌شده در `validate_pattern_memory_report()`: مقایسهٔ مستقیم مقدارهای P50/P95 و شمارنده‌ها اجازه می‌داد `NaN` از شرط‌های `>=` و `>` عبور کند؛ برای Nodeهای Unpromoted نیز مقادیر عددی اصلاً اعتبارسنجی نمی‌شدند. در نتیجه یک گزارش JSON خراب می‌توانست بخشی از Gate پذیرش را دور بزند.
+- اصلاح در `tools/gamebubble_t13_acceptance.py`، commit `64fe0435e7439e4d33b9687ea6652e6609dde027`: تمام P50/P95های Memory/Baseline باید عدد finite و non-negative باشند؛ Misses و False-Arms و Paired-Samples باید integer non-negative باشند. اعتبارسنجی ساختار عددی برای Nodeهای Unpromoted نیز انجام می‌شود، بدون آنکه معیار بهبود یا Eligibility آن‌ها تغییر کند.
+- تست‌های منفی در `tools/tests/test_gamebubble_t13_acceptance.py`، commit `30520a1a385df4dc6687a822a4d0a2e27f04b379`: گزارش دارای NaN در Aggregate P50 و گزارش دارای NaN در Node غیرقابل‌ارتقا باید fail شوند. معیارهای فعلی P50/P95، حداقل Sample، Miss و False-Arm شل نشده‌اند.
+- این تغییر فقط Harness و تست است؛ هیچ فایل Production، دادهٔ Pattern Memory یا فرمول Logic 0/1/2/3 تغییر نکرده است. CI روی HEAD جدید در انتظار است؛ تا پایان تمام Jobها نتیجه PASS ثبت نمی‌شود.
