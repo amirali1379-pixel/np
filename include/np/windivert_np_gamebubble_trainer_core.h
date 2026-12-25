@@ -16,6 +16,7 @@ typedef struct { uint32_t gap_split_us,min_bursts,min_sessions,max_cv_permille; 
 int wdnp_gbt_iter_trace(const char *path, wdnp_gbt_record **records, size_t *count, int *recovered);
 int wdnp_gbt_trace_drop_stats(const char *path, uint64_t *complete_records, uint64_t *dropped_records);
 int wdnp_gbt_build_database(const char *const *paths,size_t path_count,const wdnp_gbt_config *config,wdnp_gbt_database *out);
+int wdnp_gbt_merge_databases(const wdnp_gbt_database *previous, const wdnp_gbt_database *incoming, uint32_t decay_permille, wdnp_gbt_database *out);
 void wdnp_gbt_free_database(wdnp_gbt_database *db);
 uint32_t wdnp_gbt_size_bucket(uint32_t size);
 uint32_t wdnp_gbt_gap_bucket(uint64_t gap);
