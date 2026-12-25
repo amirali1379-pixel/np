@@ -322,6 +322,10 @@ static const CFG_FIELD g_profile_fields[] = {
     PROFILE_FIELD(SpinFbLeadFloorUs),
     PROFILE_FIELD(EnableStableTickFallback),
     PROFILE_FIELD(EnableStableTickAnchor),
+    PROFILE_FIELD(TechBocpdInboundMode),
+    PROFILE_FIELD(TechBocpdOutboundMode),
+    PROFILE_FIELD(TechFixedShareInboundMode),
+    PROFILE_FIELD(TechFixedShareOutboundMode),
 };
 #undef PROFILE_FIELD
 
