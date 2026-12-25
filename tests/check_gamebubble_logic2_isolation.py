@@ -233,8 +233,11 @@ def main() -> int:
     # Tick's stable-cadence anchor may rebuild only EligibleDeadlineUs.
     # Normalize exactly the old three assignments per direction; every other
     # Tick statement must remain byte-identical to the pinned production base.
+    tick_base = "817c201476b645f404a017ef60bdd52536b2791f"
+    subprocess.run(["git", "fetch", "origin", tick_base, "--depth=1"], check=True)
+    tick_base_source = source_at(tick_base, "dll/np/windivert_np_gamebubble.c")
     tick_marker = "VOID WdnpGameBubbleTick("
-    base_tick = extract_function(base_c, tick_marker)
+    base_tick = extract_function(tick_base_source, tick_marker)
     head_tick = extract_function(head_c, tick_marker)
     old_tx_anchor = """                        f->TxNextArrivalUs = npgb_prediction_deadline(
                             f->TxLastArrivalUs, (double)stable_tick);
