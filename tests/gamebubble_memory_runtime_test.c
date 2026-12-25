@@ -375,11 +375,11 @@ int main(int argc, char **argv)
         TRUE, TRUE, FALSE, FALSE, 8u, 1001000ULL, incumbent);
     CHECK(result == incumbent, "prediction disallowed must preserve incumbent");
 
-    flow.DisabledUntilBurstEnd = 1u;
+    flow.CooldownPackets = 1u;
     result = WdnpGbMemoryApplyDeadline(memory, &flow, 0u, 0u, 2u,
         TRUE, TRUE, TRUE, FALSE, 8u, 1001000ULL, incumbent);
-    CHECK(result == incumbent, "disabled burst must preserve incumbent");
-    flow.DisabledUntilBurstEnd = 0u;
+    CHECK(result == incumbent, "active packet cooldown must preserve incumbent");
+    flow.CooldownPackets = 0u;
 
     result = WdnpGbMemoryApplyDeadline(memory, &flow, 0u, 0u, 2u,
         TRUE, TRUE, TRUE, FALSE, 8u, 1001000ULL, 0u);
