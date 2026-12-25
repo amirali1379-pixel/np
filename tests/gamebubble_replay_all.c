@@ -1715,7 +1715,7 @@ int main(int argc, char **argv)
         else if (strcmp(argv[i], "--spin-mode") == 0 && i + 1u < (UINT32)argc) {
             int parsed_spin_mode = atoi(argv[++i]);
             if (parsed_spin_mode < 0 || parsed_spin_mode > 2) {
-                fprintf(stderr, "FAIL: Spin mode override must be in 0..2\\n");
+                fprintf(stderr, "FAIL: Spin mode override must be in 0..2\n");
                 return 2;
             }
             spin_mode_override = (UINT32)parsed_spin_mode;
@@ -1725,7 +1725,7 @@ int main(int argc, char **argv)
         else if (strcmp(argv[i], "--timings") == 0 && i + 1u < (UINT32)argc)
             timing_path = argv[++i];
         else {
-            fprintf(stderr, "Usage: gamebubble_replay_all.exe --config file --trace a.gbtr --trace b.gbtr --output out.csv --timings time.csv [--logic-in 0..3] [--logic-out 0..3]\n");
+            fprintf(stderr, "Usage: gamebubble_replay_all.exe --config file --trace a.gbtr --trace b.gbtr --output out.csv --timings time.csv [--logic-in 0..3] [--logic-out 0..3] [--spin-mode 0..2]\n");
             return 2;
         }
     }
