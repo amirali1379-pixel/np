@@ -390,7 +390,7 @@ VOID WinDivertNpConfigDefaults(WDNP_CONFIG *out)
     out->GameBubble.BayesianMinSamples = 24;
     out->GameBubble.MaxModelSharePermille = 1000;
     out->GameBubble.EnableStableTickFallback = FALSE;
-    out->GameBubble.EnableStableTickAnchor = FALSE;
+    out->GameBubble.EnableStableTickAnchor = TRUE;
     out->GameBubble.EnableSpinPollFeedback = FALSE;
     out->GameBubble.SpinPollFeedbackMinEpisodes = 8;
     out->GameBubble.SpinPollFeedbackEmptyPollThreshold = 64;
@@ -1137,6 +1137,9 @@ BOOL WinDivertNpConfigGetDllDir(char *out, UINT out_len)
 
     npcfg_strcpy(out, out_len, path);
     return TRUE;
+
+    /* T2 rollout override: anchor remains OFF until performance acceptance. */
+    out->GameBubble.EnableStableTickAnchor = FALSE;
 }
 
 /* ============================================================ */
@@ -1746,7 +1749,10 @@ static BOOL npcfg_load_file(const char *path, WDNP_CONFIG *out)
     CFG_U32(out->GameBubble.BayesianMinSamples, "GameBubble", "BayesianMinSamples", 24);
     CFG_U32(out->GameBubble.MaxModelSharePermille, "GameBubble", "MaxModelSharePermille", 1000);
     CFG_BOOL(out->GameBubble.EnableStableTickFallback, "GameBubble", "EnableStableTickFallback", 0);
-    CFG_BOOL(out->GameBubble.EnableStableTickAnchor, "GameBubble", "EnableStableTickAnchor", 0);
+    CFG_BOOL(out->GameBubble.EnableStableTickAnchor, "GameBubble", "EnableStableTickAnchor", 1);
+    /* Keep explicit INI opt-in; absent key stays disabled until T2 acceptance. */
+    if (!npcfg_key_present(path, "GameBubble", "EnableStableTickAnchor"))
+        out->GameBubble.EnableStableTickAnchor = FALSE;
     CFG_BOOL(out->GameBubble.EnableSpinPollFeedback, "GameBubble", "EnableSpinPollFeedback", 0);
     CFG_U32(out->GameBubble.SpinPollFeedbackMinEpisodes, "GameBubble", "SpinPollFeedbackMinEpisodes", 8);
     CFG_U32(out->GameBubble.SpinPollFeedbackEmptyPollThreshold, "GameBubble", "SpinPollFeedbackEmptyPollThreshold", 64);

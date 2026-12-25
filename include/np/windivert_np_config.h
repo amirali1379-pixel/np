@@ -1108,7 +1108,8 @@ typedef struct {
 
     /* Opt-in fallback for a stable tick only when the packet-path forecast is invalid. */
     BOOL   EnableStableTickFallback;
-    /* T2 stable-cadence anchor is opt-in; default OFF until performance acceptance. */
+    /* Restore old cadence snapping in Tick; default enabled, only for already-eligible flows and active spin mode. */
+    /* Current T2 rollout override: default OFF until performance acceptance; explicit INI=1 opts in. */
     BOOL   EnableStableTickAnchor;
     /* Additional GameBubble predictors, confidence controls and spin-poll policy. */
     UINT32 MinIntervalUs;
