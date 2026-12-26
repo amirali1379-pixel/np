@@ -223,8 +223,9 @@ def main():
         while stack:
             node_index, root_slot, path = stack.pop()
             online_keys.add((root_slot, path))
-            for edge, child in overflow_db.nodes[node_index].children.items():
-                stack.append((child, root_slot, path + (edge,)))
+            for edge, child in enumerate(overflow_db.nodes[node_index].children):
+                if child:
+                    stack.append((child, root_slot, path + (edge,)))
         overlap = len(exact_topk & online_keys)
         missed = len(exact_topk - online_keys)
         extra = len(online_keys - exact_topk)
