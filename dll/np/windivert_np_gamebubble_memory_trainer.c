@@ -43,7 +43,7 @@ BOOL WdnpGbMemoryTrainerValidateTrace(
 {
     FILE *fp = NULL;
     WDNP_GBTR_HEADER header;
-    WDNP_GBTR_FOOTER footer;
+    WDNP_GBTR_FOOTER footer = { 0 };
     LARGE_INTEGER file_size;
     HANDLE file = INVALID_HANDLE_VALUE;
     uint64_t payload_bytes, complete_bytes, expected_records, i;
