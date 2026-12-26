@@ -18,17 +18,18 @@ static uint32_t rd32(const unsigned char*p){return (uint32_t)p[0]|((uint32_t)p[1
 static uint64_t rd64(const unsigned char*p){return (uint64_t)rd32(p)|((uint64_t)rd32(p+4)<<32);}
 uint32_t wdnp_gbt_size_bucket(uint32_t x){uint32_t b=0;while(x>1&&b<15){x>>=1;b++;}return b;}
 uint32_t wdnp_gbt_gap_bucket(uint64_t x){unsigned i;for(i=0;i<24;i++)if(x<=edges[i])return i;return 23;}
-int wdnp_gbt_iter_trace(const char *path,wdnp_gbt_record **out,size_t *count,int *recovered){FILE*f;long sz;unsigned char h[32],tail[24];uint64_t body,n=0,i;int footer=0;wdnp_gbt_record*a=NULL;if(!path||!out||!count)return 0;*out=NULL;*count=0;if(recovered)*recovered=0;f=fopen(path,"rb");if(!f)return 0;if(fseek(f,0,SEEK_END)||((sz=ftell(f))<32)||fseek(f,0,SEEK_SET)||fread(h,1,32,f)!=32)goto bad;if(rd32(h)!=GBTR_MAGIC||rd16(h+4)!=1||rd16(h+6)!=32||rd32(h+8)!=20||rd32(h+12)||rd64(h+16)||rd64(h+24))goto bad;body=(uint64_t)sz-32;if(body>=24){if(fseek(f,sz-24,SEEK_SET)||fread(tail,1,24,f)!=24)goto bad;if(rd32(tail)==GBTR_FOOTER_MAGIC){if(rd32(tail+4)!=24)goto bad;footer=1;body-=24;if(body%20)goto bad;n=body/20;if(rd64(tail+8)!=n)goto bad;uint64_t dropped=rd64(tail+16);if(dropped&&recovered)*recovered=1;}}
-if(!footer){n=body/20;if(recovered)*recovered=1;}if(n>SIZE_MAX/sizeof(*a))goto bad;a=(wdnp_gbt_record*)calloc((size_t)n,sizeof(*a));if(n&&!a)goto bad;if(fseek(f,32,SEEK_SET))goto bad;for(i=0;i<n;i++){unsigned char r[20];if(fread(r,1,20,f)!=20)goto bad;a[i].timestamp_us=rd64(r);a[i].flow_id=rd32(r+8);a[i].packet_size=rd32(r+12);a[i].direction=r[16];a[i].protocol=r[17];if(!a[i].timestamp_us||!a[i].packet_size||a[i].direction>1||rd16(r+18))goto bad;}fclose(f);*out=a;*count=(size_t)n;return 1;bad:free(a);fclose(f);return 0;}
+static int gbt_iter_trace_ex(const char *path,wdnp_gbt_record **out,size_t *count,int *recovered,const wdnp_gbt_config *cfg){FILE*f;long sz;unsigned char h[32],tail[24];uint64_t body,n=0,i;int footer=0;wdnp_gbt_record*a=NULL;if(!path||!out||!count)return 0;*out=NULL;*count=0;if(recovered)*recovered=0;f=fopen(path,"rb");if(!f)return 0;if(fseek(f,0,SEEK_END)||((sz=ftell(f))<32)||fseek(f,0,SEEK_SET)||fread(h,1,32,f)!=32)goto bad;if(rd32(h)!=GBTR_MAGIC||rd16(h+4)!=1||rd16(h+6)!=32||rd32(h+8)!=20||rd32(h+12)||rd64(h+16)||rd64(h+24))goto bad;body=(uint64_t)sz-32;if(body>=24){if(fseek(f,sz-24,SEEK_SET)||fread(tail,1,24,f)!=24)goto bad;if(rd32(tail)==GBTR_FOOTER_MAGIC){if(rd32(tail+4)!=24)goto bad;footer=1;body-=24;if(body%20)goto bad;n=body/20;if(rd64(tail+8)!=n)goto bad;uint64_t dropped=rd64(tail+16);if(dropped&&recovered)*recovered=1;}}
+if(!footer){n=body/20;if(recovered)*recovered=1;}if(n>SIZE_MAX/sizeof(*a))goto bad;a=(wdnp_gbt_record*)calloc((size_t)n,sizeof(*a));if(n&&!a)goto bad;if(fseek(f,32,SEEK_SET))goto bad;for(i=0;i<n;i++){unsigned char r[20];if((i&4095u)==0&&cfg&&cfg->cancelled&&cfg->cancelled(cfg->cancel_context))goto bad;if(fread(r,1,20,f)!=20)goto bad;a[i].timestamp_us=rd64(r);a[i].flow_id=rd32(r+8);a[i].packet_size=rd32(r+12);a[i].direction=r[16];a[i].protocol=r[17];if(!a[i].timestamp_us||!a[i].packet_size||a[i].direction>1||rd16(r+18))goto bad;}fclose(f);*out=a;*count=(size_t)n;return 1;bad:free(a);fclose(f);return 0;}
+int wdnp_gbt_iter_trace(const char*path,wdnp_gbt_record**out,size_t*count,int*recovered){return gbt_iter_trace_ex(path,out,count,recovered,NULL);}
 int wdnp_gbt_trace_drop_stats(const char*path,uint64_t*complete,uint64_t*dropped){FILE*f;long size;unsigned char tail[24];if(complete)*complete=0;if(dropped)*dropped=0;f=fopen(path,"rb");if(!f)return 0;if(fseek(f,0,SEEK_END)||(size=ftell(f))<56||fseek(f,-24,SEEK_END)||fread(tail,1,24,f)!=24){fclose(f);return 0;}fclose(f);if(rd32(tail)!=GBTR_FOOTER_MAGIC)return 0;if(complete)*complete=rd64(tail+8);if(dropped)*dropped=rd64(tail+16);return 1;}
 static int cmp_record(const void*x,const void*y){const wdnp_gbt_record*a=x,*b=y;if(a->session_index!=b->session_index)return a->session_index<b->session_index?-1:1;if(a->flow_id!=b->flow_id)return a->flow_id<b->flow_id?-1:1;if(a->direction!=b->direction)return a->direction<b->direction?-1:1;if(a->protocol!=b->protocol)return a->protocol<b->protocol?-1:1;if(a->timestamp_us!=b->timestamp_us)return a->timestamp_us<b->timestamp_us?-1:1;return 0;}
 
-static int stable_sort_records(wdnp_gbt_record *a,size_t n){
+static int stable_sort_records(wdnp_gbt_record *a,size_t n,const wdnp_gbt_config*cfg){
     wdnp_gbt_record *tmp; size_t width,left,mid,right,i,j,k;
     if(n<2)return 1;
     tmp=(wdnp_gbt_record*)malloc(n*sizeof(*tmp)); if(!tmp)return 0;
     for(width=1;width<n;){
-        for(left=0;left<n;left+=2*width){mid=left+width;if(mid>n)mid=n;right=mid+width;if(right>n)right=n;i=left;j=mid;k=left;
+        for(left=0;left<n;left+=2*width){if(cfg&&cfg->cancelled&&cfg->cancelled(cfg->cancel_context)){free(tmp);return 0;}mid=left+width;if(mid>n)mid=n;right=mid+width;if(right>n)right=n;i=left;j=mid;k=left;
             while(i<mid&&j<right)tmp[k++]=cmp_record(&a[i],&a[j])<=0?a[i++]:a[j++];
             while(i<mid)tmp[k++]=a[i++];
             while(j<right)tmp[k++]=a[j++];
@@ -87,14 +88,14 @@ static int gbt_populate_trace_hashes(wdnp_gbt_database*d,const char*const*paths,
 static int gbt_hashes_disjoint(const wdnp_gbt_database*a,const wdnp_gbt_database*b);
 static int gbt_has_exact_histogram(const wdnp_gbt_database*d);
 int wdnp_gbt_build_database(const char*const*paths,size_t pc,const wdnp_gbt_config*c,wdnp_gbt_database*out){wdnp_gbt_record*all=NULL;size_t total=0,cap=0,p,i,j,k;size_t *order=NULL,*selected=NULL,selected_n=0;unsigned char*keep=NULL;uint32_t blocks=0;gbt_candidate_heap heap;memset(&heap,0,sizeof(heap));if(!paths||!pc||pc>UINT32_MAX||!c||!out||c->gap_split_us<1000||c->gap_split_us>20000000||!c->min_bursts||!c->min_sessions||c->max_cv_permille<1||c->max_cv_permille>1000)return 0;memset(out,0,sizeof(*out));out->gap_split_us=c->gap_split_us;out->min_bursts=c->min_bursts;out->min_sessions=c->min_sessions;out->max_cv_permille=c->max_cv_permille;out->roots=(uint32_t*)calloc(WDNP_GBT_ROOT_COUNT,sizeof(uint32_t));out->nodes=(wdnp_gbt_node*)calloc(2u*WDNP_GBT_BUILD_CANDIDATES_PER_DIRECTION+1u,sizeof(wdnp_gbt_node));heap.items[0]=(size_t*)malloc(WDNP_GBT_BUILD_CANDIDATES_PER_DIRECTION*sizeof(size_t));heap.items[1]=(size_t*)malloc(WDNP_GBT_BUILD_CANDIDATES_PER_DIRECTION*sizeof(size_t));heap.position=(size_t*)malloc((2u*WDNP_GBT_BUILD_CANDIDATES_PER_DIRECTION+1u)*sizeof(size_t));if(!out->roots||!out->nodes||!heap.items[0]||!heap.items[1]||!heap.position)goto fail;for(i=0;i<2u*WDNP_GBT_BUILD_CANDIDATES_PER_DIRECTION+1u;i++)heap.position[i]=SIZE_MAX;out->node_capacity=2u*WDNP_GBT_BUILD_CANDIDATES_PER_DIRECTION+1u;out->node_count=1;
-for(p=0;p<pc;p++){uint64_t complete=0,dropped=0;if(wdnp_gbt_trace_drop_stats(paths[p],&complete,&dropped)){uint64_t record_total;if(dropped>UINT64_MAX-complete)goto fail;record_total=complete+dropped;if(record_total&&dropped>record_total/100)goto fail;}wdnp_gbt_record*r=NULL;size_t n=0;if(!wdnp_gbt_iter_trace(paths[p],&r,&n,NULL))goto fail;if(total+n>SIZE_MAX/sizeof(*all)){free(r);goto fail;}if(total+n>cap){size_t nc=cap?cap:1024;while(nc<total+n){if(nc>SIZE_MAX/2){free(r);goto fail;}nc*=2;}wdnp_gbt_record*q=(wdnp_gbt_record*)realloc(all,nc*sizeof(*q));if(!q){free(r);goto fail;}all=q;cap=nc;}for(size_t z=0;z<n;z++)r[z].session_index=(uint32_t)(p+1);if(n)memcpy(all+total,r,n*sizeof(*r));total+=n;free(r);}if(!stable_sort_records(all,total))goto fail;
+for(p=0;p<pc;p++){uint64_t complete=0,dropped=0;if(wdnp_gbt_trace_drop_stats(paths[p],&complete,&dropped)){uint64_t record_total;if(dropped>UINT64_MAX-complete)goto fail;record_total=complete+dropped;if(record_total&&dropped>record_total/100)goto fail;}wdnp_gbt_record*r=NULL;size_t n=0;if(gbt_iter_trace_ex(paths[p],&r,&n,NULL,c)!=1)goto fail;if(total+n>SIZE_MAX/sizeof(*all)){free(r);goto fail;}if(total+n>cap){size_t nc=cap?cap:1024;while(nc<total+n){if(nc>SIZE_MAX/2){free(r);goto fail;}nc*=2;}wdnp_gbt_record*q=(wdnp_gbt_record*)realloc(all,nc*sizeof(*q));if(!q){free(r);goto fail;}all=q;cap=nc;}for(size_t z=0;z<n;z++)r[z].session_index=(uint32_t)(p+1);if(n)memcpy(all+total,r,n*sizeof(*r));total+=n;free(r);}if(!stable_sort_records(all,total,c))goto fail;
 /* Build burst segments by flow/direction/protocol and timestamp gaps. */
-i=0;while(i<total){size_t group_end=i+1;while(group_end<total&&all[group_end].session_index==all[i].session_index&&all[group_end].flow_id==all[i].flow_id&&all[group_end].direction==all[i].direction&&all[group_end].protocol==all[i].protocol)group_end++;size_t seg=i;while(seg<group_end){size_t end=seg+1;while(end<group_end&&all[end].timestamp_us>all[end-1].timestamp_us&&all[end].timestamp_us-all[end-1].timestamp_us<=c->gap_split_us)end++;if(end-seg>=2){uint64_t first=all[seg].timestamp_us;uint64_t lastblock=UINT64_MAX;for(j=seg;j+1<end;j++){uint64_t bi=(all[j].timestamp_us-first)/GBTR_BLOCK_US;if(bi!=lastblock){blocks++;lastblock=bi;}}
-for(j=seg;j+1<end;j++){uint16_t path[8];unsigned depth;uint32_t root=((uint32_t)all[j].direction*256u+all[j].protocol)*16u+wdnp_gbt_size_bucket(all[j].packet_size);uint16_t root16=(uint16_t)root;uint64_t gap=all[j+1].timestamp_us-all[j].timestamp_us;if(!gap||gap>c->gap_split_us)break;for(depth=0;depth<8&&j+depth+1<end;depth++){size_t ni;uint64_t g=all[j+depth+1].timestamp_us-all[j+depth].timestamp_us;if(!g||g>c->gap_split_us)break;ni=gbt_candidate_touch(out,&heap,root16,path,depth,all[j].direction);if(!ni)goto fail;if(depth==7)break;path[depth]=(uint16_t)(wdnp_gbt_gap_bucket(g)*16u+wdnp_gbt_size_bucket(all[j+depth+1].packet_size));}}
+i=0;while(i<total){if(c->cancelled&&c->cancelled(c->cancel_context))goto fail;size_t group_end=i+1;while(group_end<total&&all[group_end].session_index==all[i].session_index&&all[group_end].flow_id==all[i].flow_id&&all[group_end].direction==all[i].direction&&all[group_end].protocol==all[i].protocol)group_end++;size_t seg=i;while(seg<group_end){size_t end=seg+1;while(end<group_end&&all[end].timestamp_us>all[end-1].timestamp_us&&all[end].timestamp_us-all[end-1].timestamp_us<=c->gap_split_us)end++;if(end-seg>=2){uint64_t first=all[seg].timestamp_us;uint64_t lastblock=UINT64_MAX;for(j=seg;j+1<end;j++){uint64_t bi=(all[j].timestamp_us-first)/GBTR_BLOCK_US;if(bi!=lastblock){blocks++;lastblock=bi;}}
+for(j=seg;j+1<end;j++){if((j&4095u)==0&&c->cancelled&&c->cancelled(c->cancel_context))goto fail;uint16_t path[8];unsigned depth;uint32_t root=((uint32_t)all[j].direction*256u+all[j].protocol)*16u+wdnp_gbt_size_bucket(all[j].packet_size);uint16_t root16=(uint16_t)root;uint64_t gap=all[j+1].timestamp_us-all[j].timestamp_us;if(!gap||gap>c->gap_split_us)break;for(depth=0;depth<8&&j+depth+1<end;depth++){size_t ni;uint64_t g=all[j+depth+1].timestamp_us-all[j+depth].timestamp_us;if(!g||g>c->gap_split_us)break;ni=gbt_candidate_touch(out,&heap,root16,path,depth,all[j].direction);if(!ni)goto fail;if(depth==7)break;path[depth]=(uint16_t)(wdnp_gbt_gap_bucket(g)*16u+wdnp_gbt_size_bucket(all[j+depth+1].packet_size));}}
 }seg=end;}i=group_end;}
 /* Candidate table is bounded to 4096 entries per direction. Release sorted packet corpus before exact-statistics pass. */free(all);all=NULL;total=cap=0;for(i=1;i<out->node_count;i++)out->nodes[i].sample_count=0;
 /* Second pass counts one support per (burst, ten-second block) and one per session. */
-for(p=0;p<pc;p++){wdnp_gbt_record*r=NULL;size_t n=0;if(!wdnp_gbt_iter_trace(paths[p],&r,&n,NULL)){free(r);goto fail;}for(size_t z=0;z<n;z++)r[z].session_index=(uint32_t)(p+1);if(!stable_sort_records(r,n)){free(r);goto fail;}i=0;while(i<n){size_t ge=i+1;while(ge<n&&r[ge].flow_id==r[i].flow_id&&r[ge].direction==r[i].direction&&r[ge].protocol==r[i].protocol)ge++;size_t s=i;while(s<ge){size_t e=s+1;while(e<ge&&r[e].timestamp_us>r[e-1].timestamp_us&&r[e].timestamp_us-r[e-1].timestamp_us<=c->gap_split_us)e++;if(e-s>=2){uint64_t first=r[s].timestamp_us;for(j=s;j+1<e;j++){uint16_t path[8];unsigned d;uint16_t root=(uint16_t)(((uint32_t)r[j].direction*256u+r[j].protocol)*16u+wdnp_gbt_size_bucket(r[j].packet_size));for(d=0;d<8&&j+d+1<e;d++){uint64_t gap=r[j+d+1].timestamp_us-r[j+d].timestamp_us;size_t ni;if(!gap||gap>c->gap_split_us)break;ni=find_node(out,root,path,d,0,r[j].direction);if(ni){wdnp_gbt_node*nd=&out->nodes[ni];if(!add_gap(nd,gap)){free(r);goto fail;}uint64_t block=(r[j+d].timestamp_us-first)/GBTR_BLOCK_US;uint64_t burst_id=((uint64_t)(p+1)<<32)|(uint32_t)(s+1);if(nd->last_burst_id!=burst_id||nd->last_block_index!=block){nd->bursts++;nd->last_burst_id=burst_id;nd->last_block_index=block;}if(nd->last_session!=(uint32_t)(p+1)){nd->sessions++;nd->last_session=(uint32_t)(p+1);}}if(d==7)break;path[d]=(uint16_t)(wdnp_gbt_gap_bucket(gap)*16u+wdnp_gbt_size_bucket(r[j+d+1].packet_size));}}}s=e;}i=ge;}free(r);}
+for(p=0;p<pc;p++){if(c->cancelled&&c->cancelled(c->cancel_context))goto fail;wdnp_gbt_record*r=NULL;size_t n=0;if(gbt_iter_trace_ex(paths[p],&r,&n,NULL,c)!=1){free(r);goto fail;}for(size_t z=0;z<n;z++)r[z].session_index=(uint32_t)(p+1);if(!stable_sort_records(r,n,c)){free(r);goto fail;}i=0;while(i<n){size_t ge=i+1;while(ge<n&&r[ge].flow_id==r[i].flow_id&&r[ge].direction==r[i].direction&&r[ge].protocol==r[i].protocol)ge++;size_t s=i;while(s<ge){size_t e=s+1;while(e<ge&&r[e].timestamp_us>r[e-1].timestamp_us&&r[e].timestamp_us-r[e-1].timestamp_us<=c->gap_split_us)e++;if(e-s>=2){uint64_t first=r[s].timestamp_us;for(j=s;j+1<e;j++){if((j&4095u)==0&&c->cancelled&&c->cancelled(c->cancel_context)){free(r);goto fail;}uint16_t path[8];unsigned d;uint16_t root=(uint16_t)(((uint32_t)r[j].direction*256u+r[j].protocol)*16u+wdnp_gbt_size_bucket(r[j].packet_size));for(d=0;d<8&&j+d+1<e;d++){uint64_t gap=r[j+d+1].timestamp_us-r[j+d].timestamp_us;size_t ni;if(!gap||gap>c->gap_split_us)break;ni=find_node(out,root,path,d,0,r[j].direction);if(ni){wdnp_gbt_node*nd=&out->nodes[ni];if(!add_gap(nd,gap)){free(r);goto fail;}uint64_t block=(r[j+d].timestamp_us-first)/GBTR_BLOCK_US;uint64_t burst_id=((uint64_t)(p+1)<<32)|(uint32_t)(s+1);if(nd->last_burst_id!=burst_id||nd->last_block_index!=block){nd->bursts++;nd->last_burst_id=burst_id;nd->last_block_index=block;}if(nd->last_session!=(uint32_t)(p+1)){nd->sessions++;nd->last_session=(uint32_t)(p+1);}}if(d==7)break;path[d]=(uint16_t)(wdnp_gbt_gap_bucket(gap)*16u+wdnp_gbt_size_bucket(r[j+d+1].packet_size));}}}s=e;}i=ge;}free(r);}
 /* Prune to the strongest 4096 nodes per direction while preserving parents. */
 keep=(unsigned char*)calloc(out->node_count,1);if(!keep)goto fail;for(unsigned dir=0;dir<2;dir++){size_t cnt=0;for(i=1;i<out->node_count;i++)if(out->nodes[i].direction==dir&&out->nodes[i].sample_count)cnt++;order=(size_t*)malloc(cnt*sizeof(size_t));if(cnt&&!order)goto fail;k=0;for(i=1;i<out->node_count;i++)if(out->nodes[i].direction==dir&&out->nodes[i].sample_count)order[k++]=i;if(!sort_indices(order,cnt,out,1))goto fail;if(cnt>WDNP_GBT_MAX_NODES_PER_DIRECTION)cnt=WDNP_GBT_MAX_NODES_PER_DIRECTION;for(i=0;i<cnt;i++)keep[order[i]]=1;free(order);order=NULL;}
 for(i=1;i<out->node_count;i++)if(keep[i]&&out->nodes[i].depth){wdnp_gbt_node*n=&out->nodes[i];size_t parent=find_node(out,n->root_slot,n->edge,n->depth-1,0,n->direction);if(!parent||!keep[parent])goto fail;}
@@ -109,12 +110,13 @@ fail:free(all);free(order);free(selected);free(keep);free(heap.items[0]);free(he
 void wdnp_gbt_free_database(wdnp_gbt_database*d){size_t i;if(!d)return;for(i=0;i<d->node_count;i++){free(d->nodes?d->nodes[i].gap_values:NULL);free(d->nodes?d->nodes[i].gap_counts:NULL);}free(d->nodes);free(d->roots);free(d->index_slots);free(d->raw_records);free(d->processed_trace_hashes);memset(d,0,sizeof(*d));}
 
 
-typedef struct { const wdnp_gbt_database *old_db, *new_db; wdnp_gbt_database *out; uint32_t decay; } gbt_merge_ctx;
+typedef struct { const wdnp_gbt_database *old_db, *new_db; wdnp_gbt_database *out; uint32_t decay; wdnp_gbt_cancel_fn cancelled; void *cancel_context; } gbt_merge_ctx;
 static uint64_t gbt_decay_support(uint64_t value,uint32_t decay){if(!value||!decay)return 0;{uint64_t v=value*decay/1000u;return v?v:1u;}}
 static int gbt_add_count(wdnp_gbt_node*n,uint64_t gap,uint64_t count){size_t i;if(!count)return 1;for(i=0;i<n->gap_len;i++)if(n->gap_values[i]==gap){if(UINT64_MAX-n->gap_counts[i]<count||UINT64_MAX-n->sample_count<count)return 0;n->gap_counts[i]+=count;n->sample_count+=count;return 1;}if(n->gap_len==n->gap_cap){size_t c=n->gap_cap?n->gap_cap*2:8;uint64_t*v,*k;if(c<n->gap_cap||c>SIZE_MAX/sizeof(uint64_t))return 0;v=(uint64_t*)realloc(n->gap_values,c*sizeof(uint64_t));if(!v)return 0;n->gap_values=v;k=(uint64_t*)realloc(n->gap_counts,c*sizeof(uint64_t));if(!k)return 0;n->gap_counts=k;n->gap_cap=c;}n->gap_values[n->gap_len]=gap;n->gap_counts[n->gap_len]=count;n->gap_len++;if(UINT64_MAX-n->sample_count<count)return 0;n->sample_count+=count;return 1;}
 static size_t gbt_merge_node(gbt_merge_ctx*c,size_t oi,size_t ni){
  const wdnp_gbt_node*o=oi?&c->old_db->nodes[oi]:NULL,*n=ni?&c->new_db->nodes[ni]:NULL;
  const wdnp_gbt_node*t=o?o:n;wdnp_gbt_node*d;size_t idx,j,oc[384],nc[384];uint64_t old_samples=0,ob=0,os=0;uint32_t active=0;
+ if(c->cancelled&&c->cancelled(c->cancel_context))return 0;
  if(!t)return 0;
  if(c->out->node_count>=8193u)return 0;
  if(c->out->node_count==c->out->node_capacity){size_t cap=c->out->node_capacity?c->out->node_capacity*2:256;wdnp_gbt_node*p;if(cap>8193u)cap=8193u;p=(wdnp_gbt_node*)realloc(c->out->nodes,cap*sizeof(*p));if(!p)return 0;memset(p+c->out->node_capacity,0,(cap-c->out->node_capacity)*sizeof(*p));c->out->nodes=p;c->out->node_capacity=cap;}
@@ -127,16 +129,17 @@ static size_t gbt_merge_node(gbt_merge_ctx*c,size_t oi,size_t ni){
  if(d->sample_count){int stable=summarize(d,c->out->max_cv_permille);if(stable<0)return 0;if(d->bursts>=c->out->min_bursts&&d->sessions>=c->out->min_sessions&&stable)d->flags|=WDNP_GBT_FLAG_ELIGIBLE|active;}
  for(j=0;j<384;j++){oc[j]=o?o->children[j]:0;nc[j]=n?n->children[j]:0;}
  if(!d->depth)c->out->roots[d->root_slot]=(uint32_t)idx;
- for(j=0;j<384;j++){size_t child=gbt_merge_node(c,oc[j],nc[j]);if((oc[j]||nc[j])&&!child)return 0;d=&c->out->nodes[idx];d->children[j]=(uint32_t)child;}
+ for(j=0;j<384;j++){if((j&31u)==0&&c->cancelled&&c->cancelled(c->cancel_context))return 0;size_t child=gbt_merge_node(c,oc[j],nc[j]);if((oc[j]||nc[j])&&!child)return 0;d=&c->out->nodes[idx];d->children[j]=(uint32_t)child;}
  return idx;
 }
 
-static int gbt_prune_merged(wdnp_gbt_database *db)
+static int gbt_prune_merged(wdnp_gbt_database *db,wdnp_gbt_cancel_fn cancelled,void*cancel_context)
 {
  size_t i,k,n=0,*order=NULL,*selected=NULL;unsigned char *keep=NULL;
  wdnp_gbt_node *newnodes=NULL;uint32_t *newroots=NULL;
  keep=(unsigned char*)calloc(db->node_count,1);if(!keep)return 0;
  for(unsigned dir=0;dir<2;dir++){
+  if(cancelled&&cancelled(cancel_context))goto fail;
   size_t count=0;
   for(i=1;i<db->node_count;i++)if(db->nodes[i].direction==dir&&db->nodes[i].sample_count)count++;
   order=(size_t*)malloc((count?count:1)*sizeof(size_t));if(!order)goto fail;
@@ -146,11 +149,11 @@ static int gbt_prune_merged(wdnp_gbt_database *db)
   for(i=0;i<count;i++)keep[order[i]]=1;
   free(order);order=NULL;
  }
- for(i=1;i<db->node_count;i++)if(keep[i]&&db->nodes[i].depth){
+ for(i=1;i<db->node_count;i++){if((i&1023u)==0&&cancelled&&cancelled(cancel_context))goto fail;if(keep[i]&&db->nodes[i].depth){
   wdnp_gbt_node *node=&db->nodes[i];
   size_t parent=find_node(db,node->root_slot,node->edge,node->depth-1,0,node->direction);
   if(!parent||!keep[parent])goto fail;
- }
+ }}
  for(i=1;i<db->node_count;i++)if(keep[i])n++;
  selected=(size_t*)malloc((n?n:1)*sizeof(size_t));if(!selected)goto fail;
  k=0;for(i=1;i<db->node_count;i++)if(keep[i])selected[k++]=i;
@@ -195,11 +198,11 @@ fail:
  free(newnodes);free(newroots);free(order);free(selected);free(keep);return 0;
 }
 
-int wdnp_gbt_merge_databases(const wdnp_gbt_database*old_db,const wdnp_gbt_database*new_db,uint32_t decay,wdnp_gbt_database*out){
+int wdnp_gbt_merge_databases_ex(const wdnp_gbt_database*old_db,const wdnp_gbt_database*new_db,uint32_t decay,wdnp_gbt_cancel_fn cancelled,void*cancel_context,wdnp_gbt_database*out){
  gbt_merge_ctx c;size_t slot;if(!old_db||!new_db||!out||!gbt_hashes_disjoint(old_db,new_db)||!gbt_has_exact_histogram(old_db)||!gbt_has_exact_histogram(new_db)||old_db->training_session_count>UINT32_MAX-new_db->training_session_count||decay>1000u||old_db->gap_split_us!=new_db->gap_split_us||old_db->min_bursts!=new_db->min_bursts||old_db->min_sessions!=new_db->min_sessions||old_db->max_cv_permille!=new_db->max_cv_permille)return 0;
  memset(out,0,sizeof(*out));out->gap_split_us=old_db->gap_split_us;out->min_bursts=old_db->min_bursts;out->min_sessions=old_db->min_sessions;out->max_cv_permille=old_db->max_cv_permille;
- out->roots=(uint32_t*)calloc(WDNP_GBT_ROOT_COUNT,sizeof(uint32_t));out->nodes=(wdnp_gbt_node*)calloc(256,sizeof(wdnp_gbt_node));if(!out->roots||!out->nodes)goto fail;out->node_capacity=256;out->node_count=1;c.old_db=old_db;c.new_db=new_db;c.out=out;c.decay=decay;
- for(slot=0;slot<WDNP_GBT_ROOT_COUNT;slot++){size_t x=gbt_merge_node(&c,old_db->roots[slot],new_db->roots[slot]);if((old_db->roots[slot]||new_db->roots[slot])&&!x)goto fail;out->roots[slot]=(uint32_t)x;}
+ out->roots=(uint32_t*)calloc(WDNP_GBT_ROOT_COUNT,sizeof(uint32_t));out->nodes=(wdnp_gbt_node*)calloc(256,sizeof(wdnp_gbt_node));if(!out->roots||!out->nodes)goto fail;out->node_capacity=256;out->node_count=1;c.old_db=old_db;c.new_db=new_db;c.out=out;c.decay=decay;c.cancelled=cancelled;c.cancel_context=cancel_context;
+ for(slot=0;slot<WDNP_GBT_ROOT_COUNT;slot++){if((slot&255u)==0&&cancelled&&cancelled(cancel_context))goto fail;size_t x=gbt_merge_node(&c,old_db->roots[slot],new_db->roots[slot]);if((old_db->roots[slot]||new_db->roots[slot])&&!x)goto fail;out->roots[slot]=(uint32_t)x;}
  /* gbt_prune_merged performs the canonical depth/key reindex and rebuilds
   * every child and suffix link.  Do not build suffix links against the
   * temporary DFS order produced by gbt_merge_node. */
@@ -210,11 +213,11 @@ int wdnp_gbt_merge_databases(const wdnp_gbt_database*old_db,const wdnp_gbt_datab
  out->processed_trace_hashes=(uint8_t*)malloc(out->processed_trace_hash_count*32u);if(!out->processed_trace_hashes)goto fail;
  memcpy(out->processed_trace_hashes,old_db->processed_trace_hashes,old_db->processed_trace_hash_count*32u);
  memcpy(out->processed_trace_hashes+old_db->processed_trace_hash_count*32u,new_db->processed_trace_hashes,new_db->processed_trace_hash_count*32u);
- if(!gbt_prune_merged(out))goto fail;
+ if(!gbt_prune_merged(out,cancelled,cancel_context))goto fail;
  return 1;
 fail:wdnp_gbt_free_database(out);return 0;
 }
-
+int wdnp_gbt_merge_databases(const wdnp_gbt_database*a,const wdnp_gbt_database*b,uint32_t decay,wdnp_gbt_database*out){return wdnp_gbt_merge_databases_ex(a,b,decay,NULL,NULL,out);}
 
 
 /* GBPM v6 persistence. All on-disk integers are little-endian and fixed-width. */

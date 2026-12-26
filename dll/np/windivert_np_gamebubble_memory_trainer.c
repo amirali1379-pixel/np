@@ -23,6 +23,12 @@
 #define GBMT_MAX_RECORDS (GBMT_MAX_TRACE_BYTES / sizeof(WDNP_GBTR_RECORD))
 #define GBMT_TRAINING_BLOCK_US 10000000ULL
 
+static int gbmt_core_cancelled(void *context)
+{
+    HANDLE event = (HANDLE)context;
+    return event && WaitForSingleObject(event, 0u) == WAIT_OBJECT_0;
+}
+
 static void gbmt_set_result(WDNP_GBM_TRAINER_RESULT *r,
                             const char *stage, const char *reason, DWORD error)
 {
@@ -837,6 +843,8 @@ BOOL WdnpGbMemoryTrainerBuildCandidateEx(
     core_config.min_bursts = config->MinBursts;
     core_config.min_sessions = config->MinSessions;
     core_config.max_cv_permille = config->MaxCvPermille;
+    core_config.cancelled = gbmt_core_cancelled;
+    core_config.cancel_context = stop_event;
     if (count) {
         ansi_paths = (const char **)calloc(count, sizeof(*ansi_paths));
         if (!ansi_paths) goto done;
@@ -867,8 +875,8 @@ BOOL WdnpGbMemoryTrainerBuildCandidateEx(
     }
     if (have_old) {
         const wdnp_gbt_database *new_db = count ? &incoming : &empty_db;
-        if (!wdnp_gbt_merge_databases(&old_db, new_db,
-                config->DecayPermille, &merged_db)) {
+        if (!wdnp_gbt_merge_databases_ex(&old_db, new_db,
+                config->DecayPermille, gbmt_core_cancelled, stop_event, &merged_db)) {
             gbmt_set_result(result, "native-merge",
                             "merge-overflow-or-invalid-histogram", ERROR_INVALID_DATA);
             goto done;
