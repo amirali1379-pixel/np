@@ -21,8 +21,9 @@ assert 'gbm_enforce_storage_cap(storage_directory, m->Path, L"")' in memory
 assert 'gbm_enforce_storage_cap(trace_directory, m->Path, L"")' in memory
 assert memory.count('gbm_enforce_storage_cap(trace_directory, m->Path, L"")') >= 2
 publish = memory.index("MoveFileExW(candidate_path, m->Path")
-assert publish < memory.index('gbm_enforce_storage_cap(trace_directory, m->Path, L"")', publish),
-       "successful publish must be followed by quota enforcement"
+assert (
+    publish < memory.index('gbm_enforce_storage_cap(trace_directory, m->Path, L"")', publish)
+), "successful publish must be followed by quota enforcement"
 
 assert "wdnp_gbt_merge_databases(" in trainer or "wdnp_gbt_merge_databases(" in (
     root / "dll/np/windivert_np_gamebubble_trainer_core.c"
