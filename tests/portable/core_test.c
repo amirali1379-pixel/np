@@ -5,7 +5,7 @@
 int main(int argc, char **argv)
 {
     wdnp_gbt_database db;
-    wdnp_gbt_config config = {200000, 5, 2, 500};
+    wdnp_gbt_config config = {200000, 5, 2, 500, NULL, NULL};
     const char *paths[3];
     size_t i, j;
     unsigned eligible = 0;
