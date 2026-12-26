@@ -58,7 +58,7 @@ Modeها:
     python tools/gbmem_dump.py --help
     python tools/gbmem_rebuild.py .\traces\session-01.bin .\traces\session-02.bin .\traces\session-03.bin --gap-split-us 200000 --min-bursts 5 --min-sessions 2 --max-cv-permille 500 --output "$env:LOCALAPPDATA\NP\GameBubble\traffic-memory.gbpm"
 
-Builder الگوی هر Burst را بر اساس جهت و پروتکل می‌سازد؛ Root با bucket اندازه‌ی بسته‌ی اول و هر Child با ترکیب bucket فاصله‌ی زمانی و bucket اندازه‌ی همان بسته‌ی بعدی کلید می‌خورد.
+Builder الگوی هر Burst را بر اساس جهت و پروتکل می‌سازد؛ Root با bucket اندازه‌ی بسته‌ی اول و هر Child با ترکیب bucket فاصله‌ی زمانی و bucket اندازه‌ی همان بسته‌ی بعدی کلید می‌خورد. انتخاب Candidate اکنون با Space-Saving و سقف 4096 کاندید در هر جهت انجام می‌شود؛ Pass دوم Histogram و Support دقیق را فقط برای این مجموعه محاسبه می‌کند. در نتیجه، در مرز سقف ممکن است مجموعه با Top-K سراسری نسخهٔ قبلی تفاوت داشته باشد؛ Native و Python از الگوریتم و ترتیب Flow/Direction/Protocol یکسان استفاده می‌کنند. برابری روی داده‌های بزرگ باید با Differential و گزارش اختلاف اندازه‌گیری شود.
 
 برای بازسازی از Raw Sample ذخیره‌شده در GBPM (بدون نیاز به Traceهای اصلی):
 

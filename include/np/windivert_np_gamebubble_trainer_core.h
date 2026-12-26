@@ -7,6 +7,7 @@
 #define WDNP_GBT_MAX_DEPTH 8u
 #define WDNP_GBT_ROOT_COUNT (2u*256u*16u)
 #define WDNP_GBT_MAX_NODES_PER_DIRECTION 4096u
+#define WDNP_GBT_BUILD_CANDIDATES_PER_DIRECTION 4096u
 #define WDNP_GBT_FLAG_ELIGIBLE 1u
 #define WDNP_GBT_FLAG_DIRECTION_IN (1u<<16)
 typedef struct { uint64_t timestamp_us; uint32_t flow_id, packet_size, session_index; uint8_t direction, protocol; } wdnp_gbt_record;

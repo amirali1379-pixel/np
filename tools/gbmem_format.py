@@ -402,7 +402,7 @@ def _collect_bursts(paths: Iterable[Path], gap_split_us: int):
         groups: dict[tuple[int, int, int], list[dict]] = defaultdict(list)
         for row in iter_trace(Path(path)):
             groups[(row["flow_id"], row["direction"], row["protocol"])].append(row)
-        for (flow_id, direction, protocol), rows in groups.items():
+        for (flow_id, direction, protocol), rows in sorted(groups.items()):
             rows.sort(key=lambda x: x["timestamp_us"])
             current: list[dict] = []
             previous = 0
@@ -461,99 +461,93 @@ def build_database(paths: Iterable[Path], gap_split_us: int = 200_000,
                 f"({dropped_records}/{total_records} records)"
             )
 
-    # First pass: count every context in SQLite. This completes the full
-    # stream before pruning without retaining millions of Python Node objects.
+    # First pass: bounded Space-Saving candidate selection. Native C uses
+    # the same per-direction 4096-slot min-heaps and slot-index tie break.
     training_block_count = 0
-    with tempfile.TemporaryDirectory(prefix="gbpm-build-") as temp_dir:
-        connection = sqlite3.connect(str(Path(temp_dir) / "contexts.sqlite3"))
-        try:
-            connection.execute("PRAGMA journal_mode=OFF")
-            connection.execute("PRAGMA synchronous=OFF")
-            connection.execute("PRAGMA temp_store=FILE")
-            connection.execute("PRAGMA cache_size=-32768")
-            connection.execute(
-                "CREATE TABLE node_counts ("
-                "key BLOB PRIMARY KEY, direction INTEGER NOT NULL, "
-                "depth INTEGER NOT NULL, root_slot INTEGER NOT NULL, "
-                "path BLOB NOT NULL, sample_count INTEGER NOT NULL"
-                ") WITHOUT ROWID"
-            )
-            insert_sql = (
-                "INSERT INTO node_counts "
-                "(key, direction, depth, root_slot, path, sample_count) "
-                "VALUES (?, ?, ?, ?, ?, ?) "
-                "ON CONFLICT(key) DO UPDATE SET "
-                "sample_count = node_counts.sample_count + excluded.sample_count"
-            )
-            batch: list[tuple[bytes, int, int, int, bytes, int]] = []
-            for burst_id, session_id, direction, protocol, rows in _collect_bursts(
-                    paths, gap_split_us):
-                last_block_index = None
-                for row in rows[:-1]:
-                    block_index = (
-                        row["timestamp_us"] - rows[0]["timestamp_us"]
-                    ) // TRAINING_BLOCK_US
-                    if block_index != last_block_index:
-                        training_block_count += 1
-                        last_block_index = block_index
+    candidate_by_key: dict[bytes, int] = {}
+    slot_keys: list[bytes | None] = []
+    slot_counts: list[int] = []
+    slot_versions: list[int] = []
+    heaps: tuple[list[tuple[int, int, int]], list[tuple[int, int, int]]] = ([], [])
+    direction_counts = [0, 0]
+    import heapq
 
-                for start in range(len(rows) - 1):
-                    first_size_bucket = size_bucket(rows[start]["packet_size"])
-                    root_slot = ((direction * 256 + protocol) * SIZE_BUCKETS) + first_size_bucket
-                    path: tuple[int, ...] = ()
-                    for depth in range(1, MAX_DEPTH + 1):
-                        i = start + depth - 1
-                        if i + 1 >= len(rows):
+    for burst_id, session_id, direction, protocol, rows in _collect_bursts(paths, gap_split_us):
+        last_block_index = None
+        for row in rows[:-1]:
+            block_index = (row["timestamp_us"] - rows[0]["timestamp_us"]) // TRAINING_BLOCK_US
+            if block_index != last_block_index:
+                training_block_count += 1
+                last_block_index = block_index
+        for start in range(len(rows) - 1):
+            root_slot = ((direction * 256 + protocol) * SIZE_BUCKETS) + size_bucket(rows[start]["packet_size"])
+            path: tuple[int, ...] = ()
+            for depth in range(1, MAX_DEPTH + 1):
+                i = start + depth - 1
+                if i + 1 >= len(rows):
+                    break
+                gap = rows[i + 1]["timestamp_us"] - rows[i]["timestamp_us"]
+                if gap <= 0 or gap > gap_split_us:
+                    break
+                key = _encode_context_key(root_slot, path)
+                slot = candidate_by_key.get(key)
+                if slot is not None:
+                    slot_counts[slot] += 1
+                    slot_versions[slot] += 1
+                    heapq.heappush(heaps[direction], (slot_counts[slot], slot, slot_versions[slot]))
+                elif direction_counts[direction] < MAX_NODES_PER_DIRECTION:
+                    slot = len(slot_keys)
+                    candidate_by_key[key] = slot
+                    slot_keys.append(key); slot_counts.append(1); slot_versions.append(1)
+                    direction_counts[direction] += 1
+                    heapq.heappush(heaps[direction], (1, slot, 1))
+                else:
+                    heap = heaps[direction]
+                    while heap:
+                        count, candidate_slot, version = heapq.heappop(heap)
+                        if (slot_keys[candidate_slot] is not None and
+                                slot_versions[candidate_slot] == version and
+                                slot_counts[candidate_slot] == count):
                             break
-                        gap = rows[i + 1]["timestamp_us"] - rows[i]["timestamp_us"]
-                        if gap <= 0 or gap > gap_split_us:
-                            break
-                        key = _encode_context_key(root_slot, path)
-                        batch.append((key, direction, len(path), root_slot,
-                                      key[3:], 1))
-                        if len(batch) >= 8192:
-                            connection.executemany(insert_sql, batch)
-                            batch.clear()
-                        if depth >= MAX_DEPTH:
-                            break
-                        edge = (gap_bucket(gap) * SIZE_BUCKETS +
-                                size_bucket(rows[i + 1]["packet_size"]))
-                        path = path + (edge,)
-            if batch:
-                connection.executemany(insert_sql, batch)
-                batch.clear()
-            connection.commit()
-            connection.execute(
-                "CREATE INDEX node_rank ON node_counts "
-                "(direction, sample_count DESC, depth ASC, root_slot ASC, path ASC)"
-            )
-            connection.commit()
+                    else:
+                        raise ValueError("bounded candidate heap became empty")
+                    evicted_key = slot_keys[candidate_slot]
+                    if evicted_key is not None:
+                        del candidate_by_key[evicted_key]
+                    slot = candidate_slot
+                    slot_keys[slot] = key
+                    slot_counts[slot] = count + 1
+                    slot_versions[slot] += 1
+                    candidate_by_key[key] = slot
+                    heapq.heappush(heap, (slot_counts[slot], slot, slot_versions[slot]))
+                if len(heaps[direction]) > 4 * MAX_NODES_PER_DIRECTION:
+                    heaps[direction][:] = [
+                        (slot_counts[s], s, slot_versions[s])
+                        for s, active_key in enumerate(slot_keys)
+                        if active_key is not None and
+                        _decode_context_key(active_key)[0] // (256 * SIZE_BUCKETS) == direction
+                    ]
+                    heapq.heapify(heaps[direction])
+                if depth >= MAX_DEPTH:
+                    break
+                edge = gap_bucket(gap) * SIZE_BUCKETS + size_bucket(rows[i + 1]["packet_size"])
+                path = path + (edge,)
 
-            selected: dict[bytes, tuple[int, tuple[int, ...], int, int]] = {}
-            for direction in (0, 1):
-                rows = connection.execute(
-                    "SELECT key, sample_count FROM node_counts "
-                    "WHERE direction = ? "
-                    "ORDER BY sample_count DESC, depth ASC, root_slot ASC, path ASC "
-                    "LIMIT ?",
-                    (direction, MAX_NODES_PER_DIRECTION),
-                ).fetchall()
-                for key, sample_count in rows:
-                    root_slot, path = _decode_context_key(key)
-                    selected[key] = (root_slot, path, direction, sample_count)
-
-            selected_keys = set(selected)
-            for root_slot, path, _direction, _sample_count in selected.values():
-                if path and _encode_context_key(root_slot, path[:-1]) not in selected_keys:
-                    raise ValueError(
-                        "node pruning would orphan a child; parent support is inconsistent"
-                    )
+    selected: dict[bytes, tuple[int, tuple[int, ...], int, int]] = {}
+    for key, slot in candidate_by_key.items():
+        root_slot, path = _decode_context_key(key)
+        direction = root_slot // (256 * SIZE_BUCKETS)
+        selected[key] = (root_slot, path, direction, slot_counts[slot])
+    selected_keys = set(selected)
+    for root_slot, path, _direction, _estimated_count in selected.values():
+        if path and _encode_context_key(root_slot, path[:-1]) not in selected_keys:
+            raise ValueError("bounded candidate selection would orphan a child context")
 
             # Second pass: retain exact histograms and support counts only for
             # selected nodes. Per-node block/session IDs arrive in sorted order.
             stats = {
-                key: _BuildNode(direction=direction, sample_count=sample_count)
-                for key, (_root_slot, _path, direction, sample_count) in selected.items()
+                key: _BuildNode(direction=direction)
+                for key, (_root_slot, _path, direction, _estimated_count) in selected.items()
             }
             for burst_id, session_id, direction, protocol, rows in _collect_bursts(
                     paths, gap_split_us):
@@ -591,9 +585,7 @@ def build_database(paths: Iterable[Path], gap_split_us: int = 200_000,
                         path = path + (edge,)
 
             for key, node in stats.items():
-                if node.observed_count != node.sample_count:
-                    raise ValueError("selected context count changed between training passes")
-                if sum(node.gaps.values()) != node.sample_count:
+                if sum(node.gaps.values()) != node.observed_count:
                     raise ValueError("selected context histogram is incomplete")
 
             order = sorted(
