@@ -66,6 +66,27 @@ Builder الگوی هر Burst را بر اساس جهت و پروتکل می‌�
 
 این مسیر فقط Trie را از Raw Sample محدود داخل دیتابیس دوباره می‌سازد و Active maskها را پاک/غیرفعال نگه می‌دارد. برای Active promotion باید Traceهای اصلی Train، گزارش Replay و fingerprint دقیق آن‌ها در دسترس باشد؛ گزارش Promotion از مسیر --from-database پذیرفته نمی‌شود. فایل GBPM علاوه بر Trie، یک بخش Raw Sample محدود تا 8 MiB نگه می‌دارد. هر Raw Record دارای SessionIndex است تا Burstها و Sessionهای مستقل در بازسازی بعدی قابل تفکیک باشند؛ Traceهای کامل همچنان جداگانه حفظ می‌شوند. برای هر Prefix، P10/P50/P90 فاصله‌ی بعدی و تعداد Burst/Session مستقل ذخیره می‌شود. حداکثر 4096 Node برای هر جهت و حداکثر عمق ۸ بسته وجود دارد.
 
+## محدودسازی حافظه و Cancellation در Trainer Native
+
+در 2026-12-26 مسیر Build/Merge برای جلوگیری از رشد نامحدود حافظه محدود شد:
+
+- Space-Saving Candidate pool برابر 65,536 برای هر جهت (16 برابر Top-K نهایی 4,096) است. پس از Pass دوم، SampleCount دقیق رتبه‌بندی می‌شود و حداکثر 4,096 Node برای هر جهت باقی می‌ماند.
+- Candidateهای باقی‌مانده در Pass دوم دوباره روی Traceها پیمایش می‌شوند؛ SampleCount، Histogram، Burst و Session دقیق فقط برای همان مجموعه محاسبه می‌شوند. Parent closure از نگه‌داشتن Child بدون Parent جلوگیری می‌کند.
+- Hash index از tombstone استفاده می‌کند، تعداد tombstoneها را محدود می‌کند و قبل از پرشدن Slotها Rebuild می‌شود؛ جایگزینی Candidate باعث حلقهٔ بی‌پایان یا اسکن نامحدود نمی‌شود.
+- سقف ورودی Build برابر 1,500,000 رکورد برای کل Sessionها و سقف Histogram برابر 2,000,000 مقدار متمایز است. بیشتر از این سقف‌ها fail-closed رد می‌شود؛ Candidate/Database قبلی منتشر یا جایگزین نمی‌شود.
+- Reader فایل GBTR را با Chunkهای 4096 رکوردی می‌خواند و بین Chunkها Cancellation را بررسی می‌کند. آرایهٔ رکوردهای مرتب‌شونده همچنان bounded است و ورودی از سقف کل رد می‌شود.
+- Callback مربوط به stop/deadline در خواندن Chunkها، Merge Sort، حلقه‌های Build، Merge Trie، Histogram و پیمایش Rootها بررسی می‌شود. Trainer همان Event را به Core می‌دهد که برای Stop صریح و Deadline توسط Monitor علامت‌گذاری می‌شود.
+- Trie در حافظه Childها را به‌صورت آرایهٔ Sparse و مرتب‌شدهٔ (edge,node) نگه می‌دارد؛ در GBPM v6 هنگام Save/Load به آرایهٔ ثابت 384تایی تبدیل می‌شود تا فرمت دیسک سازگار بماند.
+- Python Builder همان ظرفیت Candidate، ترتیب Flow/Direction/Protocol، Parent closure و Exact Top-K نهایی را اجرا می‌کند.
+
+**نتایج پذیرش در CI:**
+- 3 فایل × 500,000 رکورد: peak_rss_kb=96700 (حدود 94.4 MiB)، 8,192 Node نهایی، 24,786 Histogram entry؛ کمتر از سقف 256 MiB.
+- Cancellation در Build و Merge: هر دو elapsed_ms=0 در تست callback؛ زیر یک ثانیه.
+- Fixture دارای 8,192 Node در Exact Top-K: exact=8192, online=8192, overlap=8192, missed=0, extra=0, precision=1.0000, recall=1.0000.
+- C/Python differential برای Build و Merge و GBPM v6 codec/CRC round-trip سبز شدند؛ Native MSVC trainer compile نیز سبز شد.
+
+محدودیت گزارش: برابری Exact Top-K روی Fixture بالا اندازه‌گیری شده است؛ این عدد ادعای ریاضی برای همهٔ توزیع‌های ممکن نیست. Logic 0/1/2/3، QoS، NP، مسیر Forward و محاسبات Predictorها در این تغییرات دست‌نخورده‌اند. Build کامل DLL روی درخت Local ویندوز در این CI انجام نشده است.
+
 ## Shadow و تولید Baseline
 
 بعد از ساخت یک دیتابیس اولیه، Mode را روی Shadow بگذارید و با Trace فعال بازی کنید. هر Trace sidecar شامل Deadline واقعی Logic انتخاب‌شده در همان جهت است. برای ارزیابی هر چهار Logic، باید Sessionهای تستی داشته باشید که در آن‌ها Logic مربوط به همان جهت واقعاً فعال بوده باشد.
