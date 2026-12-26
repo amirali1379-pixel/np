@@ -145,6 +145,9 @@ def main():
         overflow_dir = temp / "overflow"
         overflow_dir.mkdir()
         overflow_paths = [overflow_dir / f"overflow-{i}.gbtr" for i in range(3)]
+        overflow_gaps = (50, 75, 100, 150, 200, 300, 400, 600, 800, 1200, 1600, 2400,
+                         3200, 4800, 6400, 9600, 12800, 19200, 25600, 38400, 51200,
+                         76800, 102400, 153600)
         for session, path in enumerate(overflow_paths):
             with path.open("wb") as stream:
                 stream.write(gb.GBTR_HEADER.pack(gb.GBTR_MAGIC, 1, 32, 20, 0, 0, 0))
@@ -155,7 +158,7 @@ def main():
                     for packet in range(10):
                         state = (state * 1664525 + 1013904223) & 0xFFFFFFFF
                         if packet:
-                            timestamp += gaps[state % len(gaps)]
+                            timestamp += overflow_gaps[state % len(overflow_gaps)]
                         size = 64 << ((state >> 27) % 5)
                         stream.write(gb.GBTR_RECORD.pack(
                             timestamp, flow, size, direction, 17, 0
