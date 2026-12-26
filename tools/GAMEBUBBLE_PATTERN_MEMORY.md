@@ -103,3 +103,7 @@ Trainer Native:
 در هیچ مرحله‌ای File I/O، Allocation، انتظار یا آموزش Trie وارد مسیر Packet نمی‌شود. Logic 0/1/2/3، QoS، NP، مسیر Forward و محاسبات Predictorها تغییر نمی‌کنند. فایل خراب یا با Threshold متفاوت رد می‌شود و Snapshot سالم قبلی باقی می‌ماند.
 
 این مستند، نحوه‌ی استفاده از ابزارها و Gateها را توضیح می‌دهد؛ PASS بودن Build ویندوز یا تست عملی CS2/Valorant را ادعا نمی‌کند.
+
+## تأیید نهایی اجرای Native
+
+در commit `3de3079de1fc78b04b6e3647d53294b04362c2ab`، Windows Pattern Memory workflow سبز شد: Goldenهای Logic 0/1/2/3 و T6، Python tests، Native MSVC runtime و offline GBPM wrapper همگی PASS شدند. Portable trainer workflow نیز هر دو Job را سبز کرد. Build کامل DLL به‌علت Local-only inventory در GitHub عمداً اجرا نمی‌شود.

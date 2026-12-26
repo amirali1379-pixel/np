@@ -730,3 +730,23 @@ Deviations from this document:
 - Native Runtime test در CI پس از دو اصلاح قبلی اجرا شد: تست Loader و concurrent readers PASS شد؛ تست Trainer هم آموزش Native، حذف BIN/CSV، retry بدون تغییر Generation و وضعیت‌های `consumed_files=1`/`deleted_files=2` را PASS کرد. تنها شکست در ساخت fixture مربوط به Quota بود، چون تست پوشهٔ `archive` را پیش از ساخت فایل sparse ایجاد نکرده بود؛ خود Trainer/Retirement خطا نداشت. Fixture اکنون پوشه را صریح می‌سازد؛ CI مجدد در انتظار است.
 
 - در اجرای CI بعد از اصلاح Quota fixture، Goldenهای Logic و T6 PASS شدند؛ Python test suite نیز PASS شد. Native Runtime step قبل از اجرا به‌دلیل import path در اجرای مستقیم `python tools/tests/test_gbmem_c_runtime.py` متوقف شد (`ModuleNotFoundError: tools`). اسکریپت اکنون ریشهٔ Repository را صریحاً به `sys.path` اضافه می‌کند تا هم اجرای مستقیم و هم unittest discovery معتبر باشد. CI مجدد Pending است.
+
+## وضعیت نهایی Native Pattern Memory / Step 3
+
+- <DONE> حذف کامل اجرای Python از مسیر Runtime در `windivert_np_gamebubble_memory.c`: هیچ `python.exe`، `CreateProcessW` یا `gbmem_rebuild` باقی نمانده است.
+- <DONE> اتصال Native `BuildCandidateEx` به `TrainingThread` ده‌دقیقه‌ای؛ Trace فعال صریحاً از ورودی Trainer مستثنا می‌شود.
+- <DONE> Timeout/Cancel نرم با رویداد مستقل؛ Deadline پیش‌فرض Trainer برابر 300 ثانیه و مسیر Shutdown برابر 5 ثانیه است. پس از Deadline، Candidate منتشر نمی‌شود.
+- <DONE> Recovery رکوردهای کامل Trace بدون Footer؛ رکورد ناقص انتهایی نادیده گرفته می‌شود.
+- <DONE> Manifest اتمیک برای Traceهای تازه‌مصرف‌شده؛ پس از Publish موفق GBPM، Manifest ادغام و BIN/CSV مصرف‌شده در `traffic-trace-junk.log` ثبت و Retire می‌شود. Retry تکراری Decay/Generation را تغییر نمی‌دهد.
+- <DONE> Status شامل تعداد Trace، رکوردهای خوانده/ردشده، Nodes، Eligible Nodes، تعداد فایل مصرف‌شده/حذف‌شده، Decay و علت خروج.
+- <DONE> Quota شروع Runtime و همهٔ خروج‌های Trainer؛ فقط Artifactهای مدیریت‌شده حذف می‌شوند و دیتابیس اصلی/Candidate مستثنا هستند.
+- <DONE> تست MSVC Native Runtime شامل Loader، concurrent readers، Native training، footerless recovery، duplicate retry، retirement و quota؛ تست‌های Python و Portable GCC نیز سبز شدند.
+- <DONE> Goldenهای تولیدی Logic 0/1/2/3 و All-Logic T6 bit-identical هستند؛ منطق پیش‌بینی تغییر نکرده است.
+
+### تأیید CI نهایی
+
+- Commit: `3de3079de1fc78b04b6e3647d53294b04362c2ab`
+- [GameBubble Pattern Memory Python Tests — PASS](https://github.com/amirali1379-pixel/np/actions/runs/51876258799)
+- [GameBubble portable trainer core — PASS](https://github.com/amirali1379-pixel/np/actions/runs/51876254342)
+- [GameBubble Logic 3 tests](https://github.com/amirali1379-pixel/np/actions/runs/51876258786): Portable Logic 3، DNS bridge، Local-layout include/staging و MSVC syntax-check سبز هستند. Job تجمیعی `GameBubble regressions` در مرحلهٔ مستقل idle/reseed به خطاهای staging در `windivert_mt_shard.c` و `windivert_np_config.c` رسید (تعریف‌های type در GitHub staging موجود نیستند). این Sourceها برای تطبیق با ساختار ناقص GitHub جابه‌جا/تغییر داده نشدند.
+- Full DLL build به‌دلیل Inventory Gate عمداً اجرا نشد؛ محیط GitHub فایل‌های Local-only پروژهٔ ویندوز را ندارد. بنابراین Build نهایی `Release|x64` روی درخت محلی واقعی کاربر هنوز باید آنجا تأیید شود؛ این مورد را PASS اعلام نمی‌کنم.
