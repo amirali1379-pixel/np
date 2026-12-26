@@ -1,4 +1,10 @@
-GCC: gcc -std=c11 -O2 -Wall -Wextra -Werror -I dll/np windivert_np_gamebubble_trainer_core.c tests/portable/core_test.c -lm
+# GCC differential test output
+# Source: GitHub Actions run 51865665617, job portable-trainer
+# Command: python3 tests/portable/test_core.py
+# Compiler: gcc -std=c11 -O2 -Wall -Wextra -Werror
+
+/home/runner/work/np/np/tools/gbmem_format.py:362: RuntimeWarning: session-2.gbtr: missing GBTR footer; recovering 40 complete records and discarding 3 trailing bytes
+/home/runner/work/np/np/tools/gbmem_format.py:362: RuntimeWarning: session-2.gbtr: missing GBTR footer; recovering 40 complete records and discarding 3 trailing bytes
+PASS: GCC C core == Python build_database; 3 traces, including missing-footer recovery
 nodes=2 eligible=2 samples=90 blocks=30
-278,0,0,60,30,3,1000,1000,1000,0,0,1,0,,1000:60,.150:2
-278,1,0,30,30,3,1000,1000,1000,0,0,1,1,150,1000:30,
+PASS: GCC native merge == Python merge_databases; decay=900, 3 traces
