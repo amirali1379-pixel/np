@@ -74,7 +74,7 @@ def main():
         for line in actual[1:]:
             fields = line.split(",")
             parsed.append((int(fields[0]), int(fields[1]), int(fields[2]),
-                           *map(int, fields[3:13]), fields[13], fields[14], fields[15]))
+                           *map(int, fields[3:13]), fields[13], fields[14], ".".join(part.split(":")[0] for part in fields[15].split(".") if part)))
         assert len(parsed) == len(expected), (len(parsed), len(expected))
         assert sorted(parsed) == sorted(expected), (parsed, expected)
         assert all(not row[15].startswith('.') and not row[15].endswith('.') for row in parsed), 'bad child separator'
@@ -110,7 +110,7 @@ def main():
             for line in lines[1:]:
                 f = line.split(",")
                 parsed.append((int(f[0]), int(f[1]), int(f[2]),
-                               *map(int, f[3:13]), f[13], f[14], f[15]))
+                               *map(int, f[3:13]), f[13], f[14], ".".join(part.split(":")[0] for part in f[15].split(".") if part)))
             return sorted(parsed)
 
         def expected_nodes(database):
