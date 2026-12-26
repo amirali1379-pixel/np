@@ -1100,15 +1100,15 @@ static UINT32 gbm_finalize_training_manifest(const WCHAR *trace_directory,
     WCHAR final_path[MAX_PATH], candidate_path[MAX_PATH], archive_path[MAX_PATH];
     UINT32 retired = 0u;
     BOOL merged;
-    final_path[0] = L'\\0';
-    candidate_path[0] = L'\\0';
-    archive_path[0] = L'\\0';
+    final_path[0] = L'\0';
+    candidate_path[0] = L'\0';
+    archive_path[0] = L'\0';
     if (manifest_entries) *manifest_entries = 0u;
     merged = gbm_merge_candidate_manifest(trace_directory, final_path,
                                            candidate_path);
     if (_snwprintf_s(archive_path, MAX_PATH, _TRUNCATE,
             L"%ls\\archive", trace_directory) < 0)
-        archive_path[0] = L'\\0';
+        archive_path[0] = L'\0';
     if (merged && gbm_file_exists(final_path)) {
         if (manifest_entries)
             *manifest_entries = gbm_manifest_count(final_path, "consumed");
@@ -1147,7 +1147,7 @@ static VOID gbm_append_native_training_status(const WCHAR *trace_directory,
         "trainer=native decay_permille=%u trainer_trace_files=%u valid=%u "
         "rejected=%u records_read=%llu records_dropped=%llu nodes=%u "
         "eligible_nodes=%u consumed_files=%u deleted_files=%u "
-        "manifest_entries=%u stage=%s reason=%s error=%lu\\r\\n",
+        "manifest_entries=%u stage=%s reason=%s error=%lu\r\n",
         (unsigned)decay_permille, (unsigned)result->TraceFiles,
         (unsigned)result->ValidTraceFiles, (unsigned)result->RejectedTraceFiles,
         (unsigned long long)result->RecordsRead,
@@ -1421,7 +1421,7 @@ int WdnpGbMemoryTrainFromTraceDirectoryEx2(WDNP_GB_MEMORY *m,
     DeleteFileW(candidate_path);
     if (_snwprintf_s(manifest_candidate_path, MAX_PATH, _TRUNCATE,
             L"%ls\\gbmem-manifest.candidate", trace_directory) < 0)
-        manifest_candidate_path[0] = L'\\0';
+        manifest_candidate_path[0] = L'\0';
     ZeroMemory(&monitor, sizeof(monitor));
     monitor.StopEvent = stop_event;
     monitor.TimeoutMs = effective_timeout_ms;

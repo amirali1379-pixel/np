@@ -702,7 +702,7 @@ static BOOL gbmt_write_consumed_manifest(const WCHAR *trace_directory,
             utf8_path, (int)sizeof(utf8_path), NULL, NULL);
         if (converted <= 1) goto done;
         length = _snprintf_s(line, sizeof(line), _TRUNCATE,
-            "consumed\\t%s\\t%llu\\r\\n", utf8_path,
+            "consumed\t%s\t%llu\r\n", utf8_path,
             (unsigned long long)size.QuadPart);
         if (length <= 0 || !WriteFile(output, line, (DWORD)length,
                 &written, NULL) || written != (DWORD)length)
