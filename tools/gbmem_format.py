@@ -601,6 +601,29 @@ def build_database(paths: Iterable[Path], gap_split_us: int = 200_000,
         if sum(node.gaps.values()) != node.observed_count:
             raise ValueError("selected context histogram is incomplete")
 
+    # Match the native second-stage exact Top-K selection after the bounded
+    # Space-Saving candidate pass. Rank by exact observed support, then depth,
+    # root slot, and path; remove descendants whose parent did not survive.
+    final_keys: set[bytes] = set()
+    for direction in (0, 1):
+        ranked = sorted(
+            (key for key, value in selected.items()
+             if value[2] == direction),
+            key=lambda key: (
+                -stats[key].observed_count,
+                len(selected[key][1]),
+                selected[key][0],
+                selected[key][1],
+            ),
+        )
+        final_keys.update(ranked[:MAX_NODES_PER_DIRECTION])
+    for key in sorted(tuple(final_keys), key=lambda item: len(selected[item][1])):
+        root_slot, path, _direction, _estimated_count = selected[key]
+        if path and _encode_context_key(root_slot, path[:-1]) not in final_keys:
+            final_keys.remove(key)
+    selected = {key: value for key, value in selected.items() if key in final_keys}
+    stats = {key: value for key, value in stats.items() if key in final_keys}
+
     # Native keeps a 4x online candidate pool, then ranks exact second-pass
     # counts and retains the strongest 4096 nodes per direction.
     exact_selected: set[bytes] = set()
