@@ -278,7 +278,7 @@ BOOL WinDivertPortInRanges(unsigned short port, const void *ranges, unsigned int
     if ($LASTEXITCODE -ne 0) { throw "Production Gaming-port predicate compile failed: $LASTEXITCODE" }
 
     $replayObjects = @($replayProbeObj, $replayHarnessObj, $replayIoObj, $gameFlowObj, $productionObj) + $productionHelperObjects
-    & link.exe $replayObjects /OPT:REF /OUT:"$replayExe" winmm.lib
+    & link.exe $replayObjects /OPT:REF /OUT:"$replayExe" winmm.lib bcrypt.lib
     if ($LASTEXITCODE -ne 0) { throw "Production GBTR replay link failed: $LASTEXITCODE" }
     & $replayExe --self-test-tick-anchor-shift
     if ($LASTEXITCODE -ne 0) { throw "Tick anchor selector/shift matrix failed: $LASTEXITCODE" }
