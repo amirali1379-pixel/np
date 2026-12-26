@@ -252,6 +252,30 @@ done:
 }
 
 
+/* The runtime writes an empty bootstrap database at startup: header, zeroed
+ * roots and one zeroed sentinel node, without the GBMH/GBTH extensions. It holds
+ * no learned data, so training must treat it as "no previous database". */
+static BOOL gbmt_is_bootstrap_database(const WCHAR *path)
+{
+    FILE *fp = NULL;
+    GBMT_FILE_HEADER h;
+    size_t remaining;
+    int c;
+    BOOL empty = FALSE;
+    if (_wfopen_s(&fp, path, L"rb") != 0 || !fp) return FALSE;
+    if (fread(&h, 1u, sizeof(h), fp) == sizeof(h) &&
+        memcmp(h.Magic, "GBPM", 4u) == 0 && h.Version == 6u &&
+        h.HeaderBytes == sizeof(h) && h.NodeBytes == sizeof(GBMT_NODE) &&
+        h.NodeCount == 1u && h.RootCount == GBMT_ROOT_COUNT &&
+        h.RawRecordCount == 0u && h.RawRecordBytes == 0u) {
+        remaining = (size_t)h.RootCount * sizeof(uint32_t) + sizeof(GBMT_NODE);
+        while (remaining && (c = fgetc(fp)) == 0) --remaining;
+        empty = remaining == 0u && fgetc(fp) == EOF;
+    }
+    fclose(fp);
+    return empty;
+}
+
 static BOOL gbmt_load_database(const WCHAR *path, wdnp_gbt_database *db,
                                BYTE **hashes_out, uint32_t *hash_count_out)
 {
@@ -791,7 +815,8 @@ BOOL WdnpGbMemoryTrainerBuildCandidateEx(
         goto done;
     }
     if (merge_database_path && merge_database_path[0] &&
-        GetFileAttributesW(merge_database_path) != INVALID_FILE_ATTRIBUTES) {
+        GetFileAttributesW(merge_database_path) != INVALID_FILE_ATTRIBUTES &&
+        !gbmt_is_bootstrap_database(merge_database_path)) {
         if (!gbmt_load_database(merge_database_path, &old_db,
                                 &old_hashes, &old_hash_count)) {
             gbmt_set_result(result, "load-previous-database",
