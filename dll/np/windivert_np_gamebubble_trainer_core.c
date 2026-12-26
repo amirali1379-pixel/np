@@ -186,7 +186,7 @@ static int index_insert_existing(wdnp_gbt_database*d,size_t idx){
  else if(probes>=d->index_capacity)return 0;
  d->index_slots[p]=idx;return 1;
 }
-#define WDNP_GBT_BUILD_CANDIDATES_PER_DIRECTION 4096u
+#define WDNP_GBT_BUILD_CANDIDATES_PER_DIRECTION 16384u
 typedef struct { size_t *items[2]; size_t count[2]; size_t *position; } gbt_candidate_heap;
 static int gbt_candidate_less(const wdnp_gbt_database*d,size_t a,size_t b){
  if(d->nodes[a].sample_count!=d->nodes[b].sample_count)return d->nodes[a].sample_count<d->nodes[b].sample_count;

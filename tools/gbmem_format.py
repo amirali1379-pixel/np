@@ -32,6 +32,7 @@ GAP_BUCKETS = 24
 SIZE_BUCKETS = 16
 MAX_DEPTH = 8
 MAX_NODES_PER_DIRECTION = 4096
+MAX_BUILD_CANDIDATES_PER_DIRECTION = 4 * MAX_NODES_PER_DIRECTION
 MAX_TOTAL_TRAINING_RECORDS = 1_500_000
 MAX_HISTOGRAM_ENTRIES = 2_000_000
 TRAINING_BLOCK_US = 10_000_000
@@ -467,7 +468,7 @@ def build_database(paths: Iterable[Path], gap_split_us: int = 200_000,
             )
 
     # First pass: bounded Space-Saving candidate selection. Native C uses
-    # the same per-direction 4096-slot min-heaps and slot-index tie break.
+    # the same per-direction bounded 16384-slot min-heaps and slot-index tie break.
     training_block_count = 0
     candidate_by_key: dict[bytes, int] = {}
     slot_keys: list[bytes | None] = []
@@ -500,7 +501,7 @@ def build_database(paths: Iterable[Path], gap_split_us: int = 200_000,
                     slot_counts[slot] += 1
                     slot_versions[slot] += 1
                     heapq.heappush(heaps[direction], (slot_counts[slot], slot, slot_versions[slot]))
-                elif direction_counts[direction] < MAX_NODES_PER_DIRECTION:
+                elif direction_counts[direction] < MAX_BUILD_CANDIDATES_PER_DIRECTION:
                     slot = len(slot_keys)
                     candidate_by_key[key] = slot
                     slot_keys.append(key); slot_counts.append(1); slot_versions.append(1)
@@ -525,7 +526,7 @@ def build_database(paths: Iterable[Path], gap_split_us: int = 200_000,
                     slot_versions[slot] += 1
                     candidate_by_key[key] = slot
                     heapq.heappush(heap, (slot_counts[slot], slot, slot_versions[slot]))
-                if len(heaps[direction]) > 4 * MAX_NODES_PER_DIRECTION:
+                if len(heaps[direction]) > 4 * MAX_BUILD_CANDIDATES_PER_DIRECTION:
                     heaps[direction][:] = [
                         (slot_counts[s], s, slot_versions[s])
                         for s, active_key in enumerate(slot_keys)
