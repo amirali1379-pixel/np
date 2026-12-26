@@ -232,31 +232,18 @@ static size_t gbt_candidate_touch(wdnp_gbt_database*d,gbt_candidate_heap*h,uint1
 }
 static int add_gap(wdnp_gbt_node*n,uint64_t gap,size_t*entry_budget){
  size_t i,best=0,reserve=2u*WDNP_GBT_BUILD_CANDIDATES_PER_DIRECTION;
- uint64_t distance=UINT64_MAX,limit=WDNP_GBT_MAX_HISTOGRAM_ENTRIES>reserve?
-  WDNP_GBT_MAX_HISTOGRAM_ENTRIES-reserve:0u;
- /* 64-us nearest-bin quantization absorbs timestamp jitter without changing
-    the packet-context edge bucket, which is computed from the raw gap. */
- gap=((gap+32u)/64u)*64u;if(!gap)gap=64u;
- for(i=0;i<n->gap_len;i++){
-  uint64_t d=n->gap_values[i]>gap?n->gap_values[i]-gap:gap-n->gap_values[i];
-  if(n->gap_values[i]==gap){n->gap_counts[i]++;n->sample_count++;return 1;}
-  if(d<distance){distance=d;best=i;}
- }
- /* Keep one bin reserved for every possible online candidate. Once the
-    remaining global budget is exhausted, fold new values into the nearest
-    existing bin instead of failing the entire training run. */
+ uint64_t distance=UINT64_MAX,limit=WDNP_GBT_MAX_HISTOGRAM_ENTRIES>reserve?WDNP_GBT_MAX_HISTOGRAM_ENTRIES-reserve:0u;
+ for(i=0;i<n->gap_len;i++)if(n->gap_values[i]==gap){n->gap_counts[i]++;n->sample_count++;return 1;}
+ /* Preserve exact gaps until the global budget approaches its ceiling. Under
+    pressure, quantize new samples to 64us and fold them into the nearest
+    existing per-node bin. The reserve permits one initial bin per candidate. */
  if(entry_budget&&*entry_budget>=limit&&n->gap_len){
+  uint64_t quantized=((gap+32u)/64u)*64u;if(!quantized)quantized=64u;
+  for(i=0;i<n->gap_len;i++){uint64_t d=n->gap_values[i]>quantized?n->gap_values[i]-quantized:quantized-n->gap_values[i];if(d<distance){distance=d;best=i;}}
   n->gap_counts[best]++;n->sample_count++;return 1;
  }
- if(n->gap_len==n->gap_cap){
-  size_t cap=n->gap_cap?n->gap_cap*2u:8u;
-  uint64_t*v=(uint64_t*)realloc(n->gap_values,cap*sizeof(uint64_t));uint64_t*k;
-  if(!v)return 0;n->gap_values=v;
-  k=(uint64_t*)realloc(n->gap_counts,cap*sizeof(uint64_t));if(!k)return 0;
-  n->gap_counts=k;n->gap_cap=cap;
- }
- n->gap_values[n->gap_len]=gap;n->gap_counts[n->gap_len]=1;n->gap_len++;
- if(entry_budget)(*entry_budget)++;n->sample_count++;return 1;
+ if(n->gap_len==n->gap_cap){size_t cap=n->gap_cap?n->gap_cap*2u:8u;uint64_t*v=(uint64_t*)realloc(n->gap_values,cap*sizeof(uint64_t));uint64_t*k;if(!v)return 0;n->gap_values=v;k=(uint64_t*)realloc(n->gap_counts,cap*sizeof(uint64_t));if(!k)return 0;n->gap_counts=k;n->gap_cap=cap;}
+ n->gap_values[n->gap_len]=gap;n->gap_counts[n->gap_len]=1;n->gap_len++;if(entry_budget)(*entry_budget)++;n->sample_count++;return 1;
 }
 static uint64_t cluster_quantile(const wdnp_gbt_node*n,size_t begin,size_t end,uint64_t target){size_t i;uint64_t acc=0;for(i=begin;i<end;i++){acc+=n->gap_counts[i];if(acc>=target)return n->gap_values[i];}return 0;}
 static void cluster_stats(const wdnp_gbt_node*n,size_t begin,size_t end,uint64_t weight,uint64_t*p10,uint64_t*p50,uint64_t*p90,int*stable,uint32_t maxcv){*p10=cluster_quantile(n,begin,end,(weight+9)/10);*p50=cluster_quantile(n,begin,end,(weight+1)/2);*p90=cluster_quantile(n,begin,end,(weight*9+9)/10);*stable=*p50&&((*p90-*p10)*1000ull<=((uint64_t)maxcv*(*p50)));}
