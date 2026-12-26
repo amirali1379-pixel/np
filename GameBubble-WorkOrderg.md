@@ -775,3 +775,30 @@ Deviations from this document:
 CI:
 - [Portable trainer, 1.5M stress, RSS, cancellation, Top-K delta, C/Python and GBPM v6 — PASS](https://github.com/amirali1379-pixel/np/actions/runs/51966351937)
 - [GameBubble regressions, Logic 3, local-layout and Windows syntax checks — PASS](https://github.com/amirali1379-pixel/np/actions/runs/51966114341)
+
+
+## Trainer histogram pressure and backlog draining — 2026-12-26
+
+- [x] Histogram insertion no longer fails training when distinct raw gaps grow. Exact microsecond bins are retained while the budget is below 50% of the 2,000,000-entry ceiling. Under pressure, new gaps are rounded to 64-us resolution and folded into the nearest existing per-node bin. A reserve remains for first bins on candidate nodes. The Python trainer applies the same pressure-only policy; ordinary low-cardinality traces retain exact gap values.
+- [x] Native C build no longer rejects an aggregate backlog above 1,500,000 records. It reads each trace in at-most-1,500,000-record windows, sorts/processes/releases one window at a time, then repeats the bounded read for exact histogram/support collection. This also handles a single trace larger than the former per-build ceiling.
+- [x] Python burst collection now processes oversized trace files in the same bounded record windows. The aggregate-record hard rejection was removed; each source trace keeps one session identity across its windows.
+- [x] Windows trace discovery sorts validated sealed files by ftLastWriteTime ascending before passing them to the core, so older traces are trained first. Existing trace hashes and consumed-manifest behavior remain intact.
+- [x] Regression coverage includes 3 × 500,000 jittered records (±1,500 us), a single 4,000,000-record trace, a Python oversized-file chunk test, and the existing C/Python/GBPM v6 checks.
+
+### Verified test output
+
+Portable trainer CI on commit 9dbeed5324bf6d6c08698eedcc2064b06cb072f9:
+
+- Ordinary 1,500,000-record stress: PASS records=1500000 nodes=8192 histogram_entries=24786 peak_rss_kb=68652 cancel_ms=0
+- Jitter regression, 3 × 500,000 records: JITTER_PASS records=1500000 nodes=8192 histogram_entries=813210 peak_rss_kb=88732 cancel_ms=0
+- Single-file 4,000,000-record backlog: BACKLOG_PASS records=4000000 nodes=80 histogram_entries=8080 peak_rss_kb=73540 cancel_ms=0
+- Bounded candidate comparison: exact=8192, online=8192, overlap=8192, missed=0, extra=0, precision=100%, recall=100%.
+- GCC C/Python differential and GBPM v6 codec/merge acceptance: **PASS**.
+- MSVC native trainer + memory integration compile: **PASS**.
+- Python trace/trie/replay tests, Windows Pattern Memory runtime tests, offline GBPM wrapper, and Logic 0/1/2/3 bit-identical golden probes: **PASS**.
+
+CI:
+- [Portable trainer — 4M backlog, jitter, RSS, C/Python, GBPM v6 — PASS](https://github.com/amirali1379-pixel/np/actions/runs/51969468762)
+- [Pattern Memory Python + Windows runtime + Logic 0/1/2/3 golden — PASS](https://github.com/amirali1379-pixel/np/actions/runs/51969473201)
+
+The complete WinDivert DLL Release|x64 build was not run in GitHub because the checkout lacks the local-only project inventory; the inventory gate passed as designed. Native trainer and memory-integration MSVC compilation did pass.
