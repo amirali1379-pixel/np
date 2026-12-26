@@ -62,11 +62,11 @@ try {
     }
     $productionLinkObjects = @($probeObj, $productionObj)
     $productionHelperObjects = @()
-    foreach ($helper in @("windivert_np_gamebubble_memory.c", "windivert_np_gamebubble_trace.c")) {
+    foreach ($helper in @("windivert_np_gamebubble_memory.c", "windivert_np_gamebubble_trace.c", "windivert_np_gamebubble_memory_trainer.c", "windivert_np_gamebubble_trainer_core.c")) {
         $helperSource = Join-Path $repoRoot "dll\np\$helper"
         if (Test-Path -LiteralPath $helperSource) {
             $helperObject = Join-Path $buildDir ([IO.Path]::GetFileNameWithoutExtension($helper) + "_link.obj")
-            & cl.exe /nologo /W4 /TC /DWIN32_LEAN_AND_MEAN /c "/I$productionShimRoot" "/I$repoRoot\np-c" "/I$repoRoot\include" "/I$repoRoot\include\np" $helperSource "/Fo$helperObject"
+            & cl.exe /nologo /W4 /TC /DWIN32_LEAN_AND_MEAN /c "/I$productionShimRoot" "/I$repoRoot\np-c" "/I$repoRoot\include" "/I$repoRoot\include\np" "/I$repoRoot\include\config" $helperSource "/Fo$helperObject"
             if ($LASTEXITCODE -ne 0) {
                 throw "Production GameBubble helper compilation failed ($helper) with exit code $LASTEXITCODE"
             }
@@ -74,7 +74,7 @@ try {
             $productionHelperObjects += $helperObject
         }
     }
-    & link.exe $productionLinkObjects /OUT:"$productionLinkExe" winmm.lib
+    & link.exe $productionLinkObjects /OUT:"$productionLinkExe" winmm.lib bcrypt.lib
     if ($LASTEXITCODE -ne 0) {
         throw "Production GameBubble translation-unit link probe failed with exit code $LASTEXITCODE"
     }
