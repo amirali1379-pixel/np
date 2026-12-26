@@ -49,6 +49,9 @@ jobs:
       - name: Run Pattern Memory Python tests on Windows
         shell: pwsh
         run: python -m unittest discover -s tools/tests -p "test_*.py" -v
+      - name: Run Native Pattern Memory runtime tests (MSVC)
+        shell: pwsh
+        run: python tools/tests/test_gbmem_c_runtime.py
       - name: Exercise offline GBPM build wrapper and invalid-trace filtering
         shell: pwsh
         run: |

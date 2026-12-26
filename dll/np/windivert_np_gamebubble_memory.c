@@ -1492,7 +1492,6 @@ int WdnpGbMemoryTrainFromTraceDirectoryEx2(WDNP_GB_MEMORY *m,
         gbm_set_diagnostic(m, "trained", result.Stage, ERROR_SUCCESS);
         gbm_append_training_reason(trace_directory, result.Stage,
                                    result.Reason, ERROR_SUCCESS);
-#undef GBM_TRAIN_RETURN
         return TRUE;
     }
     ZeroMemory(&candidate, sizeof(candidate));
