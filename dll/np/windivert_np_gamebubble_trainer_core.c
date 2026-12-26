@@ -110,7 +110,11 @@ bad:
 }
 static int gbt_iter_trace_range(const char *path, wdnp_gbt_record **out,size_t *count,int *recovered,const wdnp_gbt_config *cfg,uint64_t offset,size_t limit,uint64_t *total_records){
  FILE *f;long file_size;unsigned char header[32],tail[24],chunk[4096u*20u];uint64_t body,records,base;size_t take;int footer=0;wdnp_gbt_record *items=NULL;
- if(!path||!out||!count||!limit)return 0;*out=NULL;*count=0;if(recovered)*recovered=0;f=fopen(path,"rb");if(!f)return 0;
+ if(!path||!out||!count||!limit)return 0;
+ *out=NULL;*count=0;
+ if(recovered)*recovered=0;
+ f=fopen(path,"rb");
+ if(!f)return 0;
  if(fseek(f,0,SEEK_END)||(file_size=ftell(f))<32||fseek(f,0,SEEK_SET)||fread(header,1,32,f)!=32)goto bad;
  if(rd32(header)!=GBTR_MAGIC||rd16(header+4)!=1||rd16(header+6)!=32||rd32(header+8)!=20||rd32(header+12)||rd64(header+16)||rd64(header+24))goto bad;
  body=(uint64_t)file_size-32u;if(body>=24u){if(fseek(f,file_size-24,SEEK_SET)||fread(tail,1,24,f)!=24)goto bad;if(rd32(tail)==GBTR_FOOTER_MAGIC){if(rd32(tail+4)!=24u)goto bad;footer=1;body-=24u;if(body%20u)goto bad;records=body/20u;if(rd64(tail+8)!=records)goto bad;if(rd64(tail+16)&&recovered)*recovered=1;}}
@@ -242,8 +246,11 @@ static int add_gap(wdnp_gbt_node*n,uint64_t gap,size_t*entry_budget){
   for(i=0;i<n->gap_len;i++){uint64_t d=n->gap_values[i]>quantized?n->gap_values[i]-quantized:quantized-n->gap_values[i];if(d<distance){distance=d;best=i;}}
   n->gap_counts[best]++;n->sample_count++;return 1;
  }
- if(n->gap_len==n->gap_cap){size_t cap=n->gap_cap?n->gap_cap*2u:8u;uint64_t*v=(uint64_t*)realloc(n->gap_values,cap*sizeof(uint64_t));uint64_t*k;if(!v)return 0;n->gap_values=v;k=(uint64_t*)realloc(n->gap_counts,cap*sizeof(uint64_t));if(!k)return 0;n->gap_counts=k;n->gap_cap=cap;}
- n->gap_values[n->gap_len]=gap;n->gap_counts[n->gap_len]=1;n->gap_len++;if(entry_budget)(*entry_budget)++;n->sample_count++;return 1;
+ if(n->gap_len==n->gap_cap){size_t cap=n->gap_cap?n->gap_cap*2u:8u;uint64_t*v=(uint64_t*)realloc(n->gap_values,cap*sizeof(uint64_t));uint64_t*k;if(!v)return 0;
+  n->gap_values=v;k=(uint64_t*)realloc(n->gap_counts,cap*sizeof(uint64_t));if(!k)return 0;n->gap_counts=k;n->gap_cap=cap;}
+ n->gap_values[n->gap_len]=gap;n->gap_counts[n->gap_len]=1;n->gap_len++;if(entry_budget)(*entry_budget)++;
+ n->sample_count++;
+ return 1;
 }
 static uint64_t cluster_quantile(const wdnp_gbt_node*n,size_t begin,size_t end,uint64_t target){size_t i;uint64_t acc=0;for(i=begin;i<end;i++){acc+=n->gap_counts[i];if(acc>=target)return n->gap_values[i];}return 0;}
 static void cluster_stats(const wdnp_gbt_node*n,size_t begin,size_t end,uint64_t weight,uint64_t*p10,uint64_t*p50,uint64_t*p90,int*stable,uint32_t maxcv){*p10=cluster_quantile(n,begin,end,(weight+9)/10);*p50=cluster_quantile(n,begin,end,(weight+1)/2);*p90=cluster_quantile(n,begin,end,(weight*9+9)/10);*stable=*p50&&((*p90-*p10)*1000ull<=((uint64_t)maxcv*(*p50)));}
@@ -300,7 +307,8 @@ for(p=0;p<pc;p++){uint64_t total_records=0,offset;{wdnp_gbt_record*probe=NULL;si
      for(j=seg;j+1<e;j++){if((j&4095u)==0&&c->cancelled&&c->cancelled(c->cancel_context)){free(r);goto fail;}uint16_t path[8];unsigned d;uint16_t root=(uint16_t)(((uint32_t)r[j].direction*256u+r[j].protocol)*16u+wdnp_gbt_size_bucket(r[j].packet_size));
       for(d=0;d<8&&j+d+1<e;d++){uint64_t gap=r[j+d+1].timestamp_us-r[j+d].timestamp_us;size_t ni;if(!gap||gap>c->gap_split_us)break;ni=find_node(out,root,path,d,0,r[j].direction);
        if(ni){wdnp_gbt_node*nd=&out->nodes[ni];if(!add_gap(nd,gap,&histogram_entries)){free(r);goto fail;}{uint64_t block=(r[j+d].timestamp_us-first_ts)/GBTR_BLOCK_US;if(nd->last_burst_id!=burst_id||nd->last_block_index!=block){nd->bursts++;nd->last_burst_id=burst_id;nd->last_block_index=block;}}if(nd->last_session!=(uint32_t)(p+1)){nd->sessions++;nd->last_session=(uint32_t)(p+1);}}
-       if(d==7)break;path[d]=(uint16_t)(wdnp_gbt_gap_bucket(gap)*16u+wdnp_gbt_size_bucket(r[j+d+1].packet_size));
+       if(d==7)break;
+       path[d]=(uint16_t)(wdnp_gbt_gap_bucket(gap)*16u+wdnp_gbt_size_bucket(r[j+d+1].packet_size));
       }
      }
     }seg=e;
