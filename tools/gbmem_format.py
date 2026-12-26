@@ -601,6 +601,27 @@ def build_database(paths: Iterable[Path], gap_split_us: int = 200_000,
         if sum(node.gaps.values()) != node.observed_count:
             raise ValueError("selected context histogram is incomplete")
 
+    # Native keeps a 4x online candidate pool, then ranks exact second-pass
+    # counts and retains the strongest 4096 nodes per direction.
+    exact_selected: set[bytes] = set()
+    for direction in (0, 1):
+        ranked = sorted(
+            (key for key, value in selected.items() if value[2] == direction),
+            key=lambda key: (
+                -stats[key].observed_count,
+                len(selected[key][1]),
+                selected[key][0],
+                selected[key][1],
+            ),
+        )[:MAX_NODES_PER_DIRECTION]
+        exact_selected.update(ranked)
+    for key in sorted(tuple(exact_selected), key=lambda item: len(selected[item][1])):
+        root_slot, path, _direction, _estimated_count = selected[key]
+        if path and _encode_context_key(root_slot, path[:-1]) not in exact_selected:
+            exact_selected.remove(key)
+    selected = {key: selected[key] for key in exact_selected}
+    stats = {key: stats[key] for key in exact_selected}
+
     order = sorted(
         selected,
         key=lambda key: (len(selected[key][1]), selected[key][0],
