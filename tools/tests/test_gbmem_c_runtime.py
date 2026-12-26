@@ -2,11 +2,14 @@ from __future__ import annotations
 
 import hashlib
 import os
+import sys
 from pathlib import Path
 import shutil
 import subprocess
 import tempfile
 import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 import tools.gbmem_format as gbmem_format
 from tools.gbmem_format import (
