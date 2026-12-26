@@ -180,6 +180,22 @@ try {
         if ($LASTEXITCODE -ne 0) { throw "Python Pattern Memory tests failed: $LASTEXITCODE" }
     }
 
+    Invoke-VerifyStep "Native Pattern Memory trainer (MSVC and Python differential)" {
+        $cl = Get-Command cl.exe -ErrorAction Stop
+        $python = Get-Command python.exe -ErrorAction Stop
+        $temp = Join-Path $env:TEMP "gbmt-native-local-verify"
+        New-Item -ItemType Directory -Force -Path $temp | Out-Null
+        $exe = Join-Path $temp "gbmt-native-test.exe"
+        & $cl.Source /nologo /TC /W3 "/I$(Join-Path $RepositoryRoot 'include')" "/I$(Join-Path $RepositoryRoot 'include\np')" "/I$(Join-Path $RepositoryRoot 'include\config')" (Join-Path $RepositoryRoot "dll\np\windivert_np_gamebubble_trainer_core.c") (Join-Path $RepositoryRoot "dll\np\windivert_np_gamebubble_memory_trainer.c") (Join-Path $RepositoryRoot "tests\portable\native_trainer_test.c") "/Fe$exe" /link bcrypt.lib
+        if ($LASTEXITCODE -ne 0) { throw "Native trainer MSVC compile failed: $LASTEXITCODE" }
+        & $python.Source (Join-Path $RepositoryRoot "tests\portable\test_native_trainer.py") $exe
+        if ($LASTEXITCODE -ne 0) { throw "Native trainer/Python differential test failed: $LASTEXITCODE" }
+        & $cl.Source /nologo /TC /W3 "/I$(Join-Path $RepositoryRoot 'dll')" "/I$(Join-Path $RepositoryRoot 'tests\portable\control-center-stubs')" "/I$(Join-Path $RepositoryRoot 'include')" "/I$(Join-Path $RepositoryRoot 'include\np')" "/I$(Join-Path $RepositoryRoot 'include\config')" /c (Join-Path $RepositoryRoot "dll\np\windivert_np_gamebubble_memory.c") "/Fo$(Join-Path $temp 'gbm-memory.obj')"
+        if ($LASTEXITCODE -ne 0) { throw "Native memory integration MSVC compile failed: $LASTEXITCODE" }
+        & $python.Source (Join-Path $RepositoryRoot "tests\portable\check_native_wiring.py")
+        if ($LASTEXITCODE -ne 0) { throw "Native memory wiring test failed: $LASTEXITCODE" }
+    }
+
     $pythonTests = @(
         "check_ipv6_flow_key.py",
         "check_gamebubble_fingerprint_bidirectional.py",
