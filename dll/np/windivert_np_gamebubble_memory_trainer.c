@@ -440,34 +440,22 @@ static BOOL gbmt_write_all(FILE *fp, const void *data, size_t bytes)
     return bytes == 0u || fwrite(data, 1u, bytes, fp) == bytes;
 }
 
-static BOOL gbmt_has_complete_footer(const WCHAR *path)
+static BOOL gbmt_same_path(const WCHAR *left, const WCHAR *right)
 {
-    HANDLE file;
-    LARGE_INTEGER size, position;
-    WDNP_GBTR_FOOTER footer;
-    DWORD got = 0u;
-    BOOL valid = FALSE;
-    file = CreateFileW(path, GENERIC_READ,
-        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-        NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
-    if (file == INVALID_HANDLE_VALUE) return FALSE;
-    if (GetFileSizeEx(file, &size) &&
-        size.QuadPart >= (LONGLONG)(sizeof(WDNP_GBTR_HEADER) +
-                                    sizeof(WDNP_GBTR_FOOTER))) {
-        position.QuadPart = size.QuadPart - (LONGLONG)sizeof(footer);
-        if (SetFilePointerEx(file, position, NULL, FILE_BEGIN) &&
-            ReadFile(file, &footer, sizeof(footer), &got, NULL) &&
-            got == sizeof(footer) &&
-            footer.Magic == WDNP_GBTR_FOOTER_MAGIC &&
-            footer.Bytes == sizeof(footer))
-            valid = TRUE;
-    }
-    CloseHandle(file);
-    return valid;
+    WCHAR left_full[MAX_PATH], right_full[MAX_PATH];
+    DWORD left_len, right_len;
+    if (!left || !left[0] || !right || !right[0]) return FALSE;
+    left_len = GetFullPathNameW(left, MAX_PATH, left_full, NULL);
+    right_len = GetFullPathNameW(right, MAX_PATH, right_full, NULL);
+    if (left_len == 0u || left_len >= MAX_PATH ||
+        right_len == 0u || right_len >= MAX_PATH)
+        return _wcsicmp(left, right) == 0;
+    return _wcsicmp(left_full, right_full) == 0;
 }
 
 static BOOL gbmt_append_trace(const WCHAR *directory, const WIN32_FIND_DATAW *entry,
     WCHAR paths[][MAX_PATH], BYTE hashes[][32], uint32_t *count,
+    const WCHAR *active_trace_path,
     WDNP_GBM_TRAINER_RESULT *result, const WDNP_GBM_TRAINER_CONFIG *config)
 {
     WCHAR full[MAX_PATH];
@@ -485,13 +473,12 @@ static BOOL gbmt_append_trace(const WCHAR *directory, const WIN32_FIND_DATAW *en
     }
     if (_snwprintf_s(full, MAX_PATH, _TRUNCATE, L"%ls\\%ls",
                      directory, entry->cFileName) < 0) return FALSE;
-    ++result->TraceFiles;
-    /* Only sealed captures enter incremental training. The live rotation
-     * target has no footer and must never be hashed as a partial session. */
-    if (!gbmt_has_complete_footer(full)) {
-        ++result->RejectedTraceFiles;
+    /* Recover complete records from footerless historical/crash-interrupted
+     * captures; ValidateTrace ignores only a partial tail. Exclude the active
+     * writer file so training never races its append stream. */
+    if (active_trace_path && gbmt_same_path(full, active_trace_path))
         return TRUE;
-    }
+    ++result->TraceFiles;
     if (!WdnpGbMemoryTrainerValidateTrace(full, config->GapSplitUs,
             &records, &dropped, &error)) {
         ++result->RejectedTraceFiles;
@@ -519,6 +506,7 @@ static BOOL gbmt_append_trace(const WCHAR *directory, const WIN32_FIND_DATAW *en
 
 static BOOL gbmt_collect_directory(const WCHAR *directory,
     WCHAR paths[][MAX_PATH], BYTE hashes[][32], uint32_t *count,
+    const WCHAR *active_trace_path,
     WDNP_GBM_TRAINER_RESULT *result, const WDNP_GBM_TRAINER_CONFIG *config)
 {
     WCHAR pattern[MAX_PATH];
@@ -531,7 +519,7 @@ static BOOL gbmt_collect_directory(const WCHAR *directory,
         return GetLastError() == ERROR_FILE_NOT_FOUND;
     do {
         if (!gbmt_append_trace(directory, &entry, paths, hashes, count,
-                               result, config)) {
+                               active_trace_path, result, config)) {
             FindClose(find);
             return FALSE;
         }
@@ -675,11 +663,12 @@ done:
     return ok;
 }
 
-BOOL WdnpGbMemoryTrainerBuildCandidate(
+BOOL WdnpGbMemoryTrainerBuildCandidateEx(
     const WCHAR *trace_directory, const WCHAR *candidate_path,
     const WCHAR *merge_database_path,
     const WDNP_GBM_TRAINER_CONFIG *config,
-    HANDLE stop_event, WDNP_GBM_TRAINER_RESULT *result)
+    HANDLE stop_event, const WCHAR *active_trace_path,
+    WDNP_GBM_TRAINER_RESULT *result)
 {
     WCHAR (*paths)[MAX_PATH] = NULL;
     BYTE (*hashes)[32] = NULL, *old_hashes = NULL, *merged_hashes = NULL;
@@ -744,7 +733,7 @@ BOOL WdnpGbMemoryTrainerBuildCandidate(
         }
     }
     if (!gbmt_collect_directory(trace_directory, paths, hashes, &count,
-                                result, config)) {
+                                active_trace_path, result, config)) {
         gbmt_set_result(result, "enumerate-traces", "trace-enumeration-or-hash-failed",
                         GetLastError() ? GetLastError() : ERROR_READ_FAULT);
         goto done;
@@ -877,4 +866,15 @@ done:
         gbmt_set_result(result, "native-build", "allocation-or-io-failure",
                         ERROR_NOT_ENOUGH_MEMORY);
     return ok;
+}
+
+/* Preserve the original API for callers with no active trace writer. */
+BOOL WdnpGbMemoryTrainerBuildCandidate(
+    const WCHAR *trace_directory, const WCHAR *candidate_path,
+    const WCHAR *merge_database_path,
+    const WDNP_GBM_TRAINER_CONFIG *config,
+    HANDLE stop_event, WDNP_GBM_TRAINER_RESULT *result)
+{
+    return WdnpGbMemoryTrainerBuildCandidateEx(trace_directory, candidate_path,
+        merge_database_path, config, stop_event, NULL, result);
 }

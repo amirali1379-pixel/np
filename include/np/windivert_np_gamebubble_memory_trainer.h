@@ -35,7 +35,15 @@ BOOL WdnpGbMemoryTrainerValidateTrace(
     uint64_t *records_read, uint64_t *records_dropped,
     DWORD *error);
 
-/* Native trainer entry point. Candidate publication is owned by the caller. */
+/* active_trace_path is the current writer-owned file and is never read. */
+BOOL WdnpGbMemoryTrainerBuildCandidateEx(
+    const WCHAR *trace_directory, const WCHAR *candidate_path,
+    const WCHAR *merge_database_path,
+    const WDNP_GBM_TRAINER_CONFIG *config,
+    HANDLE stop_event, const WCHAR *active_trace_path,
+    WDNP_GBM_TRAINER_RESULT *result);
+
+/* Compatibility entry point for callers without a live writer. */
 BOOL WdnpGbMemoryTrainerBuildCandidate(
     const WCHAR *trace_directory, const WCHAR *candidate_path,
     const WCHAR *merge_database_path,

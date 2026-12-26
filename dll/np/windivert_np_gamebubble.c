@@ -2246,7 +2246,7 @@ static DWORD WINAPI npgb_training_worker(LPVOID context)
         }
         startup_pass = FALSE;
         WDNP_GB_TRACE *replacement, *completed;
-        WCHAR trace_directory[MAX_PATH];
+        WCHAR trace_directory[MAX_PATH], active_trace_path[MAX_PATH];
         if (wait == WAIT_OBJECT_0) break;
         if (wait != WAIT_TIMEOUT) break;
         if (!gb->Cfg || !gb->Cfg->GameBubble.TrafficTraceEnabled ||
@@ -2261,17 +2261,20 @@ static DWORD WINAPI npgb_training_worker(LPVOID context)
         completed = gb->TrafficTrace;
         gb->TrafficTrace = replacement;
         LeaveCriticalSection(&gb->Lock);
+        active_trace_path[0] = L'\0';
+        (void)WdnpGbTraceGetPath(replacement, active_trace_path, MAX_PATH);
         trace_directory[0] = L'\0';
         if (completed) {
             (void)WdnpGbTraceGetDirectory(completed, trace_directory, MAX_PATH);
             WdnpGbTraceStop(completed);
         }
         if (trace_directory[0] && gb->PatternMemory)
-            (void)WdnpGbMemoryTrainFromTraceDirectoryEx(
+            (void)WdnpGbMemoryTrainFromTraceDirectoryEx2(
                 gb->PatternMemory, trace_directory,
                 (gb->Cfg && gb->Cfg->GameBubble.PatternMemoryTrainingTimeoutSeconds
                     ? gb->Cfg->GameBubble.PatternMemoryTrainingTimeoutSeconds
-                    : 300u) * 1000u, stop_event);
+                    : 300u) * 1000u, stop_event,
+                active_trace_path[0] ? active_trace_path : NULL);
     }
     return 0u;
 }

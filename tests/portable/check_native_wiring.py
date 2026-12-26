@@ -6,10 +6,18 @@ worker = (root / "dll/np/windivert_np_gamebubble.c").read_text(encoding="utf-8",
 trainer = (root / "dll/np/windivert_np_gamebubble_memory_trainer.c").read_text(encoding="utf-8", errors="replace")
 for forbidden in ("python.exe", "CreateProcessW", "gbmem_rebuild"):
     assert forbidden not in memory, f"legacy subprocess path remains: {forbidden}"
-assert "WdnpGbMemoryTrainerBuildCandidate(trace_directory, candidate_path," in memory
-assert "m->Path, &config, stop_event, &result" in memory
+assert "WdnpGbMemoryTrainerBuildCandidateEx(trace_directory, candidate_path," in memory
+assert "active_trace_path, &result" in memory
 assert "npgb_training_worker" in worker
-assert "WdnpGbMemoryTrainFromTraceDirectoryEx(" in worker
+assert "WdnpGbTraceGetPath(replacement, active_trace_path, MAX_PATH)" in worker
+assert "WdnpGbMemoryTrainFromTraceDirectoryEx2(" in worker
+assert "gbmt_same_path(full, active_trace_path)" in trainer
+assert "footerless historical/crash-interrupted" in trainer
+publish = memory.index("MoveFileExW(candidate_path, m->Path")
+quota = memory.index('gbm_enforce_storage_cap(trace_directory, m->Path, L"")', publish)
+assert quota > publish, "quota must run only after successful publication"
+assert memory.count('gbm_enforce_storage_cap(trace_directory, m->Path, L"")') == 1
+
 assert "wdnp_gbt_merge_databases(" in trainer or "wdnp_gbt_merge_databases(" in (
     root / "dll/np/windivert_np_gamebubble_trainer_core.c"
 ).read_text(encoding="utf-8", errors="replace")

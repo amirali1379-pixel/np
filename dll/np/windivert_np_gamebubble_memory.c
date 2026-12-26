@@ -1140,82 +1140,6 @@ static UINT32 gbm_manifest_count(const WCHAR *manifest_path,
     return count;
 }
 
-static VOID gbm_append_builder_command(const WCHAR *trace_directory,
-                                      const WCHAR *command)
-{
-    WCHAR status_path[MAX_PATH];
-    char utf8_command[32768];
-    char line[32768 + 32];
-    HANDLE file;
-    DWORD written = 0;
-    int converted, length;
-    if (!trace_directory || !command ||
-        _snwprintf_s(status_path, MAX_PATH, _TRUNCATE,
-            L"%ls\\gbmem-status.txt", trace_directory) < 0)
-        return;
-    converted = WideCharToMultiByte(CP_UTF8, 0, command, -1,
-        utf8_command, (int)sizeof(utf8_command), NULL, NULL);
-    if (converted <= 1) return;
-    length = _snprintf_s(line, sizeof(line), _TRUNCATE,
-        "builder_command=%s\r\n", utf8_command);
-    if (length <= 0) return;
-    file = CreateFileW(status_path, FILE_APPEND_DATA,
-        FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_ALWAYS,
-        FILE_ATTRIBUTE_NORMAL, NULL);
-    if (file == INVALID_HANDLE_VALUE) return;
-    (void)WriteFile(file, line, (DWORD)length, &written, NULL);
-    CloseHandle(file);
-}
-
-
-static VOID gbm_append_training_status(const WCHAR *trace_directory,
-    const WCHAR *python, const WCHAR *builder, const WCHAR *stderr_path,
-    DWORD exit_code, UINT32 consumed, UINT32 deleted, UINT32 eligible)
-{
-    WCHAR status_path[MAX_PATH];
-    char py[MAX_PATH * 4], script[MAX_PATH * 4], error_text[4096];
-    char line[8192];
-    SYSTEMTIME now;
-    HANDLE file, err_file;
-    DWORD read_bytes = 0, written = 0;
-    int length;
-    SIZE_T i;
-    py[0] = script[0] = error_text[0] = '\0';
-    (void)WideCharToMultiByte(CP_UTF8, 0, python, -1, py,
-        (int)sizeof(py), NULL, NULL);
-    (void)WideCharToMultiByte(CP_UTF8, 0, builder, -1, script,
-        (int)sizeof(script), NULL, NULL);
-    err_file = CreateFileW(stderr_path, GENERIC_READ,
-        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-        NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
-    if (err_file != INVALID_HANDLE_VALUE) {
-        (void)ReadFile(err_file, error_text, (DWORD)sizeof(error_text) - 1u,
-                       &read_bytes, NULL);
-        error_text[read_bytes] = '\0';
-        CloseHandle(err_file);
-    }
-    for (i = 0; i < read_bytes; ++i)
-        if (error_text[i] == '\r' || error_text[i] == '\n' ||
-            error_text[i] == '\t') error_text[i] = ' ';
-    GetLocalTime(&now);
-    if (_snwprintf_s(status_path, MAX_PATH, _TRUNCATE,
-            L"%ls\\gbmem-status.txt", trace_directory) < 0)
-        return;
-    length = _snprintf_s(line, sizeof(line), _TRUNCATE,
-        "time=%04u-%02u-%02uT%02u:%02u:%02u python=%s builder=%s exit_code=%lu stderr=%s consumed_files=%u deleted_files=%u eligible_nodes=%u\r\n",
-        now.wYear, now.wMonth, now.wDay, now.wHour, now.wMinute, now.wSecond,
-        py, script, (unsigned long)exit_code, error_text,
-        (unsigned)consumed, (unsigned)deleted, (unsigned)eligible);
-    if (length <= 0) return;
-    file = CreateFileW(status_path, FILE_APPEND_DATA,
-        FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_ALWAYS,
-        FILE_ATTRIBUTE_NORMAL, NULL);
-    if (file == INVALID_HANDLE_VALUE) return;
-    (void)WriteFile(file, line, (DWORD)length, &written, NULL);
-    CloseHandle(file);
-}
-
-
 static VOID gbm_append_training_reason(const WCHAR *trace_directory,
     const char *stage, const char *reason, DWORD error)
 {
@@ -1407,8 +1331,9 @@ static UINT32 gbm_enforce_storage_cap(const WCHAR *trace_directory,
 
 /* Invoked by the 10-minute background worker after a GBTR session closes.
  * It also runs at shutdown, never on the packet path. */
-int WdnpGbMemoryTrainFromTraceDirectoryEx(WDNP_GB_MEMORY *m,
-    const WCHAR *trace_directory, uint32_t timeout_ms, void *stop_event_arg)
+int WdnpGbMemoryTrainFromTraceDirectoryEx2(WDNP_GB_MEMORY *m,
+    const WCHAR *trace_directory, uint32_t timeout_ms, void *stop_event_arg,
+    const WCHAR *active_trace_path)
 {
     WCHAR candidate_path[MAX_PATH];
     HANDLE stop_event = (HANDLE)stop_event_arg;
@@ -1437,12 +1362,11 @@ int WdnpGbMemoryTrainFromTraceDirectoryEx(WDNP_GB_MEMORY *m,
     config.MinSessions = m->ConfigMinSessions;
     config.MaxCvPermille = m->ConfigMaxCvPermille;
     config.DecayPermille = m->ConfigDecayPermille;
-    if (!WdnpGbMemoryTrainerBuildCandidate(trace_directory, candidate_path,
-            m->Path, &config, stop_event, &result)) {
+    if (!WdnpGbMemoryTrainerBuildCandidateEx(trace_directory, candidate_path,
+            m->Path, &config, stop_event, active_trace_path, &result)) {
         gbm_set_diagnostic(m, "training-failed", result.Stage, result.Win32Error);
         gbm_append_training_reason(trace_directory, result.Stage,
                                    result.Reason, result.Win32Error);
-        (void)gbm_enforce_storage_cap(trace_directory, m->Path, L"");
         SetLastError(result.Win32Error ? result.Win32Error : ERROR_INVALID_DATA);
         return FALSE;
     }
@@ -1520,11 +1444,18 @@ int WdnpGbMemoryTrainFromTraceDirectoryEx(WDNP_GB_MEMORY *m,
     return TRUE;
 }
 
+int WdnpGbMemoryTrainFromTraceDirectoryEx(WDNP_GB_MEMORY *m,
+    const WCHAR *trace_directory, uint32_t timeout_ms, void *stop_event_arg)
+{
+    return WdnpGbMemoryTrainFromTraceDirectoryEx2(m, trace_directory,
+        timeout_ms, stop_event_arg, NULL);
+}
+
 int WdnpGbMemoryTrainFromTraceDirectory(WDNP_GB_MEMORY *m,
     const WCHAR *trace_directory)
 {
-    return WdnpGbMemoryTrainFromTraceDirectoryEx(m, trace_directory,
-                                                  300000u, NULL);
+    return WdnpGbMemoryTrainFromTraceDirectoryEx2(m, trace_directory,
+        300000u, NULL, NULL);
 }
 
 WDNP_GB_MEMORY *WdnpGbMemoryStart(const char *database_path,
@@ -1566,16 +1497,6 @@ WDNP_GB_MEMORY *WdnpGbMemoryStart(const char *database_path,
     failure_stage = "resolve-database-path";
     if (!gbm_resolve_path(database_path, m->Path))
         goto fail;
-    {
-        WCHAR storage_directory[MAX_PATH];
-        WCHAR *separator;
-        wcscpy_s(storage_directory, MAX_PATH, m->Path);
-        separator = wcsrchr(storage_directory, L'\\');
-        if (separator && separator != storage_directory) {
-            *separator = L'\0';
-            (void)gbm_enforce_storage_cap(storage_directory, m->Path, L"");
-        }
-    }
     failure_stage = "inspect-database";
     if (GetFileAttributesExW(m->Path, GetFileExInfoStandard, &attributes)) {
         failure_stage = "validate-existing-database";

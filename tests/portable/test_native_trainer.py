@@ -45,25 +45,40 @@ def main():
         traces_dir.mkdir()
         traces = [traces_dir / f"traffic-trace-{i:03}.bin" for i in range(3)]
         for i, path in enumerate(traces):
-            write_trace(path, i)
-        write_trace(traces_dir / "traffic-trace-live.bin", 99, footer=False)
+            write_trace(path, i, footer=(i != 2))
+        live_trace = traces_dir / "traffic-trace-live.bin"
+        write_trace(live_trace, 99, footer=False)
         candidate = root / "candidate.gbpm"
         expected = root / "expected.gbpm"
 
-        subprocess.run([str(exe), str(traces_dir), str(candidate)], check=True)
+        def run_candidate(output, previous=None):
+            command = [str(exe), str(traces_dir), str(output),
+                       str(previous) if previous else "", str(live_trace)]
+            completed = subprocess.run(command, check=True, text=True,
+                                        capture_output=True)
+            match = re.search(r"nodes=(\d+) eligible=(\d+)", completed.stdout)
+            assert match, completed.stdout
+            return int(match.group(1)), int(match.group(2))
+
+        first_nodes, first_eligible = run_candidate(candidate)
         first = gb.build_database(traces, gap_split_us=200_000, min_bursts=5,
                                   min_sessions=2, max_cv_permille=500)
+        expected_nodes = len(first.nodes) - 1
+        expected_eligible = sum(bool(node.flags & gb.FLAG_ELIGIBLE)
+                                for node in first.nodes[1:])
+        assert first_nodes == expected_nodes, (first_nodes, expected_nodes)
+        assert first_eligible == expected_eligible > 0, (first_eligible, expected_eligible)
         first.processed_trace_hashes = sorted(digest(p) for p in traces)
         gb.save_database(first, expected)
         assert candidate.read_bytes() == expected.read_bytes(), "native GBPM v6 differs from Python serialization"
 
         first_bytes = candidate.read_bytes()
-        subprocess.run([str(exe), str(traces_dir), str(candidate), str(candidate)], check=True)
+        run_candidate(candidate, candidate)
         assert candidate.read_bytes() == first_bytes, "duplicate-only pass decayed or rewrote the database"
 
         fourth = traces_dir / "traffic-trace-003.bin"
         write_trace(fourth, 3)
-        subprocess.run([str(exe), str(traces_dir), str(candidate), str(candidate)], check=True)
+        run_candidate(candidate, candidate)
         incoming = gb.build_database([fourth], gap_split_us=200_000,
                                      min_bursts=5, min_sessions=2, max_cv_permille=500)
         incoming.processed_trace_hashes = [digest(fourth)]
@@ -72,7 +87,8 @@ def main():
         assert candidate.read_bytes() == expected.read_bytes(), "native GBPM merge differs from Python v6"
         loaded = gb.load_database(candidate)
         assert len(loaded.processed_trace_hashes) == 4
-        print("PASS: native BuildCandidate writes Python-readable GBPM v6; duplicate idempotence and incremental merge")
+        print("PASS: native BuildCandidate recovers footerless traces, excludes live writer, "
+              "matches Python node/eligibility counts, and preserves duplicate-idempotent merge")
         
 
 if __name__ == "__main__":
