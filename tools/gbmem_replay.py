@@ -2,8 +2,9 @@
 """Session-separated offline replay and promotion gate for GameBubble memory.
 
 Baseline predictions must be exported from the real production Logic 0/1/2/3
-path. This tool deliberately does not substitute a synthetic predictor for
-those baselines.
+path, with one baseline row per packet carrying the configured Logic for that
+direction. Held-out sessions collectively cover all four Logics. This tool
+deliberately does not substitute a synthetic predictor for those baselines.
 """
 from __future__ import annotations
 
@@ -55,7 +56,7 @@ def main() -> int:
     parser.add_argument("--train", nargs="+", type=Path, required=True)
     parser.add_argument("--test", nargs="+", type=Path, required=True)
     parser.add_argument("--baseline-csv", type=Path, nargs="+", required=True,
-                        help="real per-packet production forecast CSV")
+                        help="real production forecast CSV: one row per packet with its configured Logic")
     parser.add_argument("--report", type=Path, required=True)
     parser.add_argument("--gap-split-us", type=int, default=200_000)
     parser.add_argument("--min-samples", type=int, default=100)
@@ -78,10 +79,21 @@ def main() -> int:
     if test_hashes != {p.name: _sha256_file(p) for p in test}:
         parser.error("a test trace changed while Replay was reading it")
 
+    baseline_sidecar_paths = [path.resolve() for path in args.baseline_csv]
+    for baseline_path in baseline_sidecar_paths:
+        if not baseline_path.is_file():
+            parser.error(f"baseline sidecar not found: {baseline_path}")
+    baseline_sidecar_names = [path.name for path in baseline_sidecar_paths]
+    if len(set(baseline_sidecar_names)) != len(baseline_sidecar_names):
+        parser.error("baseline sidecar basenames must be unique")
+    baseline_sidecar_hashes = {
+        path.name: _sha256_file(path) for path in baseline_sidecar_paths
+    }
+
     baseline = {}
     baseline_sessions = set()
     baseline_packet_keys = set()
-    for baseline_path in args.baseline_csv:
+    for baseline_path in baseline_sidecar_paths:
         suffix = "-baseline.csv"
         if not baseline_path.name.endswith(suffix):
             parser.error(f"{baseline_path}: expected a *-baseline.csv sidecar")
@@ -226,8 +238,14 @@ def main() -> int:
                     aggregate["paired_memory_errors"].append(mem_error)
                     aggregate["paired_baseline_errors"].append(base_error)
 
+    if baseline_sidecar_hashes != {
+        path.name: _sha256_file(path) for path in baseline_sidecar_paths
+    }:
+        parser.error("a baseline sidecar changed while the Replay report was being built")
+
     report = {
         "format": "gbmem-replay-v1",
+        "baseline_sidecar_sha256": baseline_sidecar_hashes,
         "training_sessions": sorted(train_ids),
         "training_session_order": [p.name for p in train],
         "training_session_sha256": train_hashes,

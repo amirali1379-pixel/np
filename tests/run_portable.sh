@@ -22,6 +22,12 @@ run_step() {
 
 cd "$ROOT" || exit 2
 
+run_step "GameBubble N1/N6 expert state and math" bash -c '
+    gcc -Iinclude/np -std=c11 -O2 -Wall -Wextra -Werror -pedantic \
+        tests/gamebubble_tech_test.c -lm -o "$1/gamebubble_tech_test" &&
+    "$1/gamebubble_tech_test"
+' _ "$BUILD_DIR"
+
 run_step "GBTR portable wire-format/replay contract" bash -c '
     gcc -D_POSIX_C_SOURCE=200809L -std=c11 -O2 -Wall -Wextra -Werror -pedantic \
         -Iinclude/np -Itests/portable \
@@ -37,11 +43,13 @@ run_step "Production GameBubble GBTR replay with GCC Win32 stubs" bash -c '
     gcc -D_GNU_SOURCE -std=c11 -O2 -ffunction-sections -fdata-sections \
         -Wno-unused-function -Wno-unused-variable -Wno-unknown-pragmas \
         -Itests/portable/win32-stubs -Itests/portable -Iinclude/np -Inp-c -Idll/np \
-        -DWDNP_GB_REPLAY_ALL tests/gamebubble_production_link_probe.c \
+        -DWDNP_GB_REPLAY_ALL -DWDNP_GB_TEST_HOOKS tests/gamebubble_production_link_probe.c \
         tests/gamebubble_replay_all.c tests/portable/gbtr_replay_io.c \
         tests/portable/win32_stubs.c dll/np/windivert_np_gamebubble.c \
         -Wl,--gc-sections -lm -o "$1/gamebubble_replay_all"
     "$1/gamebubble_replay_all" --self-test-idle-gap-error-guard
+    "$1/gamebubble_replay_all" --self-test-tick-anchor-shift
+    "$1/gamebubble_replay_all" --self-test-eviction-deadline-cache
     for logic in 0 1 2 3; do
         "$1/gamebubble_replay_all" --config PacketConfig/np_config.ini \
             --trace "$1/traces/session-01.gbtr" --trace "$1/traces/session-02.gbtr" \

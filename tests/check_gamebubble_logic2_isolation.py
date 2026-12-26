@@ -55,6 +55,24 @@ def inline_l3_functions(source: str) -> dict[str, str]:
         if "L3" in name: result[name] = extract_function(source, name + "(")
     return result
 
+def strip_logic2_union_helpers(source: str) -> str:
+    """Exclude the explicitly Logic-2-only union helpers from shared-path
+    deletion checks; their behavior is covered by the L2 production replay."""
+    ranges = (
+        ("static VOID npgb_l2_union_score(", "static VOID npgb_l2_bias_score"),
+        ("static double npgb_l2_union_predict(", "static VOID npgb_l2_residual_reset"),
+    )
+    for start_marker, end_marker in ranges:
+        start = source.find(start_marker)
+        if start < 0:
+            continue
+        end = source.find(end_marker, start)
+        if end < 0:
+            raise AssertionError(f"unterminated Logic 2 helper: {start_marker}")
+        source = source[:start] + source[end:]
+    return source
+
+
 def main() -> int:
     subprocess.run(["git", "fetch", "origin", BASE, "--depth=1"], check=True)
     head = run("git", "rev-parse", "HEAD").strip()
@@ -81,6 +99,18 @@ def main() -> int:
     expected_removed_lines = {
         "include/np/windivert_np_config_validation.h": [
             '            npcfgv_iequals(key, "L3EnableBestExpertOverride")) {',
+            '            maximum = 0x003FFFFFu;',
+            '            range = "0..4194303 (bits 0..21)";',
+        ],
+        "include/np/windivert_np_config.h": [
+            '#define WDNP_GB_L2_TECHNIQUE_DISABLE_VALID_MASK 0x001FFFFFu',
+            '    UINT32 L2TechniqueDisableMask; /* D7 bits 0..21; bit 21 restores confidence gating */',
+        ],
+        "include/np/windivert_np_gamebubble_math.h": [
+            '    double weights[WDNP_GB_L2_EXPERT_COUNT];',
+            '    double losses[WDNP_GB_L2_EXPERT_COUNT];',
+            '        expert_count==0u || expert_count>WDNP_GB_L2_EXPERT_COUNT)',
+            '       expert_count>WDNP_GB_L2_EXPERT_COUNT||regime>=4u)return 0;',
         ],
         "dll/np/windivert_np_config.c": [
             '#include "../include/np/windivert_np_config_validation.h"',
@@ -88,6 +118,7 @@ def main() -> int:
         ],
         "dll/np/windivert_np_gamebubble.c": [
             r'#include "..\include\np\windivert_np_gamebubble_math.h"',
+            '    if (evicted)',
             '        if (gc->EnableOutboundTailErrorLead) {',
             '        if (gc->EnableOutboundTailErrorLead) {',
             '            if (f->TxSamples >= dc->PredictionErrorMinSamples) {',
@@ -111,8 +142,14 @@ def main() -> int:
             '    UINT32 armed = 0, i;',
             '                if (gc->EnableOutbound && f->TxBurstCount == 0 &&',
             '                    f->TxLastArrivalUs != 0 && f->TxEligibleDeadlineUs != 0) {',
+            '                        f->TxNextArrivalUs = npgb_prediction_deadline(',
+            '                        f->TxEnsemblePredIntervalUs = (double)stable_tick;',
+            '                        f->TxEligibleDeadlineUs = f->TxNextArrivalUs;',
             '                if (gc->EnableInbound && f->RxBurstCount == 0 &&',
             '                    f->RxLastArrivalUs != 0 && f->RxEligibleDeadlineUs != 0) {',
+            '                        f->RxNextArrivalUs = npgb_prediction_deadline(',
+            '                        f->RxEnsemblePredIntervalUs = (double)stable_tick;',
+            '                        f->RxEligibleDeadlineUs = f->RxNextArrivalUs;',
             '    SIZE_T cap = 14000;',
         ],
         "include/np/windivert_np_gamebubble.h": [
@@ -127,6 +164,9 @@ def main() -> int:
     for path, (base_path, head_path) in protected_paths.items():
         before = source_at(BASE, base_path)
         after = source_at("HEAD", head_path)
+        if path == "dll/np/windivert_np_gamebubble.c":
+            before = strip_logic2_union_helpers(before)
+            after = strip_logic2_union_helpers(after)
         actual_removed = [
             line[2:] for line in difflib.ndiff(before.splitlines(), after.splitlines())
             if line.startswith("- ")
@@ -212,17 +252,151 @@ def main() -> int:
         body = body.replace("if (!idle_gap && f->RxSamples >= dc->PredictionErrorMinSamples)", "if (f->RxSamples >= dc->PredictionErrorMinSamples)")
         body = body.replace("if (!idle_gap && (!tx_change_point || dc->ChangePointPriorForecastCalibration))", "if (!tx_change_point || dc->ChangePointPriorForecastCalibration)")
         body = body.replace("if (!idle_gap && (!rx_change_point || dc->ChangePointPriorForecastCalibration))", "if (!rx_change_point || dc->ChangePointPriorForecastCalibration)")
+        body = body.replace(
+            """            if (model_logic == 3u)
+                tx_change_point = npgb_bocpd_change_point(
+                    f, TRUE, model_logic, now_us, delta, idle_gap, gc) ||
+                    tx_change_point;
+""", "")
+        body = body.replace(
+            """            if (model_logic == 3u)
+                rx_change_point = npgb_bocpd_change_point(
+                    f, FALSE, model_logic, now_us, delta, idle_gap, gc) ||
+                    rx_change_point;
+""", "")
+        body = body.replace(
+            """                if (model_logic == 3u)
+                    WdnpGameBubbleTechBocpdReset(&f->Tech.TxBocpd);
+""", "")
+        body = body.replace(
+            """                if (model_logic == 3u)
+                    WdnpGameBubbleTechBocpdReset(&f->Tech.RxBocpd);
+""", "")
         body = body.replace("} else if (!idle_gap && f->TxSamples >= dc->PredictionErrorMinSamples)", "} else if (f->TxSamples >= dc->PredictionErrorMinSamples)")
         body = body.replace("} else if (!idle_gap && f->RxSamples >= dc->PredictionErrorMinSamples)", "} else if (f->RxSamples >= dc->PredictionErrorMinSamples)")
         body = body.replace(
             "if (!idle_gap)\n                        gb->PostArmJitterUs = (1.0 - arm_jitter_alpha) *\n                        gb->PostArmJitterUs + arm_jitter_alpha * (double)ae;",
             "gb->PostArmJitterUs = (1.0 - arm_jitter_alpha) *\n                        gb->PostArmJitterUs + arm_jitter_alpha * (double)ae;")
         return body
+    def normalize_n1_n6_expert_wiring(body: str, is_post_path: bool) -> str:
+        observe_calls = (
+            "        npgb_tech_observe_interval(f, gc, dc, TRUE, model_logic, delta, idle_gap);\n",
+            "        npgb_tech_observe_interval(f, gc, dc, FALSE, model_logic, delta, idle_gap);\n",
+        )
+        tx_publish = """            {
+                double kalman_candidate = 0.0, conditional_candidate = 0.0;
+                BOOL kalman_valid = FALSE, conditional_valid = FALSE;
+                npgb_tech_publish_candidates(f, gc, dc, TRUE, model_logic,
+                    pkt_len, p, &kalman_candidate, &kalman_valid,
+                    &conditional_candidate, &conditional_valid);
+                (void)kalman_valid;
+                (void)conditional_valid;
+                p = npgb_tech_select_candidate(f, gc, TRUE, model_logic,
+                    p, kalman_candidate, conditional_candidate);
+            }
+"""
+        rx_publish = """            {
+                double kalman_candidate = 0.0, conditional_candidate = 0.0;
+                BOOL kalman_valid = FALSE, conditional_valid = FALSE;
+                npgb_tech_publish_candidates(f, gc, dc, FALSE, model_logic,
+                    pkt_len, p, &kalman_candidate, &kalman_valid,
+                    &conditional_candidate, &conditional_valid);
+                (void)kalman_valid;
+                (void)conditional_valid;
+                p = npgb_tech_select_candidate(f, gc, FALSE, model_logic,
+                    p, kalman_candidate, conditional_candidate);
+            }
+"""
+        if is_post_path:
+            if any(body.count(call) != 1 for call in observe_calls):
+                raise AssertionError("Logic 1/3 N1/N6 observation hooks changed unexpectedly")
+            if body.count(tx_publish) != 1 or body.count(rx_publish) != 1:
+                raise AssertionError("Logic 1/3 N1/N6 publish/select blocks changed unexpectedly")
+            for call in observe_calls:
+                body = body.replace(call, "", 1)
+            body = body.replace(tx_publish, "", 1)
+            body = body.replace(rx_publish, "", 1)
+        elif any(token in body for token in (
+            "npgb_tech_observe_interval(", "npgb_tech_publish_candidates(",
+            "npgb_tech_select_candidate(")):
+            raise AssertionError("Logic 0 Pre path must not acquire N1/N6 predictor hooks")
+        return body
+
     for marker in ("static VOID WdnpGameBubbleOnPacketPost64641ad(","static VOID WdnpGameBubbleOnPacketPre64641ad("):
         base_function = extract_function(base_c,marker)
         head_function = extract_function(head_c,marker)
-        if normalize_idle_gap_error_guards(head_function) != base_function:
-            raise AssertionError(f"protected shared production function changed beyond idle-gap diagnostic guards: {marker}")
+        is_post_path = "Post64641ad" in marker
+        normalized = normalize_idle_gap_error_guards(head_function)
+        normalized = normalize_n1_n6_expert_wiring(normalized, is_post_path)
+        if normalized != base_function:
+            raise AssertionError(f"protected shared production function changed beyond explicitly guarded N1/N6 and idle-gap hooks: {marker}")
+
+    # Tick's stable-cadence anchor may rebuild only EligibleDeadlineUs.
+    # Normalize exactly the old three assignments per direction; every other
+    # Tick statement must remain byte-identical to the pinned production base.
+    tick_base = "817c201476b645f404a017ef60bdd52536b2791f"
+    subprocess.run(["git", "fetch", "origin", tick_base, "--depth=1"], check=True)
+    tick_base_source = source_at(tick_base, "dll/np/windivert_np_gamebubble.c")
+    tick_marker = "VOID WdnpGameBubbleTick("
+    base_tick = extract_function(tick_base_source, tick_marker)
+    head_tick = extract_function(head_c, tick_marker)
+    old_tx_anchor = """                        f->TxNextArrivalUs = npgb_prediction_deadline(
+                            f->TxLastArrivalUs, (double)stable_tick);
+                        f->TxEnsemblePredIntervalUs = (double)stable_tick;
+                        f->TxEligibleDeadlineUs = f->TxNextArrivalUs;"""
+    new_tx_anchor = """                        UINT64 base_deadline = npgb_prediction_deadline(
+                            f->TxLastArrivalUs, (double)stable_tick);
+                        npgb_apply_tick_anchor_deadline(gb, f, TRUE,
+                            gc->OutboundUseResetBasedModelLogic,
+                            base_deadline, gc,
+                            l2_effective_gc_ready ? &l2_effective_gc : NULL);"""
+    old_rx_anchor = """                        f->RxNextArrivalUs = npgb_prediction_deadline(
+                            f->RxLastArrivalUs, (double)stable_tick);
+                        f->RxEnsemblePredIntervalUs = (double)stable_tick;
+                        f->RxEligibleDeadlineUs = f->RxNextArrivalUs;"""
+    new_rx_anchor = """                        UINT64 base_deadline = npgb_prediction_deadline(
+                            f->RxLastArrivalUs, (double)stable_tick);
+                        npgb_apply_tick_anchor_deadline(gb, f, FALSE,
+                            gc->InboundUseResetBasedModelLogic,
+                            base_deadline, gc,
+                            l2_effective_gc_ready ? &l2_effective_gc : NULL);"""
+    if head_tick.count(new_tx_anchor) != 1 or head_tick.count(new_rx_anchor) != 1:
+        raise AssertionError("Tick must contain exactly one known selector-aware anchor replacement per direction")
+    normalized_tick = head_tick.replace(new_tx_anchor, old_tx_anchor, 1)
+    normalized_tick = normalized_tick.replace(new_rx_anchor, old_rx_anchor, 1)
+    l2_tick_declarations = """    WDNP_CFG_GAME_BUBBLE l2_effective_gc;
+    BOOL l2_effective_gc_ready = FALSE;
+"""
+    l2_tick_setup = """    if (do_anchor &&
+        (gc->OutboundUseResetBasedModelLogic == 2u ||
+         gc->InboundUseResetBasedModelLogic == 2u)) {
+        npgb_l2_make_effective_config(gc, &l2_effective_gc);
+        l2_effective_gc_ready = TRUE;
+    }
+"""
+    if normalized_tick.count(l2_tick_declarations) != 1 or normalized_tick.count(l2_tick_setup) != 1:
+        raise AssertionError("Tick must prepare the Logic 2 effective deadline config exactly once per Tick")
+    normalized_tick = normalized_tick.replace(l2_tick_declarations, "", 1)
+    normalized_tick = normalized_tick.replace(l2_tick_setup, "", 1)
+    if normalized_tick != base_tick:
+        raise AssertionError("WdnpGameBubbleTick changed beyond the exact EligibleDeadline-only anchor replacement")
+
+    # Eviction may add exactly one deadline-cache rebuild beside the
+    # existing RX lead-error rebuild. All other npgb_find behavior stays T1-identical.
+    find_marker = "static WDNP_GB_FLOW *npgb_find("
+    base_find = extract_function(tick_base_source, find_marker)
+    head_find = extract_function(head_c, find_marker)
+    old_eviction = """    if (evicted)
+        npgb_recompute_rx_lead_error_locked(gb);"""
+    new_eviction = """    if (evicted) {
+        npgb_recompute_rx_lead_error_locked(gb);
+        npgb_recompute_deadline_caches_locked(gb);
+    }"""
+    if head_find.count(new_eviction) != 1:
+        raise AssertionError("npgb_find must rebuild deadline caches exactly once after eviction")
+    normalized_find = head_find.replace(new_eviction, old_eviction, 1)
+    if normalized_find != base_find:
+        raise AssertionError("npgb_find changed beyond the exact eviction deadline-cache rebuild")
 
     # Pattern Memory is an independent, opt-in deadline layer. The shared
     # predictor/scheduler body must remain byte-identical after removing only
@@ -232,14 +406,15 @@ def main() -> int:
     head_scheduler = extract_function(head_c, scheduler_marker)
     memory_deadline_hook = """    if (gb->PatternMemory &&
         (outbound ? gc->PatternMemoryOutboundMode : gc->PatternMemoryInboundMode) != 0u) {
-        new_deadline = WdnpGbMemoryApplyDeadline(
+        new_deadline = WdnpGbMemoryApplyDeadlineEx(
             gb->PatternMemory, &f->PatternMemory[outbound ? 0u : 1u],
             outbound ? 0u : 1u, model_logic,
             outbound ? gc->PatternMemoryOutboundMode : gc->PatternMemoryInboundMode,
             gc->EnablePredictiveTimer,
             outbound ? gc->EnableOutbound : gc->EnableInbound,
             prediction_allowed, gc->PatternMemoryColdArm,
-            gc->PatternMemoryColdPackets, WdnpNowUs(), new_deadline);
+            gc->PatternMemoryColdPackets, gc->PatternMemoryBlendMode,
+            gc->PatternMemoryDriftGuard, WdnpNowUs(), new_deadline);
         if (outbound) f->TxEligibleDeadlineUs = new_deadline;
         else f->RxEligibleDeadlineUs = new_deadline;
     }
@@ -251,7 +426,7 @@ def main() -> int:
 
     capture = extract_function(head_c, "VOID WdnpGameBubbleOnCapturePacket(")
     if (
-        capture.count("WdnpGbMemoryObserve(") != 1
+        capture.count("WdnpGbMemoryObserveEx(") != 1
         or "memory_logic = (dir == 0u) ?" not in capture
         or "PatternMemoryOutboundMode != 0u" not in capture
         or "PatternMemoryInboundMode != 0u" not in capture
@@ -259,18 +434,20 @@ def main() -> int:
         raise AssertionError("Pattern Memory observation must be mode-gated and use the selected per-direction logic")
 
     l2_source = source_at("HEAD", "dll/np/windivert_np_gamebubble_logic2.inc")
-    if l2_source.count("WdnpGbMemoryApplyDeadline(") != 1:
+    if l2_source.count("WdnpGbMemoryApplyDeadlineEx(") != 1:
         raise AssertionError("Logic 2 must use exactly one independent Pattern Memory deadline hook")
 
     config_source = source_at("HEAD", "dll/np/windivert_np_config.c")
     if (
         "out->GameBubble.PatternMemoryInboundMode = 0u;" not in config_source
         or "out->GameBubble.PatternMemoryOutboundMode = 0u;" not in config_source
+        or "out->GameBubble.PatternMemoryBlendMode = 0u;" not in config_source
+        or "out->GameBubble.PatternMemoryDriftGuard = FALSE;" not in config_source
     ):
         raise AssertionError("Pattern Memory must remain disabled by default")
 
     memory_source = source_at("HEAD", "dll/np/windivert_np_gamebubble_memory.c")
-    memory_apply = extract_function(memory_source, "UINT64 WdnpGbMemoryApplyDeadline(")
+    memory_apply = extract_function(memory_source, "UINT64 WdnpGbMemoryApplyDeadlineEx(")
     for required in (
         "mode != 2u",
         "!predictive_enabled",
@@ -296,6 +473,8 @@ def main() -> int:
     if (
         'npcfgv_iequals(key, "TrafficTraceEnabled")' not in validation_source
         or 'npcfgv_iequals(key, "PatternMemoryColdArm")' not in validation_source
+        or 'npcfgv_iequals(key, "PatternMemoryDriftGuard")' not in validation_source
+        or 'npcfgv_iequals(key, "PatternMemoryBlendMode")' not in validation_source
     ):
         raise AssertionError("Pattern Memory boolean config keys must be validated")
 
@@ -316,12 +495,40 @@ def main() -> int:
 
     old_l3=inline_l3_functions(source_at(BASE,"include/np/windivert_np_gamebubble_math.h"))
     new_l3=inline_l3_functions(source_at("HEAD","include/np/windivert_np_gamebubble_math.h"))
+
+    # These two helpers retain their historical L3-prefixed names but are
+    # called exclusively by the Logic 2 unrestricted union. T11 expanded
+    # their bounded candidate capacity from the 19 legacy L2 experts to 20
+    # slots so Pattern Memory can be scored independently. Normalize only
+    # that exact capacity token before the L3 byte-equivalence comparison;
+    # every other token in both helper bodies must remain identical.
+    l2_capacity_refs = {
+        "WdnpGameBubbleL3BlendWithEvidenceMinN": 3,
+        "WdnpGameBubbleL3BestExpertOverrideN": 1,
+    }
     for name,body in old_l3.items():
-        if new_l3.get(name)!=body: raise AssertionError(f"pre-existing Logic 3 math helper changed: {name}")
+        current = new_l3.get(name)
+        if name in l2_capacity_refs:
+            if current is None or current.count("WDNP_GB_L2_MAX_BLEND_EXPERT_COUNT") != l2_capacity_refs[name]:
+                raise AssertionError(f"unexpected Logic 2 capacity edit in {name}")
+            current = current.replace(
+                "WDNP_GB_L2_MAX_BLEND_EXPERT_COUNT", "WDNP_GB_L2_EXPERT_COUNT")
+        if current != body:
+            raise AssertionError(f"pre-existing Logic 3 math helper changed: {name}")
+
+    # Prove the capacity-expanded helpers are consumed only by the Logic 2
+    # union, not by the Logic 3 predictor.
+    l2_union = extract_function(head_c, "static double npgb_l2_union_predict(")
+    l3_predict = extract_function(head_c, "static double npgb_l3_predict(")
+    for helper in ("WdnpGameBubbleL3BlendWithEvidenceMinN(",
+                   "WdnpGameBubbleL3BestExpertOverrideN("):
+        if l2_union.count(helper) != 1 or helper in l3_predict:
+            raise AssertionError(f"{helper[:-1]} must remain exclusive to the Logic 2 union")
 
     header=source_at("HEAD","include/np/windivert_np_gamebubble.h")
     if "WDNP_GB_AB_COUNTERS TxAB[2], RxAB[2];" not in header or "WDNP_GB_AB_COUNTERS TxL2AB, RxL2AB;" not in header:
         raise AssertionError("Logic 2 A/B counters are not independent")
+
     inc=source_at("HEAD","dll/np/windivert_np_gamebubble_logic2.inc")
     if "npgb_update_flow_schedule_l2_locked(gb, f, dir == 0, model_logic, gc);" not in inc:
         raise AssertionError("Logic 2 Post does not use dedicated scheduler")

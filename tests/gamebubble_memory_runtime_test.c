@@ -3,8 +3,14 @@
 #include <string.h>
 #include <wchar.h>
 #include <stdint.h>
+#include <stdlib.h>
 #include <winioctl.h>
 #include "windivert_np_gamebubble_memory.h"
+
+#ifdef WDNP_GB_TEST_HOOKS
+UINT32 WdnpGbMemoryTestGapBucket(UINT64 gap);
+UINT32 WdnpGbMemoryTestSizeBucket(UINT32 size);
+#endif
 
 #define GBM_TEST_GAP_SPLIT_US 200000u
 #define GBM_TEST_MIN_BURSTS 5u
@@ -122,6 +128,27 @@ static BOOL launch_killed_trace_writer(const WCHAR *trace_path)
     return wait == WAIT_OBJECT_0;
 }
 
+static VOID dump_training_status(const WCHAR *directory)
+{
+    WCHAR path[MAX_PATH];
+    HANDLE file;
+    char buffer[16384];
+    DWORD read_bytes = 0;
+    if (_snwprintf_s(path, MAX_PATH, _TRUNCATE,
+            L"%ls\\gbmem-status.txt", directory) < 0) return;
+    file = CreateFileW(path, GENERIC_READ,
+        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+        NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (file == INVALID_HANDLE_VALUE) return;
+    if (ReadFile(file, buffer, sizeof(buffer) - 1u, &read_bytes, NULL) &&
+        read_bytes != 0u) {
+        memset(&buffer[read_bytes], 0, 1u);
+        fprintf(stderr, "TRAINING STATUS LOG:\n%s\n", buffer);
+    }
+    CloseHandle(file);
+}
+
+
 static BOOL create_empty_csv(const WCHAR *path)
 {
     HANDLE file = CreateFileW(path, GENERIC_WRITE, FILE_SHARE_READ, NULL,
@@ -162,6 +189,111 @@ static BOOL create_sparse_overflow_file(const WCHAR *path)
             return 1; \
         } \
     } while (0)
+
+static BOOL check_legacy_database(const char *path)
+{
+    WDNP_GB_MEMORY *memory;
+    WDNP_GB_MEMORY_FLOW flow;
+    BOOL ok = FALSE;
+    memory = WdnpGbMemoryStart(path, 1u, 2u, GBM_TEST_GAP_SPLIT_US,
+        GBM_TEST_MIN_BURSTS, GBM_TEST_MIN_SESSIONS,
+        GBM_TEST_MAX_CV_PERMILLE, 900u);
+    if (!memory) {
+        fprintf(stderr, "LEGACY LOAD FAILED: %s\\n", path);
+        return FALSE;
+    }
+    ZeroMemory(&flow, sizeof(flow));
+    WdnpGbMemoryObserve(memory, &flow, 0u, GBM_TEST_PROTOCOL,
+        GBM_TEST_PACKET_SIZE, 1000000ULL, 0u);
+    if (flow.CurrentNode == 0u || flow.PredictedDeadlineUs != 0u) {
+        fprintf(stderr, "LEGACY ROOT STATE: node=%u deadline=%llu p50=%llu\\n",
+            flow.CurrentNode, (unsigned long long)flow.PredictedDeadlineUs,
+            (unsigned long long)flow.PredictedIntervalUs);
+        goto done;
+    }
+    WdnpGbMemoryObserve(memory, &flow, 0u, GBM_TEST_PROTOCOL,
+        GBM_TEST_PACKET_SIZE, 1001000ULL, 0u);
+    if (flow.PredictedDeadlineUs <= 1001000ULL) {
+        fprintf(stderr, "LEGACY CHILD STATE: node=%u deadline=%llu p50=%llu\\n",
+            flow.CurrentNode, (unsigned long long)flow.PredictedDeadlineUs,
+            (unsigned long long)flow.PredictedIntervalUs);
+        goto done;
+    }
+    ok = TRUE;
+done:
+    WdnpGbMemoryStop(memory);
+    return ok;
+}
+
+static BOOL check_suffix_fallback_database(const char *path)
+{
+    WDNP_GB_MEMORY *memory;
+    WDNP_GB_MEMORY_FLOW flow;
+    UINT64 base = 10000000ULL;
+    memory = WdnpGbMemoryStart(path, 1u, 2u, GBM_TEST_GAP_SPLIT_US,
+        GBM_TEST_MIN_BURSTS, GBM_TEST_MIN_SESSIONS,
+        GBM_TEST_MAX_CV_PERMILLE, 900u);
+    if (!memory) return FALSE;
+    ZeroMemory(&flow, sizeof(flow));
+    WdnpGbMemoryObserve(memory, &flow, 0u, GBM_TEST_PROTOCOL, 64u,
+        base, 0u);
+    WdnpGbMemoryObserve(memory, &flow, 0u, GBM_TEST_PROTOCOL, 128u,
+        base + 1000u, 0u);
+    WdnpGbMemoryObserve(memory, &flow, 0u, GBM_TEST_PROTOCOL, 256u,
+        base + 3000u, 0u);
+    WdnpGbMemoryObserve(memory, &flow, 0u, GBM_TEST_PROTOCOL, 512u,
+        base + 43000u, 0u);
+    {
+        BOOL ok = flow.CurrentNode != 0u &&
+                  flow.PredictedDeadlineUs == base + 49000u;
+        WdnpGbMemoryStop(memory);
+        return ok;
+    }
+}
+
+static BOOL check_cooldown_database(const char *path)
+{
+    WDNP_GB_MEMORY *memory;
+    WDNP_GB_MEMORY_FLOW flow;
+    UINT64 timestamp = 50000000ULL;
+    UINT32 i;
+    BOOL ok = FALSE;
+    memory = WdnpGbMemoryStart(path, 1u, 2u, GBM_TEST_GAP_SPLIT_US,
+        GBM_TEST_MIN_BURSTS, GBM_TEST_MIN_SESSIONS,
+        GBM_TEST_MAX_CV_PERMILLE, 900u);
+    if (!memory) return FALSE;
+    ZeroMemory(&flow, sizeof(flow));
+    WdnpGbMemoryObserve(memory, &flow, 0u, GBM_TEST_PROTOCOL,
+        GBM_TEST_PACKET_SIZE, timestamp, 0u);
+    if (flow.PredictedDeadlineUs <= timestamp) goto done;
+    timestamp += 1000u;
+    WdnpGbMemoryObserve(memory, &flow, 0u, GBM_TEST_PROTOCOL,
+        GBM_TEST_PACKET_SIZE, timestamp, 0u);
+    if (flow.PredictedDeadlineUs <= timestamp) goto done;
+    timestamp += 5000u;
+    WdnpGbMemoryObserve(memory, &flow, 0u, GBM_TEST_PROTOCOL,
+        GBM_TEST_PACKET_SIZE, timestamp, 0u);
+    if (flow.PredictedDeadlineUs <= timestamp) goto done;
+    timestamp += 5000u;
+    WdnpGbMemoryObserve(memory, &flow, 0u, GBM_TEST_PROTOCOL,
+        GBM_TEST_PACKET_SIZE, timestamp, 0u);
+    if (flow.PredictedDeadlineUs != 0u || flow.CooldownPackets != 32u)
+        goto done;
+    for (i = 0u; i < 32u; ++i) {
+        timestamp += 5000u;
+        WdnpGbMemoryObserve(memory, &flow, 0u, GBM_TEST_PROTOCOL,
+            GBM_TEST_PACKET_SIZE, timestamp, 0u);
+        if (flow.PredictedDeadlineUs != 0u) goto done;
+    }
+    if (flow.CooldownPackets != 0u) goto done;
+    timestamp += 5000u;
+    WdnpGbMemoryObserve(memory, &flow, 0u, GBM_TEST_PROTOCOL,
+        GBM_TEST_PACKET_SIZE, timestamp, 0u);
+    ok = flow.PredictedDeadlineUs > timestamp;
+done:
+    WdnpGbMemoryStop(memory);
+    return ok;
+}
 
 typedef struct _GBM_WORKER_CONTEXT {
     WDNP_GB_MEMORY *Memory;
@@ -244,10 +376,34 @@ static DWORD WINAPI memory_worker(LPVOID parameter)
     return 0;
 }
 
+#ifdef WDNP_GB_TEST_HOOKS
+static int print_bucket_table(int argc, char **argv)
+{
+    int i;
+    for (i = 2; i < argc; ++i) {
+        if (argv[i][0] == 'G' && argv[i][1] == ':') {
+            UINT64 value = _strtoui64(argv[i] + 2, NULL, 10);
+            printf("G:%llu:%u\n", (unsigned long long)value,
+                   WdnpGbMemoryTestGapBucket(value));
+        } else if (argv[i][0] == 'S' && argv[i][1] == ':') {
+            UINT32 value = (UINT32)strtoul(argv[i] + 2, NULL, 10);
+            printf("S:%u:%u\n", value, WdnpGbMemoryTestSizeBucket(value));
+        } else {
+            return 29;
+        }
+    }
+    return 0;
+}
+#endif
+
 int main(int argc, char **argv)
 {
     if (argc == 3 && strcmp(argv[1], "--write-killed-trace") == 0)
         return write_killed_trace(argv[2]);
+#ifdef WDNP_GB_TEST_HOOKS
+    if (argc >= 2 && strcmp(argv[1], "--bucket-table") == 0)
+        return print_bucket_table(argc, argv);
+#endif
     WDNP_GB_MEMORY *memory = NULL;
     WDNP_GB_MEMORY *empty_memory = NULL;
     WDNP_GB_MEMORY *training_memory = NULL;
@@ -261,25 +417,36 @@ int main(int argc, char **argv)
     char *stats = NULL;
     char diagnostic_path[MAX_PATH], diagnostic_result[32], diagnostic_stage[96];
     char training_database[MAX_PATH];
-    WCHAR builder_path[MAX_PATH], training_directory[MAX_PATH];
+    WCHAR training_directory[MAX_PATH], archive_directory[MAX_PATH];
     WCHAR training_trace[MAX_PATH], retry_trace[MAX_PATH], second_trace[MAX_PATH];
     WCHAR csv_path[MAX_PATH], second_csv_path[MAX_PATH], junk_log[MAX_PATH];
-    WCHAR quota_path[MAX_PATH];
+    WCHAR quota_path[MAX_PATH], status_path[MAX_PATH];
     UINT32 diagnostic_error, diagnostic_nodes, diagnostic_eligible;
     HANDLE threads[GBM_TEST_WORKERS];
+    HANDLE status_file;
+    char status_text[16384];
+    DWORD status_bytes = 0u;
     GBM_WORKER_CONTEXT contexts[GBM_TEST_WORKERS];
     UINT32 i;
     DWORD wait_result;
 
-    CHECK(argc == 6,
-        "expected valid-a.gbpm valid-b.gbpm corrupt.gbpm builder.py trace-directory");
+    CHECK(argc == 10,
+        "expected valid-a.gbpm valid-b.gbpm corrupt.gbpm builder.py trace-directory legacy-v4.gbpm legacy-v5.gbpm suffix.gbpm cooldown.gbpm");
+    CHECK(check_legacy_database(argv[6]),
+        "GBPM v4 loader must map legacy nodes and preserve predictions");
+    CHECK(check_legacy_database(argv[7]),
+        "GBPM v5 loader must map legacy nodes and preserve predictions");
+    CHECK(check_suffix_fallback_database(argv[8]),
+        "suffix link must recover an eligible context after an unseen middle context");
+    CHECK(check_cooldown_database(argv[9]),
+        "packet cooldown must expire after exactly 32 subsequent packets");
 
     CHECK(sprintf_s(missing_path, MAX_PATH, "%s.disabled", argv[1]) >= 0,
         "disabled-mode database path construction failed");
     DeleteFileA(missing_path);
     empty_memory = WdnpGbMemoryStart(missing_path, 0u, 0u,
         GBM_TEST_GAP_SPLIT_US, GBM_TEST_MIN_BURSTS,
-        GBM_TEST_MIN_SESSIONS, GBM_TEST_MAX_CV_PERMILLE);
+        GBM_TEST_MIN_SESSIONS, GBM_TEST_MAX_CV_PERMILLE, 900u);
     CHECK(empty_memory != NULL,
         "disabled prediction modes must still initialize the DLL-owned database");
     CHECK(GetFileAttributesA(missing_path) != INVALID_FILE_ATTRIBUTES,
@@ -297,7 +464,7 @@ int main(int argc, char **argv)
 
     CHECK(WdnpGbMemoryStart(argv[3], 1u, 2u, GBM_TEST_GAP_SPLIT_US,
         GBM_TEST_MIN_BURSTS, GBM_TEST_MIN_SESSIONS,
-        GBM_TEST_MAX_CV_PERMILLE) == NULL,
+        GBM_TEST_MAX_CV_PERMILLE, 900u) == NULL,
         "corrupt database must fail closed at startup");
 
     CHECK(sprintf_s(missing_path, MAX_PATH, "%s.missing", argv[1]) >= 0,
@@ -305,7 +472,7 @@ int main(int argc, char **argv)
     DeleteFileA(missing_path);
     empty_memory = WdnpGbMemoryStart(missing_path, 1u, 2u,
         GBM_TEST_GAP_SPLIT_US, GBM_TEST_MIN_BURSTS,
-        GBM_TEST_MIN_SESSIONS, GBM_TEST_MAX_CV_PERMILLE);
+        GBM_TEST_MIN_SESSIONS, GBM_TEST_MAX_CV_PERMILLE, 900u);
     CHECK(empty_memory != NULL,
         "missing database should start in empty fail-closed observer mode");
     ZeroMemory(&inbound_flow, sizeof(inbound_flow));
@@ -322,7 +489,7 @@ int main(int argc, char **argv)
 
     memory = WdnpGbMemoryStart(argv[1], 1u, 2u, GBM_TEST_GAP_SPLIT_US,
         GBM_TEST_MIN_BURSTS, GBM_TEST_MIN_SESSIONS,
-        GBM_TEST_MAX_CV_PERMILLE);
+        GBM_TEST_MAX_CV_PERMILLE, 900u);
     CHECK(memory != NULL, "valid database failed to load");
     WdnpGbMemoryGetDiagnostic(diagnostic_path, MAX_PATH, diagnostic_result,
         sizeof(diagnostic_result), diagnostic_stage, sizeof(diagnostic_stage),
@@ -337,52 +504,56 @@ int main(int argc, char **argv)
     ZeroMemory(&flow, sizeof(flow));
     WdnpGbMemoryObserve(memory, &flow, 0u, GBM_TEST_PROTOCOL,
         GBM_TEST_PACKET_SIZE, 1000000ULL, 0u);
+    CHECK(flow.CurrentNode != 0u && flow.PredictedDeadlineUs == 0u,
+        "ineligible root must retain context without publishing a deadline");
+    WdnpGbMemoryObserve(memory, &flow, 0u, GBM_TEST_PROTOCOL,
+        GBM_TEST_PACKET_SIZE, 1001000ULL, 0u);
     predicted = flow.PredictedDeadlineUs;
-    CHECK(predicted > 1000000ULL,
-        "eligible outbound root must produce a predicted deadline");
+    CHECK(predicted > 1001000ULL,
+        "eligible child context must produce a predicted deadline after the second packet");
 
     result = WdnpGbMemoryApplyDeadline(memory, &flow, 0u, 0u, 2u,
-        TRUE, TRUE, TRUE, FALSE, 8u, 1000000ULL, incumbent);
+        TRUE, TRUE, TRUE, FALSE, 8u, 1001000ULL, incumbent);
     CHECK(result == predicted && flow.MemoryOverrideActive == 1u,
         "active Logic 0 outbound node should override in mode 2");
 
     result = WdnpGbMemoryApplyDeadline(memory, &flow, 0u, 0u, 1u,
-        TRUE, TRUE, TRUE, FALSE, 8u, 1000000ULL, incumbent);
+        TRUE, TRUE, TRUE, FALSE, 8u, 1001000ULL, incumbent);
     CHECK(result == incumbent && flow.MemoryOverrideActive == 0u,
         "mode 1 must remain observe-only");
 
     result = WdnpGbMemoryApplyDeadline(memory, &flow, 0u, 1u, 2u,
-        TRUE, TRUE, TRUE, FALSE, 8u, 1000000ULL, incumbent);
+        TRUE, TRUE, TRUE, FALSE, 8u, 1001000ULL, incumbent);
     CHECK(result == incumbent, "inactive Logic 1 mask must preserve incumbent");
     result = WdnpGbMemoryApplyDeadline(memory, &flow, 0u, 2u, 2u,
-        TRUE, TRUE, TRUE, FALSE, 8u, 1000000ULL, incumbent);
+        TRUE, TRUE, TRUE, FALSE, 8u, 1001000ULL, incumbent);
     CHECK(result == incumbent, "inactive Logic 2 mask must preserve incumbent");
     result = WdnpGbMemoryApplyDeadline(memory, &flow, 0u, 3u, 2u,
-        TRUE, TRUE, TRUE, FALSE, 8u, 1000000ULL, incumbent);
+        TRUE, TRUE, TRUE, FALSE, 8u, 1001000ULL, incumbent);
     CHECK(result == incumbent, "inactive Logic 3 mask must preserve incumbent");
 
     result = WdnpGbMemoryApplyDeadline(memory, &flow, 0u, 0u, 2u,
-        FALSE, TRUE, TRUE, FALSE, 8u, 1000000ULL, incumbent);
+        FALSE, TRUE, TRUE, FALSE, 8u, 1001000ULL, incumbent);
     CHECK(result == incumbent, "disabled predictive timer must preserve incumbent");
     result = WdnpGbMemoryApplyDeadline(memory, &flow, 0u, 0u, 2u,
-        TRUE, FALSE, TRUE, FALSE, 8u, 1000000ULL, incumbent);
+        TRUE, FALSE, TRUE, FALSE, 8u, 1001000ULL, incumbent);
     CHECK(result == incumbent, "disabled direction must preserve incumbent");
     result = WdnpGbMemoryApplyDeadline(memory, &flow, 0u, 0u, 2u,
-        TRUE, TRUE, FALSE, FALSE, 8u, 1000000ULL, incumbent);
+        TRUE, TRUE, FALSE, FALSE, 8u, 1001000ULL, incumbent);
     CHECK(result == incumbent, "prediction disallowed must preserve incumbent");
 
-    flow.DisabledUntilBurstEnd = 1u;
+    flow.CooldownPackets = 1u;
     result = WdnpGbMemoryApplyDeadline(memory, &flow, 0u, 0u, 2u,
-        TRUE, TRUE, TRUE, FALSE, 8u, 1000000ULL, incumbent);
-    CHECK(result == incumbent, "disabled burst must preserve incumbent");
-    flow.DisabledUntilBurstEnd = 0u;
+        TRUE, TRUE, TRUE, FALSE, 8u, 1001000ULL, incumbent);
+    CHECK(result == incumbent, "active packet cooldown must preserve incumbent");
+    flow.CooldownPackets = 0u;
 
     result = WdnpGbMemoryApplyDeadline(memory, &flow, 0u, 0u, 2u,
-        TRUE, TRUE, TRUE, FALSE, 8u, 1000000ULL, 0u);
+        TRUE, TRUE, TRUE, FALSE, 8u, 1001000ULL, 0u);
     CHECK(result == 0u && flow.MemoryOverrideActive == 0u,
         "cold arm must be denied when cold-arm config is off");
     result = WdnpGbMemoryApplyDeadline(memory, &flow, 0u, 0u, 2u,
-        TRUE, TRUE, TRUE, TRUE, 8u, 1000000ULL, 0u);
+        TRUE, TRUE, TRUE, TRUE, 8u, 1001000ULL, 0u);
     CHECK(result == predicted && flow.MemoryOverrideActive == 1u,
         "eligible Logic 0 node may cold-arm only when explicitly enabled");
 
@@ -406,16 +577,19 @@ int main(int argc, char **argv)
     ZeroMemory(&flow, sizeof(flow));
     WdnpGbMemoryObserve(memory, &flow, 0u, GBM_TEST_PROTOCOL,
         GBM_TEST_PACKET_SIZE, 2000000ULL, 1u);
-    CHECK(flow.DatabaseGeneration == generation2,
-        "flow state must reset to the new database generation");
+    CHECK(flow.DatabaseGeneration == generation2 &&
+          flow.CurrentNode != 0u && flow.PredictedDeadlineUs == 0u,
+        "flow state must reset to the new database generation and retain the ineligible root");
+    WdnpGbMemoryObserve(memory, &flow, 0u, GBM_TEST_PROTOCOL,
+        GBM_TEST_PACKET_SIZE, 2001000ULL, 1u);
     predicted = flow.PredictedDeadlineUs;
-    CHECK(predicted > 2000000ULL, "reloaded Logic 1 node must predict");
+    CHECK(predicted > 2001000ULL, "reloaded Logic 1 child context must predict");
     result = WdnpGbMemoryApplyDeadline(memory, &flow, 0u, 1u, 2u,
-        TRUE, TRUE, TRUE, FALSE, 8u, 2000000ULL, incumbent);
+        TRUE, TRUE, TRUE, FALSE, 8u, 2001000ULL, incumbent);
     CHECK(result == predicted && flow.MemoryOverrideActive == 1u,
         "reloaded Logic 1 active mask should override");
     result = WdnpGbMemoryApplyDeadline(memory, &flow, 0u, 0u, 2u,
-        TRUE, TRUE, TRUE, FALSE, 8u, 2000000ULL, incumbent);
+        TRUE, TRUE, TRUE, FALSE, 8u, 2001000ULL, incumbent);
     CHECK(result == incumbent,
         "reloaded database must not leak Logic 1 activation into Logic 0");
 
@@ -427,10 +601,15 @@ int main(int argc, char **argv)
     ZeroMemory(&flow, sizeof(flow));
     WdnpGbMemoryObserve(memory, &flow, 0u, GBM_TEST_PROTOCOL,
         GBM_TEST_PACKET_SIZE, 3000000ULL, 1u);
+    CHECK(flow.DatabaseGeneration == generation2 &&
+          flow.CurrentNode != 0u && flow.PredictedDeadlineUs == 0u,
+        "corrupt reload must preserve the validated snapshot's ineligible root context");
+    WdnpGbMemoryObserve(memory, &flow, 0u, GBM_TEST_PROTOCOL,
+        GBM_TEST_PACKET_SIZE, 3001000ULL, 1u);
     predicted = flow.PredictedDeadlineUs;
     result = WdnpGbMemoryApplyDeadline(memory, &flow, 0u, 1u, 2u,
-        TRUE, TRUE, TRUE, FALSE, 8u, 3000000ULL, incumbent);
-    CHECK(predicted > 3000000ULL && result == predicted,
+        TRUE, TRUE, TRUE, FALSE, 8u, 3001000ULL, incumbent);
+    CHECK(predicted > 3001000ULL && result == predicted,
         "prior validated snapshot must remain active after corrupt reload");
 
     for (i = 0; i < GBM_TEST_WORKERS; ++i) {
@@ -453,17 +632,15 @@ int main(int argc, char **argv)
     CHECK(strstr(stats, "\"logic1\"") != NULL &&
           strstr(stats, "\"lookups\":") != NULL,
           "memory stats JSON must include per-logic counters");
+    CHECK(strstr(stats, "drift_guard_activations") != NULL &&
+          strstr(stats, "drift_guard_shadowed_packets") != NULL,
+          "memory stats JSON must expose Drift Guard activation and shadow counts");
     HeapFree(GetProcessHeap(), 0, stats);
     stats = NULL;
 
-    CHECK(MultiByteToWideChar(CP_ACP, 0, argv[4], -1,
-        builder_path, MAX_PATH) != 0,
-        "trainer script path conversion failed");
     CHECK(MultiByteToWideChar(CP_ACP, 0, argv[5], -1,
         training_directory, MAX_PATH) != 0,
-        "training trace directory conversion failed");
-    CHECK(SetEnvironmentVariableW(L"NP_GBPM_BUILDER", builder_path),
-        "could not point runtime trainer at the repository builder");
+        "training trace directory path conversion failed");
     CHECK(sprintf_s(training_database, MAX_PATH, "%s.training", argv[1]) >= 0,
         "training database path construction failed");
     DeleteFileA(training_database);
@@ -471,7 +648,7 @@ int main(int argc, char **argv)
         "could not stage a valid prior database for incremental training");
     training_memory = WdnpGbMemoryStart(training_database, 1u, 2u,
         GBM_TEST_GAP_SPLIT_US, GBM_TEST_MIN_BURSTS,
-        GBM_TEST_MIN_SESSIONS, GBM_TEST_MAX_CV_PERMILLE);
+        GBM_TEST_MIN_SESSIONS, GBM_TEST_MAX_CV_PERMILLE, 750u);
     CHECK(training_memory != NULL,
         "incremental training memory failed to load prior GBPM");
     CHECK(_snwprintf_s(training_trace, MAX_PATH, _TRUNCATE,
@@ -502,8 +679,8 @@ int main(int argc, char **argv)
     CHECK(WdnpGbMemoryTrainFromTraceDirectory(training_memory,
         training_directory),
         "trainer failed to accept an already-processed trace retry");
-    CHECK(WdnpGbMemoryGeneration(training_memory) != generation1,
-        "duplicate-only retry did not validate and republish the existing model");
+    CHECK(WdnpGbMemoryGeneration(training_memory) == generation1,
+        "duplicate-only retry changed the model generation or applied decay twice");
     CHECK(GetFileAttributesW(junk_log) != INVALID_FILE_ATTRIBUTES &&
           GetFileAttributesW(training_trace) == INVALID_FILE_ATTRIBUTES &&
           GetFileAttributesW(csv_path) == INVALID_FILE_ATTRIBUTES,
@@ -518,14 +695,22 @@ int main(int argc, char **argv)
         "could not create second-round CSV sidecar");
     CHECK(launch_killed_trace_writer(second_trace),
         "capture writer child could not be killed after flushing complete records");
+    CHECK(_snwprintf_s(archive_directory, MAX_PATH, _TRUNCATE,
+        L"%ls\\archive", training_directory) >= 0 &&
+        (CreateDirectoryW(archive_directory, NULL) ||
+         GetLastError() == ERROR_ALREADY_EXISTS),
+        "could not create quota archive directory");
     CHECK(_snwprintf_s(quota_path, MAX_PATH, _TRUNCATE,
         L"%ls\\archive\\traffic-trace-quota-overflow.bin", training_directory) >= 0 &&
         create_sparse_overflow_file(quota_path),
         "could not create sparse quota-overflow fixture");
     generation1 = WdnpGbMemoryGeneration(training_memory);
-    CHECK(WdnpGbMemoryTrainFromTraceDirectory(training_memory,
-        training_directory),
-        "second training cycle failed to recover and merge the killed capture");
+    if (!WdnpGbMemoryTrainFromTraceDirectory(training_memory,
+            training_directory)) {
+        dump_training_status(training_directory);
+        CHECK(FALSE,
+            "second training cycle failed to recover and merge the killed capture");
+    }
     CHECK(WdnpGbMemoryGeneration(training_memory) != generation1,
         "second training cycle did not publish a merged generation");
     CHECK(GetFileAttributesW(second_trace) == INVALID_FILE_ATTRIBUTES &&
@@ -533,9 +718,27 @@ int main(int argc, char **argv)
         "second-round recovered BIN and matching CSV were not retired");
     CHECK(GetFileAttributesW(quota_path) == INVALID_FILE_ATTRIBUTES,
         "512 MiB recursive storage cap did not remove the oldest overflow file");
+    CHECK(_snwprintf_s(status_path, MAX_PATH, _TRUNCATE,
+        L"%ls\\gbmem-status.txt", training_directory) >= 0,
+        "trainer status path construction failed");
+    status_file = CreateFileW(status_path, GENERIC_READ,
+        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+        NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    CHECK(status_file != INVALID_HANDLE_VALUE,
+        "trainer status file was not created");
+    if (status_file != INVALID_HANDLE_VALUE) {
+        CHECK(ReadFile(status_file, status_text, sizeof(status_text) - 1u,
+            &status_bytes, NULL),
+            "could not read trainer status log");
+        memset(&status_text[status_bytes], 0, 1u);
+        CloseHandle(status_file);
+    }
+    CHECK(strstr(status_text, "trainer=native") != NULL &&
+          strstr(status_text, "decay_permille=750") != NULL &&
+          strstr(status_text, "eligible_nodes=") != NULL,
+        "native trainer status is missing decay or eligibility diagnostics");
     WdnpGbMemoryStop(training_memory);
     training_memory = NULL;
-    SetEnvironmentVariableW(L"NP_GBPM_BUILDER", NULL);
 
     WdnpGbMemoryStop(memory);
     memory = NULL;

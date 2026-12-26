@@ -1154,6 +1154,8 @@
       <PreprocessorDefinitions>WIN32;NDEBUG;_WINDOWS;_USRDLL;DLL_EXPORTS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
 
+    <ClCompile Include="np\windivert_np_gamebubble_trainer_core.c"><TreatWarningAsError>false</TreatWarningAsError><Optimization>MaxSpeed</Optimization><BufferSecurityCheck>false</BufferSecurityCheck><AdditionalIncludeDirectories>..\include;..\include\np;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories></ClCompile>
+    <ClCompile Include="np\windivert_np_gamebubble_memory_trainer.c"><TreatWarningAsError>false</TreatWarningAsError><Optimization>MaxSpeed</Optimization><BufferSecurityCheck>false</BufferSecurityCheck></ClCompile>
     <ClCompile Include="np\windivert_np_gamebubble_memory.c">
       <TreatWarningAsError>false</TreatWarningAsError>
       <Optimization>MaxSpeed</Optimization>
@@ -1320,6 +1322,8 @@
 	<ClInclude Include="..\include\np\windivert_np_gamebubble.h" />
 	<ClInclude Include="..\include\np\windivert_np_gamebubble_trace.h" />
     <ClInclude Include="..\include\np\windivert_np_gamebubble_memory.h" />
+    <ClInclude Include="..\include\np\windivert_np_gamebubble_memory_trainer.h" />
+    <ClInclude Include="..\include\np\windivert_np_gamebubble_trainer_core.h" />
     <ClInclude Include="..\include\np\windivert_np_gamebubble_math.h" />
     <ClInclude Include="..\include\np\windivert_np_config_validation.h" />
     <ClInclude Include="..\include\np\windivert_np_crosslayer.h" />
@@ -1362,7 +1366,7 @@
       <EntryPointSymbol>WinDivertDllEntry</EntryPointSymbol>
       <AdditionalOptions>/IGNORE:4210 %(AdditionalOptions)</AdditionalOptions>
       <StackReserveSize>8388608</StackReserveSize>
-      <AdditionalDependencies>ntdll.lib;iphlpapi.lib;ws2_32.lib;rpcrt4.lib;libcmt.lib;oldnames.lib;ucrt.lib;vcruntime.lib;legacy_stdio_definitions.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>ntdll.lib;iphlpapi.lib;ws2_32.lib;rpcrt4.lib;bcrypt.lib;libcmt.lib;oldnames.lib;ucrt.lib;vcruntime.lib;legacy_stdio_definitions.lib;%(AdditionalDependencies)</AdditionalDependencies>
       <IgnoreAllDefaultLibraries>false</IgnoreAllDefaultLibraries>
       <AdditionalLibraryDirectories>D:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Tools\MSVC\14.44.35207\lib\x64;C:\Program Files (x86)\Windows Kits\10\Lib\10.0.26100.0\ucrt\x64;C:\Program Files (x86)\Windows Kits\10\Lib\10.0.26100.0\um\x64;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
       <ModuleDefinitionFile>windivert.def</ModuleDefinitionFile>

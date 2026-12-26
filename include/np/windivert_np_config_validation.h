@@ -142,15 +142,30 @@ static int NpConfigValidateGameBubbleIni(const char *path,
               npcfgv_iequals(key, "L3DeadlineSigmaKPermille") ||
               npcfgv_iequals(key, "L3DeadlineCvReferencePermille") ||
               npcfgv_iequals(key, "L2TechniqueDisableMask") ||
+              npcfgv_iequals(key, "TechKalmanInboundMode") ||
+              npcfgv_iequals(key, "TechKalmanOutboundMode") ||
+              npcfgv_iequals(key, "TechConformalInboundMode") ||
+              npcfgv_iequals(key, "TechConformalOutboundMode") ||
+              npcfgv_iequals(key, "TechHazardInboundMode") ||
+              npcfgv_iequals(key, "TechHazardOutboundMode") ||
+              npcfgv_iequals(key, "TechBocpdInboundMode") ||
+              npcfgv_iequals(key, "TechBocpdOutboundMode") ||
+              npcfgv_iequals(key, "TechFixedShareInboundMode") ||
+              npcfgv_iequals(key, "TechFixedShareOutboundMode") ||
+              npcfgv_iequals(key, "TechConditionalInboundMode") ||
+              npcfgv_iequals(key, "TechConditionalOutboundMode") ||
               npcfgv_iequals(key, "TrafficTraceEnabled") ||
               npcfgv_iequals(key, "PatternMemoryInboundMode") ||
               npcfgv_iequals(key, "PatternMemoryOutboundMode") ||
+              npcfgv_iequals(key, "PatternMemoryBlendMode") ||
+              npcfgv_iequals(key, "PatternMemoryDriftGuard") ||
               npcfgv_iequals(key, "PatternMemoryColdArm") ||
               npcfgv_iequals(key, "PatternMemoryColdPackets") ||
               npcfgv_iequals(key, "PatternMemoryGapSplitUs") ||
               npcfgv_iequals(key, "PatternMemoryMinBursts") ||
               npcfgv_iequals(key, "PatternMemoryMinSessions") ||
               npcfgv_iequals(key, "PatternMemoryMaxCvPermille") ||
+              npcfgv_iequals(key, "PatternMemoryDecayPermille") ||
               npcfgv_ends_with(key, "AlphaPermille") ||
               npcfgv_ends_with(key, "BetaPermille") ||
               npcfgv_ends_with(key, "FloorPermille") ||
@@ -172,12 +187,26 @@ static int NpConfigValidateGameBubbleIni(const char *path,
             npcfgv_iequals(key, "L3EnableRobustStatistics") ||
             npcfgv_iequals(key, "L3EnableBestExpertOverride") ||
             npcfgv_iequals(key, "TrafficTraceEnabled") ||
-            npcfgv_iequals(key, "PatternMemoryColdArm")) {
+            npcfgv_iequals(key, "PatternMemoryColdArm") ||
+            npcfgv_iequals(key, "PatternMemoryDriftGuard")) {
             minimum = 0;
             maximum = 1;
             range = "0..1";
         } else if (npcfgv_iequals(key, "PatternMemoryInboundMode") ||
-                   npcfgv_iequals(key, "PatternMemoryOutboundMode")) {
+                   npcfgv_iequals(key, "PatternMemoryOutboundMode") ||
+                   npcfgv_iequals(key, "PatternMemoryBlendMode") ||
+                   npcfgv_iequals(key, "TechKalmanInboundMode") ||
+                   npcfgv_iequals(key, "TechKalmanOutboundMode") ||
+                   npcfgv_iequals(key, "TechConformalInboundMode") ||
+                   npcfgv_iequals(key, "TechConformalOutboundMode") ||
+                   npcfgv_iequals(key, "TechHazardInboundMode") ||
+                   npcfgv_iequals(key, "TechHazardOutboundMode") ||
+                   npcfgv_iequals(key, "TechBocpdInboundMode") ||
+                   npcfgv_iequals(key, "TechBocpdOutboundMode") ||
+                   npcfgv_iequals(key, "TechFixedShareInboundMode") ||
+                   npcfgv_iequals(key, "TechFixedShareOutboundMode") ||
+                   npcfgv_iequals(key, "TechConditionalInboundMode") ||
+                   npcfgv_iequals(key, "TechConditionalOutboundMode")) {
             minimum = 0; maximum = 2; range = "0..2 (Off/Shadow/Active)";
         } else if (npcfgv_iequals(key, "PatternMemoryColdPackets")) {
             minimum = 1; maximum = 8; range = "1..8";
@@ -189,6 +218,8 @@ static int NpConfigValidateGameBubbleIni(const char *path,
             minimum = 1; maximum = 1000; range = "1..1000";
         } else if (npcfgv_iequals(key, "PatternMemoryMaxCvPermille")) {
             minimum = 1; maximum = 1000; range = "1..1000";
+        } else if (npcfgv_iequals(key, "PatternMemoryDecayPermille")) {
+            minimum = 0; maximum = 1000; range = "0..1000";
         } else if (npcfgv_iequals(key, "L3DeadlineSigmaKPermille")) {
             minimum = 0;
             maximum = 1000;
@@ -214,8 +245,8 @@ static int NpConfigValidateGameBubbleIni(const char *path,
 
         if (npcfgv_iequals(key, "L2TechniqueDisableMask")) {
             minimum = 0;
-            maximum = 0x003FFFFFu;
-            range = "0..4194303 (bits 0..21)";
+            maximum = 0x1FFFFFFFu;
+            range = "0..536870911 (bits 0..28)";
         }
 
         if (value < minimum || value > maximum) {

@@ -32,6 +32,7 @@ on:
       - "QOS-c/qos_engine/wqe_core.c"
       - "QOS-c/qos_engine/wqe_gamebubble_override.h"
       - "tools/build/build_win_divert.ps1"
+      - "tools/run_local_verify.ps1"
       - "tests/check_local_build_resolver.ps1"
       - "tests/check_local_include_layout.py"
       - "windivert_relay_core.c"
@@ -51,6 +52,7 @@ on:
       - "feat/gamebubble-hybrid-logic3"
       - "gamebubble-hybrid-logic2"
       - "feat/np-gamebubble-full-coexistence"
+      - "validation/gamebubble-anchor-tick-only"
     paths:
       - "include/np/windivert_np_gamebubble_math.h"
       - "include/np/windivert_np_gamebubble_lane.h"
@@ -134,6 +136,8 @@ jobs:
         run: gcc -I. -Iinclude/np -Inp-c -IQOS-c/qos_engine -IDNSM-C/dns_mux -std=c11 -O2 -Wall -Wextra -Werror -pedantic tests/gamebubble_config_validation_test.c -o gamebubble_config_validation_test
       - name: Reject invalid GameBubble INI values
         run: ./gamebubble_config_validation_test
+      - name: Compile and run N1/N6 expert state tests (GCC)
+        run: gcc -Iinclude/np -std=c11 -O2 -Wall -Wextra -Werror -pedantic tests/gamebubble_tech_test.c -lm -o gamebubble_tech_test && ./gamebubble_tech_test
       - name: Compile production-helper replay harness
         run: gcc -I. -Iinclude/np -Inp-c -IQOS-c/qos_engine -IDNSM-C/dns_mux -std=c11 -O2 -Wall -Wextra -Werror -pedantic tests/gamebubble_logic3_replay_test.c -lm -o gamebubble_logic3_replay_test
       - name: Measure Logic 3 quantile-deadline sweep (synthetic scenarios)
@@ -208,6 +212,17 @@ jobs:
       - name: Validate NP Core to CAKE config mapping
         shell: pwsh
         run: python .\tests\check_cake_config_mapping.py
+      - name: Validate local verification runner PowerShell syntax
+        shell: pwsh
+        run: |
+          $tokens = $null
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path .\tools\run_local_verify.ps1).Path, [ref]$tokens, [ref]$errors) | Out-Null
+          if ($errors.Count -gt 0) {
+            $errors | ForEach-Object { Write-Host $_ }
+            exit 1
+          }
+          Write-Host "PASS: tools/run_local_verify.ps1 parses without PowerShell syntax errors"
       - name: Verify local dll project and include tree source discovery
         shell: pwsh
         run: .\tests\check_local_build_resolver.ps1
@@ -363,6 +378,13 @@ jobs:
           cl.exe /nologo /W4 /TC /c "/I$env:GITHUB_WORKSPACE\np-c" "/I$env:GITHUB_WORKSPACE\include" "/I$env:GITHUB_WORKSPACE\include\np" "$env:GITHUB_WORKSPACE\dll\np\windivert_np_config.c" "/Fo$env:TEMP\windivert_np_config.obj"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Remove-Item (Join-Path $env:GITHUB_WORKSPACE "windivert_config.h")
+      - name: Compile and run N1/N6 expert state tests (MSVC)
+        shell: pwsh
+        run: |
+          cl.exe /nologo /W4 /WX /TC /Iinclude\np tests\gamebubble_tech_test.c /Fe:$env:TEMP\gamebubble_tech_test.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & "$env:TEMP\gamebubble_tech_test.exe"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Compile QoS bridge translation unit (MSVC)
         shell: pwsh
         run: |

@@ -85,6 +85,37 @@ static void test_empty_and_missing_paths(void)
 
 static void test_numeric_ranges(void)
 {
+    expect_accepted("Pattern Memory decay disabled",
+        "[GameBubble]\nPatternMemoryDecayPermille=0\n");
+    expect_accepted("Pattern Memory decay default",
+        "[GameBubble]\nPatternMemoryDecayPermille=900\n");
+    expect_accepted("Pattern Memory decay maximum",
+        "[GameBubble]\nPatternMemoryDecayPermille=1000\n");
+    expect_accepted("Pattern Memory blend Off",
+        "[GameBubble]\nPatternMemoryBlendMode=0\n");
+    expect_accepted("Pattern Memory blend Shadow",
+        "[GameBubble]\nPatternMemoryBlendMode=1\n");
+    expect_accepted("Pattern Memory blend Active",
+        "[GameBubble]\nPatternMemoryBlendMode=2\n");
+    expect_rejected("Pattern Memory blend above mode range",
+        "[GameBubble]\nPatternMemoryBlendMode=3\n",
+        "PatternMemoryBlendMode", "0..2");
+    expect_accepted("Pattern Memory drift guard disabled",
+        "[GameBubble]\nPatternMemoryDriftGuard=0\n");
+    expect_accepted("Pattern Memory drift guard enabled",
+        "[GameBubble]\nPatternMemoryDriftGuard=1\n");
+    expect_rejected("Pattern Memory drift guard above boolean range",
+        "[GameBubble]\nPatternMemoryDriftGuard=2\n",
+        "PatternMemoryDriftGuard", "0..1");
+    expect_rejected("Pattern Memory decay above maximum",
+        "[GameBubble]\nPatternMemoryDecayPermille=1001\n",
+        "PatternMemoryDecayPermille", "0..1000");
+    expect_rejected("Pattern Memory decay negative",
+        "[GameBubble]\nPatternMemoryDecayPermille=-1\n",
+        "PatternMemoryDecayPermille", "invalid unsigned integer");
+    expect_rejected("Pattern Memory decay malformed",
+        "[GameBubble]\nPatternMemoryDecayPermille=9x0\n",
+        "PatternMemoryDecayPermille", "invalid unsigned integer");
     expect_rejected("L3 best-expert override above boolean range",
         "[GameBubble]\nL3EnableBestExpertOverride=2\n",
         "L3EnableBestExpertOverride", "0..1");
@@ -108,12 +139,14 @@ static void test_numeric_ranges(void)
     expect_accepted("Logic 2 mask all techniques enabled",
         "[GameBubble]\nL2TechniqueDisableMask=0\n");
     expect_accepted("Logic 2 mask all documented bits",
-        "[GameBubble]\nL2TechniqueDisableMask=4194303\n");
+        "[GameBubble]\nL2TechniqueDisableMask=536870911\n");
+    expect_accepted("Logic 2 mask accepts bit 28 memory expert",
+        "[GameBubble]\nL2TechniqueDisableMask=268435456\n");
     expect_accepted("Logic 2 mask accepts bit 21 gate bypass disable",
         "[GameBubble]\nL2TechniqueDisableMask=2097152\n");
-    expect_rejected("Logic 2 mask rejects bit 22",
-        "[GameBubble]\nL2TechniqueDisableMask=4194304\n",
-        "L2TechniqueDisableMask", "0..4194303");
+    expect_rejected("Logic 2 mask rejects bit 29",
+        "[GameBubble]\nL2TechniqueDisableMask=536870912\n",
+        "L2TechniqueDisableMask", "0..536870911");
     expect_rejected("Logic 2 mask malformed",
         "[GameBubble]\nL2TechniqueDisableMask=0x10\n",
         "L2TechniqueDisableMask", "invalid unsigned integer");
@@ -167,6 +200,34 @@ static void test_numeric_ranges(void)
         "OutboundPredictionMinIntervalUs", "invalid unsigned integer");
 }
 
+static void test_new_expert_mode_ranges(void)
+{
+    static const char *keys[] = {
+        "TechKalmanInboundMode", "TechKalmanOutboundMode",
+        "TechConformalInboundMode", "TechConformalOutboundMode",
+        "TechHazardInboundMode", "TechHazardOutboundMode",
+        "TechBocpdInboundMode", "TechBocpdOutboundMode",
+        "TechFixedShareInboundMode", "TechFixedShareOutboundMode",
+        "TechConditionalInboundMode", "TechConditionalOutboundMode"
+    };
+    char body[160];
+    char test_name[160];
+    size_t i;
+    unsigned value;
+    for (i = 0; i < sizeof(keys) / sizeof(keys[0]); ++i) {
+        for (value = 0; value <= 2u; ++value) {
+            snprintf(body, sizeof(body), "[GameBubble]\n%s=%u\n",
+                     keys[i], value);
+            snprintf(test_name, sizeof(test_name), "%s accepts %u",
+                     keys[i], value);
+            expect_accepted(test_name, body);
+        }
+        snprintf(body, sizeof(body), "[GameBubble]\n%s=3\n", keys[i]);
+        snprintf(test_name, sizeof(test_name), "%s rejects 3", keys[i]);
+        expect_rejected(test_name, body, keys[i], "0..2");
+    }
+}
+
 static void test_interval_pairs(void)
 {
     expect_rejected("outbound interval equality",
@@ -214,6 +275,7 @@ int main(void)
 {
     test_empty_and_missing_paths();
     test_numeric_ranges();
+    test_new_expert_mode_ranges();
     test_interval_pairs();
     test_ini_parsing_and_compatibility();
     remove(test_ini);

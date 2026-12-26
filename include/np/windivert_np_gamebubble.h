@@ -6,6 +6,7 @@
 #include "windivert_np_gamebubble_math.h"
 #include "windivert_np_tcp_rtt.h"
 #include "windivert_np_gamebubble_memory.h"
+#include "windivert_np_gamebubble_tech.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -459,6 +460,9 @@ typedef struct {
     double TxL2RegimeResidualCovariance[4], RxL2RegimeResidualCovariance[4];
     double TxL2RegimeResidualVariance[4], RxL2RegimeResidualVariance[4];
     UINT32 TxL2RegimeResidualSamples[4], RxL2RegimeResidualSamples[4];
+
+    /* T9 additive experts; appended to preserve the complete legacy state prefix. */
+    WDNP_GB_TECH_FLOW_STATE Tech;
 } WDNP_GB_FLOW;
 
 typedef struct _WDNP_GB_AB_COUNTERS {
@@ -550,6 +554,8 @@ typedef struct WDNP_GAMEBUBBLE {
 
     /* ★ Phase 3 — TX earliest deadline (for OUT-direction spin) */
     UINT64        TxEarliestNextArrivalUs;
+    volatile LONG64 TxSpinEndUs, RxSpinEndUs;
+    UINT32        TxEarliestFlowIdx, RxEarliestFlowIdx;
     volatile LONG64 TxDeadlinePublishCount, RxDeadlinePublishCount;
     /* Bounded per-direction recent absolute forecast-error windows. */
     UINT32 TxTailErrorUs[32], RxTailErrorUs[32];

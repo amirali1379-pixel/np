@@ -346,6 +346,18 @@ VOID WinDivertNpConfigDefaults(WDNP_CONFIG *out)
 
     out->GameBubble.Enabled = TRUE;
     out->GameBubble.L2TechniqueDisableMask = 0u;
+    out->GameBubble.TechKalmanInboundMode = 0u;
+    out->GameBubble.TechKalmanOutboundMode = 0u;
+    out->GameBubble.TechConformalInboundMode = 0u;
+    out->GameBubble.TechConformalOutboundMode = 0u;
+    out->GameBubble.TechHazardInboundMode = 0u;
+    out->GameBubble.TechHazardOutboundMode = 0u;
+    out->GameBubble.TechBocpdInboundMode = 0u;
+    out->GameBubble.TechBocpdOutboundMode = 0u;
+    out->GameBubble.TechFixedShareInboundMode = 0u;
+    out->GameBubble.TechFixedShareOutboundMode = 0u;
+    out->GameBubble.TechConditionalInboundMode = 0u;
+    out->GameBubble.TechConditionalOutboundMode = 0u;
     out->GameBubble.EnableRobustStatistics = FALSE;
     out->GameBubble.L3EnableRobustStatistics = FALSE;
     out->GameBubble.L3EnableBestExpertOverride = FALSE;
@@ -526,12 +538,15 @@ VOID WinDivertNpConfigDefaults(WDNP_CONFIG *out)
     out->GameBubble.TrafficTraceDirectory[0] = '\0';
     out->GameBubble.PatternMemoryInboundMode = 0u;
     out->GameBubble.PatternMemoryOutboundMode = 0u;
+    out->GameBubble.PatternMemoryBlendMode = 0u;
+    out->GameBubble.PatternMemoryDriftGuard = FALSE;
     out->GameBubble.PatternMemoryColdArm = FALSE;
     out->GameBubble.PatternMemoryColdPackets = 8u;
     out->GameBubble.PatternMemoryGapSplitUs = 200000u;
     out->GameBubble.PatternMemoryMinBursts = 5u;
     out->GameBubble.PatternMemoryMinSessions = 2u;
     out->GameBubble.PatternMemoryMaxCvPermille = 500u;
+    out->GameBubble.PatternMemoryDecayPermille = 900u;
     out->GameBubble.PatternMemoryTrainingIntervalSeconds = 600u;
     out->GameBubble.PatternMemoryTrainingTimeoutSeconds = 300u;
     out->GameBubble.PatternMemoryDatabasePath[0] = '\0';
@@ -1092,6 +1107,9 @@ VOID WinDivertNpConfigDefaults(WDNP_CONFIG *out)
     /* [Advanced] */
     out->ConfigReloadIntervalMs = 5000;
     out->LogLevel               = 1;
+
+    /* T2 rollout override: anchor remains OFF until performance acceptance. */
+    out->GameBubble.EnableStableTickAnchor = FALSE;
 }
 
 /* ============================================================ */
@@ -1122,6 +1140,7 @@ BOOL WinDivertNpConfigGetDllDir(char *out, UINT out_len)
 
     npcfg_strcpy(out, out_len, path);
     return TRUE;
+
 }
 
 /* ============================================================ */
@@ -1687,6 +1706,18 @@ static BOOL npcfg_load_file(const char *path, WDNP_CONFIG *out)
     /* ---------------- [GameBubble] ---------------- */
     CFG_BOOL(out->GameBubble.Enabled, "GameBubble", "Enabled", 1);
     CFG_U32(out->GameBubble.L2TechniqueDisableMask, "GameBubble", "L2TechniqueDisableMask", 0u);
+    CFG_U32(out->GameBubble.TechKalmanInboundMode, "GameBubble", "TechKalmanInboundMode", 0u);
+    CFG_U32(out->GameBubble.TechKalmanOutboundMode, "GameBubble", "TechKalmanOutboundMode", 0u);
+    CFG_U32(out->GameBubble.TechConformalInboundMode, "GameBubble", "TechConformalInboundMode", 0u);
+    CFG_U32(out->GameBubble.TechConformalOutboundMode, "GameBubble", "TechConformalOutboundMode", 0u);
+    CFG_U32(out->GameBubble.TechHazardInboundMode, "GameBubble", "TechHazardInboundMode", 0u);
+    CFG_U32(out->GameBubble.TechHazardOutboundMode, "GameBubble", "TechHazardOutboundMode", 0u);
+    CFG_U32(out->GameBubble.TechBocpdInboundMode, "GameBubble", "TechBocpdInboundMode", 0u);
+    CFG_U32(out->GameBubble.TechBocpdOutboundMode, "GameBubble", "TechBocpdOutboundMode", 0u);
+    CFG_U32(out->GameBubble.TechFixedShareInboundMode, "GameBubble", "TechFixedShareInboundMode", 0u);
+    CFG_U32(out->GameBubble.TechFixedShareOutboundMode, "GameBubble", "TechFixedShareOutboundMode", 0u);
+    CFG_U32(out->GameBubble.TechConditionalInboundMode, "GameBubble", "TechConditionalInboundMode", 0u);
+    CFG_U32(out->GameBubble.TechConditionalOutboundMode, "GameBubble", "TechConditionalOutboundMode", 0u);
     CFG_BOOL(out->GameBubble.EnableRobustStatistics, "GameBubble", "EnableRobustStatistics", 0);
     CFG_BOOL(out->GameBubble.L3EnableRobustStatistics, "GameBubble", "L3EnableRobustStatistics", 0);
     CFG_BOOL(out->GameBubble.L3EnableBestExpertOverride, "GameBubble", "L3EnableBestExpertOverride", 0);
@@ -1720,6 +1751,9 @@ static BOOL npcfg_load_file(const char *path, WDNP_CONFIG *out)
     CFG_U32(out->GameBubble.MaxModelSharePermille, "GameBubble", "MaxModelSharePermille", 1000);
     CFG_BOOL(out->GameBubble.EnableStableTickFallback, "GameBubble", "EnableStableTickFallback", 0);
     CFG_BOOL(out->GameBubble.EnableStableTickAnchor, "GameBubble", "EnableStableTickAnchor", 1);
+    /* Keep explicit INI opt-in; absent key stays disabled until T2 acceptance. */
+    if (!npcfg_key_present(path, "GameBubble", "EnableStableTickAnchor"))
+        out->GameBubble.EnableStableTickAnchor = FALSE;
     CFG_BOOL(out->GameBubble.EnableSpinPollFeedback, "GameBubble", "EnableSpinPollFeedback", 0);
     CFG_U32(out->GameBubble.SpinPollFeedbackMinEpisodes, "GameBubble", "SpinPollFeedbackMinEpisodes", 8);
     CFG_U32(out->GameBubble.SpinPollFeedbackEmptyPollThreshold, "GameBubble", "SpinPollFeedbackEmptyPollThreshold", 64);
@@ -1831,12 +1865,15 @@ static BOOL npcfg_load_file(const char *path, WDNP_CONFIG *out)
     CFG_STR(out->GameBubble.TrafficTraceDirectory, "GameBubble", "TrafficTraceDirectory", "");
     CFG_U32(out->GameBubble.PatternMemoryInboundMode, "GameBubble", "PatternMemoryInboundMode", 0);
     CFG_U32(out->GameBubble.PatternMemoryOutboundMode, "GameBubble", "PatternMemoryOutboundMode", 0);
+    CFG_U32(out->GameBubble.PatternMemoryBlendMode, "GameBubble", "PatternMemoryBlendMode", 0);
+    CFG_BOOL(out->GameBubble.PatternMemoryDriftGuard, "GameBubble", "PatternMemoryDriftGuard", 0);
     CFG_BOOL(out->GameBubble.PatternMemoryColdArm, "GameBubble", "PatternMemoryColdArm", 0);
     CFG_U32(out->GameBubble.PatternMemoryColdPackets, "GameBubble", "PatternMemoryColdPackets", 8);
     CFG_U32(out->GameBubble.PatternMemoryGapSplitUs, "GameBubble", "PatternMemoryGapSplitUs", 200000);
     CFG_U32(out->GameBubble.PatternMemoryMinBursts, "GameBubble", "PatternMemoryMinBursts", 5);
     CFG_U32(out->GameBubble.PatternMemoryMinSessions, "GameBubble", "PatternMemoryMinSessions", 2);
     CFG_U32(out->GameBubble.PatternMemoryMaxCvPermille, "GameBubble", "PatternMemoryMaxCvPermille", 500);
+    CFG_U32(out->GameBubble.PatternMemoryDecayPermille, "GameBubble", "PatternMemoryDecayPermille", 900);
     CFG_U32(out->GameBubble.PatternMemoryTrainingIntervalSeconds, "GameBubble", "PatternMemoryTrainingIntervalSeconds", 600);
     CFG_U32(out->GameBubble.PatternMemoryTrainingTimeoutSeconds, "GameBubble", "PatternMemoryTrainingTimeoutSeconds", 300);
     CFG_STR(out->GameBubble.PatternMemoryDatabasePath, "GameBubble", "PatternMemoryDatabasePath", "");
@@ -2854,8 +2891,21 @@ BOOL WinDivertNpConfigValidate(WDNP_CONFIG *io)
     if (io->GameBubble.TailErrorLeadWindowSamples < 1u) io->GameBubble.TailErrorLeadWindowSamples = 1u;
     if (io->GameBubble.TailErrorLeadWindowSamples > 64u) io->GameBubble.TailErrorLeadWindowSamples = 64u;
     if (io->GameBubble.TailErrorLeadPercentilePermille > 1000u) io->GameBubble.TailErrorLeadPercentilePermille = 1000u;
+    if (io->GameBubble.TechKalmanInboundMode > 2u) io->GameBubble.TechKalmanInboundMode = 0u;
+    if (io->GameBubble.TechKalmanOutboundMode > 2u) io->GameBubble.TechKalmanOutboundMode = 0u;
+    if (io->GameBubble.TechConformalInboundMode > 2u) io->GameBubble.TechConformalInboundMode = 0u;
+    if (io->GameBubble.TechConformalOutboundMode > 2u) io->GameBubble.TechConformalOutboundMode = 0u;
+    if (io->GameBubble.TechHazardInboundMode > 2u) io->GameBubble.TechHazardInboundMode = 0u;
+    if (io->GameBubble.TechHazardOutboundMode > 2u) io->GameBubble.TechHazardOutboundMode = 0u;
+    if (io->GameBubble.TechBocpdInboundMode > 2u) io->GameBubble.TechBocpdInboundMode = 0u;
+    if (io->GameBubble.TechBocpdOutboundMode > 2u) io->GameBubble.TechBocpdOutboundMode = 0u;
+    if (io->GameBubble.TechFixedShareInboundMode > 2u) io->GameBubble.TechFixedShareInboundMode = 0u;
+    if (io->GameBubble.TechFixedShareOutboundMode > 2u) io->GameBubble.TechFixedShareOutboundMode = 0u;
+    if (io->GameBubble.TechConditionalInboundMode > 2u) io->GameBubble.TechConditionalInboundMode = 0u;
+    if (io->GameBubble.TechConditionalOutboundMode > 2u) io->GameBubble.TechConditionalOutboundMode = 0u;
     if (io->GameBubble.PatternMemoryInboundMode > 2u) io->GameBubble.PatternMemoryInboundMode = 0u;
     if (io->GameBubble.PatternMemoryOutboundMode > 2u) io->GameBubble.PatternMemoryOutboundMode = 0u;
+    if (io->GameBubble.PatternMemoryBlendMode > 2u) io->GameBubble.PatternMemoryBlendMode = 0u;
     if (io->GameBubble.PatternMemoryColdPackets < 1u) io->GameBubble.PatternMemoryColdPackets = 1u;
     if (io->GameBubble.PatternMemoryColdPackets > 8u) io->GameBubble.PatternMemoryColdPackets = 8u;
     if (io->GameBubble.PatternMemoryGapSplitUs < 1000u) io->GameBubble.PatternMemoryGapSplitUs = 1000u;
@@ -2866,6 +2916,7 @@ BOOL WinDivertNpConfigValidate(WDNP_CONFIG *io)
     if (io->GameBubble.PatternMemoryMinSessions > 1000u) io->GameBubble.PatternMemoryMinSessions = 1000u;
     if (io->GameBubble.PatternMemoryMaxCvPermille < 1u) io->GameBubble.PatternMemoryMaxCvPermille = 1u;
     if (io->GameBubble.PatternMemoryMaxCvPermille > 1000u) io->GameBubble.PatternMemoryMaxCvPermille = 1000u;
+    if (io->GameBubble.PatternMemoryDecayPermille > 1000u) io->GameBubble.PatternMemoryDecayPermille = 1000u;
     if (io->GameBubble.PatternMemoryTrainingIntervalSeconds < 1u)
         io->GameBubble.PatternMemoryTrainingIntervalSeconds = 1u;
     if (io->GameBubble.PatternMemoryTrainingIntervalSeconds > 86400u)

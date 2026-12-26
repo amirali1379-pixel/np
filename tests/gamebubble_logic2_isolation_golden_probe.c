@@ -419,3 +419,24 @@ int main(void)
            (unsigned long long)packets);
     return 0;
 }
+
+/* Pattern Memory is disabled in this Logic golden fixture. The production
+ * memory translation unit is linked to exercise unchanged predictor paths;
+ * the trainer itself is covered by the dedicated native trainer workflow. */
+BOOL WdnpGbMemoryTrainerBuildCandidateEx(
+    const WCHAR *trace_directory, const WCHAR *candidate_path,
+    const WCHAR *merge_database_path,
+    const void *config,
+    HANDLE stop_event, const WCHAR *active_trace_path,
+    void *result)
+{
+    (void)trace_directory;
+    (void)candidate_path;
+    (void)merge_database_path;
+    (void)config;
+    (void)stop_event;
+    (void)active_trace_path;
+    (void)result;
+    SetLastError(ERROR_NOT_SUPPORTED);
+    return FALSE;
+}

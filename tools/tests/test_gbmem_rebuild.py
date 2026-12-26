@@ -8,8 +8,27 @@ from pathlib import Path
 from unittest.mock import patch
 
 from tools.gbmem_rebuild import main
-from tools.gbmem_format import build_database, load_database, save_database
-from tools.tests.test_gbmem_format import write_trace
+import tools.gbmem_format as gbmem_format
+from tools.gbmem_format import GBPM_NODE_V5, GBTR_FOOTER, build_database, load_database, save_database
+from tools.tests.test_gbmem_format import write_trace, write_trace_with_drops
+
+
+def _write_legacy_database(db, path: Path, version: int = 5) -> None:
+    original_version = gbmem_format.GBPM_VERSION
+    original_node = gbmem_format.GBPM_NODE
+    original_writer = gbmem_format._node_to_bytes
+    try:
+        gbmem_format.GBPM_VERSION = version
+        gbmem_format.GBPM_NODE = GBPM_NODE_V5
+        gbmem_format._node_to_bytes = lambda node: GBPM_NODE_V5.pack(
+            *node.children, node.p10, node.p50, node.p90,
+            node.bursts, node.sessions, node.sample_count, node.flags,
+        )
+        gbmem_format.save_database(db, path)
+    finally:
+        gbmem_format.GBPM_VERSION = original_version
+        gbmem_format.GBPM_NODE = original_node
+        gbmem_format._node_to_bytes = original_writer
 
 
 class PatternMemoryRebuildTests(unittest.TestCase):
@@ -25,7 +44,8 @@ class PatternMemoryRebuildTests(unittest.TestCase):
                 for path in old_traces
             )
             database_path = root / "traffic-memory.gbpm"
-            save_database(old_db, database_path)
+            _write_legacy_database(old_db, database_path, 5)
+            legacy_bytes = database_path.read_bytes()
 
             new_trace = root / "cycle-0003.bin"
             write_trace(new_trace, 2)
@@ -41,6 +61,8 @@ class PatternMemoryRebuildTests(unittest.TestCase):
                 self.assertEqual(main(), 0)
             merged = load_database(database_path)
             self.assertEqual(merged.training_session_count, 3)
+            backup = database_path.with_name(database_path.name + ".v5.bak")
+            self.assertEqual(backup.read_bytes(), legacy_bytes)
             self.assertEqual(len(merged.processed_trace_hashes), 3)
             manifest_lines = manifest.read_text(encoding="utf-8").splitlines()
             self.assertEqual(manifest_lines[0], "GBPM-CONSUMED-V1")
@@ -49,27 +71,91 @@ class PatternMemoryRebuildTests(unittest.TestCase):
                 manifest_lines,
             )
             root_slot = ((0 * 256 + 17) * 16) + 6
-            self.assertEqual(merged.nodes[merged.roots[root_slot]].sample_count, 9)
+            self.assertEqual(merged.nodes[merged.roots[root_slot]].sample_count, 16)
 
-            duplicate = root / "retry-after-crash.bin"
-            duplicate.write_bytes(new_trace.read_bytes())
             before_retry = database_path.read_bytes()
-            retry_manifest = root / "retry.consumed.tsv"
-            retry_argv = [
-                "gbmem_rebuild.py", str(duplicate),
-                "--merge-database", str(database_path),
-                "--output", str(database_path),
-                "--consumed-manifest", str(retry_manifest),
-                "--require-complete-traces", "--require-training-data",
+            node_count_before = len(load_database(database_path).nodes)
+            file_size_before = database_path.stat().st_size
+            for retry_index in range(5):
+                duplicate = root / f"retry-after-crash-{retry_index}.bin"
+                duplicate.write_bytes(new_trace.read_bytes())
+                retry_manifest = root / f"retry-{retry_index}.consumed.tsv"
+                retry_argv = [
+                    "gbmem_rebuild.py", str(duplicate),
+                    "--merge-database", str(database_path),
+                    "--output", str(database_path),
+                    "--consumed-manifest", str(retry_manifest),
+                    "--require-complete-traces", "--require-training-data",
+                ]
+                with patch("sys.argv", retry_argv):
+                    self.assertEqual(main(), 0)
+                self.assertEqual(database_path.read_bytes(), before_retry)
+                self.assertEqual(database_path.stat().st_size, file_size_before)
+                retried = load_database(database_path)
+                self.assertEqual(len(retried.nodes), node_count_before)
+                self.assertEqual(retried.training_session_count, 3)
+                self.assertEqual(backup.read_bytes(), legacy_bytes)
+                retry_lines = retry_manifest.read_text(encoding="utf-8").splitlines()
+                self.assertEqual(len(retry_lines), 2)
+                self.assertTrue(retry_lines[1].startswith("duplicate\t"))
+                self.assertIn(
+                    hashlib.sha256(duplicate.read_bytes()).hexdigest(),
+                    retry_lines[1],
+                )
+
+    def test_footerless_capture_is_recovered_and_incrementally_merged(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            previous_traces = [root / "old-a.bin", root / "old-b.bin"]
+            for index, path in enumerate(previous_traces):
+                write_trace(path, index)
+            previous = build_database(previous_traces, min_bursts=5, min_sessions=2)
+            previous.processed_trace_hashes = sorted(
+                hashlib.sha256(path.read_bytes()).hexdigest()
+                for path in previous_traces
+            )
+            database = root / "memory.gbpm"
+            save_database(previous, database)
+
+            interrupted = root / "traffic-trace-cycle-0004.bin"
+            write_trace(interrupted, 2)
+            interrupted.write_bytes(interrupted.read_bytes()[:-GBTR_FOOTER.size])
+            archive = root / "archive"
+            archive.mkdir()
+            quota_overflow = archive / "traffic-trace-quota-overflow.bin"
+            with quota_overflow.open("wb") as stream:
+                stream.truncate(513 * 1024 * 1024)
+            candidate = root / "memory.gbpm.training-candidate"
+            manifest = root / "consumed.tsv"
+            quarantine = root / "quarantine"
+            argv = [
+                "gbmem_rebuild.py",
+                "--output", str(candidate),
+                "--gap-split-us", "200000",
+                "--min-bursts", "5",
+                "--min-sessions", "2",
+                "--max-cv-permille", "500",
+                "--decay-permille", "500",
+                "--require-training-data",
+                "--consumed-manifest", str(manifest),
+                "--quarantine-directory", str(quarantine),
+                "--merge-database", str(database),
+                str(quota_overflow), str(interrupted),
             ]
-            with patch("sys.argv", retry_argv):
+            with patch("sys.argv", argv):
                 self.assertEqual(main(), 0)
-            self.assertEqual(database_path.read_bytes(), before_retry)
-            self.assertEqual(load_database(database_path).training_session_count, 3)
-            retry_lines = retry_manifest.read_text(encoding="utf-8").splitlines()
-            self.assertEqual(len(retry_lines), 2)
-            self.assertTrue(retry_lines[1].startswith("duplicate\t"))
-            self.assertIn(hashlib.sha256(duplicate.read_bytes()).hexdigest(), retry_lines[1])
+            merged = load_database(candidate)
+            self.assertEqual(len(merged.processed_trace_hashes), 3)
+            self.assertEqual(merged.training_session_count, 3)
+            recovery_path = candidate.with_suffix(candidate.suffix + ".recovered.json")
+            recovery = json.loads(recovery_path.read_text(encoding="utf-8"))
+            self.assertEqual(recovery["recovered_sessions"], [interrupted.name])
+            self.assertEqual(len(recovery["rejected_sessions"]), 1)
+            self.assertEqual(recovery["rejected_sessions"][0]["trace"],
+                             quota_overflow.name)
+            self.assertFalse(quota_overflow.exists())
+            self.assertTrue((quarantine / quota_overflow.name).exists())
+            self.assertTrue(interrupted.exists())
 
     def test_unreadable_trace_is_quarantined_and_valid_traces_train(self):
         with tempfile.TemporaryDirectory() as td:
@@ -79,11 +165,13 @@ class PatternMemoryRebuildTests(unittest.TestCase):
                 write_trace(path, index)
             corrupt = root / "corrupt.bin"
             corrupt.write_bytes(b"not-a-GBTR-file")
+            dropped = root / "dropped-over-one-percent.bin"
+            write_trace_with_drops(dropped, 9, 1)
             quarantine = root / "quarantine"
             output = root / "memory.gbpm"
             manifest = root / "consumed.tsv"
             argv = [
-                "gbmem_rebuild.py", *(str(path) for path in [*good, corrupt]),
+                "gbmem_rebuild.py", *(str(path) for path in [*good, corrupt, dropped]),
                 "--output", str(output),
                 "--consumed-manifest", str(manifest),
                 "--quarantine-directory", str(quarantine),
@@ -92,10 +180,20 @@ class PatternMemoryRebuildTests(unittest.TestCase):
             with patch("sys.argv", argv):
                 self.assertEqual(main(), 0)
             self.assertFalse(corrupt.exists())
+            self.assertFalse(dropped.exists())
             self.assertTrue((quarantine / corrupt.name).is_file())
+            self.assertTrue((quarantine / dropped.name).is_file())
             lines = manifest.read_text(encoding="utf-8").splitlines()
             self.assertEqual(len(lines), 3)
             self.assertTrue(all(line.startswith("consumed\t") for line in lines[1:]))
+            recovery_path = output.with_suffix(output.suffix + ".recovered.json")
+            recovery = json.loads(recovery_path.read_text(encoding="utf-8"))
+            dropped_status = [
+                item for item in recovery["rejected_sessions"]
+                if item["trace"] == dropped.name
+            ]
+            self.assertEqual(len(dropped_status), 1)
+            self.assertIn("exceeds 1.000%", dropped_status[0]["reason"])
 
     def test_compact_database_does_not_claim_to_contain_raw_retraining_samples(self):
         with tempfile.TemporaryDirectory() as td:

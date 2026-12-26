@@ -212,6 +212,7 @@ static VOID npgb_l2_legacy_reset_direction(WDNP_GB_L2_LEGACY_STATE *state, BOOL 
 static VOID npgb_l2_reset_direction_state(WDNP_GB_FLOW *f, BOOL outbound)
 {
     if(!f)return;
+    WdnpGameBubbleTechFlowResetDirection(&f->Tech, outbound);
     npgb_l2_legacy_reset_direction(&f->L2LegacyShadow,outbound);
     npgb_l2_union_reset(f,outbound);
     npgb_l2_residual_reset(f,outbound);
@@ -1180,6 +1181,7 @@ static VOID npgb_update_flow_schedule_l2_locked(WDNP_GAMEBUBBLE *gb,
             if (ceiling_us != 0 && window > ceiling_us) window = ceiling_us;
         }
         f->TxEffectiveWindowUs = window;
+        npgb_conformal_apply_window(f, gc, TRUE);
 
     } else {
         if (f->RxSamples >= gc->InboundConfidenceMinSamples &&
@@ -1258,6 +1260,7 @@ static VOID npgb_update_flow_schedule_l2_locked(WDNP_GAMEBUBBLE *gb,
             if (ceiling_us != 0 && window > ceiling_us) window = ceiling_us;
         }
         f->RxEffectiveWindowUs = window;
+        npgb_conformal_apply_window(f, gc, FALSE);
 
         npgb_update_rx_lead_error_for_flow_locked(gb, f);
     }
@@ -1266,14 +1269,15 @@ static VOID npgb_update_flow_schedule_l2_locked(WDNP_GAMEBUBBLE *gb,
                               f->RxEligibleDeadlineUs;
     if (gb->PatternMemory &&
         (outbound ? gc->PatternMemoryOutboundMode : gc->PatternMemoryInboundMode) != 0u) {
-        new_deadline = WdnpGbMemoryApplyDeadline(
+        new_deadline = WdnpGbMemoryApplyDeadlineEx(
             gb->PatternMemory, &f->PatternMemory[outbound ? 0u : 1u],
             outbound ? 0u : 1u, model_logic,
             outbound ? gc->PatternMemoryOutboundMode : gc->PatternMemoryInboundMode,
             gc->EnablePredictiveTimer,
             outbound ? gc->EnableOutbound : gc->EnableInbound,
             memory_prediction_allowed, gc->PatternMemoryColdArm,
-            gc->PatternMemoryColdPackets, WdnpNowUs(), new_deadline);
+            gc->PatternMemoryColdPackets, gc->PatternMemoryBlendMode,
+            gc->PatternMemoryDriftGuard, WdnpNowUs(), new_deadline);
         if (outbound) f->TxEligibleDeadlineUs = new_deadline;
         else f->RxEligibleDeadlineUs = new_deadline;
     }
@@ -1483,10 +1487,13 @@ static VOID WdnpGameBubbleOnPacketLogic2Post(WDNP_GAMEBUBBLE *gb, WDNP_CORE *cor
         if (!idle_gap && model_logic == 3u &&
             f->TxSamples >= dc->PredictionErrorMinSamples && delta >= idle_limit_us)
             idle_gap = TRUE;
+        npgb_tech_observe_interval(f, gc, dc, TRUE, model_logic, delta, idle_gap);
         if (model_logic == 2u) {
             npgb_l2_residual_score(f, TRUE, delta,
                 (gc->L2TechniqueDisableMask & WDNP_GB_L2_DISABLE_RESIDUAL_CORRECTION) == 0u);
-            npgb_l2_union_score(f, TRUE, delta);
+            npgb_l2_union_score(f, TRUE, delta,
+                gb->PatternMemory ? gc->PatternMemoryOutboundMode : 0u,
+                gc->TechFixedShareOutboundMode, idle_gap);
             if ((gc->L2TechniqueDisableMask & WDNP_GB_L2_DISABLE_BIAS_CORRECTION) == 0u)
                 npgb_l2_bias_score(f, TRUE, delta);
             else { f->TxL2BiasPendingForecastUs=0.0; f->TxL2BiasPendingRegime=0u; }
@@ -1627,7 +1634,13 @@ static VOID WdnpGameBubbleOnPacketLogic2Post(WDNP_GAMEBUBBLE *gb, WDNP_CORE *cor
             } else {
                 f->TxShiftUpCount = f->TxShiftDownCount = 0;
             }
+            if (model_logic == 2u)
+                tx_change_point = npgb_bocpd_change_point(
+                    f, TRUE, model_logic, now_us, delta, idle_gap, gc) ||
+                    tx_change_point;
             if (tx_change_point) {
+                if (model_logic == 2u)
+                    WdnpGameBubbleTechBocpdReset(&f->Tech.TxBocpd);
                 f->TxL3ResidualPreviousUs=0.0;
                 f->TxL3ResidualCovariance=0.0;
                 f->TxL3ResidualVariance=0.0;
@@ -1984,7 +1997,13 @@ static VOID WdnpGameBubbleOnPacketLogic2Post(WDNP_GAMEBUBBLE *gb, WDNP_CORE *cor
                     (gc->L2TechniqueDisableMask & WDNP_GB_L2_DISABLE_N2_PACKET_LENGTH) == 0u,
                     (gc->L2TechniqueDisableMask & WDNP_GB_L2_DISABLE_N3_MULTI_MODE) == 0u,
                     (gc->L2TechniqueDisableMask & WDNP_GB_L2_DISABLE_N4_REVERSE_LAG) == 0u,
-                    (gc->L2TechniqueDisableMask & WDNP_GB_L2_DISABLE_N5_EMPIRICAL_QUANTILE) == 0u);
+                    (gc->L2TechniqueDisableMask & WDNP_GB_L2_DISABLE_N5_EMPIRICAL_QUANTILE) == 0u,
+                    f->PatternMemory[0].PredictedIntervalUs,
+                    gb->PatternMemory ? gc->PatternMemoryOutboundMode : 0u,
+                    gc->TechFixedShareOutboundMode,
+                    WdnpGbMemoryIsDriftShadow(gb->PatternMemory,
+                        &f->PatternMemory[0], gc->PatternMemoryDriftGuard),
+                    pkt_len, gc, dc);
                 npgb_l2_residual_publish(f, TRUE, p);
                 p = npgb_l2_quantile_publish(f, TRUE, p,
                     dc->PredictionMinIntervalUs, dc->PredictionMaxIntervalUs,
@@ -2102,10 +2121,13 @@ static VOID WdnpGameBubbleOnPacketLogic2Post(WDNP_GAMEBUBBLE *gb, WDNP_CORE *cor
         if (!idle_gap && model_logic == 3u &&
             f->RxSamples >= dc->PredictionErrorMinSamples && delta >= idle_limit_us)
             idle_gap = TRUE;
+        npgb_tech_observe_interval(f, gc, dc, FALSE, model_logic, delta, idle_gap);
         if (model_logic == 2u) {
             npgb_l2_residual_score(f, FALSE, delta,
                 (gc->L2TechniqueDisableMask & WDNP_GB_L2_DISABLE_RESIDUAL_CORRECTION) == 0u);
-            npgb_l2_union_score(f, FALSE, delta);
+            npgb_l2_union_score(f, FALSE, delta,
+                gb->PatternMemory ? gc->PatternMemoryInboundMode : 0u,
+                gc->TechFixedShareInboundMode, idle_gap);
             if ((gc->L2TechniqueDisableMask & WDNP_GB_L2_DISABLE_BIAS_CORRECTION) == 0u)
                 npgb_l2_bias_score(f, FALSE, delta);
             else { f->RxL2BiasPendingForecastUs=0.0; f->RxL2BiasPendingRegime=0u; }
@@ -2241,7 +2263,13 @@ static VOID WdnpGameBubbleOnPacketLogic2Post(WDNP_GAMEBUBBLE *gb, WDNP_CORE *cor
             } else {
                 f->RxShiftUpCount = f->RxShiftDownCount = 0;
             }
+            if (model_logic == 2u)
+                rx_change_point = npgb_bocpd_change_point(
+                    f, FALSE, model_logic, now_us, delta, idle_gap, gc) ||
+                    rx_change_point;
             if (rx_change_point) {
+                if (model_logic == 2u)
+                    WdnpGameBubbleTechBocpdReset(&f->Tech.RxBocpd);
                 f->RxL3ResidualPreviousUs=0.0;
                 f->RxL3ResidualCovariance=0.0;
                 f->RxL3ResidualVariance=0.0;
@@ -2600,7 +2628,13 @@ static VOID WdnpGameBubbleOnPacketLogic2Post(WDNP_GAMEBUBBLE *gb, WDNP_CORE *cor
                     (gc->L2TechniqueDisableMask & WDNP_GB_L2_DISABLE_N2_PACKET_LENGTH) == 0u,
                     (gc->L2TechniqueDisableMask & WDNP_GB_L2_DISABLE_N3_MULTI_MODE) == 0u,
                     (gc->L2TechniqueDisableMask & WDNP_GB_L2_DISABLE_N4_REVERSE_LAG) == 0u,
-                    (gc->L2TechniqueDisableMask & WDNP_GB_L2_DISABLE_N5_EMPIRICAL_QUANTILE) == 0u);
+                    (gc->L2TechniqueDisableMask & WDNP_GB_L2_DISABLE_N5_EMPIRICAL_QUANTILE) == 0u,
+                    f->PatternMemory[1].PredictedIntervalUs,
+                    gb->PatternMemory ? gc->PatternMemoryInboundMode : 0u,
+                    gc->TechFixedShareInboundMode,
+                    WdnpGbMemoryIsDriftShadow(gb->PatternMemory,
+                        &f->PatternMemory[1], gc->PatternMemoryDriftGuard),
+                    pkt_len, gc, dc);
                 npgb_l2_residual_publish(f, FALSE, p);
                 p = npgb_l2_quantile_publish(f, FALSE, p,
                     dc->PredictionMinIntervalUs, dc->PredictionMaxIntervalUs,

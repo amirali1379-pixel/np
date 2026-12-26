@@ -338,6 +338,7 @@ static UINT32 npgb_hash(const WDNP_FLOW_KEY *k, UINT32 mask)
 }
 
 static VOID npgb_recompute_rx_lead_error_locked(WDNP_GAMEBUBBLE *gb);
+static VOID npgb_recompute_deadline_caches_locked(WDNP_GAMEBUBBLE *gb);
 
 static WDNP_GB_FLOW *npgb_find(WDNP_GAMEBUBBLE *gb,
                                 const WDNP_FLOW_KEY *k, BOOL create)
@@ -398,10 +399,101 @@ static WDNP_GB_FLOW *npgb_find(WDNP_GAMEBUBBLE *gb,
     gb->Count++;
     if (adding_slot)
         gb->ActiveIndices[gb->ActiveCount++] = slot_index;
-    if (evicted)
+    if (evicted) {
         npgb_recompute_rx_lead_error_locked(gb);
+        npgb_recompute_deadline_caches_locked(gb);
+    }
     return free_slot;
 }
+
+#ifdef WDNP_GB_TEST_HOOKS
+BOOL WdnpGameBubbleTestEvictionDeadlineCache(
+    WDNP_GAMEBUBBLE *gb, const WDNP_FLOW_KEY *outside_key,
+    const WDNP_FLOW_KEY *collision_keys, UINT32 collision_count,
+    const WDNP_FLOW_KEY *new_key)
+{
+    UINT32 i, mask = WDNP_GB_BUCKETS - 1u;
+    UINT32 collision_hash, outside_hash, distance;
+    UINT32 outside_idx, victim_idx;
+    WDNP_GB_FLOW *flow;
+    BOOL ok = FALSE;
+
+    if (!gb || !outside_key || !collision_keys || !new_key ||
+        collision_count != WDNP_GB_PROBE_LIMIT)
+        return FALSE;
+
+    EnterCriticalSection(&gb->Lock);
+    if (gb->ActiveCount != 0u || gb->Count != 0u)
+        goto done;
+
+    collision_hash = npgb_hash(&collision_keys[0], mask);
+    for (i = 0u; i < collision_count; ++i) {
+        UINT32 j;
+        if (npgb_hash(&collision_keys[i], mask) != collision_hash)
+            goto done;
+        for (j = 0u; j < i; ++j)
+            if (WdnpKeyEqual(&collision_keys[i], &collision_keys[j]))
+                goto done;
+    }
+    if (npgb_hash(new_key, mask) != collision_hash)
+        goto done;
+    for (i = 0u; i < collision_count; ++i)
+        if (WdnpKeyEqual(new_key, &collision_keys[i]))
+            goto done;
+
+    outside_hash = npgb_hash(outside_key, mask);
+    distance = (outside_hash - collision_hash) & mask;
+    if (distance < WDNP_GB_PROBE_LIMIT)
+        goto done;
+
+    flow = npgb_find(gb, outside_key, TRUE);
+    if (!flow) goto done;
+    outside_idx = (UINT32)(flow - gb->Flows);
+    flow->TxEligibleDeadlineUs = 2000ULL;
+    flow->RxEligibleDeadlineUs = 2500ULL;
+
+    victim_idx = 0xFFFFFFFFu;
+    for (i = 0u; i < collision_count; ++i) {
+        flow = npgb_find(gb, &collision_keys[i], TRUE);
+        if (!flow) goto done;
+        flow->LastSeenMs = 100u + i;
+        flow->TxEligibleDeadlineUs = 0u;
+        if (i == 0u) {
+            flow->LastSeenMs = 1u;
+            flow->TxEligibleDeadlineUs = 1000ULL;
+            victim_idx = (UINT32)(flow - gb->Flows);
+        }
+    }
+    if (victim_idx == 0xFFFFFFFFu || gb->ActiveCount != collision_count + 1u)
+        goto done;
+
+    gb->EarliestFlowIdx = victim_idx;
+    InterlockedExchange64((volatile LONG64 *)&gb->EarliestNextArrivalUs, 1000);
+    InterlockedExchange64((volatile LONG64 *)&gb->TxEarliestNextArrivalUs, 1000);
+    InterlockedExchange64((volatile LONG64 *)&gb->RxEarliestNextArrivalUs, 0);
+
+    flow = npgb_find(gb, new_key, TRUE);
+    if (!flow || !WdnpKeyEqual(&flow->Key, new_key))
+        goto done;
+
+    ok = flow == &gb->Flows[victim_idx] &&
+         gb->Flows[outside_idx].InUse &&
+         WdnpKeyEqual(&gb->Flows[outside_idx].Key, outside_key) &&
+         gb->ActiveCount == collision_count + 1u &&
+         gb->Count == collision_count + 1u &&
+         gb->EarliestFlowIdx == outside_idx &&
+         (UINT64)InterlockedCompareExchange64(
+             (volatile LONG64 *)&gb->EarliestNextArrivalUs, 0, 0) == 2000ULL &&
+         (UINT64)InterlockedCompareExchange64(
+             (volatile LONG64 *)&gb->TxEarliestNextArrivalUs, 0, 0) == 2000ULL &&
+         (UINT64)InterlockedCompareExchange64(
+             (volatile LONG64 *)&gb->RxEarliestNextArrivalUs, 0, 0) == 2500ULL;
+
+done:
+    LeaveCriticalSection(&gb->Lock);
+    return ok;
+}
+#endif
 
 static BOOL npgb_double_valid(double value)
 {
@@ -419,6 +511,7 @@ static VOID npgb_l3_reset(WDNP_GB_FLOW *f, BOOL outbound)
     UINT32 *samples, (*regime_samples)[NPGB_L3_EXPERTS];
     UINT32 i, r;
     if (!f) return;
+    WdnpGameBubbleTechFlowResetDirection(&f->Tech, outbound);
     forecast=outbound?f->TxL3ForecastUs:f->RxL3ForecastUs;
     error=outbound?f->TxL3ErrorEwmaUs:f->RxL3ErrorEwmaUs;
     samples=outbound?f->TxL3ExpertSamples:f->RxL3ExpertSamples;
@@ -1633,6 +1726,26 @@ static BOOL npgb_change_point(double sample_us, double level_us, double var_us,
         dc->ChangePointAbsoluteThresholdUs,up_count,down_count);
 }
 
+static BOOL npgb_bocpd_change_point(WDNP_GB_FLOW *flow,
+    BOOL outbound, UINT32 model_logic, UINT64 now_us, UINT64 actual_us,
+    BOOL idle_gap, const WDNP_CFG_GAME_BUBBLE *gc)
+{
+    WDNP_GB_TECH_BOCPD_STATE *state;
+    UINT32 mode;
+    double level, variance;
+    if (!flow || !gc) return FALSE;
+    state = outbound ? &flow->Tech.TxBocpd : &flow->Tech.RxBocpd;
+    if (model_logic != 2u && model_logic != 3u) {
+        WdnpGameBubbleTechBocpdReset(state);
+        return FALSE;
+    }
+    mode = outbound ? gc->TechBocpdOutboundMode : gc->TechBocpdInboundMode;
+    level = outbound ? flow->TxLevelUs : flow->RxLevelUs;
+    variance = outbound ? flow->TxVarUs : flow->RxVarUs;
+    return (BOOL)WdnpGameBubbleTechBocpdObserve(
+        state, mode, now_us, (double)actual_us, level, variance, idle_gap);
+}
+
 static UINT64 npgb_prediction_deadline(UINT64 now_us, double interval_us)
 {
     return (UINT64)WdnpGameBubblePredictionDeadline(now_us,interval_us);
@@ -2133,7 +2246,7 @@ static DWORD WINAPI npgb_training_worker(LPVOID context)
         }
         startup_pass = FALSE;
         WDNP_GB_TRACE *replacement, *completed;
-        WCHAR trace_directory[MAX_PATH];
+        WCHAR trace_directory[MAX_PATH], active_trace_path[MAX_PATH];
         if (wait == WAIT_OBJECT_0) break;
         if (wait != WAIT_TIMEOUT) break;
         if (!gb->Cfg || !gb->Cfg->GameBubble.TrafficTraceEnabled ||
@@ -2148,17 +2261,20 @@ static DWORD WINAPI npgb_training_worker(LPVOID context)
         completed = gb->TrafficTrace;
         gb->TrafficTrace = replacement;
         LeaveCriticalSection(&gb->Lock);
+        active_trace_path[0] = L'\0';
+        (void)WdnpGbTraceGetPath(replacement, active_trace_path, MAX_PATH);
         trace_directory[0] = L'\0';
         if (completed) {
             (void)WdnpGbTraceGetDirectory(completed, trace_directory, MAX_PATH);
             WdnpGbTraceStop(completed);
         }
         if (trace_directory[0] && gb->PatternMemory)
-            (void)WdnpGbMemoryTrainFromTraceDirectoryEx(
+            (void)WdnpGbMemoryTrainFromTraceDirectoryEx2(
                 gb->PatternMemory, trace_directory,
                 (gb->Cfg && gb->Cfg->GameBubble.PatternMemoryTrainingTimeoutSeconds
                     ? gb->Cfg->GameBubble.PatternMemoryTrainingTimeoutSeconds
-                    : 300u) * 1000u, stop_event);
+                    : 300u) * 1000u, stop_event,
+                active_trace_path[0] ? active_trace_path : NULL);
     }
     return 0u;
 }
@@ -2264,7 +2380,8 @@ BOOL WdnpGameBubbleInit(WDNP_GAMEBUBBLE *gb, WDNP_CONFIG *cfg)
         cfg->GameBubble.PatternMemoryGapSplitUs,
         cfg->GameBubble.PatternMemoryMinBursts,
         cfg->GameBubble.PatternMemoryMinSessions,
-        cfg->GameBubble.PatternMemoryMaxCvPermille);
+        cfg->GameBubble.PatternMemoryMaxCvPermille,
+        cfg->GameBubble.PatternMemoryDecayPermille);
     if (!gb->PatternMemory)
         WdxControlLogAt(CC_LOG_ERROR,
             "GameBubble database initialization failed (in=%u out=%u err=%lu); prediction remains fail-closed.\n",
@@ -2380,6 +2497,10 @@ static VOID npgb_atomic_min_deadline(volatile LONG64 *target, UINT64 value)
 /* Cache per-flow confidence, eligible deadline and final spin window on
  * the packet path. Tick consumes this snapshot for expiry/arming/timer work;
  * aggregate compensation remains tick-owned. Caller holds gb->Lock. */
+
+
+
+
 /* Rebuild all published minima from the per-flow source of truth.
  * Caller holds gb->Lock. The atomic-min fast publication below can only
  * move a deadline earlier; when its current minimum moves later or vanishes,
@@ -2845,6 +2966,331 @@ static VOID npgb_l2_apply_sigma_deadline(WDNP_GAMEBUBBLE *gb,
 
 
 
+static VOID npgb_hazard_observe(WDNP_GB_FLOW *f,
+    const WDNP_CFG_GAME_BUBBLE *gc, BOOL outbound,
+    UINT64 now_us, UINT64 interval_us, BOOL idle_gap)
+{
+    WDNP_GB_TECH_HAZARD_STATE *state;
+    UINT32 configured_mode;
+    UINT8 mode;
+    if (!f || !gc) return;
+    configured_mode = outbound ? gc->TechHazardOutboundMode :
+                                 gc->TechHazardInboundMode;
+    mode = configured_mode <= 2u ? (UINT8)configured_mode : 0u;
+    state = outbound ? &f->Tech.TxHazard : &f->Tech.RxHazard;
+    if (state->Mode != mode) {
+        WdnpGameBubbleTechHazardReset(state);
+        state->Mode = mode;
+        return;
+    }
+    if (mode == 0u) return;
+    (void)WdnpGameBubbleTechHazardObserve(state, now_us, interval_us, idle_gap);
+    state->Mode = mode;
+}
+
+static UINT64 npgb_hazard_spin_end(const WDNP_GB_FLOW *flow,
+    BOOL outbound, UINT64 deadline_us, const WDNP_CFG_GAME_BUBBLE *gc)
+{
+    const WDNP_GB_TECH_HAZARD_STATE *state;
+    UINT64 last_arrival, miss_timeout;
+    UINT32 mode;
+    if (!flow || !gc || deadline_us == 0u) return 0u;
+    mode = outbound ? gc->TechHazardOutboundMode : gc->TechHazardInboundMode;
+    if (mode != 2u) return 0u;
+    state = outbound ? &flow->Tech.TxHazard : &flow->Tech.RxHazard;
+    if (state->Mode != 2u ||
+        state->Samples < WDNP_GB_TECH_HAZARD_MIN_SAMPLES ||
+        state->Q90Us == 0u)
+        return 0u;
+    last_arrival = outbound ? flow->TxLastArrivalUs : flow->RxLastArrivalUs;
+    miss_timeout = outbound ? (UINT64)gc->OutboundPreemptMissTimeoutUs :
+                              (UINT64)gc->InboundPreemptMissTimeoutUs;
+    return WdnpGameBubbleTechHazardSpinEnd(
+        deadline_us, last_arrival, state->Q90Us, miss_timeout);
+}
+
+static VOID npgb_update_n3_spin_cache_locked(WDNP_GAMEBUBBLE *gb,
+    BOOL outbound, UINT64 old_minimum, WDNP_GB_FLOW *current_flow)
+{
+    volatile LONG64 *deadline_cache, *spin_end_cache;
+    UINT32 *owner_index, current_idx = 0xFFFFFFFFu, owner;
+    UINT64 new_minimum;
+    BOOL owner_valid;
+
+    if (!gb) return;
+    deadline_cache = outbound ?
+        (volatile LONG64 *)&gb->TxEarliestNextArrivalUs :
+        (volatile LONG64 *)&gb->RxEarliestNextArrivalUs;
+    spin_end_cache = outbound ?
+        (volatile LONG64 *)&gb->TxSpinEndUs :
+        (volatile LONG64 *)&gb->RxSpinEndUs;
+    owner_index = outbound ? &gb->TxEarliestFlowIdx : &gb->RxEarliestFlowIdx;
+    new_minimum = (UINT64)InterlockedCompareExchange64(deadline_cache, 0, 0);
+
+    if (new_minimum == 0u) {
+        *owner_index = 0xFFFFFFFFu;
+        InterlockedExchange64(spin_end_cache, 0);
+        return;
+    }
+    if (current_flow) current_idx = (UINT32)(current_flow - gb->Flows);
+    owner = *owner_index;
+    owner_valid = owner < WDNP_GB_BUCKETS && gb->Flows[owner].InUse &&
+        (outbound ? gb->Flows[owner].TxEligibleDeadlineUs :
+                    gb->Flows[owner].RxEligibleDeadlineUs) == new_minimum;
+
+    if (new_minimum == old_minimum && owner_valid) {
+        if (current_idx == owner) {
+            InterlockedExchange64(spin_end_cache,
+                (LONG64)npgb_hazard_spin_end(current_flow, outbound,
+                    new_minimum, gb->Cfg ? &gb->Cfg->GameBubble : NULL));
+        } else if (current_flow &&
+            (outbound ? current_flow->TxEligibleDeadlineUs :
+                        current_flow->RxEligibleDeadlineUs) == new_minimum) {
+            /* Two flows share the earliest deadline. Do not shorten the
+             * global Spin tail based on only one of them. */
+            *owner_index = 0xFFFFFFFEu;
+            InterlockedExchange64(spin_end_cache, 0);
+        }
+        return;
+    }
+
+    {
+        UINT32 i, active_count, found_idx = 0xFFFFFFFFu;
+        BOOL tied = FALSE;
+        UINT64 spin_end = 0u;
+        active_count = gb->ActiveCount;
+        if (active_count > WDNP_GB_BUCKETS) active_count = WDNP_GB_BUCKETS;
+        for (i = 0u; i < active_count; ++i) {
+            UINT32 idx = gb->ActiveIndices[i];
+            WDNP_GB_FLOW *flow;
+            UINT64 flow_deadline;
+            if (idx >= WDNP_GB_BUCKETS) continue;
+            flow = &gb->Flows[idx];
+            if (!flow->InUse) continue;
+            flow_deadline = outbound ? flow->TxEligibleDeadlineUs :
+                                       flow->RxEligibleDeadlineUs;
+            if (flow_deadline != new_minimum) continue;
+            if (found_idx != 0xFFFFFFFFu) {
+                tied = TRUE;
+                break;
+            }
+            found_idx = idx;
+        }
+        if (!tied && found_idx != 0xFFFFFFFFu)
+            spin_end = npgb_hazard_spin_end(&gb->Flows[found_idx],
+                outbound, new_minimum,
+                gb->Cfg ? &gb->Cfg->GameBubble : NULL);
+        *owner_index = tied ? 0xFFFFFFFEu : found_idx;
+        InterlockedExchange64(spin_end_cache, (LONG64)spin_end);
+    }
+}
+
+
+
+#ifdef WDNP_GB_TEST_HOOKS
+BOOL WdnpGameBubbleTestUpdateN3SpinCache(WDNP_GAMEBUBBLE *gb,
+    BOOL outbound, UINT64 old_minimum, UINT32 flow_index)
+{
+    if (!gb || flow_index >= WDNP_GB_BUCKETS) return FALSE;
+    npgb_update_n3_spin_cache_locked(gb, outbound, old_minimum,
+        &gb->Flows[flow_index]);
+    return TRUE;
+}
+#endif
+
+static VOID npgb_conformal_observe(WDNP_GB_FLOW *f,
+    const WDNP_CFG_GAME_BUBBLE *gc, BOOL outbound, UINT64 observed_at_us,
+    UINT64 actual_interval_us, UINT64 predicted_interval_us)
+{
+    WDNP_GB_TECH_CONFORMAL_STATE *state;
+    UINT32 configured_mode;
+    UINT8 mode;
+    UINT64 fallback_width, minimum_window, jitter_ceiling;
+    if (!f || !gc) return;
+    configured_mode = outbound ? gc->TechConformalOutboundMode :
+                                 gc->TechConformalInboundMode;
+    mode = configured_mode <= 2u ? (UINT8)configured_mode : 0u;
+    state = outbound ? &f->Tech.TxConformal : &f->Tech.RxConformal;
+    if (state->Mode != mode) {
+        WdnpGameBubbleTechConformalReset(state);
+        state->Mode = mode;
+        return;
+    }
+    if (mode == 0u) return;
+
+    fallback_width = outbound ? f->TxEffectiveWindowUs : f->RxEffectiveWindowUs;
+    if (fallback_width == 0u)
+        fallback_width = outbound ? gc->OutboundPreemptWindowUs :
+                                    gc->InboundPreemptWindowUs;
+    minimum_window = outbound ? gc->OutboundAdaptiveWindowMinUs :
+                                 gc->InboundAdaptiveWindowMinUs;
+    jitter_ceiling = outbound ? gc->OutboundJitterWindowCeilingUs :
+                                 gc->InboundJitterWindowCeilingUs;
+    (void)WdnpGameBubbleTechConformalObserve(state, observed_at_us,
+        actual_interval_us, predicted_interval_us, fallback_width,
+        minimum_window, jitter_ceiling);
+    state->Mode = mode;
+}
+
+static VOID npgb_conformal_apply_window(WDNP_GB_FLOW *f,
+    const WDNP_CFG_GAME_BUBBLE *gc, BOOL outbound)
+{
+    const WDNP_GB_TECH_CONFORMAL_STATE *state;
+    UINT32 mode, current_window, minimum_window, jitter_ceiling, selected_window;
+    if (!f || !gc || !gc->EnablePredictiveTimer) return;
+    if (outbound ? !gc->EnableOutbound : !gc->EnableInbound) return;
+    mode = outbound ? gc->TechConformalOutboundMode :
+                      gc->TechConformalInboundMode;
+    state = outbound ? &f->Tech.TxConformal : &f->Tech.RxConformal;
+    current_window = outbound ? f->TxEffectiveWindowUs : f->RxEffectiveWindowUs;
+    minimum_window = outbound ? gc->OutboundAdaptiveWindowMinUs :
+                                gc->InboundAdaptiveWindowMinUs;
+    jitter_ceiling = outbound ? gc->OutboundJitterWindowCeilingUs :
+                                gc->InboundJitterWindowCeilingUs;
+    selected_window = WdnpGameBubbleTechConformalSelectWindow(state, mode,
+        current_window, minimum_window, jitter_ceiling);
+    if (outbound) f->TxEffectiveWindowUs = selected_window;
+    else f->RxEffectiveWindowUs = selected_window;
+}
+
+static VOID npgb_tech_observe_interval(WDNP_GB_FLOW *f,
+    const WDNP_CFG_GAME_BUBBLE *gc, const NPGB_DIRECTION_CFG *dc,
+    BOOL outbound, UINT32 model_logic, UINT64 actual_us, BOOL idle_gap)
+{
+    WDNP_GB_TECH_KALMAN_STATE *kalman;
+    WDNP_GB_TECH_CONDITIONAL_STATE *conditional;
+    WDNP_GB_TECH_EXPERT_COMPARE_STATE *compare;
+    UINT32 kalman_mode, conditional_mode;
+    if (!f || !gc || !dc || model_logic < 1u || model_logic > 3u ||
+        actual_us == 0u)
+        return;
+    kalman_mode = outbound ? gc->TechKalmanOutboundMode :
+                             gc->TechKalmanInboundMode;
+    conditional_mode = outbound ? gc->TechConditionalOutboundMode :
+                                  gc->TechConditionalInboundMode;
+    if (kalman_mode > 2u) kalman_mode = 0u;
+    if (conditional_mode > 2u) conditional_mode = 0u;
+    kalman = outbound ? &f->Tech.TxKalman : &f->Tech.RxKalman;
+    conditional = outbound ? &f->Tech.TxConditional : &f->Tech.RxConditional;
+    compare = outbound ? &f->Tech.TxExpertCompare : &f->Tech.RxExpertCompare;
+
+    if (kalman->Mode != kalman_mode) {
+        WdnpGameBubbleTechKalmanReset(kalman);
+        kalman->Mode = (UINT8)kalman_mode;
+        WdnpGameBubbleTechErrorWindowReset(&compare->Kalman);
+        compare->PendingKalmanUs = 0.0;
+        compare->PendingKalmanValid = 0u;
+    }
+    if (conditional->Mode != conditional_mode) {
+        WdnpGameBubbleTechConditionalReset(conditional);
+        conditional->Mode = (UINT8)conditional_mode;
+        WdnpGameBubbleTechErrorWindowReset(&compare->Conditional);
+        compare->PendingConditionalUs = 0.0;
+        compare->PendingConditionalValid = 0u;
+    }
+    if (kalman_mode == 0u && conditional_mode == 0u) {
+        WdnpGameBubbleTechExpertCompareReset(compare);
+        return;
+    }
+
+    /* Score only forecasts published for the previous packet. The baseline
+     * is retained independently so Active selection cannot grade itself. */
+    WdnpGameBubbleTechExpertCompareScore(compare, (double)actual_us, idle_gap);
+    if (kalman_mode != 0u) {
+        (void)WdnpGameBubbleTechKalmanScore(
+            kalman, (double)actual_us, idle_gap);
+        (void)WdnpGameBubbleTechKalmanUpdate(kalman, (double)actual_us,
+            (double)dc->PredictionMinIntervalUs,
+            (double)dc->PredictionMaxIntervalUs, idle_gap);
+    }
+    if (conditional_mode != 0u) {
+        (void)WdnpGameBubbleTechConditionalScore(
+            conditional, (double)actual_us, idle_gap);
+        (void)WdnpGameBubbleTechConditionalUpdate(conditional,
+            (double)actual_us, (double)dc->PredictionMinIntervalUs,
+            (double)dc->PredictionMaxIntervalUs, idle_gap);
+        if (idle_gap || actual_us >= (UINT64)dc->BurstIntervalThresholdUs)
+            conditional->BurstPosition = 1u;
+        else if (conditional->BurstPosition == 0u)
+            conditional->BurstPosition = 2u;
+        else if (conditional->BurstPosition < 9u)
+            conditional->BurstPosition++;
+    }
+}
+
+static VOID npgb_tech_publish_candidates(WDNP_GB_FLOW *f,
+    const WDNP_CFG_GAME_BUBBLE *gc, const NPGB_DIRECTION_CFG *dc,
+    BOOL outbound, UINT32 model_logic, UINT32 packet_size,
+    double incumbent_us, double *kalman_us, BOOL *kalman_valid,
+    double *conditional_us, BOOL *conditional_valid)
+{
+    WDNP_GB_TECH_KALMAN_STATE *kalman;
+    WDNP_GB_TECH_CONDITIONAL_STATE *conditional;
+    WDNP_GB_TECH_EXPERT_COMPARE_STATE *compare;
+    UINT32 kalman_mode, conditional_mode, position;
+    BOOL k_valid = FALSE, c_valid = FALSE;
+    double k = 0.0, c = 0.0;
+    if (kalman_us) *kalman_us = 0.0;
+    if (kalman_valid) *kalman_valid = FALSE;
+    if (conditional_us) *conditional_us = 0.0;
+    if (conditional_valid) *conditional_valid = FALSE;
+    if (!f || !gc || !dc || model_logic < 1u || model_logic > 3u)
+        return;
+    kalman_mode = outbound ? gc->TechKalmanOutboundMode :
+                             gc->TechKalmanInboundMode;
+    conditional_mode = outbound ? gc->TechConditionalOutboundMode :
+                                  gc->TechConditionalInboundMode;
+    if (kalman_mode > 2u) kalman_mode = 0u;
+    if (conditional_mode > 2u) conditional_mode = 0u;
+    kalman = outbound ? &f->Tech.TxKalman : &f->Tech.RxKalman;
+    conditional = outbound ? &f->Tech.TxConditional : &f->Tech.RxConditional;
+    compare = outbound ? &f->Tech.TxExpertCompare : &f->Tech.RxExpertCompare;
+    if (kalman_mode == 0u && conditional_mode == 0u) {
+        WdnpGameBubbleTechExpertCompareReset(compare);
+        return;
+    }
+    if (kalman_mode != 0u)
+        k_valid = WdnpGameBubbleTechKalmanPublish(kalman,
+            (double)dc->PredictionMinIntervalUs,
+            (double)dc->PredictionMaxIntervalUs, &k);
+    if (conditional_mode != 0u) {
+        position = conditional->BurstPosition;
+        if (position == 0u) position = 1u;
+        c_valid = WdnpGameBubbleTechConditionalPublish(conditional,
+            packet_size, position, (double)dc->PredictionMinIntervalUs,
+            (double)dc->PredictionMaxIntervalUs, &c);
+    }
+    WdnpGameBubbleTechExpertComparePublish(compare, incumbent_us,
+        k, k_valid, c, c_valid);
+    if (kalman_us) *kalman_us = k;
+    if (kalman_valid) *kalman_valid = k_valid;
+    if (conditional_us) *conditional_us = c;
+    if (conditional_valid) *conditional_valid = c_valid;
+}
+
+static double npgb_tech_select_candidate(WDNP_GB_FLOW *f,
+    const WDNP_CFG_GAME_BUBBLE *gc, BOOL outbound, UINT32 model_logic,
+    double incumbent_us, double kalman_us, double conditional_us)
+{
+    const WDNP_GB_TECH_EXPERT_COMPARE_STATE *compare;
+    UINT32 kalman_mode, conditional_mode;
+    if (!f || !gc || (model_logic != 1u && model_logic != 3u))
+        return incumbent_us;
+    /* Logic 3's incumbent/promotion gate remains authoritative: N1/N6 may
+     * only refine a Logic 3 result after that gate has promoted the L3 blend. */
+    if (model_logic == 3u &&
+        (outbound ? f->TxL3UsingIncumbent : f->RxL3UsingIncumbent))
+        return incumbent_us;
+    kalman_mode = outbound ? gc->TechKalmanOutboundMode :
+                             gc->TechKalmanInboundMode;
+    conditional_mode = outbound ? gc->TechConditionalOutboundMode :
+                                  gc->TechConditionalInboundMode;
+    compare = outbound ? &f->Tech.TxExpertCompare : &f->Tech.RxExpertCompare;
+    return WdnpGameBubbleTechExpertCompareSelect(compare,
+        kalman_mode, conditional_mode, incumbent_us,
+        kalman_us, conditional_us);
+}
+
 static VOID npgb_update_flow_schedule_locked(WDNP_GAMEBUBBLE *gb,
                                                WDNP_GB_FLOW *f,
                                                BOOL outbound,
@@ -2998,14 +3444,15 @@ static VOID npgb_update_flow_schedule_locked(WDNP_GAMEBUBBLE *gb,
                               f->RxEligibleDeadlineUs;
     if (gb->PatternMemory &&
         (outbound ? gc->PatternMemoryOutboundMode : gc->PatternMemoryInboundMode) != 0u) {
-        new_deadline = WdnpGbMemoryApplyDeadline(
+        new_deadline = WdnpGbMemoryApplyDeadlineEx(
             gb->PatternMemory, &f->PatternMemory[outbound ? 0u : 1u],
             outbound ? 0u : 1u, model_logic,
             outbound ? gc->PatternMemoryOutboundMode : gc->PatternMemoryInboundMode,
             gc->EnablePredictiveTimer,
             outbound ? gc->EnableOutbound : gc->EnableInbound,
             prediction_allowed, gc->PatternMemoryColdArm,
-            gc->PatternMemoryColdPackets, WdnpNowUs(), new_deadline);
+            gc->PatternMemoryColdPackets, gc->PatternMemoryBlendMode,
+            gc->PatternMemoryDriftGuard, WdnpNowUs(), new_deadline);
         if (outbound) f->TxEligibleDeadlineUs = new_deadline;
         else f->RxEligibleDeadlineUs = new_deadline;
     }
@@ -3023,6 +3470,8 @@ static VOID npgb_reset_direction_models(WDNP_GB_FLOW *f, BOOL outbound,
     BOOL do_bayes, BOOL do_pll, BOOL do_long, BOOL do_robust)
 {
     if (!f) return;
+    /* npgb_l3_reset owns the direction-scoped Tech reset for this shared
+     * Logic 0/1/3 path. Do not reset it again here. */
     if (outbound) {
         if (do_bayes) npgb_bayes_reset(f, TRUE);
         if (do_pll) npgb_phase_pll_clear(f, TRUE);
@@ -3083,7 +3532,11 @@ static VOID npgb_reset_direction_models(WDNP_GB_FLOW *f, BOOL outbound,
 static VOID npgb_l2_union_reset(WDNP_GB_FLOW *f, BOOL outbound)
 {
     if(!f)return;
+    /* npgb_l2_reset_direction_state owns the direction-scoped Tech reset.
+     * This helper clears only the legacy L2 union's own state. */
     if(outbound) {
+        WdnpGameBubbleTechFixedShareReset(&f->Tech.TxFixedShare);
+        WdnpGameBubbleTechMemoryExpertReset(&f->Tech.TxMemoryExpert);
         WdnpZero(f->TxL2ExpertForecastUs,sizeof(f->TxL2ExpertForecastUs));
         WdnpZero(f->TxL2ExpertErrorEwmaUs,sizeof(f->TxL2ExpertErrorEwmaUs));
         WdnpZero(f->TxL2ExpertSamples,sizeof(f->TxL2ExpertSamples));
@@ -3125,6 +3578,8 @@ static VOID npgb_l2_union_reset(WDNP_GB_FLOW *f, BOOL outbound)
         WdnpZero(f->TxL2EmpiricalOffsetUs,sizeof(f->TxL2EmpiricalOffsetUs));
         f->TxL2EmpiricalPendingForecastUs=0.0; f->TxL2EmpiricalPendingRegime=0u;
     } else {
+        WdnpGameBubbleTechFixedShareReset(&f->Tech.RxFixedShare);
+        WdnpGameBubbleTechMemoryExpertReset(&f->Tech.RxMemoryExpert);
         WdnpZero(f->RxL2ExpertForecastUs,sizeof(f->RxL2ExpertForecastUs));
         WdnpZero(f->RxL2ExpertErrorEwmaUs,sizeof(f->RxL2ExpertErrorEwmaUs));
         WdnpZero(f->RxL2ExpertSamples,sizeof(f->RxL2ExpertSamples));
@@ -3169,7 +3624,8 @@ static VOID npgb_l2_union_reset(WDNP_GB_FLOW *f, BOOL outbound)
     }
 }
 
-static VOID npgb_l2_union_score(WDNP_GB_FLOW *f, BOOL outbound, UINT64 actual)
+static VOID npgb_l2_union_score(WDNP_GB_FLOW *f, BOOL outbound,
+    UINT64 actual, UINT32 memory_mode, UINT32 fixed_share_mode, BOOL idle_gap)
 {
     double *forecast,*error,(*regime_error)[WDNP_GB_L2_EXPERT_COUNT];
     UINT32 *samples,(*regime_samples)[WDNP_GB_L2_EXPERT_COUNT];
@@ -3192,6 +3648,20 @@ static VOID npgb_l2_union_score(WDNP_GB_FLOW *f, BOOL outbound, UINT64 actual)
                 &regime_error[regime][i],&regime_samples[regime][i]);
         }
         forecast[i]=0.0;
+    }
+    {
+        WDNP_GB_TECH_MEMORY_EXPERT_STATE *memory_state =
+            outbound ? &f->Tech.TxMemoryExpert : &f->Tech.RxMemoryExpert;
+        WDNP_GB_TECH_FIXED_SHARE_STATE *fixed_state =
+            outbound ? &f->Tech.TxFixedShare : &f->Tech.RxFixedShare;
+        (void)WdnpGameBubbleTechMemoryExpertScore(
+            memory_state, memory_mode, (double)actual, idle_gap);
+        if (idle_gap || fixed_share_mode == 0u ||
+            fixed_share_mode > 2u || fixed_state->Mode != fixed_share_mode)
+            WdnpGameBubbleTechFixedShareReset(fixed_state);
+        else
+            (void)WdnpGameBubbleTechFixedShareScore(
+                fixed_state, (double)actual);
     }
 }
 
@@ -3612,16 +4082,42 @@ static double npgb_l2_union_predict(WDNP_GB_FLOW *f, BOOL outbound,
     double post, UINT32 min_us, UINT32 max_us, BOOL residual_correction_enabled,
     BOOL bias_correction_enabled, BOOL post_gap_holt_enabled, BOOL grid_enabled,
     BOOL length_enabled, BOOL mode_enabled, BOOL reverse_lag_enabled,
-    BOOL empirical_quantile_enabled)
+    BOOL empirical_quantile_enabled, double memory_candidate_us,
+    UINT32 memory_mode, UINT32 fixed_share_mode, BOOL memory_drift_shadow,
+    UINT32 packet_size, const WDNP_CFG_GAME_BUBBLE *gc,
+    const NPGB_DIRECTION_CFG *dc)
 {
-    double candidate[WDNP_GB_L2_EXPERT_COUNT]={0},override_candidates[WDNP_GB_L2_EXPERT_COUNT];
-    double selected,result;
-    double *error,*forecast,(*regime_error)[WDNP_GB_L2_EXPERT_COUNT];
-    UINT32 *samples,(*regime_samples)[WDNP_GB_L2_EXPERT_COUNT];
-    UINT8 regime; double previous,covariance,variance; UINT32 residual_samples;
-    double *bias_mean,*bias_pending; UINT32 *bias_samples; UINT8 *bias_pending_regime;
-    if(!f)return post;
-    if(outbound) {
+    double candidate[WDNP_GB_L2_MAX_BLEND_EXPERT_COUNT] = {0};
+    double error20[WDNP_GB_L2_MAX_BLEND_EXPERT_COUNT] = {0};
+    double regime_error20[4][WDNP_GB_L2_MAX_BLEND_EXPERT_COUNT] = {{0}};
+    double forecast20[WDNP_GB_L2_MAX_BLEND_EXPERT_COUNT] = {0};
+    double fixed_candidates[WDNP_GB_TECH_FIXED_SHARE_EXPERTS] = {0};
+    UINT32 samples20[WDNP_GB_L2_MAX_BLEND_EXPERT_COUNT] = {0};
+    UINT32 regime_samples20[4][WDNP_GB_L2_MAX_BLEND_EXPERT_COUNT] = {{0}};
+    double selected, result, fixed_share_prediction = 0.0;
+    double *error, *forecast, (*regime_error)[WDNP_GB_L2_EXPERT_COUNT];
+    UINT32 *samples, (*regime_samples)[WDNP_GB_L2_EXPERT_COUNT];
+    UINT8 regime;
+    double previous, covariance, variance;
+    UINT32 residual_samples, i, r;
+    double *bias_mean, *bias_pending;
+    UINT32 *bias_samples;
+    UINT8 *bias_pending_regime;
+    WDNP_GB_TECH_MEMORY_EXPERT_STATE *memory_state;
+    WDNP_GB_TECH_FIXED_SHARE_STATE *fixed_state;
+    WDNP_GB_TECH_EXPERT_COMPARE_STATE *compare_state;
+    UINT32 kalman_mode, conditional_mode;
+    double kalman_candidate = 0.0, conditional_candidate = 0.0;
+    BOOL kalman_valid = FALSE, conditional_valid = FALSE;
+    BOOL memory_candidate_valid = FALSE;
+    if (!f || !gc || !dc) return post;
+    if (memory_mode > 2u) memory_mode = 0u;
+    if (fixed_share_mode > 2u) fixed_share_mode = 0u;
+    kalman_mode = outbound ? gc->TechKalmanOutboundMode : gc->TechKalmanInboundMode;
+    conditional_mode = outbound ? gc->TechConditionalOutboundMode : gc->TechConditionalInboundMode;
+    if (kalman_mode > 2u) kalman_mode = 0u;
+    if (conditional_mode > 2u) conditional_mode = 0u;
+    if (outbound) {
         candidate[0]=f->TxHoltPredIntervalUs; candidate[1]=f->TxFastPredIntervalUs;
         candidate[2]=f->TxLongPredIntervalUs; candidate[3]=f->TxPllPredIntervalUs;
         candidate[4]=f->TxAr2PredIntervalUs; candidate[5]=f->TxL2CyclePredIntervalUs;
@@ -3644,6 +4140,9 @@ static double npgb_l2_union_predict(WDNP_GB_FLOW *f, BOOL outbound,
         bias_mean=f->TxL2BiasMeanUs; bias_samples=f->TxL2BiasSamples;
         bias_pending=&f->TxL2BiasPendingForecastUs;
         bias_pending_regime=&f->TxL2BiasPendingRegime;
+        memory_state=&f->Tech.TxMemoryExpert;
+        fixed_state=&f->Tech.TxFixedShare;
+        compare_state=&f->Tech.TxExpertCompare;
     } else {
         candidate[0]=f->RxHoltPredIntervalUs; candidate[1]=f->RxFastPredIntervalUs;
         candidate[2]=f->RxLongPredIntervalUs; candidate[3]=f->RxPllPredIntervalUs;
@@ -3667,17 +4166,78 @@ static double npgb_l2_union_predict(WDNP_GB_FLOW *f, BOOL outbound,
         bias_mean=f->RxL2BiasMeanUs; bias_samples=f->RxL2BiasSamples;
         bias_pending=&f->RxL2BiasPendingForecastUs;
         bias_pending_regime=&f->RxL2BiasPendingRegime;
+        memory_state=&f->Tech.RxMemoryExpert;
+        fixed_state=&f->Tech.RxFixedShare;
+        compare_state=&f->Tech.RxExpertCompare;
     }
-    result=WdnpGameBubbleL3BlendWithCapN(candidate,error,samples,
-        &regime_error[0][0],&regime_samples[0][0],WDNP_GB_L2_EXPERT_COUNT,
-        9u,regime,min_us,max_us,forecast,post,1.0);
-    /* Slot 9 is the Post-path composite fallback, not an independent
-     * voter. Do not let its lower aggregate loss override a trained expert. */
-    memcpy(override_candidates,candidate,sizeof(override_candidates));
-    override_candidates[9]=0.0;
-    if(WdnpGameBubbleL3BestExpertOverrideN(override_candidates,error,samples,
-        &regime_error[0][0],&regime_samples[0][0],WDNP_GB_L2_EXPERT_COUNT,
-        regime,min_us,max_us,&selected))result=selected;
+    if (regime >= 4u) regime = 0u;
+    memory_candidate_valid = WdnpGameBubbleTechMemoryExpertPublish(
+        memory_state, memory_mode, memory_candidate_us, min_us, max_us);
+    if (memory_candidate_valid && memory_mode == 2u &&
+        !memory_drift_shadow)
+        candidate[19] = memory_candidate_us;
+    error20[19] = memory_state->ErrorMeanUs;
+    samples20[19] = memory_state->Samples;
+
+    /* N1/N6 are independent candidates. Shadow modes continue to publish and
+     * score their forecasts, but only Active candidates enter the L2 union. */
+    npgb_tech_publish_candidates(f, gc, dc, outbound, 2u, packet_size,
+        post, &kalman_candidate, &kalman_valid,
+        &conditional_candidate, &conditional_valid);
+    if (kalman_mode == 2u && kalman_valid)
+        candidate[20] = kalman_candidate;
+    if (conditional_mode == 2u && conditional_valid)
+        candidate[21] = conditional_candidate;
+    error20[20] = compare_state->Kalman.EwmaUs;
+    samples20[20] = compare_state->Kalman.Samples;
+    error20[21] = compare_state->Conditional.EwmaUs;
+    samples20[21] = compare_state->Conditional.Samples;
+
+    for (i = 0u; i < WDNP_GB_L2_EXPERT_COUNT; ++i) {
+        error20[i] = error[i];
+        samples20[i] = samples[i];
+        for (r = 0u; r < 4u; ++r) {
+            regime_error20[r][i] = regime_error[r][i];
+            regime_samples20[r][i] = regime_samples[r][i];
+        }
+        fixed_candidates[i] = candidate[i];
+    }
+    /* The Memory candidate participates in Active Fixed-Share only when
+     * Pattern Memory itself is Active. Shadow Memory remains score-only. */
+    if (memory_candidate_valid && !memory_drift_shadow &&
+        (memory_mode == 2u || fixed_share_mode == 1u))
+        fixed_candidates[19] = memory_candidate_us;
+    fixed_candidates[20] = candidate[20];
+    fixed_candidates[21] = candidate[21];
+
+    result = WdnpGameBubbleL3BlendWithEvidenceMinN(
+        candidate, error20, samples20, &regime_error20[0][0],
+        &regime_samples20[0][0], WDNP_GB_L2_MAX_BLEND_EXPERT_COUNT,
+        3u, 9u, regime, min_us, max_us, forecast20, post, 1.0);
+    memcpy(forecast, forecast20, sizeof(double) * WDNP_GB_L2_EXPERT_COUNT);
+
+    /* Slot 9 remains the Post-path composite fallback, not an independent
+     * voter. Best-of remains an ordinary candidate inside Fixed-Share. */
+    if (fixed_share_mode == 0u) {
+        WdnpGameBubbleTechFixedShareReset(fixed_state);
+    } else if (WdnpGameBubbleTechFixedSharePublish(
+        fixed_state, fixed_share_mode, fixed_candidates,
+        WDNP_GB_TECH_FIXED_SHARE_EXPERTS, min_us, max_us,
+        &fixed_share_prediction)) {
+        if (fixed_share_mode == 2u)
+            result = fixed_share_prediction;
+    }
+    if (fixed_share_mode != 2u) {
+        double override_candidates[WDNP_GB_L2_MAX_BLEND_EXPERT_COUNT];
+        memcpy(override_candidates, candidate, sizeof(override_candidates));
+        override_candidates[9] = 0.0;
+        if (WdnpGameBubbleL3BestExpertOverrideN(
+            override_candidates, error20, samples20,
+            &regime_error20[0][0], &regime_samples20[0][0],
+            WDNP_GB_L2_MAX_BLEND_EXPERT_COUNT, regime,
+            min_us, max_us, &selected))
+            result = selected;
+    }
     /* Unlike L3, Logic 2 applies residual correction in all four regimes and
      * does not apply the L3 0.5% suppression wrapper. */
     if(residual_correction_enabled)
@@ -4045,6 +4605,7 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
         if (!idle_gap && model_logic == 3u &&
             f->TxSamples >= dc->PredictionErrorMinSamples && delta >= idle_limit_us)
             idle_gap = TRUE;
+        npgb_tech_observe_interval(f, gc, dc, TRUE, model_logic, delta, idle_gap);
         /* Score the forecast even when this arrival is classified as an idle gap.
          * It is still the outcome of the pending deadline; discarding it prevents
          * the recurrence expert from learning whether its gap forecast was right. */
@@ -4164,7 +4725,13 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
             } else {
                 f->TxShiftUpCount = f->TxShiftDownCount = 0;
             }
+            if (model_logic == 3u)
+                tx_change_point = npgb_bocpd_change_point(
+                    f, TRUE, model_logic, now_us, delta, idle_gap, gc) ||
+                    tx_change_point;
             if (tx_change_point) {
+                if (model_logic == 3u)
+                    WdnpGameBubbleTechBocpdReset(&f->Tech.TxBocpd);
                 f->TxL3ResidualPreviousUs=0.0;
                 f->TxL3ResidualCovariance=0.0;
                 f->TxL3ResidualVariance=0.0;
@@ -4480,6 +5047,17 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
                     gc->L3EnableCycleExpert ? npgb_l3_cycle_predict(f,TRUE,regime,dc->PredictionMinIntervalUs,dc->PredictionMaxIntervalUs) : 0.0, regime, dc->PredictionMinIntervalUs,
                     dc->PredictionMaxIntervalUs);
             }
+            {
+                double kalman_candidate = 0.0, conditional_candidate = 0.0;
+                BOOL kalman_valid = FALSE, conditional_valid = FALSE;
+                npgb_tech_publish_candidates(f, gc, dc, TRUE, model_logic,
+                    pkt_len, p, &kalman_candidate, &kalman_valid,
+                    &conditional_candidate, &conditional_valid);
+                (void)kalman_valid;
+                (void)conditional_valid;
+                p = npgb_tech_select_candidate(f, gc, TRUE, model_logic,
+                    p, kalman_candidate, conditional_candidate);
+            }
             f->TxEnsemblePredIntervalUs = p;
             f->TxNextArrivalUs = npgb_prediction_deadline(now_us, p);
         }
@@ -4579,6 +5157,7 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
         if (!idle_gap && model_logic == 3u &&
             f->RxSamples >= dc->PredictionErrorMinSamples && delta >= idle_limit_us)
             idle_gap = TRUE;
+        npgb_tech_observe_interval(f, gc, dc, FALSE, model_logic, delta, idle_gap);
         /* Inbound idle gaps are scored against the pending prediction too. */
         if (model_logic == 3u) npgb_l3_score(f, FALSE, delta, dc);
         else npgb_l3_discard_pending(f, FALSE, delta, dc, FALSE);
@@ -4682,7 +5261,13 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
             } else {
                 f->RxShiftUpCount = f->RxShiftDownCount = 0;
             }
+            if (model_logic == 3u)
+                rx_change_point = npgb_bocpd_change_point(
+                    f, FALSE, model_logic, now_us, delta, idle_gap, gc) ||
+                    rx_change_point;
             if (rx_change_point) {
+                if (model_logic == 3u)
+                    WdnpGameBubbleTechBocpdReset(&f->Tech.RxBocpd);
                 f->RxL3ResidualPreviousUs=0.0;
                 f->RxL3ResidualCovariance=0.0;
                 f->RxL3ResidualVariance=0.0;
@@ -4999,6 +5584,17 @@ static VOID WdnpGameBubbleOnPacketPost64641ad(WDNP_GAMEBUBBLE *gb, WDNP_CORE *co
                     gc->L3EnableCycleExpert ? npgb_l3_cycle_predict(f,FALSE,regime,dc->PredictionMinIntervalUs,dc->PredictionMaxIntervalUs) : 0.0,
                     regime, dc->PredictionMinIntervalUs,
                     dc->PredictionMaxIntervalUs);
+            }
+            {
+                double kalman_candidate = 0.0, conditional_candidate = 0.0;
+                BOOL kalman_valid = FALSE, conditional_valid = FALSE;
+                npgb_tech_publish_candidates(f, gc, dc, FALSE, model_logic,
+                    pkt_len, p, &kalman_candidate, &kalman_valid,
+                    &conditional_candidate, &conditional_valid);
+                (void)kalman_valid;
+                (void)conditional_valid;
+                p = npgb_tech_select_candidate(f, gc, FALSE, model_logic,
+                    p, kalman_candidate, conditional_candidate);
             }
             f->RxEnsemblePredIntervalUs = p;
             f->RxNextArrivalUs = npgb_prediction_deadline(now_us, p);
@@ -6167,10 +6763,17 @@ VOID WdnpGameBubbleOnCapturePacket(WDNP_GAMEBUBBLE *gb, WDNP_CORE *core,
         WDNP_GB_FLOW *existing;
         WDNP_GB_FLOW *memory_flow;
         WDNP_GB_FLOW *baseline_flow;
+        WDNP_GB_FLOW *hazard_flow;
         UINT32 memory_logic;
         UINT64 baseline_deadline = 0;
         UINT64 last_arrival = 0;
+        UINT64 memory_base_interval_us = 0;
+        BOOL memory_drift_score_valid = FALSE;
+        UINT64 old_n3_minimum = 0;
         EnterCriticalSection(&gb->Lock);
+        old_n3_minimum = (UINT64)InterlockedCompareExchange64(
+            (volatile LONG64 *)(dir == 0u ?
+                &gb->TxEarliestNextArrivalUs : &gb->RxEarliestNextArrivalUs), 0, 0);
         existing = npgb_find(gb, key, FALSE);
         if (existing)
             last_arrival = dir == 0 ? existing->TxLastArrivalUs :
@@ -6187,13 +6790,69 @@ VOID WdnpGameBubbleOnCapturePacket(WDNP_GAMEBUBBLE *gb, WDNP_CORE *core,
         if (gb->PatternMemory &&
             ((dir == 0u && gb->Cfg->GameBubble.PatternMemoryOutboundMode != 0u) ||
              (dir != 0u && gb->Cfg->GameBubble.PatternMemoryInboundMode != 0u))) {
+            UINT64 idle_limit_us = (UINT64)(dir == 0u ?
+                gb->Cfg->GameBubble.OutboundIdleResetMs :
+                gb->Cfg->GameBubble.InboundIdleResetMs) * 1000ULL;
             memory_flow = npgb_find(gb, key, TRUE);
+            if (existing && last_arrival != 0u && now_us > last_arrival) {
+                UINT64 actual_interval_us = now_us - last_arrival;
+                memory_drift_score_valid =
+                    (idle_limit_us == 0u || actual_interval_us < idle_limit_us);
+                if (memory_logic == 2u) {
+                    double post_interval = dir == 0u ?
+                        existing->TxL2ExpertForecastUs[9] :
+                        existing->RxL2ExpertForecastUs[9];
+                    if (post_interval > 0.0 && post_interval < 20000000.0)
+                        memory_base_interval_us = (UINT64)(post_interval + 0.5);
+                } else {
+                    UINT64 base_deadline = dir == 0u ?
+                        existing->TxNextArrivalUs : existing->RxNextArrivalUs;
+                    if (base_deadline > last_arrival)
+                        memory_base_interval_us = base_deadline - last_arrival;
+                }
+                if (memory_base_interval_us == 0u)
+                    memory_drift_score_valid = FALSE;
+            }
             if (memory_flow)
-                WdnpGbMemoryObserve(gb->PatternMemory, &memory_flow->PatternMemory[dir],
-                    dir, key->Protocol, pkt_len, now_us, memory_logic);
+                WdnpGbMemoryObserveEx(gb->PatternMemory,
+                    &memory_flow->PatternMemory[dir], dir, key->Protocol,
+                    pkt_len, now_us, memory_logic, memory_base_interval_us,
+                    gb->Cfg->GameBubble.PatternMemoryDriftGuard,
+                    memory_drift_score_valid);
+        }
+        hazard_flow = memory_flow ? memory_flow : existing;
+        if (hazard_flow) {
+            BOOL outbound = (dir == 0u);
+            UINT64 interval_us = last_arrival != 0u ? now_us - last_arrival : 0u;
+            UINT64 predicted_arrival = outbound ? hazard_flow->TxNextArrivalUs :
+                                                  hazard_flow->RxNextArrivalUs;
+            UINT64 predicted_interval_us =
+                last_arrival != 0u && predicted_arrival > last_arrival ?
+                    predicted_arrival - last_arrival : 0u;
+            UINT64 idle_limit_us = (UINT64)(outbound ?
+                gb->Cfg->GameBubble.OutboundIdleResetMs :
+                gb->Cfg->GameBubble.InboundIdleResetMs) * 1000ULL;
+            /* An idle gap has no valid preceding cadence forecast. Do not
+             * feed it to N2's residual quantile; the normal direction reset
+             * below remains the owner of idle lifecycle semantics. */
+            if (idle_limit_us == 0u || interval_us < idle_limit_us)
+                npgb_conformal_observe(hazard_flow, &gb->Cfg->GameBubble,
+                    outbound, now_us, interval_us, predicted_interval_us);
+            npgb_hazard_observe(hazard_flow, &gb->Cfg->GameBubble,
+                outbound, now_us, interval_us,
+                idle_limit_us != 0u && interval_us >= idle_limit_us);
         }
         npgb_observe_tcp_rtt(gb, core, key, rtt_key, dir, raw, l4_off, pkt_len, now_us);
         WdnpGameBubbleOnPacket(gb, core, key, rtt_key, dir, pkt_len, now_us);
+        if (!hazard_flow) hazard_flow = npgb_find(gb, key, FALSE);
+        npgb_update_n3_spin_cache_locked(gb, dir == 0u,
+            old_n3_minimum, hazard_flow);
+        /* Keep the shared 0/1/3 scheduler byte-for-byte isolated from the
+         * Logic 2 path; N2's post-schedule window selection is applied here.
+         * Logic 2 applies the same selector in its own scheduler include. */
+        if (memory_logic != 2u)
+            npgb_conformal_apply_window(hazard_flow,
+                &gb->Cfg->GameBubble, dir == 0u);
         if (gb->TrafficTrace) {
             baseline_flow = memory_flow ? memory_flow : npgb_find(gb, key, FALSE);
             if (baseline_flow) {
@@ -6452,6 +7111,89 @@ static VOID npgb_clear_outbound_state_locked(WDNP_GAMEBUBBLE *gb)
                            gb->TxAdaptiveWindowUs : gb->RxAdaptiveWindowUs;
 }
 
+/* Rebuild only the Tick anchor's eligible deadline using the exact
+ * selector-specific transforms already used by the packet schedulers.
+ * The predictor's NextArrival/Ensemble state is deliberately not modified. */
+static VOID npgb_apply_tick_anchor_deadline(
+    WDNP_GAMEBUBBLE *gb, WDNP_GB_FLOW *f, BOOL outbound,
+    UINT32 model_logic, UINT64 base_deadline,
+    const WDNP_CFG_GAME_BUBBLE *gc,
+    const WDNP_CFG_GAME_BUBBLE *l2_gc)
+{
+    UINT64 deadline_us = base_deadline;
+
+    if (!gb || !f || !gc || deadline_us == 0u)
+        return;
+
+    if (model_logic == 3u) {
+        UINT32 regime = outbound ? f->TxL3Regime : f->RxL3Regime;
+        if (regime < 4u && gc->L3DeadlineSigmaKPermille != 0u &&
+            gc->L3DeadlineCvReferencePermille != 0u) {
+            deadline_us = npgb_l3_shift_deadline_by_residual_sigma(
+                deadline_us, WdnpNowUs(),
+                outbound ? f->TxL3RegimeResidualVariance[regime] :
+                           f->RxL3RegimeResidualVariance[regime],
+                outbound ? f->TxL3RegimeResidualSamples[regime] :
+                           f->RxL3RegimeResidualSamples[regime],
+                outbound ? f->TxL3RegimeMeanUs[regime] :
+                           f->RxL3RegimeMeanUs[regime],
+                outbound ? f->TxL3RegimeMeanSamples[regime] :
+                           f->RxL3RegimeMeanSamples[regime],
+                gc->L3DeadlineSigmaKPermille,
+                gc->L3DeadlineCvReferencePermille);
+        }
+    } else if (model_logic == 2u) {
+        UINT32 regime, samples, mean_samples;
+        double empirical_shift, variance, mean;
+        UINT64 now_us, max_shift_us;
+
+        if (!l2_gc) return;
+        if ((l2_gc->L2TechniqueDisableMask &
+             WDNP_GB_L2_DISABLE_N5_EMPIRICAL_QUANTILE) == 0u) {
+            regime = outbound ? f->TxL2Regime : f->RxL2Regime;
+            empirical_shift = regime < 4u ?
+                (outbound ? f->TxL2EmpiricalOffsetUs[regime] :
+                            f->RxL2EmpiricalOffsetUs[regime]) : 0.0;
+            if (empirical_shift > 0.0) {
+                now_us = WdnpNowUs();
+                if (deadline_us > now_us + 1u) {
+                    max_shift_us = deadline_us - now_us - 1u;
+                    if (empirical_shift > (double)max_shift_us)
+                        empirical_shift = (double)max_shift_us;
+                    deadline_us -= (UINT64)empirical_shift;
+                }
+            }
+        }
+
+        if ((l2_gc->L2TechniqueDisableMask &
+             WDNP_GB_L2_DISABLE_SIGMA_DEADLINE_SHIFT) == 0u &&
+            l2_gc->L3DeadlineSigmaKPermille != 0u &&
+            l2_gc->L3DeadlineCvReferencePermille != 0u) {
+            if (outbound) {
+                variance = f->TxL2ResidualVarianceUs2;
+                samples = f->TxL2ResidualSamples;
+                mean = f->TxL2IntervalMeanUs;
+                mean_samples = f->TxL2IntervalSamples;
+            } else {
+                variance = f->RxL2ResidualVarianceUs2;
+                samples = f->RxL2ResidualSamples;
+                mean = f->RxL2IntervalMeanUs;
+                mean_samples = f->RxL2IntervalSamples;
+            }
+            deadline_us = npgb_l3_shift_deadline_by_residual_sigma(
+                deadline_us, WdnpNowUs(), variance, samples, mean,
+                mean_samples, l2_gc->L3DeadlineSigmaKPermille,
+                l2_gc->L3DeadlineCvReferencePermille);
+        }
+        if (outbound) f->TxEligibleDeadlineUs = deadline_us;
+        else f->RxEligibleDeadlineUs = deadline_us;
+        return;
+    }
+
+    if (outbound) f->TxEligibleDeadlineUs = deadline_us;
+    else f->RxEligibleDeadlineUs = deadline_us;
+}
+
 VOID WdnpGameBubbleTick(WDNP_GAMEBUBBLE *gb, UINT64 now_ms)
 {
     UINT64 now_us, now_seen_ms, grace_ms, tx_miss_us, rx_miss_us;
@@ -6468,6 +7210,8 @@ VOID WdnpGameBubbleTick(WDNP_GAMEBUBBLE *gb, UINT64 now_ms)
     UINT64 rx_adaptive_hits = 0, rx_adaptive_misses = 0;
     UINT32 tx_adaptive_window_log = 0, rx_adaptive_window_log = 0;
     const WDNP_CFG_GAME_BUBBLE *gc;
+    WDNP_CFG_GAME_BUBBLE l2_effective_gc;
+    BOOL l2_effective_gc_ready = FALSE;
 
     if (!gb || !gb->Cfg) return;
     gc = &gb->Cfg->GameBubble;
@@ -6516,6 +7260,12 @@ VOID WdnpGameBubbleTick(WDNP_GAMEBUBBLE *gb, UINT64 now_ms)
     rx_miss_us = (UINT64)gc->InboundPreemptMissTimeoutUs;
 
     EnterCriticalSection(&gb->Lock);
+    if (do_anchor &&
+        (gc->OutboundUseResetBasedModelLogic == 2u ||
+         gc->InboundUseResetBasedModelLogic == 2u)) {
+        npgb_l2_make_effective_config(gc, &l2_effective_gc);
+        l2_effective_gc_ready = TRUE;
+    }
     if (gb->PatternMemory &&
         (gc->PatternMemoryOutboundMode == 2u ||
          gc->PatternMemoryInboundMode == 2u))
@@ -6636,10 +7386,12 @@ VOID WdnpGameBubbleTick(WDNP_GAMEBUBBLE *gb, UINT64 now_ms)
                         f->TxLevelUs, f->TxVarUs, f->TxSamples);
                     if (stable_tick >= gc->OutboundPredictionMinIntervalUs &&
                         stable_tick <= gc->OutboundPredictionMaxIntervalUs) {
-                        f->TxNextArrivalUs = npgb_prediction_deadline(
+                        UINT64 base_deadline = npgb_prediction_deadline(
                             f->TxLastArrivalUs, (double)stable_tick);
-                        f->TxEnsemblePredIntervalUs = (double)stable_tick;
-                        f->TxEligibleDeadlineUs = f->TxNextArrivalUs;
+                        npgb_apply_tick_anchor_deadline(gb, f, TRUE,
+                            gc->OutboundUseResetBasedModelLogic,
+                            base_deadline, gc,
+                            l2_effective_gc_ready ? &l2_effective_gc : NULL);
                     }
                 }
                 if (gc->EnableInbound &&
@@ -6649,10 +7401,12 @@ VOID WdnpGameBubbleTick(WDNP_GAMEBUBBLE *gb, UINT64 now_ms)
                         f->RxLevelUs, f->RxVarUs, f->RxSamples);
                     if (stable_tick >= gc->InboundPredictionMinIntervalUs &&
                         stable_tick <= gc->InboundPredictionMaxIntervalUs) {
-                        f->RxNextArrivalUs = npgb_prediction_deadline(
+                        UINT64 base_deadline = npgb_prediction_deadline(
                             f->RxLastArrivalUs, (double)stable_tick);
-                        f->RxEnsemblePredIntervalUs = (double)stable_tick;
-                        f->RxEligibleDeadlineUs = f->RxNextArrivalUs;
+                        npgb_apply_tick_anchor_deadline(gb, f, FALSE,
+                            gc->InboundUseResetBasedModelLogic,
+                            base_deadline, gc,
+                            l2_effective_gc_ready ? &l2_effective_gc : NULL);
                     }
                 }
             }
@@ -6872,6 +7626,11 @@ char *WdnpGameBubbleStatsJson(WDNP_GAMEBUBBLE *gb)
     double rx_fast_cal_sum = 0.0, rx_ensemble_cal_sum = 0.0;
     UINT64 tx_holt_cal_n = 0, tx_fast_cal_n = 0, tx_ensemble_cal_n = 0;
     UINT64 rx_holt_cal_n = 0, rx_fast_cal_n = 0, rx_ensemble_cal_n = 0;
+    double tx_n3_q10_sum = 0.0, rx_n3_q10_sum = 0.0;
+    UINT32 tx_n3_shadow_flows = 0u, rx_n3_shadow_flows = 0u;
+    double tx_n2_alpha_sum = 0.0, rx_n2_alpha_sum = 0.0;
+    double tx_n2_width_sum = 0.0, rx_n2_width_sum = 0.0;
+    UINT32 tx_n2_shadow_flows = 0u, rx_n2_shadow_flows = 0u;
 
     if (!gb) return NULL;
     buf = (char *)HeapAlloc(GetProcessHeap(), 0, cap);
@@ -6883,6 +7642,28 @@ char *WdnpGameBubbleStatsJson(WDNP_GAMEBUBBLE *gb)
         UINT32 flow_idx = gb->ActiveIndices[i];
         WDNP_GB_FLOW *f = &gb->Flows[flow_idx];
         if (!f->InUse) continue;
+        if (f->Tech.TxHazard.Mode == 1u &&
+            f->Tech.TxHazard.Samples >= WDNP_GB_TECH_HAZARD_MIN_SAMPLES) {
+            tx_n3_q10_sum += (double)f->Tech.TxHazard.Q10Us;
+            tx_n3_shadow_flows++;
+        }
+        if (f->Tech.RxHazard.Mode == 1u &&
+            f->Tech.RxHazard.Samples >= WDNP_GB_TECH_HAZARD_MIN_SAMPLES) {
+            rx_n3_q10_sum += (double)f->Tech.RxHazard.Q10Us;
+            rx_n3_shadow_flows++;
+        }
+        if (f->Tech.TxConformal.Mode == 1u &&
+            f->Tech.TxConformal.Samples >= WDNP_GB_TECH_CONFORMAL_MIN_SAMPLES) {
+            tx_n2_alpha_sum += f->Tech.TxConformal.Alpha;
+            tx_n2_width_sum += (double)f->Tech.TxConformal.WidthUs;
+            tx_n2_shadow_flows++;
+        }
+        if (f->Tech.RxConformal.Mode == 1u &&
+            f->Tech.RxConformal.Samples >= WDNP_GB_TECH_CONFORMAL_MIN_SAMPLES) {
+            rx_n2_alpha_sum += f->Tech.RxConformal.Alpha;
+            rx_n2_width_sum += (double)f->Tech.RxConformal.WidthUs;
+            rx_n2_shadow_flows++;
+        }
         if (f->TxArmed || f->RxArmed) armed++;
         if (f->TxHoltCalSamples) {
             tx_holt_cal_sum += f->TxHoltCalHitRatePct * (double)f->TxHoltCalSamples;
@@ -7181,6 +7962,38 @@ char *WdnpGameBubbleStatsJson(WDNP_GAMEBUBBLE *gb)
             gb->RxL2AB.FinalForecastMaeEwmaUs);
     }
     if (n > 0 && n < (int)cap && buf[n - 1] == '}') {
+        buf[n - 1] = '\0';
+        n--;
+        n += _snprintf_s(buf + n, cap - (SIZE_T)n, _TRUNCATE,
+            ",\"n3_hazard_shadow\":{\"tx_mode\":%u,\"rx_mode\":%u,"
+            "\"tx_trained_flows\":%u,\"rx_trained_flows\":%u,"
+            "\"tx_q10_avg_us\":%.1f,\"rx_q10_avg_us\":%.1f,"
+            "\"tx_active_spin_end_us\":%llu,\"rx_active_spin_end_us\":%llu}}",
+            (unsigned)gb->Cfg->GameBubble.TechHazardOutboundMode,
+            (unsigned)gb->Cfg->GameBubble.TechHazardInboundMode,
+            (unsigned)tx_n3_shadow_flows, (unsigned)rx_n3_shadow_flows,
+            tx_n3_shadow_flows ? tx_n3_q10_sum / tx_n3_shadow_flows : 0.0,
+            rx_n3_shadow_flows ? rx_n3_q10_sum / rx_n3_shadow_flows : 0.0,
+            (unsigned long long)InterlockedCompareExchange64(&gb->TxSpinEndUs, 0, 0),
+            (unsigned long long)InterlockedCompareExchange64(&gb->RxSpinEndUs, 0, 0));
+    }
+    if (n > 0 && n < (int)cap && buf[n - 1] == '}') {
+        buf[n - 1] = '\0';
+        n--;
+        n += _snprintf_s(buf + n, cap - (SIZE_T)n, _TRUNCATE,
+            ",\"n2_conformal_shadow\":{\"tx_mode\":%u,\"rx_mode\":%u,"
+            "\"tx_trained_flows\":%u,\"rx_trained_flows\":%u,"
+            "\"tx_alpha_avg\":%.3f,\"rx_alpha_avg\":%.3f,"
+            "\"tx_width_avg_us\":%.1f,\"rx_width_avg_us\":%.1f}}",
+            (unsigned)gb->Cfg->GameBubble.TechConformalOutboundMode,
+            (unsigned)gb->Cfg->GameBubble.TechConformalInboundMode,
+            (unsigned)tx_n2_shadow_flows, (unsigned)rx_n2_shadow_flows,
+            tx_n2_shadow_flows ? tx_n2_alpha_sum / tx_n2_shadow_flows : 0.0,
+            rx_n2_shadow_flows ? rx_n2_alpha_sum / rx_n2_shadow_flows : 0.0,
+            tx_n2_shadow_flows ? tx_n2_width_sum / tx_n2_shadow_flows : 0.0,
+            rx_n2_shadow_flows ? rx_n2_width_sum / rx_n2_shadow_flows : 0.0);
+    }
+    if (n > 0 && n < (int)cap && buf[n - 1] == '}') {
         BOOL trace_enabled = FALSE;
         UINT64 trace_written = 0, trace_dropped = 0, trace_bytes = 0;
         UINT64 baseline_written = 0, baseline_dropped = 0, baseline_bytes = 0;
@@ -7209,7 +8022,7 @@ char *WdnpGameBubbleStatsJson(WDNP_GAMEBUBBLE *gb)
     }
     if (n > 0 && n < (int)cap && buf[n - 1] == '}') {
         char *memory_json = WdnpGbMemoryStatsJson(gb->PatternMemory);
-        buf[n - 1] = '\\0';
+        buf[n - 1] = '\0';
         n--;
         n += _snprintf_s(buf + n, cap - (SIZE_T)n, _TRUNCATE,
             ",\\\"pattern_memory\\\":%s}",
@@ -7367,6 +8180,7 @@ BOOL WdnpGameBubbleGetSpinPollDecisionEx(WDNP_GAMEBUBBLE *gb,
 {
     const WDNP_CFG_GAME_BUBBLE *gc;
     UINT64 deadline, lead, miss, delta, wait_value;
+    UINT64 spin_end;
     UINT32 max_wait_ms;
 
     /* Fail closed to a blocking wait when GameBubble state is unavailable. */
@@ -7396,6 +8210,8 @@ BOOL WdnpGameBubbleGetSpinPollDecisionEx(WDNP_GAMEBUBBLE *gb,
         }
         deadline = (UINT64)InterlockedCompareExchange64(
             (volatile LONG64 *)&gb->TxEarliestNextArrivalUs, 0, 0);
+        spin_end = (UINT64)InterlockedCompareExchange64(
+            (volatile LONG64 *)&gb->TxSpinEndUs, 0, 0);
         lead = (UINT64)WdnpGameBubbleGetEffectiveLeadUs(gb, TRUE);
         miss = (UINT64)gc->OutboundPreemptMissTimeoutUs;
     } else {
@@ -7405,6 +8221,8 @@ BOOL WdnpGameBubbleGetSpinPollDecisionEx(WDNP_GAMEBUBBLE *gb,
         }
         deadline = (UINT64)InterlockedCompareExchange64(
             (volatile LONG64 *)&gb->RxEarliestNextArrivalUs, 0, 0);
+        spin_end = (UINT64)InterlockedCompareExchange64(
+            (volatile LONG64 *)&gb->RxSpinEndUs, 0, 0);
         lead = (UINT64)WdnpGameBubbleGetEffectiveLeadUs(gb, FALSE);
         miss = (UINT64)gc->InboundPreemptMissTimeoutUs;
     }
@@ -7415,6 +8233,14 @@ BOOL WdnpGameBubbleGetSpinPollDecisionEx(WDNP_GAMEBUBBLE *gb,
     }
 
     if (deadline <= now_us) {
+        if ((outbound ? gc->TechHazardOutboundMode :
+                        gc->TechHazardInboundMode) == 2u) {
+            if (spin_end != 0u && spin_end < deadline) spin_end = deadline;
+            if (spin_end != 0u && now_us > spin_end) {
+                if (wait_ms) *wait_ms = max_wait_ms;
+                return FALSE;
+            }
+        }
         if (now_us - deadline <= miss) {
             if (wait_ms) *wait_ms = 0;
             return TRUE;

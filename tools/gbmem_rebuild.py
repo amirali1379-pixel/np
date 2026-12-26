@@ -12,9 +12,9 @@ from collections import defaultdict
 from pathlib import Path
 
 try:
-    from .gbmem_format import (FLAG_DIRECTION_IN, GBPM_RAW_RECORD, GBTR_HEADER, GBTR_RECORD, GBTR_FOOTER, GBTR_MAGIC, GBTR_FOOTER_MAGIC, build_database, iter_trace, load_database, merge_databases, save_database, set_active_masks)
+    from .gbmem_format import (FLAG_DIRECTION_IN, GBPM_RAW_RECORD, GBTR_HEADER, GBTR_RECORD, GBTR_FOOTER, GBTR_MAGIC, GBTR_FOOTER_MAGIC, build_database, iter_trace, trace_drop_stats, load_database, merge_databases, save_database, set_active_masks, _backup_legacy_database)
 except ImportError:  # direct script execution
-    from gbmem_format import (FLAG_DIRECTION_IN, GBPM_RAW_RECORD, GBTR_HEADER, GBTR_RECORD, GBTR_FOOTER, GBTR_MAGIC, GBTR_FOOTER_MAGIC, build_database, iter_trace, load_database, merge_databases, save_database, set_active_masks)
+    from gbmem_format import (FLAG_DIRECTION_IN, GBPM_RAW_RECORD, GBTR_HEADER, GBTR_RECORD, GBTR_FOOTER, GBTR_MAGIC, GBTR_FOOTER_MAGIC, build_database, iter_trace, trace_drop_stats, load_database, merge_databases, save_database, set_active_masks, _backup_legacy_database)
 
 
 def _sha256_file(path: Path) -> str:
@@ -36,6 +36,7 @@ def _filter_trainable_traces(traces, require_complete):
                 warnings.simplefilter("always")
                 for _ in iter_trace(trace_path):
                     pass
+            drop_stats = trace_drop_stats(trace_path)
         except (OSError, ValueError) as exc:
             rejected.append((trace_path.name, str(exc)))
             continue
@@ -43,6 +44,17 @@ def _filter_trainable_traces(traces, require_complete):
             recovered.append(trace_path.name)
             if require_complete:
                 rejected.append((trace_path.name, "incomplete trace footer"))
+                continue
+        if drop_stats is not None:
+            complete_records, dropped_records = drop_stats
+            total_records = complete_records + dropped_records
+            if dropped_records and dropped_records * 100 > total_records:
+                drop_pct = dropped_records * 100.0 / total_records
+                rejected.append((
+                    trace_path.name,
+                    f"reported drop rate {drop_pct:.3f}% exceeds 1.000% "
+                    f"({dropped_records}/{total_records} records)",
+                ))
                 continue
         accepted.append(trace_path)
     return accepted, recovered, rejected
@@ -60,6 +72,8 @@ def main() -> int:
     parser.add_argument("--min-bursts", type=int)
     parser.add_argument("--min-sessions", type=int)
     parser.add_argument("--max-cv-permille", type=int)
+    parser.add_argument("--decay-permille", type=int, default=900,
+                        help="retained fraction of prior node statistics, 0..1000 (default 900)")
     parser.add_argument("--promotion-report", type=Path,
                         help="Replay JSON report; only individually passing prefix nodes get Active flags")
     parser.add_argument("--require-eligible", action="store_true",
@@ -74,6 +88,8 @@ def main() -> int:
                         help="move unreadable traces here after recording their reason")
     args = parser.parse_args()
 
+    if not 0 <= args.decay_permille <= 1000:
+        parser.error("--decay-permille must be in 0..1000")
     if bool(args.traces) == bool(args.from_database):
         parser.error("provide either GBTR trace files or --from-database, not both")
     if args.from_database and args.merge_database:
@@ -225,7 +241,7 @@ def main() -> int:
                             min_sessions, max_cv_permille)
         db.processed_trace_hashes = sorted(set(expected_hashes.values())) if expected_hashes else []
         if previous is not None:
-            db = merge_databases(previous, db)
+            db = merge_databases(previous, db, decay_permille=args.decay_permille)
         if expected_hashes is not None and expected_hashes != {
                 p.name: _sha256_file(p) for p in traces}:
             parser.error("a training trace changed while the GBPM database was being built")
@@ -256,6 +272,8 @@ def main() -> int:
             # Validate the staged GBPM before the atomic replacement of the
             # current database. A malformed build must never destroy a good DB.
             load_database(staging)
+            # Preserve a legacy v4/v5 file before the validated v6 image replaces it.
+            _backup_legacy_database(args.output)
             staging.replace(args.output)
         except Exception:
             try:
@@ -266,6 +284,10 @@ def main() -> int:
         recovery_metadata = {
             "recovered": bool(recovered_sessions),
             "recovered_sessions": recovered_sessions,
+            "rejected_sessions": [
+                {"trace": name, "reason": reason}
+                for name, reason in rejected_sessions
+            ],
         }
         recovery_path = args.output.with_suffix(args.output.suffix + ".recovered.json")
         recovery_path.write_text(json.dumps(recovery_metadata, indent=2) + "\n",
@@ -277,7 +299,9 @@ def main() -> int:
             duplicate_files,
         )
         eligible = sum(bool(n.flags & 1) for n in checked.nodes[1:])
-        burst_count = len(set().union(*(n.bursts for n in db.nodes[1:])))
+        burst_count = db.training_block_count
+        max_node_blocks = max((n.bursts for n in db.nodes[1:]), default=0)
+        node_block_support = sum(n.bursts for n in db.nodes[1:])
         active = {f"{d}_logic{logic}": sum(
             bool(n.flags & (1 << (8 + logic))) and
             bool(n.flags & FLAG_DIRECTION_IN) == (d == "in")
@@ -290,8 +314,14 @@ def main() -> int:
             "merged_previous_database": str(args.merge_database.resolve()) if args.merge_database else None,
             "nodes": len(checked.nodes) - 1,
             "bursts": burst_count,
+            "max_node_blocks": max_node_blocks,
+            "node_block_support": node_block_support,
             "recovered": bool(recovered_sessions),
             "recovered_sessions": recovered_sessions,
+            "rejected_sessions": [
+                {"trace": name, "reason": reason}
+                for name, reason in rejected_sessions
+            ],
             "recovery_metadata": str(recovery_path),
             "raw_sample_count": 0,
             "raw_sample_bytes": 0,
@@ -304,6 +334,7 @@ def main() -> int:
             "min_sessions": checked.min_sessions,
             "training_session_count": checked.training_session_count,
             "max_cv_permille": checked.max_cv_permille,
+            "decay_permille": args.decay_permille,
             "active_flags_require_promotion_report": True,
             "consumed_files": [{"name": p.name, "path": str(p.resolve()), "sha256": h}
                                for p, h in ([(path, expected_hashes[path.name])

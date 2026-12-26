@@ -1,0 +1,10 @@
+# GCC differential test output
+# Source: GitHub Actions run 51865665617, job portable-trainer
+# Command: python3 tests/portable/test_core.py
+# Compiler: gcc -std=c11 -O2 -Wall -Wextra -Werror
+
+/home/runner/work/np/np/tools/gbmem_format.py:362: RuntimeWarning: session-2.gbtr: missing GBTR footer; recovering 40 complete records and discarding 3 trailing bytes
+/home/runner/work/np/np/tools/gbmem_format.py:362: RuntimeWarning: session-2.gbtr: missing GBTR footer; recovering 40 complete records and discarding 3 trailing bytes
+PASS: GCC C core == Python build_database; 3 traces, including missing-footer recovery
+nodes=2 eligible=2 samples=90 blocks=30
+PASS: GCC native merge == Python merge_databases; decay=900, 3 traces

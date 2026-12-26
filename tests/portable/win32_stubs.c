@@ -41,7 +41,7 @@ UINT GetTempFileNameA(const char *path, const char *prefix, UINT unique, char *b
     }
     close(fd);
     (void)strncpy(buffer, pattern, MAX_PATH - 1u);
-    buffer[MAX_PATH - 1u] = '\\0';
+    buffer[MAX_PATH - 1u] = '\0';
     return 1u;
 }
 
@@ -73,7 +73,7 @@ int strcpy_s(char *destination, size_t size, const char *source)
     if (!destination || !source || size == 0u) return EINVAL;
     length = strlen(source);
     if (length >= size) {
-        destination[0] = '\\0';
+        destination[0] = '\0';
         return ERANGE;
     }
     memcpy(destination, source, length + 1u);
@@ -208,10 +208,10 @@ BOOL WdnpFlowIsGamePort(const WDNP_CONFIG *cfg, UINT16 port)
 /* Pattern Memory is intentionally off in this measurement fixture. */
 WDNP_GB_MEMORY *WdnpGbMemoryStart(const char *path, uint32_t in_mode,
     uint32_t out_mode, uint32_t gap_split, uint32_t min_bursts,
-    uint32_t min_sessions, uint32_t max_cv)
+    uint32_t min_sessions, uint32_t max_cv, uint32_t decay_permille)
 {
     (void)path; (void)in_mode; (void)out_mode; (void)gap_split;
-    (void)min_bursts; (void)min_sessions; (void)max_cv;
+    (void)min_bursts; (void)min_sessions; (void)max_cv; (void)decay_permille;
     return NULL;
 }
 void WdnpGbMemoryStop(WDNP_GB_MEMORY *memory) { (void)memory; }
@@ -219,6 +219,14 @@ int WdnpGbMemoryTrainFromTraceDirectoryEx(WDNP_GB_MEMORY *memory,
     const wchar_t *directory, uint32_t timeout, void *stop_event)
 {
     (void)memory; (void)directory; (void)timeout; (void)stop_event;
+    return 0;
+}
+int WdnpGbMemoryTrainFromTraceDirectoryEx2(WDNP_GB_MEMORY *memory,
+    const wchar_t *directory, uint32_t timeout, void *stop_event,
+    const wchar_t *active_trace_path)
+{
+    (void)memory; (void)directory; (void)timeout; (void)stop_event;
+    (void)active_trace_path;
     return 0;
 }
 void WdnpGbMemoryGetDiagnostic(char *path, uint32_t path_chars,
@@ -248,6 +256,37 @@ uint64_t WdnpGbMemoryApplyDeadline(WDNP_GB_MEMORY *memory,
     (void)memory; (void)flow; (void)direction; (void)logic; (void)mode;
     (void)predictive_enabled; (void)direction_enabled; (void)prediction_allowed;
     (void)cold_arm; (void)cold_packets; (void)now_us;
+    return incumbent_deadline_us;
+}
+
+int WdnpGbMemoryIsDriftShadow(WDNP_GB_MEMORY *memory,
+                                  WDNP_GB_MEMORY_FLOW *flow, int enabled)
+{
+    (void)memory; (void)flow; (void)enabled;
+    return 0;
+}
+
+void WdnpGbMemoryObserveEx(WDNP_GB_MEMORY *memory, WDNP_GB_MEMORY_FLOW *flow,
+    uint8_t direction, uint8_t protocol, uint32_t packet_size,
+    uint64_t timestamp_us, uint32_t logic, uint64_t base_interval_us,
+    int drift_guard_enabled, int drift_score_valid)
+{
+    (void)memory; (void)flow; (void)direction; (void)protocol;
+    (void)packet_size; (void)timestamp_us; (void)logic;
+    (void)base_interval_us; (void)drift_guard_enabled; (void)drift_score_valid;
+}
+
+uint64_t WdnpGbMemoryApplyDeadlineEx(WDNP_GB_MEMORY *memory,
+    WDNP_GB_MEMORY_FLOW *flow, uint8_t direction, uint32_t logic,
+    uint32_t mode, int predictive_enabled, int direction_enabled,
+    int prediction_allowed, int cold_arm, uint32_t cold_packets,
+    uint32_t blend_mode, int drift_guard_enabled,
+    uint64_t now_us, uint64_t incumbent_deadline_us)
+{
+    (void)memory; (void)flow; (void)direction; (void)logic; (void)mode;
+    (void)predictive_enabled; (void)direction_enabled; (void)prediction_allowed;
+    (void)cold_arm; (void)cold_packets; (void)blend_mode;
+    (void)drift_guard_enabled; (void)now_us;
     return incumbent_deadline_us;
 }
 uint32_t WdnpGbMemoryGeneration(const WDNP_GB_MEMORY *memory) { (void)memory; return 0u; }
