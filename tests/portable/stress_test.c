@@ -12,7 +12,8 @@ static int cancel_after_three(void *context)
 
 int main(int argc, char **argv)
 {
-    const char *paths[3];
+    const char *paths[4096];
+    unsigned long long records = 0u;
     wdnp_gbt_config config = {200000u, 5u, 2u, 500u, NULL, NULL};
     wdnp_gbt_database db, cancelled;
     struct rusage usage;
@@ -20,13 +21,22 @@ int main(int argc, char **argv)
     unsigned long long cancel_ms;
     size_t i, histogram_entries = 0;
     int calls = 0;
-    if (argc != 4) return 2;
-    paths[0] = argv[1]; paths[1] = argv[2]; paths[2] = argv[3];
+    if (argc < 2 || argc > 4097) return 2;
+    for (i = 1; i < (size_t)argc; ++i) {
+        FILE *fp = fopen(argv[i], "rb");
+        long bytes;
+        if (!fp || fseek(fp, 0, SEEK_END) != 0 ||
+            (bytes = ftell(fp)) < 56L) { if (fp) fclose(fp); return 2; }
+        fclose(fp);
+        if (((unsigned long long)bytes - 56u) % 20u) return 2;
+        records += ((unsigned long long)bytes - 56u) / 20u;
+        paths[i - 1u] = argv[i];
+    }
 
     config.cancelled = cancel_after_three;
     config.cancel_context = &calls;
     started = clock();
-    if (wdnp_gbt_build_database(paths, 3u, &config, &cancelled)) {
+    if (wdnp_gbt_build_database(paths, (size_t)argc - 1u, &config, &cancelled)) {
         wdnp_gbt_free_database(&cancelled);
         return 3;
     }
@@ -35,7 +45,7 @@ int main(int argc, char **argv)
 
     config.cancelled = NULL;
     config.cancel_context = NULL;
-    if (!wdnp_gbt_build_database(paths, 3u, &config, &db)) return 5;
+    if (!wdnp_gbt_build_database(paths, (size_t)argc - 1u, &config, &db)) return 5;
     for (i = 1; i < db.node_count; ++i) histogram_entries += db.nodes[i].gap_len;
     if (db.node_count > 8193u || histogram_entries > WDNP_GBT_MAX_HISTOGRAM_ENTRIES)
         return 6;

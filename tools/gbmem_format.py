@@ -401,15 +401,17 @@ def iter_trace(path: Path) -> Iterator[dict]:
 
 def _collect_bursts(paths: Iterable[Path], gap_split_us: int):
     burst_id = 0
-    for session_index, path in enumerate(paths, 1):
+
+    def emit_batch(rows: list[dict], session_index: int):
+        nonlocal burst_id
         groups: dict[tuple[int, int, int], list[dict]] = defaultdict(list)
-        for row in iter_trace(Path(path)):
+        for row in rows:
             groups[(row["flow_id"], row["direction"], row["protocol"])].append(row)
-        for (flow_id, direction, protocol), rows in sorted(groups.items()):
-            rows.sort(key=lambda x: x["timestamp_us"])
+        for (_flow_id, direction, protocol), flow_rows in sorted(groups.items()):
+            flow_rows.sort(key=lambda x: x["timestamp_us"])
             current: list[dict] = []
             previous = 0
-            for row in rows:
+            for row in flow_rows:
                 ts = row["timestamp_us"]
                 if previous and (ts <= previous or ts - previous > gap_split_us):
                     if len(current) >= 2:
@@ -422,6 +424,18 @@ def _collect_bursts(paths: Iterable[Path], gap_split_us: int):
             if len(current) >= 2:
                 burst_id += 1
                 yield burst_id, session_index, direction, protocol, current
+
+    # Bound the per-file working set too. An oversized trace is consumed as
+    # consecutive record chunks; every chunk keeps the source session identity.
+    for session_index, path in enumerate(paths, 1):
+        batch: list[dict] = []
+        for row in iter_trace(Path(path)):
+            batch.append(row)
+            if len(batch) >= MAX_TOTAL_TRAINING_RECORDS:
+                yield from emit_batch(batch, session_index)
+                batch = []
+        if batch:
+            yield from emit_batch(batch, session_index)
 
 
 def _encode_context_key(root_slot: int, path: tuple[int, ...]) -> bytes:
@@ -451,9 +465,8 @@ def build_database(paths: Iterable[Path], gap_split_us: int = 200_000,
         raise ValueError("invalid training eligibility thresholds")
     if len(paths) > 0xFFFFFFFF:
         raise ValueError("GBPM training session count exceeds its 32-bit format field")
-    total_training_records = sum(1 for trace_path in paths for _ in iter_trace(trace_path))
-    if total_training_records > MAX_TOTAL_TRAINING_RECORDS:
-        raise ValueError(f"training record count exceeds bounded limit {MAX_TOTAL_TRAINING_RECORDS}")
+    # Trace iteration is chunked by _collect_bursts; aggregate backlog may
+    # exceed the per-chunk bound without rejecting otherwise valid captures.
     for trace_path in paths:
         drop_stats = trace_drop_stats(trace_path)
         if drop_stats is None:

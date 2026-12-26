@@ -530,8 +530,35 @@ static BOOL gbmt_collect_directory(const WCHAR *directory,
     } while (FindNextFileW(find, &entry));
     {
         DWORD error = GetLastError();
+        uint32_t i;
         FindClose(find);
-        return error == ERROR_NO_MORE_FILES;
+        if (error != ERROR_NO_MORE_FILES) return FALSE;
+        /* FindFirstFile order is unspecified. Train oldest sealed captures first. */
+        for (i = 1u; i < *count; ++i) {
+            WCHAR key_path[MAX_PATH];
+            BYTE key_hash[32];
+            WIN32_FILE_ATTRIBUTE_DATA key_data;
+            FILETIME key_time = { 0u, 0u };
+            uint32_t j = i;
+            wcscpy_s(key_path, MAX_PATH, paths[i]);
+            memcpy(key_hash, hashes[i], 32u);
+            if (GetFileAttributesExW(key_path, GetFileExInfoStandard, &key_data))
+                key_time = key_data.ftLastWriteTime;
+            while (j > 0u) {
+                WIN32_FILE_ATTRIBUTE_DATA prev_data;
+                FILETIME prev_time = { MAXDWORD, MAXDWORD };
+                if (GetFileAttributesExW(paths[j - 1u], GetFileExInfoStandard,
+                                         &prev_data))
+                    prev_time = prev_data.ftLastWriteTime;
+                if (CompareFileTime(&prev_time, &key_time) <= 0) break;
+                wcscpy_s(paths[j], MAX_PATH, paths[j - 1u]);
+                memcpy(hashes[j], hashes[j - 1u], 32u);
+                --j;
+            }
+            wcscpy_s(paths[j], MAX_PATH, key_path);
+            memcpy(hashes[j], key_hash, 32u);
+        }
+        return TRUE;
     }
 }
 
