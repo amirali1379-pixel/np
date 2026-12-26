@@ -1,0 +1,4 @@
+time=2026-12-26T20:40:24 training_stage=enumerate-traces reason=no-valid-new-traces error=2
+trainer=native decay_permille=900 trainer_trace_files=2 valid=1 rejected=1 records_read=139406 records_dropped=0 nodes=8192 eligible_nodes=0 consumed_files=1 deleted_files=2 manifest_entries=1 stage=complete reason=native-candidate-merged-and-written error=0
+time=2026-12-26T20:50:27 training_stage=complete reason=native-training-published error=0
+time=2026-12-26T21:00:31 training_stage=native-merge reason=merge-overflow-or-invalid-histogram error=13
