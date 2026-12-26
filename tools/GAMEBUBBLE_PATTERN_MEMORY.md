@@ -4,7 +4,8 @@
 
 ## اجزای پیاده‌سازی
 
-- np-c/windivert_np_gamebubble_memory.c/.h: بارگذاری امن GBPM، lookup محدود به ۸ بسته، P10/P50/P90، ارزیابی hit/miss و اعمال Deadline فقط در حالت Active.
+- dll/np/windivert_np_gamebubble_memory.c و include/np/windivert_np_gamebubble_memory.h: بارگذاری امن GBPM، lookup محدود به ۸ بسته، P10/P50/P90، ارزیابی hit/miss و اعمال Deadline فقط در حالت Active.
+- dll/np/windivert_np_gamebubble_memory_trainer.c و include/np/windivert_np_gamebubble_memory_trainer.h: آموزش افزایشی Native، ساخت Candidate، Merge و انتشار اتمیک GBPM v6 در Worker پس‌زمینه.
 - tools/gbmem_format.py: فرمت نسخه‌دار GBPM، آموزش Trie، ذخیره اتمیک، CRC و اعتبارسنجی ساختار.
 - tools/gbmem_rebuild.py: ساخت دیتابیس از Sessionهای مستقل.
 - tools/gbmem_replay.py: Replay با جداسازی Train/Test و مقایسه با Deadline واقعی Logicها.
@@ -19,9 +20,9 @@
 
 - Ring هر Writer: 65536 رکورد.
 - سقف هر فایل: 64 MiB.
-- سقف پوشه: 256 MiB؛ فایل‌های قدیمی‌تر حذف می‌شوند.
+- سقف پوشه: 512 MiB؛ فایل‌های قدیمی‌تر فقط پس از انتشار موفق دیتابیس حذف و در junk log ثبت می‌شوند.
 - شمارنده‌ی dropped برای Trace و Baseline جداست و در Stats گزارش می‌شود.
-- Session ناقص، دارای Footer ناقص یا دارای dropped record برای آموزش/Replay پذیرفته نمی‌شود.
+- برای Replay و پذیرش T13، Session باید Footer معتبر و dropped=0 داشته باشد. Trainer دوره‌ای Native می‌تواند Trace تاریخیِ بدون Footer را بازیابی کند: فقط Recordهای کامل را می‌خواند و Tail ناقص را کنار می‌گذارد؛ فایل Writer فعال هرگز وارد آموزش نمی‌شود. Trace دارای Footer خراب یا نرخ Drop بالاتر از Gate همچنان رد می‌شود.
 
 ## تنظیمات
 
@@ -87,8 +88,17 @@ Replay ابتدا Gate کلی هر جهت/Logic را بررسی می‌کند و
 
 فقط بعد از این مرحله Mode مربوطه را به 2 تغییر دهید. Active بدون mask تأییدشده هیچ override انجام نمی‌دهد. ColdArm به‌طور پیش‌فرض خاموش است؛ اگر صریحاً روشن شود، فقط Logic 0/1/2 و فقط در موقعیت‌های اولیه‌ی Burst مجازند. Logic 3 هرگز ColdArm نمی‌شود.
 
-## محدودیت مهم
+## آموزش دوره‌ای Native و محدودیت مسیر Packet
 
-Builder و Replay عمداً Offline هستند تا مرتب‌سازی، محاسبه‌ی quantile و آموزش Trie وارد مسیر Packet نشود. Runtime دیتابیس immutable و اعتبارسنجی‌شده را بارگذاری می‌کند و یک Worker کم‌اولویت، تغییر اتمیک فایل GBPM را بررسی می‌کند. اگر فایل در شروع هنوز وجود نداشته باشد، Memory با دیتابیس خالی و بدون هیچ Override بالا می‌آید و Worker منتظر اولین GBPM معتبر می‌ماند. اگر نسخه‌ی جدید CRC، ساختار و Thresholdهای Config را پاس کند، Snapshot با SRW lock کوتاه تعویض می‌شود؛ Flowهای زنده با Generation mismatch از نو وارد Root می‌شوند تا هیچ Node index قدیمی مصرف نشود؛ Tick نیز اگر Override مربوط به Generation قبلی مانده باشد، ابتدا Deadline اصلی Logic را برمی‌گرداند و سپس Anchor/Expiry عادی را اجرا می‌کند. فایل خراب یا با Threshold متفاوت رد می‌شود و Snapshot سالم قبلی باقی می‌ماند. آموزش Trie همچنان Offline است؛ Worker Runtime فقط Hot-Reload می‌کند و در مسیر Packet عملیات ساخت/مرتب‌سازی انجام نمی‌دهد. هیچ مرحله‌ای در این ابزارها QoS، NP، مسیر Forward یا محاسبات اصلی Logic 0/1/2/3 را حذف یا تغییر نمی‌دهد.
+Builder و Replay پایتون همچنان ابزارهای Offline برای Rebuild دستی، Promotion و پذیرش هستند؛ هیچ‌کدام از Packet path اجرا نمی‌شوند. علاوه بر آن‌ها، Runtime یک TrainingThread کم‌اولویت دارد که هر PatternMemoryTrainingIntervalSeconds (پیش‌فرض ۶۰۰ ثانیه) Capture را Rotate می‌کند: ابتدا Writer جدید را فعال می‌کند، مسیر فایل فعال را به Trainer می‌دهد، Capture قبلی را می‌بندد و سپس WdnpGbMemoryTrainerBuildCandidateEx را روی Traceهای بسته‌شده و آرشیوی اجرا می‌کند. در شروع نیز یک Pass اولیه انجام می‌شود.
+
+Trainer Native:
+- فقط فایل traffic-trace-*.bin را می‌خواند؛ فایل فعالِ Writer را با مسیر کامل و مقایسهٔ case-insensitive کنار می‌گذارد.
+- Trace دارای Footer را با قواعد کامل اعتبارسنجی می‌کند. Trace بدون Footer (مثلاً پس از Crash) فقط تا آخرین GBTR Record کامل بازیابی می‌شود؛ بایت‌های ناقص انتهایی دور ریخته می‌شوند. این Recovery برای آموزش دوره‌ای است و معیار سخت‌گیرانهٔ Replay/T13 را تغییر نمی‌دهد.
+- SHA-256 هر Trace مصرف‌شده را در GBPM نگه می‌دارد؛ اجرای دوباره روی Traceهای تکراری دیتابیس را دوباره Decay یا بازنویسی نمی‌کند.
+- Candidate را با کد Native می‌سازد، CRC/ساختار آن را دوباره می‌خواند و فقط پس از اعتبارسنجی، با MoveFileExW منتشر می‌کند؛ سپس Snapshot Runtime با SRW lock کوتاه تعویض می‌شود.
+- سقف Storage فقط پس از Publish موفق اجرا می‌شود. شکست آموزش یا Candidate نامعتبر باعث حذف Traceهای ورودی نمی‌شود؛ فایل‌های قدیمی حذف‌شده در junk log ثبت می‌شوند.
+
+در هیچ مرحله‌ای File I/O، Allocation، انتظار یا آموزش Trie وارد مسیر Packet نمی‌شود. Logic 0/1/2/3، QoS، NP، مسیر Forward و محاسبات Predictorها تغییر نمی‌کنند. فایل خراب یا با Threshold متفاوت رد می‌شود و Snapshot سالم قبلی باقی می‌ماند.
 
 این مستند، نحوه‌ی استفاده از ابزارها و Gateها را توضیح می‌دهد؛ PASS بودن Build ویندوز یا تست عملی CS2/Valorant را ادعا نمی‌کند.

@@ -697,3 +697,17 @@ Deviations from this document:
 - فایل واقعی `np_config I Using  This Confige.ini` بررسی شد؛ کلیدهای `TrafficTraceEnabled`، `TrafficTraceDirectory`، `PatternMemoryInboundMode`، `PatternMemoryOutboundMode`، `PatternMemoryColdArm`، `PatternMemoryDatabasePath` و تنظیمات مرتبط از قبل وجود داشتند؛ بنابراین کلید تکراری به انتهای فایل اضافه نشد.
 - برای Capture-only و جلوگیری از هرگونه دخالت Pattern Memory در Session جمع‌آوری، `TrafficTraceEnabled=1` و مسیرهای خالی حفظ شدند؛ مقدارهای IN/OUT Mode از 2 به 0 و `PatternMemoryColdArm` از 1 به 0 تغییر کردند. هیچ تنظیم Logic 0/1/2/3 یا کد Production تغییر نکرد.
 - تغییر Config در commit `0e2edce47f7f45c8205812c4c8eb3c46809eb252` ثبت شد. Build و Runtime محلی با این پروفایل هنوز توسط کاربر اجرا و تأیید نشده است.
+
+
+---
+
+### تکمیل اتصال Trainer دوره‌ای Native — 2026-12-26
+
+- کامیت‌های f4548bb71fb7cd8aaba9171aabf84308c47764c4 و 786db3cdbf863582818e95a462c3aabf0007ba86 مسیر Native BuildCandidateEx را به TrainingThread متصل کردند؛ Writer جدید پیش از آموزش فعال می‌شود و مسیر فایل آن صریحاً به Trainer داده می‌شود تا از Scan کنار گذاشته شود.
+- WdnpGbMemoryTrainerValidateTrace از قبل Recovery سازگار با Python برای Trace بدون Footer داشت؛ Gate اضافهٔ gbmt_has_complete_footer آن را بی‌دلیل رد می‌کرد. این Gate حذف شد: Trace تاریخی بدون Footer تا آخرین Record کامل بازیابی می‌شود و Tail ناقص کنار گذاشته می‌شود. Trace فعال هرگز خوانده یا Hash نمی‌شود.
+- حذف فایل‌های قدیمی از مسیر شروع برنامه و شکست Trainer برداشته شد. Quota فقط پس از Candidate معتبر، Publish اتمیک و تعویض Snapshot اجرا می‌شود؛ بنابراین خطای آموزش باعث حذف دادهٔ ورودی نمی‌شود.
+- مسیر Python subprocess در windivert_np_gamebubble_memory.c وجود ندارد؛ دو helper باقی‌ماندهٔ بلااستفادهٔ Command/Status قدیمی حذف شدند. ابزارهای Python فقط برای Rebuild/Replay آفلاین باقی می‌مانند.
+- تست Windows Native، Trace footerless با ۳ بایت Tail ناقص، Trace فعالِ مستثناشده، برابری تعداد Node و Eligible با Python، Idempotence و Merge افزایشی را بررسی می‌کند. CI run 51872329942 روی HEAD 786db3c، هر دو Job (portable-trainer و native-windows-compile) را با success تمام کرد؛ تست Native/Python و Wiring PASS شدند.
+- در commit a3c6d82f7f07a4539a43437c0c19fc5e3be67b39، Workflow تکمیل شد تا علاوه بر Trainer، Translation Unitهای واقعی windivert_np_gamebubble_memory.c و windivert_np_gamebubble.c را نیز با MSVC کامپایل کند. اجرای این گسترش CI در انتظار است.
+- LOCAL-VERIFY: Build کامل Release|x64 روی Layout واقعی کاربر و Runtime دو چرخهٔ ۱۰ دقیقه‌ای، Restart/Kill و تأیید اینکه Traceهای ورودی در شکست آموزش حذف نمی‌شوند. این مورد را CI مستقل Trainer جایگزین نمی‌کند.
+- هیچ فرمول پیش‌بینی Logic 0/1/2/3، مسیر QoS/NP یا رفتار Packet تغییر نکرده است.
