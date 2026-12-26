@@ -711,3 +711,5 @@ Deviations from this document:
 - در commit a3c6d82f7f07a4539a43437c0c19fc5e3be67b39، Workflow تکمیل شد تا علاوه بر Trainer، Translation Unitهای واقعی windivert_np_gamebubble_memory.c و windivert_np_gamebubble.c را نیز با MSVC کامپایل کند. اجرای این گسترش CI در انتظار است.
 - LOCAL-VERIFY: Build کامل Release|x64 روی Layout واقعی کاربر و Runtime دو چرخهٔ ۱۰ دقیقه‌ای، Restart/Kill و تأیید اینکه Traceهای ورودی در شکست آموزش حذف نمی‌شوند. این مورد را CI مستقل Trainer جایگزین نمی‌کند.
 - هیچ فرمول پیش‌بینی Logic 0/1/2/3، مسیر QoS/NP یا رفتار Packet تغییر نکرده است.
+
+- اجرای توسعه‌یافتهٔ CI در run `51872622088`، تست Native/Python را PASS کرد اما کامپایل `windivert_np_gamebubble_memory.c` به‌علت نبودن `/I dll` در فرمان مستقل شکست خورد (`config/windivert_control_center.h`). این نقص فقط در فرمان CI بود؛ include path مطابق `$(ProjectDir)` به `/I dll` اصلاح شد. اجرای تأییدی بعد از این اصلاح هنوز Pending است.
