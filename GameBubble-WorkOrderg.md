@@ -750,3 +750,28 @@ Deviations from this document:
 - [GameBubble portable trainer core — PASS](https://github.com/amirali1379-pixel/np/actions/runs/51876254342)
 - [GameBubble Logic 3 tests](https://github.com/amirali1379-pixel/np/actions/runs/51876258786): Portable Logic 3، DNS bridge، Local-layout include/staging و MSVC syntax-check سبز هستند. Job تجمیعی `GameBubble regressions` در مرحلهٔ مستقل idle/reseed به خطاهای staging در `windivert_mt_shard.c` و `windivert_np_config.c` رسید (تعریف‌های type در GitHub staging موجود نیستند). این Sourceها برای تطبیق با ساختار ناقص GitHub جابه‌جا/تغییر داده نشدند.
 - Full DLL build به‌دلیل Inventory Gate عمداً اجرا نشد؛ محیط GitHub فایل‌های Local-only پروژهٔ ویندوز را ندارد. بنابراین Build نهایی `Release|x64` روی درخت محلی واقعی کاربر هنوز باید آنجا تأیید شود؛ این مورد را PASS اعلام نمی‌کنم.
+
+
+## Trainer memory and cancellation hardening — 2026-12-26
+
+- [x] Trie construction is bounded while building: a 16,384-candidate-per-direction Space-Saving heap feeds an exact second-pass ranking capped at 4,096 nodes per direction. Orphan candidates are removed before the statistics pass in both C and Python.
+- [x] wdnp_gbt_node no longer embeds children[384]. In-memory child links are sorted sparse (edge, node_index) pairs with a maximum of 384 entries per node. The portable C harness asserts sizeof(wdnp_gbt_node) <= 256.
+- [x] GBPM v6 disk compatibility is unchanged: serialized node records remain 394 little-endian 32-bit words. Save/load and the Windows memory-trainer adapter translate between sparse in-memory links and the fixed v6 child slots.
+- [x] Hard input bounds: 1,500,000 records total and 2,000,000 histogram entries. Oversized traces are rejected before record allocation. Trace input is read in 4,096-record chunks.
+- [x] Cancellation callback checks are inside trace chunk reads, sorting/build passes, and merge traversal. Runtime stop-event/deadline is wired into the callback.
+- [x] Python builder mirrors the bounded candidate policy and exact final Top-K pass. Native/Python differential checks compare semantic child edges rather than process-local node indexes.
+- [x] tools/run_local_verify.ps1 preserves the complete Windows verification suite, runs the local source-inventory gate before Release|x64 build, includes native trainer/MSVC differential and memory-wiring tests, and leaves RESULT=PASS/FAIL as the final line of local-verify.log.
+
+### Verified results
+
+- Portable stress: **1,500,000 records**, **8,192 final nodes**, **24,786 histogram entries**; peak RSS **254,636 KB**, below the 262,144 KB (256 MiB) ceiling by **7,508 KB**.
+- Cancellation: build cancellation **0 ms**; merge cancellation **0 ms** after 3 callback polls.
+- Bounded Space-Saving vs exact Top-K on the deterministic overflow fixture: exact **8,192**, online **8,192**, overlap **5,359**, missed **2,833**, extra **2,833**, precision **65.42%**, recall **65.42%**. Python and native C outputs match; the approximation delta is explicitly measured rather than hidden.
+- GCC C/Python trainer differential, GBPM v6 codec, native merge parity, and decay checks: **PASS**.
+- MSVC native trainer/core and memory-integration compile: **PASS**.
+- Full GameBubble/Logic 3 regression suite, portable Logic 3 math, local-layout include/staging checks, and PowerShell syntax validation: **PASS**.
+- Full WinDivert DLL Release|x64 build remains intentionally skipped in GitHub because the checkout lacks the local-only project inventory. Run tools/run_local_verify.ps1 on the real Windows project tree to perform that build; it has not been claimed as passed here.
+
+CI:
+- [Portable trainer, 1.5M stress, RSS, cancellation, Top-K delta, C/Python and GBPM v6 — PASS](https://github.com/amirali1379-pixel/np/actions/runs/51966351937)
+- [GameBubble regressions, Logic 3, local-layout and Windows syntax checks — PASS](https://github.com/amirali1379-pixel/np/actions/runs/51966114341)
