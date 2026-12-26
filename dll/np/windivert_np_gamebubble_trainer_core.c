@@ -329,7 +329,8 @@ int wdnp_gbt_load_database(const char*path,wdnp_gbt_database*out){
  if(raw_bytes){d.raw_records=(uint8_t*)malloc(raw_bytes);if(!d.raw_records)goto bad;memcpy(d.raw_records,payload+off,raw_bytes);d.raw_record_count=raw_count;off+=raw_bytes;}
  ext=payload+base;size-=GBPM_HEADER_BYTES+base;
  if(size&&size>=20&&!memcmp(ext,"GBMH",4)){
-  if(rd32(ext+4)!=1)goto bad;hist_count=rd32(ext+8);hist_bytes=rd32(ext+12);
+  if(rd32(ext+4)!=1)goto bad;
+  hist_count=rd32(ext+8);hist_bytes=rd32(ext+12);
   if(hist_count>GBPM_MAX_SECTION_BYTES/12||hist_bytes!=hist_count*12u||size<20u+hist_bytes||gbt_crc32(ext+20,hist_bytes)!=rd32(ext+16))goto bad;
   have_hist=1;hist_sum=(uint32_t*)calloc((size_t)node_count+1,sizeof(uint32_t));if(!hist_sum)goto bad;
   for(i=0;i<hist_count;i++){const unsigned char*q=ext+20+i*12;uint32_t ni=rd32(q),gap=rd32(q+4),count=rd32(q+8);wdnp_gbt_node*n;if(!ni||ni>node_count||!gap||gap>d.gap_split_us||!count)goto bad;n=&d.nodes[ni];for(j=0;j<n->gap_len;j++)if(n->gap_values[j]==gap)goto bad;if(n->gap_len==n->gap_cap){size_t cap=n->gap_cap?n->gap_cap*2:8;uint64_t*v=(uint64_t*)realloc(n->gap_values,cap*sizeof(uint64_t));uint64_t*k;if(!v)goto bad;n->gap_values=v;k=(uint64_t*)realloc(n->gap_counts,cap*sizeof(uint64_t));if(!k)goto bad;n->gap_counts=k;n->gap_cap=cap;}n->gap_values[n->gap_len]=gap;n->gap_counts[n->gap_len]=count;n->gap_len++;if(UINT32_MAX-hist_sum[ni]<count)goto bad;hist_sum[ni]+=count;}
