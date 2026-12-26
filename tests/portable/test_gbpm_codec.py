@@ -22,7 +22,7 @@ spec.loader.exec_module(gb)
 def make_trace(path, session, count=40, random_mode=False):
     rng = random.Random(0xBEEF + session)
     rows = []
-    ts = 1_000_000
+    ts = 1_000_000 + session * 100
     for i in range(count):
         if random_mode:
             ts += rng.randint(850, 1150)
