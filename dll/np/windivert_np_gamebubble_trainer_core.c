@@ -177,7 +177,8 @@ int wdnp_gbt_merge_databases(const wdnp_gbt_database*old_db,const wdnp_gbt_datab
  out->processed_trace_hashes=(uint8_t*)malloc(out->processed_trace_hash_count*32u);if(!out->processed_trace_hashes)goto fail;
  memcpy(out->processed_trace_hashes,old_db->processed_trace_hashes,old_db->processed_trace_hash_count*32u);
  memcpy(out->processed_trace_hashes+old_db->processed_trace_hash_count*32u,new_db->processed_trace_hashes,new_db->processed_trace_hash_count*32u);
- if(!gbt_prune_merged(out))goto fail;return 1;
+ if(!gbt_prune_merged(out))goto fail;
+ return 1;
 fail:wdnp_gbt_free_database(out);return 0;
 }
 
@@ -273,7 +274,8 @@ int wdnp_gbt_save_database(const wdnp_gbt_database*d,const char*path){
  payload=(unsigned char*)calloc(base?base:1,1);file=(unsigned char*)malloc(total);if(!payload||!file)goto done;
  p=payload;for(i=0;i<WDNP_GBT_ROOT_COUNT;i++,p+=4)wr32(p,d->roots[i]);
  for(i=1;i<d->node_count;i++){const wdnp_gbt_node*n=&d->nodes[i];uint64_t vals[10]={n->p10,n->p50,n->p90,n->bursts,n->sessions,n->sample_count,n->flags,n->suffix_link,n->mode2_us,n->mode2_permille};for(j=0;j<384;j++,p+=4)wr32(p,n->children[j]);for(j=0;j<10;j++,p+=4){if(vals[j]>UINT32_MAX)goto done;wr32(p,(uint32_t)vals[j]);}}
- if(raw)memcpy(p,d->raw_records,raw);crc=gbt_crc32(payload,base);
+ if(raw)memcpy(p,d->raw_records,raw);
+ crc=gbt_crc32(payload,base);
  memset(file,0,GBPM_HEADER_BYTES);memcpy(file,"GBPM",4);wr16(file+4,6);wr16(file+6,GBPM_HEADER_BYTES);wr32(file+8,GBPM_NODE_BYTES);wr32(file+12,(uint32_t)(d->node_count-1));wr32(file+16,d->gap_split_us);wr32(file+20,d->min_bursts);wr32(file+24,d->min_sessions);wr32(file+28,d->max_cv_permille);wr32(file+32,WDNP_GBT_ROOT_COUNT);wr32(file+36,d->training_session_count);wr32(file+40,(uint32_t)d->raw_record_count);wr32(file+44,(uint32_t)raw);wr32(file+48,crc);
  memcpy(file+GBPM_HEADER_BYTES,payload,base);pos=GBPM_HEADER_BYTES+base;p=file+pos;memcpy(p,"GBMH",4);wr32(p+4,1);wr32(p+8,(uint32_t)(hist/12));wr32(p+12,(uint32_t)hist);
  {unsigned char*hp=p+20;for(i=1;i<d->node_count;i++){const wdnp_gbt_node*n=&d->nodes[i];for(j=0;j<n->gap_len;j++){wr32(hp,(uint32_t)i);wr32(hp+4,(uint32_t)n->gap_values[j]);if(n->gap_values[j]>UINT32_MAX)goto done;wr32(hp+8,(uint32_t)n->gap_counts[j]);if(n->gap_counts[j]>UINT32_MAX)goto done;hp+=12;}}wr32(p+16,gbt_crc32(p+20,hist));}
@@ -297,9 +299,11 @@ int wdnp_gbt_save_database(const wdnp_gbt_database*d,const char*path){
 done:if(f)fclose(f);if(!ok&&tmpname)remove(tmpname);free(tmpname);free(payload);free(file);return ok;
 }
 int wdnp_gbt_load_database(const char*path,wdnp_gbt_database*out){
- FILE*f=NULL;long flen;unsigned char*raw=NULL,*payload,*ext;size_t size,base,expected,off,i,j,hash_count=0;uint32_t node_count,raw_count,raw_bytes,hist_count=0,hist_bytes=0;uint32_t*hist_sum=NULL;int have_hist=0,have_hash=0;wdnp_gbt_database d;
- if(!path||!out)return 0;memset(out,0,sizeof(*out));memset(&d,0,sizeof(d));f=fopen(path,"rb");if(!f)return 0;
- if(fseek(f,0,SEEK_END)||(flen=ftell(f))<GBPM_HEADER_BYTES||fseek(f,0,SEEK_SET))goto bad;size=(size_t)flen;raw=(unsigned char*)malloc(size);if(!raw||fread(raw,1,size,f)!=size)goto bad;fclose(f);f=NULL;
+ FILE*f=NULL;long flen;unsigned char*raw=NULL,*payload,*ext;size_t size,base,off,i,j,hash_count=0;uint32_t node_count,raw_count,raw_bytes,hist_count=0,hist_bytes=0;uint32_t*hist_sum=NULL;int have_hist=0,have_hash=0;wdnp_gbt_database d;
+ if(!path||!out)return 0;
+ memset(out,0,sizeof(*out));memset(&d,0,sizeof(d));f=fopen(path,"rb");if(!f)return 0;
+ if(fseek(f,0,SEEK_END)||(flen=ftell(f))<GBPM_HEADER_BYTES||fseek(f,0,SEEK_SET))goto bad;
+ size=(size_t)flen;raw=(unsigned char*)malloc(size);if(!raw||fread(raw,1,size,f)!=size)goto bad;fclose(f);f=NULL;
  if(memcmp(raw,"GBPM",4)||rd16(raw+4)!=6||rd16(raw+6)!=GBPM_HEADER_BYTES||rd32(raw+8)!=GBPM_NODE_BYTES||rd32(raw+32)!=WDNP_GBT_ROOT_COUNT)goto bad;
  node_count=rd32(raw+12);raw_count=rd32(raw+40);raw_bytes=rd32(raw+44);
  if(!node_count||node_count>8192||rd32(raw+16)<1000||rd32(raw+16)>20000000||!rd32(raw+20)||!rd32(raw+24)||rd32(raw+28)<1||rd32(raw+28)>1000||!rd32(raw+36)||raw_count>GBPM_MAX_SECTION_BYTES/GBPM_RAW_BYTES||raw_bytes!=raw_count*GBPM_RAW_BYTES)goto bad;

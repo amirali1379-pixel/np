@@ -721,6 +721,19 @@ BOOL WdnpGbMemoryTrainerBuildCandidate(
             goto done;
         }
         have_old = TRUE;
+        /* The portable merge core owns trace idempotence.  The Windows GBPM
+         * reader returns the validated hash list separately, so attach an
+         * owned copy to the core database before invoking its merge API. */
+        if (!old_hash_count || old_hash_count > SIZE_MAX / 32u) {
+            gbmt_set_result(result, "load-previous-database",
+                            "missing-or-overflowed-trace-identities", ERROR_INVALID_DATA);
+            goto done;
+        }
+        old_db.processed_trace_hashes = (uint8_t *)malloc((size_t)old_hash_count * 32u);
+        if (!old_db.processed_trace_hashes) goto done;
+        memcpy(old_db.processed_trace_hashes, old_hashes, (size_t)old_hash_count * 32u);
+        old_db.processed_trace_hash_count = old_hash_count;
+        old_db.training_session_count = old_hash_count;
         if (old_db.gap_split_us != config->GapSplitUs ||
             old_db.min_bursts != config->MinBursts ||
             old_db.min_sessions != config->MinSessions ||
