@@ -338,8 +338,8 @@ static size_t gbt_merge_node(gbt_merge_ctx*c,size_t oi,size_t ni){
  const wdnp_gbt_node*t=o?o:n;wdnp_gbt_node*d;size_t idx,j,oc[384],nc[384];uint64_t old_samples=0,ob=0,os=0;uint32_t active=0;
  if(c->cancelled&&c->cancelled(c->cancel_context))return 0;
  if(!t)return 0;
- if(c->out->node_count>=8193u)return 0;
- if(c->out->node_count==c->out->node_capacity){size_t cap=c->out->node_capacity?c->out->node_capacity*2:256;wdnp_gbt_node*p;if(cap>8193u)cap=8193u;p=(wdnp_gbt_node*)realloc(c->out->nodes,cap*sizeof(*p));if(!p)return 0;memset(p+c->out->node_capacity,0,(cap-c->out->node_capacity)*sizeof(*p));c->out->nodes=p;c->out->node_capacity=cap;}
+ if(c->out->node_count>=2u*WDNP_GBT_MAX_NODES_PER_DIRECTION*4u+1u)return 0;
+ if(c->out->node_count==c->out->node_capacity){size_t cap=c->out->node_capacity?c->out->node_capacity*2:256;wdnp_gbt_node*p;if(cap>2u*WDNP_GBT_MAX_NODES_PER_DIRECTION*4u+1u)cap=2u*WDNP_GBT_MAX_NODES_PER_DIRECTION*4u+1u;p=(wdnp_gbt_node*)realloc(c->out->nodes,cap*sizeof(*p));if(!p)return 0;memset(p+c->out->node_capacity,0,(cap-c->out->node_capacity)*sizeof(*p));c->out->nodes=p;c->out->node_capacity=cap;}
  idx=c->out->node_count++;d=&c->out->nodes[idx];memset(d,0,sizeof(*d));d->root_slot=t->root_slot;d->depth=t->depth;d->direction=t->direction;if(t->depth)memcpy(d->edge,t->edge,t->depth*sizeof(uint16_t));
  if(o){for(j=0;j<o->gap_len;j++){if((j&4095u)==0&&c->cancelled&&c->cancelled(c->cancel_context))return 0;uint64_t v=o->gap_counts[j]*c->decay/1000u;if(v&&!gbt_add_count(d,o->gap_values[j],v))return 0;}old_samples=d->sample_count;if(old_samples)active|=o->flags&(0xFu<<8);ob=gbt_decay_support(o->bursts,c->decay);os=gbt_decay_support(o->sessions,c->decay);}
  if(n){for(j=0;j<n->gap_len;j++){if((j&4095u)==0&&c->cancelled&&c->cancelled(c->cancel_context))return 0;if(!gbt_add_count(d,n->gap_values[j],n->gap_counts[j]))return 0;}active|=n->flags&(0xFu<<8);}
@@ -369,11 +369,18 @@ static int gbt_prune_merged(wdnp_gbt_database *db,wdnp_gbt_cancel_fn cancelled,v
   for(i=0;i<count;i++)keep[order[i]]=1;
   free(order);order=NULL;
  }
- for(i=1;i<db->node_count;i++){if((i&1023u)==0&&cancelled&&cancelled(cancel_context))goto fail;if(keep[i]&&db->nodes[i].depth){
+ /* A kept node needs both its parent and its suffix node (GBPM requires a
+  * suffix link below the root). Both are one level shallower, so deciding by
+  * increasing depth closes the set in a single pass. */
+ for(unsigned depth=1;depth<=WDNP_GBT_MAX_DEPTH;depth++)for(i=1;i<db->node_count;i++){
+  if((i&1023u)==0&&cancelled&&cancelled(cancel_context))goto fail;
+  if(!keep[i]||db->nodes[i].depth!=depth)continue;
   wdnp_gbt_node *node=&db->nodes[i];
-  size_t parent=find_node(db,node->root_slot,node->edge,node->depth-1,0,node->direction);
-  if(!parent||!keep[parent])goto fail;
- }}
+  size_t parent=find_node(db,node->root_slot,node->edge,depth-1,0,node->direction);
+  uint16_t suffix_root=(uint16_t)(node->root_slot-(node->root_slot%WDNP_GBT_SIZE_BUCKETS)+(node->edge[0]%WDNP_GBT_SIZE_BUCKETS));
+  size_t suffix=find_node(db,suffix_root,node->edge+1,depth-1,0,node->direction);
+  if(!parent||!keep[parent]||!suffix||!keep[suffix])keep[i]=0;
+ }
  for(i=1;i<db->node_count;i++)if(keep[i])n++;
  selected=(size_t*)malloc((n?n:1)*sizeof(size_t));if(!selected)goto fail;
  k=0;for(i=1;i<db->node_count;i++)if(keep[i])selected[k++]=i;
