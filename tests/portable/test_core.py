@@ -7,6 +7,7 @@ import re
 import subprocess
 import sys
 import tempfile
+from collections import Counter
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 CORE = REPO / "dll" / "np"
@@ -137,6 +138,99 @@ def main():
             "native merge differs from Python merge_databases",
             parse_nodes(merged_actual), expected_nodes(python_merged))
         print("PASS: GCC native merge == Python merge_databases; decay=900, 3 traces")
+
+        # Measure the approximation introduced by bounded online Space-Saving
+        # against the previous exact global Top-K selector. Native and Python
+        # must still serialize the same bounded candidate trie.
+        overflow_dir = temp / "overflow"
+        overflow_dir.mkdir()
+        overflow_paths = [overflow_dir / f"overflow-{i}.gbtr" for i in range(3)]
+        for session, path in enumerate(overflow_paths):
+            with path.open("wb") as stream:
+                stream.write(gb.GBTR_HEADER.pack(gb.GBTR_MAGIC, 1, 32, 20, 0, 0, 0))
+                for flow in range(1, 12_001):
+                    state = (flow * 747796405 + session * 2891336453) & 0xFFFFFFFF
+                    timestamp = 1_000_000 + flow * 2_000_000 + session * 100
+                    direction = flow & 1
+                    for packet in range(10):
+                        state = (state * 1664525 + 1013904223) & 0xFFFFFFFF
+                        if packet:
+                            timestamp += gaps[state % len(gaps)]
+                        size = 64 << ((state >> 27) % 5)
+                        stream.write(gb.GBTR_RECORD.pack(
+                            timestamp, flow, size, direction, 17, 0
+                        ))
+                stream.write(gb.GBTR_FOOTER.pack(
+                    gb.GBTR_FOOTER_MAGIC, 24, 120_000, 0
+                ))
+        overflow_db = gb.build_database(
+            overflow_paths, gap_split_us=200_000, min_bursts=5,
+            min_sessions=2, max_cv_permille=500
+        )
+        overflow_actual = subprocess.check_output(
+            [str(exe), *map(str, overflow_paths)], text=True
+        ).splitlines()
+        assert parse_nodes(overflow_actual) == expected_nodes(overflow_db), (
+            "native/Python bounded Space-Saving differential mismatch"
+        )
+
+        exact_counts = Counter()
+        for _burst_id, _session_id, direction, protocol, rows in gb._collect_bursts(
+                overflow_paths, 200_000):
+            for start in range(len(rows) - 1):
+                root_slot = ((direction * 256 + protocol) * gb.SIZE_BUCKETS) + gb.size_bucket(
+                    rows[start]["packet_size"]
+                )
+                path = ()
+                for depth in range(1, gb.MAX_DEPTH + 1):
+                    i = start + depth - 1
+                    if i + 1 >= len(rows):
+                        break
+                    gap = rows[i + 1]["timestamp_us"] - rows[i]["timestamp_us"]
+                    if gap <= 0 or gap > 200_000:
+                        break
+                    exact_counts[(root_slot, path)] += 1
+                    if depth >= gb.MAX_DEPTH:
+                        break
+                    edge = (gb.gap_bucket(gap) * gb.SIZE_BUCKETS +
+                            gb.size_bucket(rows[i + 1]["packet_size"]))
+                    path = path + (edge,)
+
+        exact_topk = set()
+        for direction in (0, 1):
+            ranked = sorted(
+                ((-count, len(path), root_slot, path)
+                 for (root_slot, path), count in exact_counts.items()
+                 if root_slot // (256 * gb.SIZE_BUCKETS) == direction)
+            )[:gb.MAX_NODES_PER_DIRECTION]
+            exact_topk.update((root_slot, path)
+                              for _neg_count, _depth, root_slot, path in ranked)
+        for key in sorted(tuple(exact_topk), key=lambda item: len(item[1])):
+            root_slot, path = key
+            if path and (root_slot, path[:-1]) not in exact_topk:
+                exact_topk.remove(key)
+
+        online_keys = set()
+        stack = [(root_index, root_slot, ())
+                 for root_slot, root_index in enumerate(overflow_db.roots)
+                 if root_index]
+        while stack:
+            node_index, root_slot, path = stack.pop()
+            online_keys.add((root_slot, path))
+            for edge, child in overflow_db.nodes[node_index].children.items():
+                stack.append((child, root_slot, path + (edge,)))
+        overlap = len(exact_topk & online_keys)
+        missed = len(exact_topk - online_keys)
+        extra = len(online_keys - exact_topk)
+        precision = overlap / len(online_keys) if online_keys else 1.0
+        recall = overlap / len(exact_topk) if exact_topk else 1.0
+        assert len(exact_topk) >= 4096 and len(online_keys) >= 4096
+        print(
+            "TOPK_DELTA exact=%d online=%d overlap=%d missed=%d extra=%d "
+            "precision=%.4f recall=%.4f" %
+            (len(exact_topk), len(online_keys), overlap, missed, extra,
+             precision, recall)
+        )
 
         # 3 x 500k records: force candidate replacement while measuring native
         # peak RSS. Also verify build and merge cancellation callbacks return <1s.
