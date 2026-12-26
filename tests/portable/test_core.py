@@ -63,7 +63,7 @@ def main():
                              node.p10, node.p50, node.p90, node.mode2_us, node.mode2_permille,
                              int(bool(node.flags & gb.FLAG_ELIGIBLE)), node.suffix_link,
                              ".".join(map(str, path)), gaps,
-                             ".".".join(str(edge) for edge, child in enumerate(node.children) if child)))
+                             ".".join(str(edge) for edge, child in enumerate(node.children) if child)))
             for edge, child in enumerate(node.children):
                 if child:
                     visit(child, root_slot, path + (edge,))
@@ -126,7 +126,7 @@ def main():
                     node.mode2_us, node.mode2_permille,
                     int(bool(node.flags & gb.FLAG_ELIGIBLE)), node.suffix_link,
                     ".".join(map(str, path)), gaps,
-                    ".".".join(str(edge) for edge, child in enumerate(node.children) if child)))
+                    ".".join(str(edge) for edge, child in enumerate(node.children) if child)))
                 for edge, child in enumerate(node.children):
                     if child:
                         visit(child, root_slot, path + (edge,))
