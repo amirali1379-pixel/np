@@ -3,6 +3,7 @@
 import hashlib
 import importlib.util
 import pathlib
+import re
 import subprocess
 import sys
 import tempfile
