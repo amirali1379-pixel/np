@@ -179,6 +179,35 @@ def main():
         assert rss_match and int(rss_match.group(1)) < 256 * 1024, stress_output
         print(stress_output)
 
+        # Jitter regression: three 500k-record sessions with a 10ms nominal
+        # cadence and deterministic +/-1500us noise. Raw timestamps create
+        # thousands of distinct gaps; the bounded 64us histogram must train.
+        jitter_paths = [stress_dir / f"jitter-{i}.gbtr" for i in range(3)]
+        for session, path in enumerate(jitter_paths):
+            with path.open("wb") as stream:
+                stream.write(gb.GBTR_HEADER.pack(gb.GBTR_MAGIC, 1, 32, 20, 0, 0, 0))
+                for flow in range(1, 50_001):
+                    state = (flow * 747796405 + session * 2891336453) & 0xFFFFFFFF
+                    timestamp = 1_000_000 + flow * 20_000_000 + session * 100
+                    for packet in range(10):
+                        state = (state * 1664525 + 1013904223) & 0xFFFFFFFF
+                        if packet:
+                            jitter = int(state % 3001) - 1500
+                            timestamp += 10_000 + jitter
+                        size = 64 << ((state >> 27) % 5)
+                        stream.write(gb.GBTR_RECORD.pack(
+                            timestamp, flow, size, flow & 1, 17, 0
+                        ))
+                stream.write(gb.GBTR_FOOTER.pack(
+                    gb.GBTR_FOOTER_MAGIC, 24, 500_000, 0
+                ))
+        jitter_output = subprocess.check_output(
+            [str(stress_exe), *map(str, jitter_paths)], text=True
+        ).strip()
+        assert "PASS records=1500000" in jitter_output, jitter_output
+        jitter_rss = re.search(r"peak_rss_kb=(\\d+)", jitter_output)
+        assert jitter_rss and int(jitter_rss.group(1)) < 256 * 1024, jitter_output
+        print("JITTER_" + jitter_output)
 
         # Measure the approximation introduced by bounded online Space-Saving
         # against the previous exact global Top-K selector. Native and Python

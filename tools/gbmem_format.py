@@ -574,10 +574,17 @@ def build_database(paths: Iterable[Path], gap_split_us: int = 200_000,
                 key = _encode_context_key(root_slot, path)
                 node = stats.get(key)
                 if node is not None:
+                    # Match native 64-us histogram quantization. Trie edges
+                    # above still use the original unquantized gap.
+                    gap = max(64, ((gap + 32) // 64) * 64)
                     if gap not in node.gaps:
-                        if histogram_entries >= MAX_HISTOGRAM_ENTRIES:
-                            raise ValueError(f"training histogram exceeds bounded limit {MAX_HISTOGRAM_ENTRIES}")
-                        histogram_entries += 1
+                        reserve = 2 * MAX_BUILD_CANDIDATES_PER_DIRECTION
+                        soft_limit = max(0, MAX_HISTOGRAM_ENTRIES - reserve)
+                        if (histogram_entries >= soft_limit and node.gaps):
+                            nearest = min(node.gaps, key=lambda value: abs(value - gap))
+                            gap = nearest
+                        else:
+                            histogram_entries += 1
                     node.gaps[gap] = node.gaps.get(gap, 0) + 1
                     node.observed_count += 1
                     block = (
