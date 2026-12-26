@@ -55,6 +55,30 @@ def write_trace_with_drops(path: Path, record_count: int, dropped_count: int) ->
 
 
 class PatternMemoryFormatTests(unittest.TestCase):
+    def test_python_builder_streams_single_trace_across_record_chunks(self):
+        with tempfile.TemporaryDirectory() as td:
+            trace = Path(td) / "oversized-session.gbtr"
+            rows = [(1_000_000 + i * 1_000, 77, 100 + (i % 3) * 10, 0, 17, 0)
+                    for i in range(12)]
+            with trace.open("wb") as stream:
+                stream.write(GBTR_HEADER.pack(
+                    GBTR_MAGIC, 1, GBTR_HEADER.size, GBTR_RECORD.size, 0, 0, 0
+                ))
+                for row in rows:
+                    stream.write(GBTR_RECORD.pack(*row))
+                stream.write(GBTR_FOOTER.pack(
+                    GBTR_FOOTER_MAGIC, GBTR_FOOTER.size, len(rows), 0
+                ))
+            original_limit = gbmem_format.MAX_TOTAL_TRAINING_RECORDS
+            gbmem_format.MAX_TOTAL_TRAINING_RECORDS = 5
+            try:
+                db = build_database([trace], min_bursts=1, min_sessions=1,
+                                    max_cv_permille=1000)
+            finally:
+                gbmem_format.MAX_TOTAL_TRAINING_RECORDS = original_limit
+            self.assertEqual(db.training_session_count, 1)
+            self.assertGreater(sum(node.sample_count for node in db.nodes[1:]), 0)
+
     def test_training_interval_and_storage_contract_are_wired(self):
         root = Path(__file__).resolve().parents[2]
         header = (root / "include/np/windivert_np_config.h").read_text(encoding="utf-8")
