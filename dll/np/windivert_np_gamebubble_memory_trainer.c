@@ -663,6 +663,64 @@ done:
     return ok;
 }
 
+static BOOL gbmt_write_consumed_manifest(const WCHAR *trace_directory,
+    WCHAR paths[][MAX_PATH], uint32_t count)
+{
+    WCHAR temporary[MAX_PATH], candidate[MAX_PATH];
+    HANDLE output = INVALID_HANDLE_VALUE;
+    uint32_t i;
+    BOOL ok = FALSE;
+    if (!trace_directory || !trace_directory[0] || count == 0u)
+        return count == 0u;
+    if (_snwprintf_s(temporary, MAX_PATH, _TRUNCATE,
+            L"%ls\\gbmem-manifest.candidate.tmp", trace_directory) < 0 ||
+        _snwprintf_s(candidate, MAX_PATH, _TRUNCATE,
+            L"%ls\\gbmem-manifest.candidate", trace_directory) < 0) {
+        SetLastError(ERROR_BUFFER_OVERFLOW);
+        return FALSE;
+    }
+    output = CreateFileW(temporary, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS,
+        FILE_ATTRIBUTE_NORMAL | FILE_FLAG_WRITE_THROUGH, NULL);
+    if (output == INVALID_HANDLE_VALUE) return FALSE;
+    for (i = 0u; i < count; ++i) {
+        char utf8_path[MAX_PATH * 4];
+        char line[MAX_PATH * 4 + 128];
+        HANDLE input;
+        LARGE_INTEGER size;
+        DWORD written = 0u;
+        int converted, length;
+        input = CreateFileW(paths[i], GENERIC_READ,
+            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+            NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+        if (input == INVALID_HANDLE_VALUE || !GetFileSizeEx(input, &size) ||
+            size.QuadPart < 0) {
+            if (input != INVALID_HANDLE_VALUE) CloseHandle(input);
+            goto done;
+        }
+        CloseHandle(input);
+        converted = WideCharToMultiByte(CP_UTF8, 0, paths[i], -1,
+            utf8_path, (int)sizeof(utf8_path), NULL, NULL);
+        if (converted <= 1) goto done;
+        length = _snprintf_s(line, sizeof(line), _TRUNCATE,
+            "consumed\\t%s\\t%llu\\r\\n", utf8_path,
+            (unsigned long long)size.QuadPart);
+        if (length <= 0 || !WriteFile(output, line, (DWORD)length,
+                &written, NULL) || written != (DWORD)length)
+            goto done;
+    }
+    if (!FlushFileBuffers(output)) goto done;
+    CloseHandle(output);
+    output = INVALID_HANDLE_VALUE;
+    if (!MoveFileExW(temporary, candidate,
+            MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+        goto done;
+    ok = TRUE;
+done:
+    if (output != INVALID_HANDLE_VALUE) CloseHandle(output);
+    if (!ok) DeleteFileW(temporary);
+    return ok;
+}
+
 BOOL WdnpGbMemoryTrainerBuildCandidateEx(
     const WCHAR *trace_directory, const WCHAR *candidate_path,
     const WCHAR *merge_database_path,
@@ -848,6 +906,13 @@ BOOL WdnpGbMemoryTrainerBuildCandidateEx(
         for (i = 1u; i < final_db->node_count; ++i)
             if (final_db->nodes[i].flags & WDNP_GBT_FLAG_ELIGIBLE)
                 ++result->EligibleNodes;
+    }
+    if (!gbmt_write_consumed_manifest(trace_directory, paths, count)) {
+        DeleteFileW(candidate_path);
+        gbmt_set_result(result, "write-consumption-manifest",
+                        "consumption-manifest-write-failed",
+                        GetLastError() ? GetLastError() : ERROR_WRITE_FAULT);
+        goto done;
     }
     gbmt_set_result(result, "complete", "native-candidate-merged-and-written",
                     ERROR_SUCCESS);

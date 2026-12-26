@@ -417,7 +417,7 @@ int main(int argc, char **argv)
     char *stats = NULL;
     char diagnostic_path[MAX_PATH], diagnostic_result[32], diagnostic_stage[96];
     char training_database[MAX_PATH];
-    WCHAR builder_path[MAX_PATH], training_directory[MAX_PATH];
+    WCHAR training_directory[MAX_PATH];
     WCHAR training_trace[MAX_PATH], retry_trace[MAX_PATH], second_trace[MAX_PATH];
     WCHAR csv_path[MAX_PATH], second_csv_path[MAX_PATH], junk_log[MAX_PATH];
     WCHAR quota_path[MAX_PATH], status_path[MAX_PATH];
@@ -638,14 +638,9 @@ int main(int argc, char **argv)
     HeapFree(GetProcessHeap(), 0, stats);
     stats = NULL;
 
-    CHECK(MultiByteToWideChar(CP_ACP, 0, argv[4], -1,
-        builder_path, MAX_PATH) != 0,
-        "trainer script path conversion failed");
     CHECK(MultiByteToWideChar(CP_ACP, 0, argv[5], -1,
         training_directory, MAX_PATH) != 0,
-        "training trace directory conversion failed");
-    CHECK(SetEnvironmentVariableW(L"NP_GBPM_BUILDER", builder_path),
-        "could not point runtime trainer at the repository builder");
+        "training trace directory path conversion failed");
     CHECK(sprintf_s(training_database, MAX_PATH, "%s.training", argv[1]) >= 0,
         "training database path construction failed");
     DeleteFileA(training_database);
@@ -684,8 +679,8 @@ int main(int argc, char **argv)
     CHECK(WdnpGbMemoryTrainFromTraceDirectory(training_memory,
         training_directory),
         "trainer failed to accept an already-processed trace retry");
-    CHECK(WdnpGbMemoryGeneration(training_memory) != generation1,
-        "duplicate-only retry did not validate and republish the existing model");
+    CHECK(WdnpGbMemoryGeneration(training_memory) == generation1,
+        "duplicate-only retry changed the model generation or applied decay twice");
     CHECK(GetFileAttributesW(junk_log) != INVALID_FILE_ATTRIBUTES &&
           GetFileAttributesW(training_trace) == INVALID_FILE_ATTRIBUTES &&
           GetFileAttributesW(csv_path) == INVALID_FILE_ATTRIBUTES,
@@ -733,11 +728,12 @@ int main(int argc, char **argv)
         memset(&status_text[status_bytes], 0, 1u);
         CloseHandle(status_file);
     }
-    CHECK(strstr(status_text, "--decay-permille 750") != NULL,
-        "configured decay value was not forwarded to the Python builder");
+    CHECK(strstr(status_text, "trainer=native") != NULL &&
+          strstr(status_text, "decay_permille=750") != NULL &&
+          strstr(status_text, "eligible_nodes=") != NULL,
+        "native trainer status is missing decay or eligibility diagnostics");
     WdnpGbMemoryStop(training_memory);
     training_memory = NULL;
-    SetEnvironmentVariableW(L"NP_GBPM_BUILDER", NULL);
 
     WdnpGbMemoryStop(memory);
     memory = NULL;

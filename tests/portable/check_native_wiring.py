@@ -11,6 +11,11 @@ assert "candidate_path, m->Path, &config, cancel_event, active_trace_path, &resu
 assert "gbm_append_trace_directory" not in memory
 assert "gbm_command_append_quoted" not in memory
 assert "gbm_is_complete_trace_file" not in memory
+assert "gbmt_write_consumed_manifest(trace_directory, paths, count)" in trainer
+assert "gbm_finalize_training_manifest(trace_directory" in memory
+assert "gbm_retire_completed_traces" in memory
+assert "gbmem-manifest.candidate" in memory
+assert "gbm_append_native_training_status" in memory
 assert "npgb_training_worker" in worker
 assert "WdnpGbTraceGetPath(replacement, active_trace_path, MAX_PATH)" in worker
 assert "WdnpGbMemoryTrainFromTraceDirectoryEx2(" in worker

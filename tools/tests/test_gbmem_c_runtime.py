@@ -205,7 +205,6 @@ class GameBubbleMemoryCRuntimeTests(unittest.TestCase):
             training_directory = temp / "ten-minute-training"
             training_directory.mkdir()
             write_trace(training_directory / "traffic-trace-cycle-0003.bin", 2)
-            builder_script = ROOT / "tools" / "gbmem_rebuild.py"
 
             executable = temp / "gamebubble_memory_runtime_test.exe"
             command = [
@@ -215,11 +214,15 @@ class GameBubbleMemoryCRuntimeTests(unittest.TestCase):
                 "/WX",
                 "/TC",
                 "/DWDNP_GB_TEST_HOOKS",
+                "/D_CRT_SECURE_NO_WARNINGS",
                 f"/I{shim_root}",
                 f"/I{ROOT / 'include' / 'np'}",
                 str(ROOT / "tests" / "gamebubble_memory_runtime_test.c"),
                 str(ROOT / "dll" / "np" / "windivert_np_gamebubble_memory.c"),
+                str(ROOT / "dll" / "np" / "windivert_np_gamebubble_memory_trainer.c"),
+                str(ROOT / "dll" / "np" / "windivert_np_gamebubble_trainer_core.c"),
                 f"/Fe{executable}",
+                "/link", "bcrypt.lib",
             ]
             compiled = subprocess.run(
                 command,
@@ -271,7 +274,7 @@ class GameBubbleMemoryCRuntimeTests(unittest.TestCase):
                     str(database_a),
                     str(database_b),
                     str(database_bad),
-                    str(builder_script),
+                    "native",
                     str(training_directory),
                     str(database_v4),
                     str(database_v5),
@@ -289,10 +292,6 @@ class GameBubbleMemoryCRuntimeTests(unittest.TestCase):
                 0,
                 msg=(
                     f"GameBubble C runtime test failed:\n{executed.stdout}\n{executed.stderr}\n"
-                    + ((training_directory / "gbmem-builder-stderr.txt").read_text(
-                        encoding="utf-8", errors="replace")
-                       if (training_directory / "gbmem-builder-stderr.txt").exists()
-                       else "builder stderr file missing")
                     + ((training_directory / "gbmem-status.txt").read_text(
                         encoding="utf-8", errors="replace")
                        if (training_directory / "gbmem-status.txt").exists()
@@ -319,9 +318,9 @@ class GameBubbleMemoryCRuntimeTests(unittest.TestCase):
                 f"killed-capture trace was not retired exactly once: {junk_contents!r}",
             )
             status = (training_directory / "gbmem-status.txt").read_text(encoding="utf-8")
-            self.assertIn("python=", status)
-            self.assertIn("builder=", status)
-            self.assertIn("exit_code=0", status)
+            self.assertIn("trainer=native", status)
+            self.assertIn("decay_permille=750", status)
+            self.assertIn("error=0", status)
             self.assertIn("eligible_nodes=", status)
             self.assertIn("consumed_files=1", status)
             self.assertIn("deleted_files=2", status)

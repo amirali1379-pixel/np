@@ -932,37 +932,22 @@ done:
 }
 
 
-static VOID gbm_log_manifest_mismatch(const WCHAR *directory,
-    const WCHAR *manifest_path, const WCHAR *trace_path)
+static BOOL gbm_same_path(const WCHAR *left, const WCHAR *right)
 {
-    WCHAR status_path[MAX_PATH];
-    char manifest_utf8[MAX_PATH * 4], trace_utf8[MAX_PATH * 4];
-    char line[MAX_PATH * 8 + 128];
-    HANDLE file;
-    DWORD written = 0;
-    int n;
-    if (WideCharToMultiByte(CP_UTF8, 0, manifest_path, -1, manifest_utf8,
-            (int)sizeof(manifest_utf8), NULL, NULL) <= 1 ||
-        WideCharToMultiByte(CP_UTF8, 0, trace_path, -1, trace_utf8,
-            (int)sizeof(trace_utf8), NULL, NULL) <= 1)
-        return;
-    if (_snwprintf_s(status_path, MAX_PATH, _TRUNCATE,
-            L"%ls\\gbmem-status.txt", directory) < 0) return;
-    n = _snprintf_s(line, sizeof(line), _TRUNCATE,
-        "manifest_match_failed manifest=%s trace=%s\r\n",
-        manifest_utf8, trace_utf8);
-    if (n <= 0) return;
-    file = CreateFileW(status_path, FILE_APPEND_DATA,
-        FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_ALWAYS,
-        FILE_ATTRIBUTE_NORMAL, NULL);
-    if (file == INVALID_HANDLE_VALUE) return;
-    (void)WriteFile(file, line, (DWORD)n, &written, NULL);
-    CloseHandle(file);
+    WCHAR left_full[MAX_PATH], right_full[MAX_PATH];
+    DWORD left_len, right_len;
+    if (!left || !left[0] || !right || !right[0]) return FALSE;
+    left_len = GetFullPathNameW(left, MAX_PATH, left_full, NULL);
+    right_len = GetFullPathNameW(right, MAX_PATH, right_full, NULL);
+    if (!left_len || left_len >= MAX_PATH || !right_len || right_len >= MAX_PATH)
+        return _wcsicmp(left, right) == 0;
+    return _wcsicmp(left_full, right_full) == 0;
 }
 
 static UINT32 gbm_retire_trace_directory(const WCHAR *directory,
                                          const WCHAR *junk_log,
-                                         const WCHAR *manifest_path)
+                                         const WCHAR *manifest_path,
+                                         const WCHAR *active_trace_path)
 {
     WCHAR pattern[MAX_PATH], path[MAX_PATH], csv_path[MAX_PATH];
     WIN32_FIND_DATAW data;
@@ -983,10 +968,10 @@ static UINT32 gbm_retire_trace_directory(const WCHAR *directory,
         if (_snwprintf_s(path, MAX_PATH, _TRUNCATE, L"%ls\\%ls",
                 directory, data.cFileName) < 0)
             continue;
-        if (!gbm_manifest_has_trace(manifest_path, path)) {
-            gbm_log_manifest_mismatch(directory, manifest_path, path);
+        if (active_trace_path && gbm_same_path(path, active_trace_path))
             continue;
-        }
+        if (!gbm_manifest_has_trace(manifest_path, path))
+            continue;
         file = CreateFileW(path, GENERIC_READ,
             FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
             NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
@@ -1013,16 +998,19 @@ static UINT32 gbm_retire_trace_directory(const WCHAR *directory,
 
 static UINT32 gbm_retire_completed_traces(const WCHAR *trace_directory,
                                           const WCHAR *archive_directory,
-                                          const WCHAR *manifest_path)
+                                          const WCHAR *manifest_path,
+                                          const WCHAR *active_trace_path)
 {
     WCHAR junk_log[MAX_PATH];
     UINT32 retired;
     if (_snwprintf_s(junk_log, MAX_PATH, _TRUNCATE,
             L"%ls\\traffic-trace-junk.log", trace_directory) < 0)
         return 0u;
-    retired = gbm_retire_trace_directory(trace_directory, junk_log, manifest_path);
+    retired = gbm_retire_trace_directory(trace_directory, junk_log, manifest_path,
+                                          active_trace_path);
     if (archive_directory && archive_directory[0])
-        retired += gbm_retire_trace_directory(archive_directory, junk_log, manifest_path);
+        retired += gbm_retire_trace_directory(archive_directory, junk_log,
+                                               manifest_path, active_trace_path);
     return retired;
 }
 
@@ -1039,6 +1027,142 @@ static UINT32 gbm_manifest_count(const WCHAR *manifest_path,
         if (strncmp(line, prefix, (SIZE_T)n) == 0) ++count;
     fclose(fp);
     return count;
+}
+
+static BOOL gbm_copy_manifest_stream(HANDLE source, HANDLE destination)
+{
+    BYTE buffer[8192];
+    for (;;) {
+        DWORD read_bytes = 0u, written = 0u;
+        if (!ReadFile(source, buffer, sizeof(buffer), &read_bytes, NULL))
+            return FALSE;
+        if (read_bytes == 0u) return TRUE;
+        if (!WriteFile(destination, buffer, read_bytes, &written, NULL) ||
+            written != read_bytes)
+            return FALSE;
+    }
+}
+
+static BOOL gbm_merge_candidate_manifest(const WCHAR *trace_directory,
+                                          WCHAR final_path[MAX_PATH],
+                                          WCHAR candidate_path[MAX_PATH])
+{
+    WCHAR temporary[MAX_PATH];
+    HANDLE output = INVALID_HANDLE_VALUE, input = INVALID_HANDLE_VALUE;
+    BOOL ok = FALSE;
+    if (_snwprintf_s(final_path, MAX_PATH, _TRUNCATE,
+            L"%ls\\gbmem-manifest.txt", trace_directory) < 0 ||
+        _snwprintf_s(candidate_path, MAX_PATH, _TRUNCATE,
+            L"%ls\\gbmem-manifest.candidate", trace_directory) < 0 ||
+        _snwprintf_s(temporary, MAX_PATH, _TRUNCATE,
+            L"%ls\\gbmem-manifest.merge.tmp", trace_directory) < 0)
+        return FALSE;
+    if (!gbm_file_exists(candidate_path)) return TRUE;
+    output = CreateFileW(temporary, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS,
+        FILE_ATTRIBUTE_NORMAL | FILE_FLAG_WRITE_THROUGH, NULL);
+    if (output == INVALID_HANDLE_VALUE) goto done;
+    if (gbm_file_exists(final_path)) {
+        input = CreateFileW(final_path, GENERIC_READ,
+            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+            NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+        if (input == INVALID_HANDLE_VALUE ||
+            !gbm_copy_manifest_stream(input, output))
+            goto done;
+        CloseHandle(input);
+        input = INVALID_HANDLE_VALUE;
+    }
+    input = CreateFileW(candidate_path, GENERIC_READ,
+        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+        NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (input == INVALID_HANDLE_VALUE ||
+        !gbm_copy_manifest_stream(input, output))
+        goto done;
+    CloseHandle(input);
+    input = INVALID_HANDLE_VALUE;
+    if (!FlushFileBuffers(output)) goto done;
+    CloseHandle(output);
+    output = INVALID_HANDLE_VALUE;
+    if (!MoveFileExW(temporary, final_path,
+            MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+        goto done;
+    DeleteFileW(candidate_path);
+    ok = TRUE;
+done:
+    if (input != INVALID_HANDLE_VALUE) CloseHandle(input);
+    if (output != INVALID_HANDLE_VALUE) CloseHandle(output);
+    if (!ok) DeleteFileW(temporary);
+    return ok;
+}
+
+static UINT32 gbm_finalize_training_manifest(const WCHAR *trace_directory,
+    const WCHAR *active_trace_path, UINT32 *manifest_entries)
+{
+    WCHAR final_path[MAX_PATH], candidate_path[MAX_PATH], archive_path[MAX_PATH];
+    UINT32 retired = 0u;
+    BOOL merged;
+    final_path[0] = L'\\0';
+    candidate_path[0] = L'\\0';
+    archive_path[0] = L'\\0';
+    if (manifest_entries) *manifest_entries = 0u;
+    merged = gbm_merge_candidate_manifest(trace_directory, final_path,
+                                           candidate_path);
+    if (_snwprintf_s(archive_path, MAX_PATH, _TRUNCATE,
+            L"%ls\\archive", trace_directory) < 0)
+        archive_path[0] = L'\\0';
+    if (merged && gbm_file_exists(final_path)) {
+        if (manifest_entries)
+            *manifest_entries = gbm_manifest_count(final_path, "consumed");
+        retired += gbm_retire_completed_traces(trace_directory, archive_path,
+            final_path, active_trace_path);
+    } else {
+        if (gbm_file_exists(final_path)) {
+            if (manifest_entries)
+                *manifest_entries += gbm_manifest_count(final_path, "consumed");
+            retired += gbm_retire_completed_traces(trace_directory, archive_path,
+                final_path, active_trace_path);
+        }
+        if (gbm_file_exists(candidate_path)) {
+            if (manifest_entries)
+                *manifest_entries += gbm_manifest_count(candidate_path, "consumed");
+            retired += gbm_retire_completed_traces(trace_directory, archive_path,
+                candidate_path, active_trace_path);
+        }
+    }
+    return retired;
+}
+
+static VOID gbm_append_native_training_status(const WCHAR *trace_directory,
+    const WDNP_GBM_TRAINER_RESULT *result, UINT32 decay_permille,
+    UINT32 consumed_files, UINT32 deleted_files, UINT32 manifest_entries)
+{
+    WCHAR status_path[MAX_PATH];
+    char line[768];
+    HANDLE file;
+    DWORD written = 0u;
+    int length;
+    if (!trace_directory || !trace_directory[0] || !result) return;
+    if (_snwprintf_s(status_path, MAX_PATH, _TRUNCATE,
+            L"%ls\\gbmem-status.txt", trace_directory) < 0) return;
+    length = _snprintf_s(line, sizeof(line), _TRUNCATE,
+        "trainer=native decay_permille=%u trainer_trace_files=%u valid=%u "
+        "rejected=%u records_read=%llu records_dropped=%llu nodes=%u "
+        "eligible_nodes=%u consumed_files=%u deleted_files=%u "
+        "manifest_entries=%u stage=%s reason=%s error=%lu\\r\\n",
+        (unsigned)decay_permille, (unsigned)result->TraceFiles,
+        (unsigned)result->ValidTraceFiles, (unsigned)result->RejectedTraceFiles,
+        (unsigned long long)result->RecordsRead,
+        (unsigned long long)result->RecordsDropped,
+        (unsigned)result->NodesWritten, (unsigned)result->EligibleNodes,
+        (unsigned)consumed_files, (unsigned)deleted_files,
+        (unsigned)manifest_entries, result->Stage, result->Reason,
+        (unsigned long)result->Win32Error);
+    if (length <= 0) return;
+    file = CreateFileW(status_path, FILE_APPEND_DATA,
+        FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_ALWAYS,
+        FILE_ATTRIBUTE_NORMAL, NULL);
+    if (file == INVALID_HANDLE_VALUE) return;
+    (void)WriteFile(file, line, (DWORD)length, &written, NULL);
+    CloseHandle(file);
 }
 
 static VOID gbm_append_training_reason(const WCHAR *trace_directory,
@@ -1263,7 +1387,7 @@ int WdnpGbMemoryTrainFromTraceDirectoryEx2(WDNP_GB_MEMORY *m,
     const WCHAR *trace_directory, uint32_t timeout_ms, void *stop_event_arg,
     const WCHAR *active_trace_path)
 {
-    WCHAR candidate_path[MAX_PATH];
+    WCHAR candidate_path[MAX_PATH], manifest_candidate_path[MAX_PATH];
     HANDLE stop_event = (HANDLE)stop_event_arg;
     WDNP_GBM_TRAINER_CONFIG config;
     WDNP_GBM_TRAINER_RESULT result;
@@ -1271,6 +1395,7 @@ int WdnpGbMemoryTrainFromTraceDirectoryEx2(WDNP_GB_MEMORY *m,
     GBM_TRAINING_MONITOR monitor;
     HANDLE cancel_event = NULL, done_event = NULL, monitor_thread = NULL;
     UINT32 i, eligible = 0u, observations = 0u;
+    UINT32 retired_files = 0u, quota_deleted = 0u, manifest_entries = 0u;
     BOOL candidate_built, stop_requested;
     DWORD effective_timeout_ms = timeout_ms ? timeout_ms : 300000u;
 #define GBM_TRAIN_RETURN(value, stage, reason, error) do { \
@@ -1294,6 +1419,9 @@ int WdnpGbMemoryTrainFromTraceDirectoryEx2(WDNP_GB_MEMORY *m,
         GBM_TRAIN_RETURN(FALSE, "cancelled", "stop-requested", ERROR_CANCELLED);
     }
     DeleteFileW(candidate_path);
+    if (_snwprintf_s(manifest_candidate_path, MAX_PATH, _TRUNCATE,
+            L"%ls\\gbmem-manifest.candidate", trace_directory) < 0)
+        manifest_candidate_path[0] = L'\\0';
     ZeroMemory(&monitor, sizeof(monitor));
     monitor.StopEvent = stop_event;
     monitor.TimeoutMs = effective_timeout_ms;
@@ -1349,12 +1477,23 @@ int WdnpGbMemoryTrainFromTraceDirectoryEx2(WDNP_GB_MEMORY *m,
         result.Win32Error = ERROR_CANCELLED;
     }
     if (!candidate_built) {
+        if (manifest_candidate_path[0]) DeleteFileW(manifest_candidate_path);
         SetLastError(result.Win32Error ? result.Win32Error : ERROR_INVALID_DATA);
         GBM_TRAIN_RETURN(FALSE, result.Stage, result.Reason,
                          result.Win32Error ? result.Win32Error : ERROR_INVALID_DATA);
     }
     if (strcmp(result.Reason, "no-new-traces-database-preserved") == 0) {
-        GBM_TRAIN_RETURN(TRUE, result.Stage, result.Reason, ERROR_SUCCESS);
+        retired_files = gbm_finalize_training_manifest(trace_directory,
+            active_trace_path, &manifest_entries);
+        quota_deleted = gbm_enforce_storage_cap(trace_directory, m->Path, L"");
+        gbm_append_native_training_status(trace_directory, &result,
+            config.DecayPermille, result.ValidTraceFiles,
+            retired_files + quota_deleted, manifest_entries);
+        gbm_set_diagnostic(m, "trained", result.Stage, ERROR_SUCCESS);
+        gbm_append_training_reason(trace_directory, result.Stage,
+                                   result.Reason, ERROR_SUCCESS);
+#undef GBM_TRAIN_RETURN
+        return TRUE;
     }
     ZeroMemory(&candidate, sizeof(candidate));
     wcscpy_s(candidate.Path, MAX_PATH, candidate_path);
@@ -1366,6 +1505,7 @@ int WdnpGbMemoryTrainFromTraceDirectoryEx2(WDNP_GB_MEMORY *m,
         gbm_free_database_parts(candidate.Roots, candidate.Nodes,
                                 candidate.RawRecords);
         DeleteFileW(candidate_path);
+        if (manifest_candidate_path[0]) DeleteFileW(manifest_candidate_path);
         GBM_TRAIN_RETURN(FALSE, "validate-native-candidate",
                          "invalid-or-non-mergeable-gbpm-v6", ERROR_INVALID_DATA);
     }
@@ -1379,6 +1519,7 @@ int WdnpGbMemoryTrainFromTraceDirectoryEx2(WDNP_GB_MEMORY *m,
         gbm_free_database_parts(candidate.Roots, candidate.Nodes,
                                 candidate.RawRecords);
         DeleteFileW(candidate_path);
+        if (manifest_candidate_path[0]) DeleteFileW(manifest_candidate_path);
         GBM_TRAIN_RETURN(FALSE, "validate-native-candidate",
                          "zero-learned-pattern-observations", ERROR_INVALID_DATA);
     }
@@ -1388,6 +1529,7 @@ int WdnpGbMemoryTrainFromTraceDirectoryEx2(WDNP_GB_MEMORY *m,
         gbm_free_database_parts(candidate.Roots, candidate.Nodes,
                                 candidate.RawRecords);
         DeleteFileW(candidate_path);
+        if (manifest_candidate_path[0]) DeleteFileW(manifest_candidate_path);
         GBM_TRAIN_RETURN(FALSE, "atomic-publish", "atomic-publish-failed", error);
     }
     {
@@ -1415,9 +1557,14 @@ int WdnpGbMemoryTrainFromTraceDirectoryEx2(WDNP_GB_MEMORY *m,
         ReleaseSRWLockExclusive(&m->DatabaseLock);
         gbm_free_database_parts(old_roots, old_nodes, old_raw);
     }
+    retired_files = gbm_finalize_training_manifest(trace_directory,
+        active_trace_path, &manifest_entries);
+    quota_deleted = gbm_enforce_storage_cap(trace_directory, m->Path, L"");
+    gbm_append_native_training_status(trace_directory, &result,
+        config.DecayPermille, result.ValidTraceFiles,
+        retired_files + quota_deleted, manifest_entries);
     gbm_append_training_reason(trace_directory, "complete",
                                "native-training-published", ERROR_SUCCESS);
-    (void)gbm_enforce_storage_cap(trace_directory, m->Path, L"");
 #undef GBM_TRAIN_RETURN
     return TRUE;
 }
