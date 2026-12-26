@@ -50,8 +50,8 @@ int main(int argc, char **argv)
     if (db.node_count > 8193u || histogram_entries > WDNP_GBT_MAX_HISTOGRAM_ENTRIES)
         return 6;
     if (getrusage(RUSAGE_SELF, &usage) != 0) return 7;
-    printf("PASS records=1500000 nodes=%zu histogram_entries=%zu peak_rss_kb=%ld cancel_ms=%llu\n",
-        db.node_count - 1u, histogram_entries, usage.ru_maxrss, cancel_ms);
+    printf("PASS records=%llu nodes=%zu histogram_entries=%zu peak_rss_kb=%ld cancel_ms=%llu\n",
+        records, db.node_count - 1u, histogram_entries, usage.ru_maxrss, cancel_ms);
     if (usage.ru_maxrss >= 256L * 1024L) return 8;
     wdnp_gbt_free_database(&db);
     return 0;
