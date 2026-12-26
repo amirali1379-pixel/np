@@ -553,7 +553,7 @@ def build_database(paths: Iterable[Path], gap_split_us: int = 200_000,
     # Second pass: retain exact histograms and support counts only for
     # selected nodes. Per-node block/session IDs arrive in sorted order.
     stats = {
-        key: _BuildNode(direction=direction)
+        key: _BuildNode(direction=direction, sample_count=0)
         for key, (_root_slot, _path, direction, _estimated_count) in selected.items()
     }
     histogram_entries = 0
