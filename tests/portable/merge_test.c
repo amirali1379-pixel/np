@@ -1,8 +1,9 @@
 #include "windivert_np_gamebubble_trainer_core.h"
 #include <stdio.h>
 #include <stdlib.h>
+#include <time.h>
 
-static void print_db(const wdnp_gbt_database *db)
+static int cancel_after_three(void *context)\n{\n    int *calls = (int *)context;\n    return ++(*calls) >= 3;\n}\n\nstatic void print_db(const wdnp_gbt_database *db)
 {
     size_t i, j;
     unsigned eligible = 0;
@@ -51,6 +52,19 @@ int main(int argc,char **argv)
         wdnp_gbt_free_database(&old_db);wdnp_gbt_free_database(&new_db);return 5;
     }
     print_db(&merged);
+    {
+        wdnp_gbt_database cancelled_db;
+        int calls = 0;
+        clock_t start = clock();
+        if (wdnp_gbt_merge_databases_ex(&old_db, &new_db, 900,
+                cancel_after_three, &calls, &cancelled_db)) {
+            wdnp_gbt_free_database(&cancelled_db);
+            return 6;
+        }
+        if (calls < 3 || (clock() - start) >= CLOCKS_PER_SEC) return 7;
+        printf("PASS merge cancellation polls=%d elapsed_ms=%llu\\n", calls,
+            (unsigned long long)((clock() - start) * 1000 / CLOCKS_PER_SEC));
+    }
     wdnp_gbt_free_database(&old_db);wdnp_gbt_free_database(&new_db);
     wdnp_gbt_free_database(&merged);
     return 0;

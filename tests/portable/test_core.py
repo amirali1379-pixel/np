@@ -137,6 +137,46 @@ def main():
             parse_nodes(merged_actual), expected_nodes(python_merged))
         print("PASS: GCC native merge == Python merge_databases; decay=900, 3 traces")
 
+        # 3 x 500k records: force candidate replacement while measuring native
+        # peak RSS. Also verify build and merge cancellation callbacks return <1s.
+        stress_dir = temp / "stress"
+        stress_dir.mkdir()
+        stress_paths = [stress_dir / f"stress-{i}.gbtr" for i in range(3)]
+        gaps = (50, 75, 100, 150, 200, 300, 400, 600, 800, 1200, 1600, 2400,
+                3200, 4800, 6400, 9600, 12800, 19200, 25600, 38400, 51200,
+                76800, 102400, 153600)
+        for session, path in enumerate(stress_paths):
+            with path.open("wb") as stream:
+                stream.write(gb.GBTR_HEADER.pack(gb.GBTR_MAGIC, 1, 32, 20, 0, 0, 0))
+                for flow in range(1, 50_001):
+                    state = (flow * 747796405 + session * 2891336453) & 0xFFFFFFFF
+                    timestamp = 1_000_000 + flow * 2_000_000 + session * 100
+                    direction = flow & 1
+                    for packet in range(10):
+                        state = (state * 1664525 + 1013904223) & 0xFFFFFFFF
+                        if packet:
+                            timestamp += gaps[state % len(gaps)]
+                        size = 64 << ((state >> 27) % 5)
+                        stream.write(gb.GBTR_RECORD.pack(
+                            timestamp, flow, size, direction, 17, 0
+                        ))
+                stream.write(gb.GBTR_FOOTER.pack(
+                    gb.GBTR_FOOTER_MAGIC, 24, 500_000, 0
+                ))
+        stress_exe = temp / "gbt-stress-test"
+        subprocess.run([
+            "gcc", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror",
+            "-I", str(INCLUDE), str(CORE / "windivert_np_gamebubble_trainer_core.c"),
+            str(REPO / "tests" / "portable" / "stress_test.c"), "-lm", "-o", str(stress_exe),
+        ], check=True)
+        stress_output = subprocess.check_output(
+            [str(stress_exe), *map(str, stress_paths)], text=True
+        ).strip()
+        assert "PASS records=1500000" in stress_output, stress_output
+        rss_match = re.search(r"peak_rss_kb=(\\d+)", stress_output)
+        assert rss_match and int(rss_match.group(1)) < 256 * 1024, stress_output
+        print(stress_output)
+
 
 if __name__ == "__main__":
     main()
