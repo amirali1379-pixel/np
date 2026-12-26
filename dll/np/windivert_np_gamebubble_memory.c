@@ -1329,6 +1329,33 @@ static UINT32 gbm_enforce_storage_cap(const WCHAR *trace_directory,
     return deleted;
 }
 
+typedef struct _GBM_TRAINING_MONITOR {
+    HANDLE StopEvent;
+    HANDLE DoneEvent;
+    HANDLE CancelEvent;
+    DWORD TimeoutMs;
+    volatile LONG TimedOut;
+} GBM_TRAINING_MONITOR;
+
+static DWORD WINAPI gbm_training_timeout_monitor(LPVOID context)
+{
+    GBM_TRAINING_MONITOR *monitor = (GBM_TRAINING_MONITOR *)context;
+    HANDLE waits[2];
+    DWORD count = 0u, wait;
+    if (monitor->StopEvent) waits[count++] = monitor->StopEvent;
+    waits[count++] = monitor->DoneEvent;
+    wait = WaitForMultipleObjects(count, waits, FALSE, monitor->TimeoutMs);
+    if (wait == WAIT_TIMEOUT) {
+        InterlockedExchange(&monitor->TimedOut, 1);
+        SetEvent(monitor->CancelEvent);
+    } else if (monitor->StopEvent && wait == WAIT_OBJECT_0) {
+        SetEvent(monitor->CancelEvent);
+    } else if (wait == WAIT_FAILED) {
+        SetEvent(monitor->CancelEvent);
+    }
+    return 0u;
+}
+
 /* Invoked by the 10-minute background worker after a GBTR session closes.
  * It also runs at shutdown, never on the packet path. */
 int WdnpGbMemoryTrainFromTraceDirectoryEx2(WDNP_GB_MEMORY *m,
@@ -1340,41 +1367,93 @@ int WdnpGbMemoryTrainFromTraceDirectoryEx2(WDNP_GB_MEMORY *m,
     WDNP_GBM_TRAINER_CONFIG config;
     WDNP_GBM_TRAINER_RESULT result;
     WDNP_GB_MEMORY candidate;
+    GBM_TRAINING_MONITOR monitor;
+    HANDLE cancel_event = NULL, done_event = NULL, monitor_thread = NULL;
     UINT32 i, eligible = 0u, observations = 0u;
-    (void)timeout_ms;
+    BOOL candidate_built, stop_requested;
+    DWORD effective_timeout_ms = timeout_ms ? timeout_ms : 300000u;
+#define GBM_TRAIN_RETURN(value, stage, reason, error) do { \
+        gbm_set_diagnostic(m, (value) ? "trained" : "training-failed", \
+                           (stage), (error)); \
+        gbm_append_training_reason(trace_directory, (stage), (reason), (error)); \
+        (void)gbm_enforce_storage_cap(trace_directory, m->Path, L""); \
+        return (value); \
+    } while (0)
     if (!m || !trace_directory || !trace_directory[0]) {
         SetLastError(ERROR_INVALID_PARAMETER);
-        return FALSE;
-    }
-    if (stop_event && WaitForSingleObject(stop_event, 0u) == WAIT_OBJECT_0) {
-        gbm_set_diagnostic(m, "training-cancelled", "stop-requested", ERROR_CANCELLED);
         return FALSE;
     }
     if (_snwprintf_s(candidate_path, MAX_PATH, _TRUNCATE,
             L"%ls.training-candidate", m->Path) < 0) {
         SetLastError(ERROR_BUFFER_OVERFLOW);
-        return FALSE;
+        GBM_TRAIN_RETURN(FALSE, "candidate-path", "candidate-path-overflow",
+                         ERROR_BUFFER_OVERFLOW);
+    }
+    if (stop_event && WaitForSingleObject(stop_event, 0u) == WAIT_OBJECT_0) {
+        GBM_TRAIN_RETURN(FALSE, "cancelled", "stop-requested", ERROR_CANCELLED);
     }
     DeleteFileW(candidate_path);
+    ZeroMemory(&monitor, sizeof(monitor));
+    monitor.StopEvent = stop_event;
+    monitor.TimeoutMs = effective_timeout_ms;
+    cancel_event = CreateEventW(NULL, TRUE, FALSE, NULL);
+    done_event = CreateEventW(NULL, TRUE, FALSE, NULL);
+    if (!cancel_event || !done_event) {
+        DWORD error = GetLastError();
+        if (cancel_event) CloseHandle(cancel_event);
+        if (done_event) CloseHandle(done_event);
+        SetLastError(error ? error : ERROR_NOT_ENOUGH_MEMORY);
+        GBM_TRAIN_RETURN(FALSE, "timeout-monitor", "timeout-monitor-unavailable",
+                         error ? error : ERROR_NOT_ENOUGH_MEMORY);
+    }
+    monitor.CancelEvent = cancel_event;
+    monitor.DoneEvent = done_event;
+    monitor_thread = CreateThread(NULL, 0, gbm_training_timeout_monitor,
+                                  &monitor, 0, NULL);
+    if (!monitor_thread) {
+        DWORD error = GetLastError();
+        CloseHandle(cancel_event);
+        CloseHandle(done_event);
+        SetLastError(error ? error : ERROR_NOT_ENOUGH_MEMORY);
+        GBM_TRAIN_RETURN(FALSE, "timeout-monitor", "timeout-monitor-unavailable",
+                         error ? error : ERROR_NOT_ENOUGH_MEMORY);
+    }
     ZeroMemory(&config, sizeof(config));
     config.GapSplitUs = m->ConfigGapSplitUs;
     config.MinBursts = m->ConfigMinBursts;
     config.MinSessions = m->ConfigMinSessions;
     config.MaxCvPermille = m->ConfigMaxCvPermille;
     config.DecayPermille = m->ConfigDecayPermille;
-    if (!WdnpGbMemoryTrainerBuildCandidateEx(trace_directory, candidate_path,
-            m->Path, &config, stop_event, active_trace_path, &result)) {
-        gbm_set_diagnostic(m, "training-failed", result.Stage, result.Win32Error);
-        gbm_append_training_reason(trace_directory, result.Stage,
-                                   result.Reason, result.Win32Error);
+    candidate_built = WdnpGbMemoryTrainerBuildCandidateEx(trace_directory,
+        candidate_path, m->Path, &config, cancel_event, active_trace_path, &result);
+    SetEvent(done_event);
+    WaitForSingleObject(monitor_thread, INFINITE);
+    CloseHandle(monitor_thread);
+    CloseHandle(done_event);
+    CloseHandle(cancel_event);
+    monitor_thread = done_event = cancel_event = NULL;
+    stop_requested = stop_event &&
+        WaitForSingleObject(stop_event, 0u) == WAIT_OBJECT_0;
+    if (InterlockedCompareExchange(&monitor.TimedOut, 0, 0) != 0) {
+        candidate_built = FALSE;
+        DeleteFileW(candidate_path);
+        strncpy_s(result.Stage, sizeof(result.Stage), "timeout", _TRUNCATE);
+        strncpy_s(result.Reason, sizeof(result.Reason), "trainer-timeout", _TRUNCATE);
+        result.Win32Error = ERROR_TIMEOUT;
+    } else if (stop_requested) {
+        candidate_built = FALSE;
+        DeleteFileW(candidate_path);
+        strncpy_s(result.Stage, sizeof(result.Stage), "cancelled", _TRUNCATE);
+        strncpy_s(result.Reason, sizeof(result.Reason), "stop-requested", _TRUNCATE);
+        result.Win32Error = ERROR_CANCELLED;
+    }
+    if (!candidate_built) {
         SetLastError(result.Win32Error ? result.Win32Error : ERROR_INVALID_DATA);
-        return FALSE;
+        GBM_TRAIN_RETURN(FALSE, result.Stage, result.Reason,
+                         result.Win32Error ? result.Win32Error : ERROR_INVALID_DATA);
     }
     if (strcmp(result.Reason, "no-new-traces-database-preserved") == 0) {
-        gbm_set_diagnostic(m, "trained", result.Stage, ERROR_SUCCESS);
-        gbm_append_training_reason(trace_directory, result.Stage,
-                                   result.Reason, ERROR_SUCCESS);
-        return TRUE;
+        GBM_TRAIN_RETURN(TRUE, result.Stage, result.Reason, ERROR_SUCCESS);
     }
     ZeroMemory(&candidate, sizeof(candidate));
     wcscpy_s(candidate.Path, MAX_PATH, candidate_path);
@@ -1386,9 +1465,8 @@ int WdnpGbMemoryTrainFromTraceDirectoryEx2(WDNP_GB_MEMORY *m,
         gbm_free_database_parts(candidate.Roots, candidate.Nodes,
                                 candidate.RawRecords);
         DeleteFileW(candidate_path);
-        gbm_set_diagnostic(m, "training-failed", "validate-native-candidate",
-                           ERROR_INVALID_DATA);
-        return FALSE;
+        GBM_TRAIN_RETURN(FALSE, "validate-native-candidate",
+                         "invalid-or-non-mergeable-gbpm-v6", ERROR_INVALID_DATA);
     }
     for (i = 1u; i <= candidate.Header.NodeCount; ++i) {
         if (candidate.Nodes[i].Flags & GBM_FLAG_ELIGIBLE) ++eligible;
@@ -1400,9 +1478,8 @@ int WdnpGbMemoryTrainFromTraceDirectoryEx2(WDNP_GB_MEMORY *m,
         gbm_free_database_parts(candidate.Roots, candidate.Nodes,
                                 candidate.RawRecords);
         DeleteFileW(candidate_path);
-        gbm_set_diagnostic(m, "training-deferred", "empty-or-inconsistent-candidate",
-                           ERROR_INVALID_DATA);
-        return FALSE;
+        GBM_TRAIN_RETURN(FALSE, "validate-native-candidate",
+                         "zero-learned-pattern-observations", ERROR_INVALID_DATA);
     }
     if (!MoveFileExW(candidate_path, m->Path,
             MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
@@ -1410,8 +1487,7 @@ int WdnpGbMemoryTrainFromTraceDirectoryEx2(WDNP_GB_MEMORY *m,
         gbm_free_database_parts(candidate.Roots, candidate.Nodes,
                                 candidate.RawRecords);
         DeleteFileW(candidate_path);
-        gbm_set_diagnostic(m, "training-failed", "atomic-publish", error);
-        return FALSE;
+        GBM_TRAIN_RETURN(FALSE, "atomic-publish", "atomic-publish-failed", error);
     }
     {
         UINT32 *old_roots;
@@ -1441,6 +1517,7 @@ int WdnpGbMemoryTrainFromTraceDirectoryEx2(WDNP_GB_MEMORY *m,
     gbm_append_training_reason(trace_directory, "complete",
                                "native-training-published", ERROR_SUCCESS);
     (void)gbm_enforce_storage_cap(trace_directory, m->Path, L"");
+#undef GBM_TRAIN_RETURN
     return TRUE;
 }
 
@@ -1497,6 +1574,16 @@ WDNP_GB_MEMORY *WdnpGbMemoryStart(const char *database_path,
     failure_stage = "resolve-database-path";
     if (!gbm_resolve_path(database_path, m->Path))
         goto fail;
+    {
+        WCHAR storage_directory[MAX_PATH];
+        WCHAR *separator;
+        wcscpy_s(storage_directory, MAX_PATH, m->Path);
+        separator = wcsrchr(storage_directory, L'\\');
+        if (separator && separator != storage_directory) {
+            *separator = L'\0';
+            (void)gbm_enforce_storage_cap(storage_directory, m->Path, L"");
+        }
+    }
     failure_stage = "inspect-database";
     if (GetFileAttributesExW(m->Path, GetFileExInfoStandard, &attributes)) {
         failure_stage = "validate-existing-database";

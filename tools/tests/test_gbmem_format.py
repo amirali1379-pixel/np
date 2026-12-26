@@ -65,7 +65,8 @@ class PatternMemoryFormatTests(unittest.TestCase):
         self.assertIn('"PatternMemoryTrainingIntervalSeconds", 600', config_loader)
         self.assertIn("PatternMemoryTrainingIntervalSeconds * 1000u", worker)
         self.assertIn("GBM_STORAGE_CAP_BYTES (512ULL * 1024ULL * 1024ULL)", memory)
-        self.assertIn("gbm_enforce_storage_cap(trace_directory, m->Path, stderr_path)", memory)
+        self.assertIn("#define GBM_TRAIN_RETURN", memory)
+        self.assertIn('gbm_enforce_storage_cap(trace_directory, m->Path, L"")', memory)
 
     def test_wide_printf_literals_never_use_narrow_percent_s(self):
         import re
