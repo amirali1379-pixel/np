@@ -767,19 +767,6 @@ static BOOL gbm_file_exists(const WCHAR *path)
            (attributes & FILE_ATTRIBUTE_DIRECTORY) == 0u;
 }
 
-#pragma pack(push, 1)
-typedef struct _GBM_TRACE_FOOTER {
-    UINT32 Magic;
-    UINT32 Bytes;
-    UINT64 RecordsWritten;
-    UINT64 RecordsDropped;
-} GBM_TRACE_FOOTER;
-#pragma pack(pop)
-
-#define GBM_TRACE_FOOTER_MAGIC 0x46544247u
-#define GBM_TRACE_HEADER_BYTES 32u
-#define GBM_TRACE_RECORD_BYTES 20u
-
 static BOOL gbm_is_primary_trace_name(const WCHAR *name)
 {
     SIZE_T length;
@@ -793,92 +780,6 @@ static BOOL gbm_is_primary_trace_name(const WCHAR *name)
 
 /* Accept complete-footer, dropped-record and footerless interrupted captures.
  * The write probe below excludes the currently open capture. */
-static BOOL gbm_is_complete_trace_file(const WCHAR *path)
-{
-    HANDLE file, write_probe;
-    LARGE_INTEGER size, offset;
-    GBM_TRACE_FOOTER footer;
-    DWORD read_bytes = 0;
-    UINT64 payload;
-    BOOL has_footer = FALSE, valid = FALSE;
-    if (!path || !path[0]) return FALSE;
-    /* The live capture handle is opened GENERIC_WRITE with FILE_SHARE_READ
-     * only. A write probe therefore fails with SHARING_VIOLATION while that
-     * trace is active, but succeeds for a closed trace killed before footer. */
-    write_probe = CreateFileW(path, GENERIC_WRITE,
-        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-        NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
-    if (write_probe == INVALID_HANDLE_VALUE) {
-        if (GetLastError() == ERROR_SHARING_VIOLATION) return FALSE;
-    } else {
-        CloseHandle(write_probe);
-    }
-    file = CreateFileW(path, GENERIC_READ,
-        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-        NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
-    if (file == INVALID_HANDLE_VALUE) return FALSE;
-    if (!GetFileSizeEx(file, &size) ||
-        size.QuadPart < (LONGLONG)(GBM_TRACE_HEADER_BYTES + GBM_TRACE_RECORD_BYTES))
-        goto done;
-    payload = (UINT64)size.QuadPart - GBM_TRACE_HEADER_BYTES;
-    if (payload >= sizeof(footer)) {
-        offset.QuadPart = size.QuadPart - sizeof(footer);
-        if (SetFilePointerEx(file, offset, NULL, FILE_BEGIN) &&
-            ReadFile(file, &footer, sizeof(footer), &read_bytes, NULL) &&
-            read_bytes == sizeof(footer) &&
-            footer.Magic == GBM_TRACE_FOOTER_MAGIC) {
-            has_footer = TRUE;
-            if (footer.Bytes != sizeof(footer)) goto done;
-            payload -= sizeof(footer);
-            if (payload % GBM_TRACE_RECORD_BYTES != 0u ||
-                footer.RecordsWritten != payload / GBM_TRACE_RECORD_BYTES)
-                goto done;
-        }
-    }
-    /* A missing footer means process termination: recover complete records.
-     * RecordsDropped is telemetry loss, not a reason to discard records that
-     * were successfully written and can be validated by the Builder. */
-    valid = payload / GBM_TRACE_RECORD_BYTES > 0u &&
-        (!has_footer || payload % GBM_TRACE_RECORD_BYTES == 0u);
-done:
-    CloseHandle(file);
-    return valid;
-}
-
-static UINT32 gbm_append_trace_directory(WCHAR *command, SIZE_T capacity,
-    SIZE_T *used, const WCHAR *directory)
-{
-    WCHAR pattern[MAX_PATH], path[MAX_PATH];
-    WIN32_FIND_DATAW data;
-    HANDLE find;
-    UINT32 count = 0u;
-    if (_snwprintf_s(pattern, MAX_PATH, _TRUNCATE,
-            L"%ls\\traffic-trace-*.bin", directory) < 0)
-        return UINT32_MAX;
-    find = FindFirstFileW(pattern, &data);
-    if (find == INVALID_HANDLE_VALUE)
-        return GetLastError() == ERROR_FILE_NOT_FOUND ? 0u : UINT32_MAX;
-    do {
-        if ((data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0u ||
-            !gbm_is_primary_trace_name(data.cFileName))
-            continue;
-        if (_snwprintf_s(path, MAX_PATH, _TRUNCATE, L"%ls\\%ls",
-                directory, data.cFileName) < 0) {
-            count = UINT32_MAX;
-            break;
-        }
-        /* Never submit the currently open ten-minute capture. */
-        if (!gbm_is_complete_trace_file(path)) continue;
-        if (!gbm_command_append_quoted(command, capacity, used, path)) {
-            count = UINT32_MAX;
-            break;
-        }
-        ++count;
-    } while (FindNextFileW(find, &data));
-    FindClose(find);
-    return count;
-}
-
 static BOOL gbm_junk_log_contains(const WCHAR *log_path,
                                    const char *filename)
 {
