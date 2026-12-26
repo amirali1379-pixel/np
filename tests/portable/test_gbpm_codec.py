@@ -96,6 +96,26 @@ def main():
         subprocess.run([str(exe), "load-save", str(py_file)], check=True)
         assert_equivalent(py_db, gb.load_database(py_file))
 
+        # Python v6 also permits a database without trace-hash extension.
+        # The C reader/writer must preserve that valid non-mergeable form.
+        no_hash = td / "python-no-hash.gbpm"
+        no_hash_db = gb.build_database([traces[0]], gap_split_us=200_000,
+                                       min_bursts=1, min_sessions=1, max_cv_permille=500)
+        gb.save_database(no_hash_db, no_hash)
+        subprocess.run([str(exe), "load-save", str(no_hash)], check=True)
+        assert_equivalent(no_hash_db, gb.load_database(no_hash))
+
+        # It also permits a missing histogram extension when exact statistics
+        # are unavailable; such a model remains readable but cannot be merged.
+        no_hist = td / "python-no-hist.gbpm"
+        no_hist_db = make_db(traces[0])
+        no_hist_db.processed_trace_hashes = []
+        for node in no_hist_db.nodes[1:]:
+            node.gaps.clear()
+        gb.save_database(no_hist_db, no_hist)
+        subprocess.run([str(exe), "load-save", str(no_hist)], check=True)
+        assert_equivalent(no_hist_db, gb.load_database(no_hist))
+
         # Three successive native merges must match three Python merges at 900‰.
         c_current = td / "c-merge.gbpm"
         shutil.copyfile(c_file, c_current)
