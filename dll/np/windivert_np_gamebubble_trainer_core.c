@@ -125,7 +125,60 @@ static int stable_sort_records(wdnp_gbt_record *a,size_t n,const wdnp_gbt_config
 static int node_key_equal(const wdnp_gbt_node*n,uint16_t root,const uint16_t*path,unsigned depth){return n->root_slot==root&&n->depth==depth&&(!depth||memcmp(n->edge,path,depth*sizeof(uint16_t))==0);}
 static uint64_t node_hash(uint16_t root,const uint16_t*path,unsigned depth){uint64_t h=1469598103934665603ull;unsigned i;h=(h^root)*1099511628211ull;h=(h^depth)*1099511628211ull;for(i=0;i<depth;i++)h=(h^path[i])*1099511628211ull;return h;}
 static int index_rebuild(wdnp_gbt_database*d,size_t capacity){size_t*slots=(size_t*)calloc(capacity,sizeof(size_t));size_t i;if(!slots)return 0;for(i=1;i<d->node_count;i++){wdnp_gbt_node*n=&d->nodes[i];size_t p=(size_t)node_hash(n->root_slot,n->edge,n->depth)&(capacity-1);while(slots[p])p=(p+1)&(capacity-1);slots[p]=i;}free(d->index_slots);d->index_slots=slots;d->index_capacity=capacity;return 1;}
-static size_t find_node(wdnp_gbt_database*d,uint16_t root,const uint16_t*path,unsigned depth,int create,uint8_t direction){size_t p;if(!d->index_capacity){if(!create){size_t i;for(i=1;i<d->node_count;i++)if(node_key_equal(&d->nodes[i],root,path,depth))return i;return 0;}if(!index_rebuild(d,512))return 0;}if(create&&(d->node_count+1)*10>d->index_capacity*7){if(d->index_capacity>SIZE_MAX/2||!index_rebuild(d,d->index_capacity*2))return 0;}p=(size_t)node_hash(root,path,depth)&(d->index_capacity-1);while(d->index_slots[p]){size_t i=d->index_slots[p];if(node_key_equal(&d->nodes[i],root,path,depth))return i;p=(p+1)&(d->index_capacity-1);}if(!create)return 0;if(d->node_count==d->node_capacity){size_t nc=d->node_capacity?d->node_capacity*2:256;wdnp_gbt_node*q=(wdnp_gbt_node*)realloc(d->nodes,nc*sizeof(*q));if(!q)return 0;memset(q+d->node_capacity,0,(nc-d->node_capacity)*sizeof(*q));d->nodes=q;d->node_capacity=nc;} {size_t i=d->node_count++;memset(&d->nodes[i],0,sizeof(d->nodes[i]));d->nodes[i].root_slot=root;d->nodes[i].depth=(uint8_t)depth;d->nodes[i].direction=direction;if(depth)memcpy(d->nodes[i].edge,path,depth*sizeof(uint16_t));d->index_slots[p]=i;return i;}}
+static size_t find_node(wdnp_gbt_database*d,uint16_t root,const uint16_t*path,unsigned depth,int create,uint8_t direction){
+ size_t p,tomb=SIZE_MAX;
+ if(!d->index_capacity){
+  if(!create){size_t i;for(i=1;i<d->node_count;i++)if(node_key_equal(&d->nodes[i],root,path,depth))return i;return 0;}
+  if(!index_rebuild(d,512))return 0;
+ }
+ if(create&&(d->node_count+1)*10>d->index_capacity*7){
+  if(d->index_capacity>SIZE_MAX/2||!index_rebuild(d,d->index_capacity*2))return 0;
+ }
+ p=(size_t)node_hash(root,path,depth)&(d->index_capacity-1);
+ while(d->index_slots[p]){
+  size_t i=d->index_slots[p];
+  if(i==SIZE_MAX){if(tomb==SIZE_MAX)tomb=p;}
+  else if(node_key_equal(&d->nodes[i],root,path,depth))return i;
+  p=(p+1)&(d->index_capacity-1);
+ }
+ if(!create)return 0;
+ if(tomb!=SIZE_MAX)p=tomb;
+ if(d->node_count==d->node_capacity){
+  size_t nc=d->node_capacity?d->node_capacity*2:256;
+  wdnp_gbt_node*q=(wdnp_gbt_node*)realloc(d->nodes,nc*sizeof(*q));
+  if(!q)return 0;
+  memset(q+d->node_capacity,0,(nc-d->node_capacity)*sizeof(*q));
+  d->nodes=q;d->node_capacity=nc;
+ }
+ {
+  size_t i=d->node_count++;
+  memset(&d->nodes[i],0,sizeof(d->nodes[i]));
+  d->nodes[i].root_slot=root;d->nodes[i].depth=(uint8_t)depth;
+  d->nodes[i].direction=direction;
+  if(depth)memcpy(d->nodes[i].edge,path,depth*sizeof(uint16_t));
+  d->index_slots[p]=i;return i;
+ }
+}
+static void index_remove_node(wdnp_gbt_database*d,size_t idx){
+ const wdnp_gbt_node*n=&d->nodes[idx];size_t p;
+ if(!d->index_capacity)return;
+ p=(size_t)node_hash(n->root_slot,n->edge,n->depth)&(d->index_capacity-1);
+ while(d->index_slots[p]){
+  if(d->index_slots[p]==idx){d->index_slots[p]=SIZE_MAX;return;}
+  p=(p+1)&(d->index_capacity-1);
+ }
+}
+static int index_insert_existing(wdnp_gbt_database*d,size_t idx){
+ const wdnp_gbt_node*n=&d->nodes[idx];size_t p,tomb=SIZE_MAX;
+ if(!d->index_capacity)return 0;
+ p=(size_t)node_hash(n->root_slot,n->edge,n->depth)&(d->index_capacity-1);
+ while(d->index_slots[p]){
+  if(d->index_slots[p]==SIZE_MAX&&tomb==SIZE_MAX)tomb=p;
+  p=(p+1)&(d->index_capacity-1);
+ }
+ if(tomb!=SIZE_MAX)p=tomb;
+ d->index_slots[p]=idx;return 1;
+}
 #define WDNP_GBT_BUILD_CANDIDATES_PER_DIRECTION 4096u
 typedef struct { size_t *items[2]; size_t count[2]; size_t *position; } gbt_candidate_heap;
 static int gbt_candidate_less(const wdnp_gbt_database*d,size_t a,size_t b){
@@ -151,10 +204,10 @@ static size_t gbt_candidate_touch(wdnp_gbt_database*d,gbt_candidate_heap*h,uint1
   while(pos){size_t parent=(pos-1)/2;if(!gbt_candidate_less(d,idx,h->items[dir][parent]))break;gbt_heap_swap(h,dir,pos,parent);pos=parent;}return idx;
  }
  idx=h->items[dir][0];{uint64_t floor_count=d->nodes[idx].sample_count;wdnp_gbt_node*n=&d->nodes[idx];
- free(n->gap_values);free(n->gap_counts);memset(n,0,sizeof(*n));n->root_slot=root;n->depth=(uint8_t)depth;n->direction=direction;
+ index_remove_node(d,idx);free(n->gap_values);free(n->gap_counts);memset(n,0,sizeof(*n));n->root_slot=root;n->depth=(uint8_t)depth;n->direction=direction;
  if(depth)memcpy(n->edge,path,depth*sizeof(uint16_t));
  n->sample_count=floor_count+1u;}
- if(!index_rebuild(d,d->index_capacity))return 0;
+ if(!index_insert_existing(d,idx))return 0;
  gbt_heap_down(d,h,dir,0);return idx;
 }
 static int add_gap(wdnp_gbt_node*n,uint64_t gap,size_t*entry_budget){size_t i;for(i=0;i<n->gap_len;i++)if(n->gap_values[i]==gap){n->gap_counts[i]++;n->sample_count++;return 1;}if(entry_budget&&*entry_budget>=WDNP_GBT_MAX_HISTOGRAM_ENTRIES)return 0;if(n->gap_len==n->gap_cap){size_t c=n->gap_cap?n->gap_cap*2:8;uint64_t*v=(uint64_t*)realloc(n->gap_values,c*sizeof(uint64_t));uint64_t*k;if(!v)return 0;n->gap_values=v;k=(uint64_t*)realloc(n->gap_counts,c*sizeof(uint64_t));if(!k)return 0;n->gap_counts=k;n->gap_cap=c;}n->gap_values[n->gap_len]=gap;n->gap_counts[n->gap_len]=1;n->gap_len++;if(entry_budget)(*entry_budget)++;n->sample_count++;return 1;}
