@@ -41,7 +41,7 @@ static void print_db(const wdnp_gbt_database *db)
 int main(int argc,char **argv)
 {
     wdnp_gbt_database old_db,new_db,merged;
-    wdnp_gbt_config cfg={200000,5,2,500};
+    wdnp_gbt_config cfg={200000,5,2,500,NULL,NULL};
     const char *old_paths[1],*new_paths[2];
     if(argc!=4)return 2;
     old_paths[0]=argv[1];new_paths[0]=argv[2];new_paths[1]=argv[3];
