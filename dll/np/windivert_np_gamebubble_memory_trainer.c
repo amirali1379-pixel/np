@@ -327,14 +327,14 @@ static BOOL gbmt_load_database(const WCHAR *path, wdnp_gbt_database *db,
         wdnp_gbt_node *d = &db->nodes[i];
         const GBMT_NODE *n = &nodes[i - 1u];
         uint32_t j;
-        memcpy(d->children, n->Child, sizeof(d->children));
+        for(j=0;j<GBMT_CHILD_COUNT;j++){if(n->Child[j]>h.NodeCount||(n->Child[j]&&n->Child[j]<=i))goto done;if(n->Child[j]&&!wdnp_gbt_child_set(d,(uint16_t)j,n->Child[j]))goto done;}
         d->p10=n->P10Us;d->p50=n->P50Us;d->p90=n->P90Us;
         d->bursts=n->BurstCount;d->sessions=n->SessionCount;
         d->sample_count=n->SampleCount;d->flags=n->Flags;
         d->suffix_link=n->SuffixLink;d->mode2_us=n->Mode2Us;
         d->mode2_permille=n->Mode2Permille;
         d->direction=(uint8_t)((n->Flags & WDNP_GBT_FLAG_DIRECTION_IN)!=0u);
-        for(j=0;j<GBMT_CHILD_COUNT;j++)if(n->Child[j]>h.NodeCount|| (n->Child[j]&&n->Child[j]<=i))goto done;
+        
     }
     for (i=0u;i<GBMT_ROOT_COUNT;i++) {
         uint32_t root=db->roots[i];
@@ -356,10 +356,9 @@ static BOOL gbmt_load_database(const WCHAR *path, wdnp_gbt_database *db,
             goto done;
         if(n->suffix_link&&
            db->nodes[n->suffix_link].direction!=n->direction)goto done;
-        for(j=0u;j<GBMT_CHILD_COUNT;j++){
-            uint32_t child=n->children[j];
-            if(child>h.NodeCount||(child&&child<=i)||
-               (child&&db->nodes[child].direction!=n->direction))goto done;
+        for(j=0u;j<n->child_count;j++){
+            uint32_t child=n->children[j].node_index;
+            if(n->children[j].edge>=GBMT_CHILD_COUNT||(j&&n->children[j-1u].edge>=n->children[j].edge)||!child||child>h.NodeCount||child<=i||db->nodes[child].direction!=n->direction)goto done;
         }
     }
     for(i=0u;i<GBMT_ROOT_COUNT;i++){
@@ -371,12 +370,11 @@ static BOOL gbmt_load_database(const WCHAR *path, wdnp_gbt_database *db,
     if(!parent_map||!edge_map)goto done;
     for(i=1u;i<=h.NodeCount;i++){
         uint32_t edge;
-        for(edge=0u;edge<GBMT_CHILD_COUNT;edge++){
-            uint32_t child=db->nodes[i].children[edge];
-            if(child){
-                if(parent_map[child])goto done;
-                parent_map[child]=i;edge_map[child]=edge;
-            }
+        for(edge=0u;edge<db->nodes[i].child_count;edge++){
+            uint32_t child=db->nodes[i].children[edge].node_index;
+            uint32_t child_edge=db->nodes[i].children[edge].edge;
+            if(parent_map[child])goto done;
+            parent_map[child]=i;edge_map[child]=child_edge;
         }
     }
     for(i=1u;i<=h.NodeCount;i++){
@@ -568,7 +566,7 @@ static BOOL gbmt_write_candidate(const WCHAR *candidate_path,
             src->p50 > UINT32_MAX || src->p90 > UINT32_MAX ||
             src->mode2_us > UINT32_MAX) goto done;
         for (j = 0u; j < GBMT_CHILD_COUNT; ++j)
-            dst->Child[j] = src->children[j];
+            dst->Child[j] = wdnp_gbt_child_get(src,(uint16_t)j);
         dst->P10Us = (uint32_t)src->p10;
         dst->P50Us = (uint32_t)src->p50;
         dst->P90Us = (uint32_t)src->p90;

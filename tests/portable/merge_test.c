@@ -41,7 +41,7 @@ static void print_db(const wdnp_gbt_database *db)
             (unsigned long long)n->gap_counts[j]);first=0;}
         printf(",");
         first=1;
-        for(j=0;j<384;j++)if(n->children[j]){printf("%s%zu:%u",first?"":".",j,n->children[j]);first=0;}
+        for(j=0;j<384;j++){uint32_t child=wdnp_gbt_child_get(n,(uint16_t)j);if(child){printf("%s%zu:%u",first?"":".",j,child);first=0;}}
         putchar('\n');
     }
 }

@@ -71,9 +71,9 @@ int main(int argc, char **argv)
 
         first = 1;
         for (j = 0; j < 384; ++j) {
-            if (node->children[j]) {
+            if (wdnp_gbt_child_get(node, (uint16_t)j)) {
                 printf("%s%u:%u", first ? "" : ".",
-                       (unsigned)j, node->children[j]);
+                       (unsigned)j, wdnp_gbt_child_get(node, (uint16_t)j));
                 first = 0;
             }
         }
