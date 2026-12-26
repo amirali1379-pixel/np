@@ -80,7 +80,7 @@ Builder الگوی هر Burst را بر اساس جهت و پروتکل می‌�
 - Python Builder همان ظرفیت Candidate، ترتیب Flow/Direction/Protocol، Parent closure و Exact Top-K نهایی را اجرا می‌کند.
 
 **نتایج پذیرش در CI:**
-- 3 فایل × 500,000 رکورد: peak_rss_kb=96700 (حدود 94.4 MiB)، 8,192 Node نهایی، 24,786 Histogram entry؛ کمتر از سقف 256 MiB.
+- 3 فایل × 500,000 رکورد: peak_rss_kb=96668 (حدود 94.4 MiB)، 8,192 Node نهایی، 24,786 Histogram entry؛ کمتر از سقف 256 MiB.
 - Cancellation در Build و Merge: هر دو elapsed_ms=0 در تست callback؛ زیر یک ثانیه.
 - Fixture دارای 8,192 Node در Exact Top-K: exact=8192, online=8192, overlap=8192, missed=0, extra=0, precision=1.0000, recall=1.0000.
 - C/Python differential برای Build و Merge و GBPM v6 codec/CRC round-trip سبز شدند؛ Native MSVC trainer compile نیز سبز شد.
