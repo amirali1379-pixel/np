@@ -343,7 +343,7 @@ int wdnp_gbt_merge_databases_ex(const wdnp_gbt_database*old_db,const wdnp_gbt_da
  for(hi=1;hi<old_db->node_count;hi++){if(old_db->nodes[hi].gap_len>WDNP_GBT_MAX_HISTOGRAM_ENTRIES-hist_budget)return 0;hist_budget+=old_db->nodes[hi].gap_len;}for(hi=1;hi<new_db->node_count;hi++){if(new_db->nodes[hi].gap_len>WDNP_GBT_MAX_HISTOGRAM_ENTRIES-hist_budget)return 0;hist_budget+=new_db->nodes[hi].gap_len;}
  memset(out,0,sizeof(*out));out->gap_split_us=old_db->gap_split_us;out->min_bursts=old_db->min_bursts;out->min_sessions=old_db->min_sessions;out->max_cv_permille=old_db->max_cv_permille;
  out->roots=(uint32_t*)calloc(WDNP_GBT_ROOT_COUNT,sizeof(uint32_t));out->nodes=(wdnp_gbt_node*)calloc(256,sizeof(wdnp_gbt_node));if(!out->roots||!out->nodes)goto fail;out->node_capacity=256;out->node_count=1;c.old_db=old_db;c.new_db=new_db;c.out=out;c.decay=decay;c.cancelled=cancelled;c.cancel_context=cancel_context;
- for(slot=0;slot<WDNP_GBT_ROOT_COUNT;slot++){if((slot&255u)==0&&cancelled&&cancelled(cancel_context))goto fail;size_t x=gbt_merge_node(&c,old_db->roots[slot],new_db->roots[slot]);if((old_db->roots[slot]||new_db->roots[slot])&&!x)goto fail;out->roots[slot]=(uint32_t)x;}
+ for(slot=0;slot<WDNP_GBT_ROOT_COUNT;slot++){if(cancelled&&cancelled(cancel_context))goto fail;size_t x=gbt_merge_node(&c,old_db->roots[slot],new_db->roots[slot]);if((old_db->roots[slot]||new_db->roots[slot])&&!x)goto fail;out->roots[slot]=(uint32_t)x;}
  /* gbt_prune_merged performs the canonical depth/key reindex and rebuilds
   * every child and suffix link.  Do not build suffix links against the
   * temporary DFS order produced by gbt_merge_node. */
