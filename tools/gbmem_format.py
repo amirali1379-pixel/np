@@ -613,7 +613,7 @@ def build_database(paths: Iterable[Path], gap_split_us: int = 200_000,
         values = stats[key]
         node = Node(
             gaps=dict(values.gaps),
-            sample_count=values.sample_count,
+            sample_count=values.observed_count,
             bursts=values.bursts,
             sessions=values.sessions,
             flags=FLAG_DIRECTION_IN if direction == 1 else 0,
