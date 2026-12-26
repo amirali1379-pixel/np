@@ -32,6 +32,8 @@ GAP_BUCKETS = 24
 SIZE_BUCKETS = 16
 MAX_DEPTH = 8
 MAX_NODES_PER_DIRECTION = 4096
+MAX_TOTAL_TRAINING_RECORDS = 1_500_000
+MAX_HISTOGRAM_ENTRIES = 2_000_000
 TRAINING_BLOCK_US = 10_000_000
 GBPM_MAX_SECTION_BYTES = 0xFFFFFFFF
 CHILD_BUCKETS = GAP_BUCKETS * SIZE_BUCKETS
@@ -448,6 +450,9 @@ def build_database(paths: Iterable[Path], gap_split_us: int = 200_000,
         raise ValueError("invalid training eligibility thresholds")
     if len(paths) > 0xFFFFFFFF:
         raise ValueError("GBPM training session count exceeds its 32-bit format field")
+    total_training_records = sum(1 for trace_path in paths for _ in iter_trace(trace_path))
+    if total_training_records > MAX_TOTAL_TRAINING_RECORDS:
+        raise ValueError(f"training record count exceeds bounded limit {MAX_TOTAL_TRAINING_RECORDS}")
     for trace_path in paths:
         drop_stats = trace_drop_stats(trace_path)
         if drop_stats is None:
@@ -538,10 +543,12 @@ def build_database(paths: Iterable[Path], gap_split_us: int = 200_000,
         root_slot, path = _decode_context_key(key)
         direction = root_slot // (256 * SIZE_BUCKETS)
         selected[key] = (root_slot, path, direction, slot_counts[slot])
-    selected_keys = set(selected)
-    for root_slot, path, _direction, _estimated_count in selected.values():
-        if path and _encode_context_key(root_slot, path[:-1]) not in selected_keys:
-            raise ValueError("bounded candidate selection would orphan a child context")
+    # Remove any candidate whose ancestor was evicted by the bounded stream
+    # sketch. Iterate shallow-to-deep so descendants of a removed parent go too.
+    for key in sorted(tuple(selected), key=lambda item: len(selected[item][1])):
+        root_slot, path, _direction, _estimated_count = selected[key]
+        if path and _encode_context_key(root_slot, path[:-1]) not in selected:
+            del selected[key]
 
             # Second pass: retain exact histograms and support counts only for
             # selected nodes. Per-node block/session IDs arrive in sorted order.
@@ -549,6 +556,7 @@ def build_database(paths: Iterable[Path], gap_split_us: int = 200_000,
                 key: _BuildNode(direction=direction)
                 for key, (_root_slot, _path, direction, _estimated_count) in selected.items()
             }
+            histogram_entries = 0
             for burst_id, session_id, direction, protocol, rows in _collect_bursts(
                     paths, gap_split_us):
                 for start in range(len(rows) - 1):
@@ -565,6 +573,10 @@ def build_database(paths: Iterable[Path], gap_split_us: int = 200_000,
                         key = _encode_context_key(root_slot, path)
                         node = stats.get(key)
                         if node is not None:
+                            if gap not in node.gaps:
+                                if histogram_entries >= MAX_HISTOGRAM_ENTRIES:
+                                    raise ValueError(f"training histogram exceeds bounded limit {MAX_HISTOGRAM_ENTRIES}")
+                                histogram_entries += 1
                             node.gaps[gap] = node.gaps.get(gap, 0) + 1
                             node.observed_count += 1
                             block = (
