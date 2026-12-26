@@ -139,77 +139,6 @@ def main():
             parse_nodes(merged_actual), expected_nodes(python_merged))
         print("PASS: GCC native merge == Python merge_databases; decay=900, 3 traces")
 
-        # Full-capacity regression: each source has exactly 8,192 nodes
-        # (4,096 per direction). Disjoint roots make the first union exceed
-        # the old 8,193-node merge ceiling; subsequent rounds exercise
-        # parent/suffix closure after save/reload.
-        def full_database(first_slot, seed):
-            roots = [0] * gb.ROOT_COUNT
-            nodes = [gb.Node()]
-            for direction in (0, 1):
-                for slot in range(direction * 4096 + first_slot,
-                                  direction * 4096 + first_slot + 2048):
-                    root_index = len(nodes)
-                    edge = slot % gb.SIZE_BUCKETS
-                    flags = gb.FLAG_ELIGIBLE | (
-                        gb.FLAG_DIRECTION_IN if direction else 0
-                    )
-                    root = gb.Node(
-                        gaps={1000: 100}, sample_count=100, bursts=10,
-                        sessions=10, p10=1000, p50=1000, p90=1000,
-                        flags=flags,
-                    )
-                    child = gb.Node(
-                        gaps={1000: 100}, sample_count=100, bursts=10,
-                        sessions=10, p10=1000, p50=1000, p90=1000,
-                        flags=flags, suffix_link=root_index,
-                    )
-                    root.children[edge] = root_index + 1
-                    roots[slot] = root_index
-                    nodes.extend((root, child))
-            return gb.Database(
-                200_000, 5, 2, 500, 1, roots, nodes, [],
-                [f"{seed:064x}"], None,
-            )
-
-        python_full = full_database(0, 101)
-        assert len(python_full.nodes) - 1 == 8192
-        full_path = temp / "full-merge-python.gbpm"
-        for round_index in range(3):
-            incoming_full = full_database(2048, 200 + round_index)
-            assert len(incoming_full.nodes) - 1 == 8192
-            python_full = gb.merge_databases(
-                python_full, incoming_full, decay_permille=900
-            )
-            gb.save_database(python_full, full_path)
-            python_full = gb.load_database(full_path)
-            eligible_full = sum(
-                bool(node.flags & gb.FLAG_ELIGIBLE)
-                for node in python_full.nodes[1:]
-            )
-            assert len(python_full.nodes) - 1 == 8192, (
-                "Python full merge changed the capped node count",
-                round_index, len(python_full.nodes) - 1,
-            )
-            assert eligible_full > 0, (
-                "Python full merge lost every eligible node", round_index
-            )
-        print("PASS: Python full-capacity merge x3 + GBPM save/reload; eligible_nodes>0")
-
-        full_merge_exe = temp / "gbt-full-merge-test"
-        subprocess.run([
-            "gcc", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror",
-            "-I", str(INCLUDE), str(CORE / "windivert_np_gamebubble_trainer_core.c"),
-            str(REPO / "tests" / "portable" / "full_merge_test.c"),
-            "-lm", "-o", str(full_merge_exe),
-        ], check=True)
-        full_merge_output = subprocess.check_output(
-            [str(full_merge_exe), str(temp / "full-merge-native.gbpm")],
-            text=True,
-        )
-        assert full_merge_output.count("FULL_MERGE_PASS") == 3, full_merge_output
-        print(full_merge_output, end="")
-
         # 3 x 500k records: force candidate replacement while measuring native
         # peak RSS. Also verify build and merge cancellation callbacks return <1s.
         stress_dir = temp / "stress"
@@ -417,6 +346,77 @@ def main():
              precision, recall)
         )
 
+
+        # Full-capacity regression: each source has exactly 8,192 nodes
+        # (4,096 per direction). Disjoint roots make the first union exceed
+        # the old 8,193-node merge ceiling; subsequent rounds exercise
+        # parent/suffix closure after save/reload.
+        def full_database(first_slot, seed):
+            roots = [0] * gb.ROOT_COUNT
+            nodes = [gb.Node()]
+            for direction in (0, 1):
+                for slot in range(direction * 4096 + first_slot,
+                                  direction * 4096 + first_slot + 2048):
+                    root_index = len(nodes)
+                    edge = slot % gb.SIZE_BUCKETS
+                    flags = gb.FLAG_ELIGIBLE | (
+                        gb.FLAG_DIRECTION_IN if direction else 0
+                    )
+                    root = gb.Node(
+                        gaps={1000: 100}, sample_count=100, bursts=10,
+                        sessions=10, p10=1000, p50=1000, p90=1000,
+                        flags=flags,
+                    )
+                    child = gb.Node(
+                        gaps={1000: 100}, sample_count=100, bursts=10,
+                        sessions=10, p10=1000, p50=1000, p90=1000,
+                        flags=flags, suffix_link=root_index,
+                    )
+                    root.children[edge] = root_index + 1
+                    roots[slot] = root_index
+                    nodes.extend((root, child))
+            return gb.Database(
+                200_000, 5, 2, 500, 1, roots, nodes, [],
+                [f"{seed:064x}"], None,
+            )
+
+        python_full = full_database(0, 101)
+        assert len(python_full.nodes) - 1 == 8192
+        full_path = temp / "full-merge-python.gbpm"
+        for round_index in range(3):
+            incoming_full = full_database(2048, 200 + round_index)
+            assert len(incoming_full.nodes) - 1 == 8192
+            python_full = gb.merge_databases(
+                python_full, incoming_full, decay_permille=900
+            )
+            gb.save_database(python_full, full_path)
+            python_full = gb.load_database(full_path)
+            eligible_full = sum(
+                bool(node.flags & gb.FLAG_ELIGIBLE)
+                for node in python_full.nodes[1:]
+            )
+            assert len(python_full.nodes) - 1 == 8192, (
+                "Python full merge changed the capped node count",
+                round_index, len(python_full.nodes) - 1,
+            )
+            assert eligible_full > 0, (
+                "Python full merge lost every eligible node", round_index
+            )
+        print("PASS: Python full-capacity merge x3 + GBPM save/reload; eligible_nodes>0")
+
+        full_merge_exe = temp / "gbt-full-merge-test"
+        subprocess.run([
+            "gcc", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror",
+            "-I", str(INCLUDE), str(CORE / "windivert_np_gamebubble_trainer_core.c"),
+            str(REPO / "tests" / "portable" / "full_merge_test.c"),
+            "-lm", "-o", str(full_merge_exe),
+        ], check=True)
+        full_merge_output = subprocess.check_output(
+            [str(full_merge_exe), str(temp / "full-merge-native.gbpm")],
+            text=True,
+        )
+        assert full_merge_output.count("FULL_MERGE_PASS") == 3, full_merge_output
+        print(full_merge_output, end="")
 
 
 if __name__ == "__main__":
