@@ -802,3 +802,13 @@ CI:
 - [Pattern Memory Python + Windows runtime + Logic 0/1/2/3 golden — PASS](https://github.com/amirali1379-pixel/np/actions/runs/51969473201)
 
 The complete WinDivert DLL Release|x64 build was not run in GitHub because the checkout lacks the local-only project inventory; the inventory gate passed as designed. Native trainer and memory-integration MSVC compilation did pass.
+
+
+## Full-capacity database merge regression — 2026-12-26
+
+- اصلاح C روی شاخه بررسی شد: سقف موقت `gbt_merge_node` برابر `2 * 4096 * 4 + 1` (یعنی 32769) است، نه 8193؛ بنابراین Union دو دیتابیس کامل پیش از مرحلهٔ prune قطع نمی‌شود.
+- `gbt_prune_merged` در C هم Parent و هم Suffix را در closure نگه می‌دارد و سپس Child/Suffix را با ترتیب canonical بازسازی می‌کند.
+- مسیر Python در `_prune_database_nodes` اصلاح شد تا Node فقط وقتی باقی بماند که Parent و Suffix context آن نیز در مجموعهٔ انتخاب‌شده باشند؛ وابستگی‌ها از عمق کم به زیاد بررسی می‌شوند.
+- تست جدید `tests/portable/full_merge_test.c` دو دیتابیس 8192-Node را سه دور پیاپی Merge می‌کند؛ پس از هر دور GBPM ذخیره و دوباره Load می‌شود و تعداد Node و `eligible_nodes > 0` بررسی می‌شود.
+- `tests/portable/test_core.py` همان سه دور را برای Python `merge_databases` نیز اجرا می‌کند و نتیجه را بعد از Save/Reload بررسی می‌کند.
+- وضعیت تأیید: تست CI پس از آخرین commit در حال انتظار است؛ تا دریافت نتیجهٔ سبز، این اصلاح را از نظر تست نهایی‌شده اعلام نمی‌کنیم.
