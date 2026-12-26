@@ -241,7 +241,21 @@ for(p=0;p<pc;p++){uint64_t complete=0,dropped=0;if(wdnp_gbt_trace_drop_stats(pat
 i=0;while(i<total){if(c->cancelled&&c->cancelled(c->cancel_context))goto fail;size_t group_end=i+1;while(group_end<total&&all[group_end].session_index==all[i].session_index&&all[group_end].flow_id==all[i].flow_id&&all[group_end].direction==all[i].direction&&all[group_end].protocol==all[i].protocol)group_end++;size_t seg=i;while(seg<group_end){size_t end=seg+1;while(end<group_end&&all[end].timestamp_us>all[end-1].timestamp_us&&all[end].timestamp_us-all[end-1].timestamp_us<=c->gap_split_us)end++;if(end-seg>=2){uint64_t first=all[seg].timestamp_us;uint64_t lastblock=UINT64_MAX;for(j=seg;j+1<end;j++){uint64_t bi=(all[j].timestamp_us-first)/GBTR_BLOCK_US;if(bi!=lastblock){blocks++;lastblock=bi;}}
 for(j=seg;j+1<end;j++){if((j&4095u)==0&&c->cancelled&&c->cancelled(c->cancel_context))goto fail;uint16_t path[8];unsigned depth;uint32_t root=((uint32_t)all[j].direction*256u+all[j].protocol)*16u+wdnp_gbt_size_bucket(all[j].packet_size);uint16_t root16=(uint16_t)root;uint64_t gap=all[j+1].timestamp_us-all[j].timestamp_us;if(!gap||gap>c->gap_split_us)break;for(depth=0;depth<8&&j+depth+1<end;depth++){size_t ni;uint64_t g=all[j+depth+1].timestamp_us-all[j+depth].timestamp_us;if(!g||g>c->gap_split_us)break;ni=gbt_candidate_touch(out,&heap,root16,path,depth,all[j].direction);if(!ni)goto fail;if(depth==7)break;path[depth]=(uint16_t)(wdnp_gbt_gap_bucket(g)*16u+wdnp_gbt_size_bucket(all[j+depth+1].packet_size));}}
 }seg=end;}i=group_end;}
-/* Candidate table is bounded to 4096 entries per direction. Release sorted packet corpus before exact-statistics pass. */free(all);all=NULL;total=cap=0;for(i=1;i<out->node_count;i++)out->nodes[i].sample_count=0;
+/* Remove candidates with missing ancestors before the exact-statistics pass,
+   matching the Python bounded-candidate builder. Process parents first. */
+for(unsigned depth=1;depth<=WDNP_GBT_MAX_DEPTH;depth++){
+ for(i=1;i<out->node_count;i++){
+  wdnp_gbt_node*n=&out->nodes[i];
+  if(n->depth!=depth||!n->sample_count)continue;
+  if((i&4095u)==0&&c->cancelled&&c->cancelled(c->cancel_context))goto fail;
+  if(!find_node(out,n->root_slot,n->edge,n->depth-1,0,n->direction)){
+   index_remove_node(out,i);
+   n->sample_count=0;
+  }
+ }
+}
+/* Candidate table is bounded to 16384 entries per direction. Release sorted packet corpus before exact-statistics pass. */
+free(all);all=NULL;total=cap=0;for(i=1;i<out->node_count;i++)out->nodes[i].sample_count=0;
 /* Second pass counts one support per (burst, ten-second block) and one per session. */
 for(p=0;p<pc;p++){if(c->cancelled&&c->cancelled(c->cancel_context))goto fail;wdnp_gbt_record*r=NULL;size_t n=0;if(gbt_iter_trace_ex(paths[p],&r,&n,NULL,c)!=1){free(r);goto fail;}for(size_t z=0;z<n;z++)r[z].session_index=(uint32_t)(p+1);if(!stable_sort_records(r,n,c)){free(r);goto fail;}i=0;while(i<n){size_t ge=i+1;while(ge<n&&r[ge].flow_id==r[i].flow_id&&r[ge].direction==r[i].direction&&r[ge].protocol==r[i].protocol)ge++;size_t s=i;while(s<ge){size_t e=s+1;while(e<ge&&r[e].timestamp_us>r[e-1].timestamp_us&&r[e].timestamp_us-r[e-1].timestamp_us<=c->gap_split_us)e++;if(e-s>=2){uint64_t first=r[s].timestamp_us;for(j=s;j+1<e;j++){if((j&4095u)==0&&c->cancelled&&c->cancelled(c->cancel_context)){free(r);goto fail;}uint16_t path[8];unsigned d;uint16_t root=(uint16_t)(((uint32_t)r[j].direction*256u+r[j].protocol)*16u+wdnp_gbt_size_bucket(r[j].packet_size));for(d=0;d<8&&j+d+1<e;d++){uint64_t gap=r[j+d+1].timestamp_us-r[j+d].timestamp_us;size_t ni;if(!gap||gap>c->gap_split_us)break;ni=find_node(out,root,path,d,0,r[j].direction);if(ni){wdnp_gbt_node*nd=&out->nodes[ni];if(!add_gap(nd,gap,&histogram_entries)){free(r);goto fail;}uint64_t block=(r[j+d].timestamp_us-first)/GBTR_BLOCK_US;uint64_t burst_id=((uint64_t)(p+1)<<32)|(uint32_t)(s+1);if(nd->last_burst_id!=burst_id||nd->last_block_index!=block){nd->bursts++;nd->last_burst_id=burst_id;nd->last_block_index=block;}if(nd->last_session!=(uint32_t)(p+1)){nd->sessions++;nd->last_session=(uint32_t)(p+1);}}if(d==7)break;path[d]=(uint16_t)(wdnp_gbt_gap_bucket(gap)*16u+wdnp_gbt_size_bucket(r[j+d+1].packet_size));}}}s=e;}i=ge;}free(r);}
 /* Prune to the strongest 4096 nodes per direction while preserving parents. */
