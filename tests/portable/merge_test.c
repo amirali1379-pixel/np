@@ -3,7 +3,13 @@
 #include <stdlib.h>
 #include <time.h>
 
-static int cancel_after_three(void *context)\n{\n    int *calls = (int *)context;\n    return ++(*calls) >= 3;\n}\n\nstatic void print_db(const wdnp_gbt_database *db)
+static int cancel_after_three(void *context)
+{
+    int *calls = (int *)context;
+    return ++(*calls) >= 3;
+}
+
+static void print_db(const wdnp_gbt_database *db)
 {
     size_t i, j;
     unsigned eligible = 0;
@@ -62,7 +68,7 @@ int main(int argc,char **argv)
             return 6;
         }
         if (calls < 3 || (clock() - start) >= CLOCKS_PER_SEC) return 7;
-        printf("PASS merge cancellation polls=%d elapsed_ms=%llu\\n", calls,
+        printf("PASS merge cancellation polls=%d elapsed_ms=%llu\n", calls,
             (unsigned long long)((clock() - start) * 1000 / CLOCKS_PER_SEC));
     }
     wdnp_gbt_free_database(&old_db);wdnp_gbt_free_database(&new_db);

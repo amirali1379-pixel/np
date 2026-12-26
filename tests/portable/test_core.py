@@ -173,7 +173,7 @@ def main():
             [str(stress_exe), *map(str, stress_paths)], text=True
         ).strip()
         assert "PASS records=1500000" in stress_output, stress_output
-        rss_match = re.search(r"peak_rss_kb=(\\d+)", stress_output)
+        rss_match = re.search(r"peak_rss_kb=(\d+)", stress_output)
         assert rss_match and int(rss_match.group(1)) < 256 * 1024, stress_output
         print(stress_output)
 
