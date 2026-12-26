@@ -209,6 +209,31 @@ def main():
         assert jitter_rss and int(jitter_rss.group(1)) < 256 * 1024, jitter_output
         print("JITTER_" + jitter_output)
 
+        # Backlog regression: one sealed 4M-record trace exceeds the 1.5M
+        # in-memory chunk limit. The core must drain all chunks without
+        # rejecting the source file or retaining all records at once.
+        backlog_path = stress_dir / "backlog-4m.gbtr"
+        with backlog_path.open("wb") as stream:
+            stream.write(gb.GBTR_HEADER.pack(gb.GBTR_MAGIC, 1, 32, 20, 0, 0, 0))
+            for flow in range(1, 400_001):
+                timestamp = 1_000_000 + flow * 20_000_000
+                for packet in range(10):
+                    timestamp += 10_000 + ((flow * 17 + packet * 31) % 101)
+                    size = 64 << ((flow + packet) % 5)
+                    stream.write(gb.GBTR_RECORD.pack(
+                        timestamp, flow, size, flow & 1, 17, 0
+                    ))
+            stream.write(gb.GBTR_FOOTER.pack(
+                gb.GBTR_FOOTER_MAGIC, 24, 4_000_000, 0
+            ))
+        backlog_output = subprocess.check_output(
+            [str(stress_exe), str(backlog_path)], text=True
+        ).strip()
+        assert "PASS records=4000000" in backlog_output, backlog_output
+        backlog_rss = re.search(r"peak_rss_kb=(\\d+)", backlog_output)
+        assert backlog_rss and int(backlog_rss.group(1)) < 256 * 1024, backlog_output
+        print("BACKLOG_" + backlog_output)
+
         # Measure the approximation introduced by bounded online Space-Saving
         # against the previous exact global Top-K selector. Native and Python
         # must still serialize the same bounded candidate trie.
