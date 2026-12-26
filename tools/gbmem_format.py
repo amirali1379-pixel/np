@@ -147,20 +147,30 @@ def _prune_database_nodes(db: Database,
 
     depths: dict[int, int] = {}
     parents: dict[int, int] = {}
-    stack = [(root, 0, 0) for root in reversed(db.roots) if root]
+    contexts: dict[tuple[int, tuple[int, ...]], int] = {}
+    paths: dict[int, tuple[int, ...]] = {}
+    node_root_slots: dict[int, int] = {}
+    stack = [
+        (slot, root, (), 0)
+        for slot, root in reversed(list(enumerate(db.roots))) if root
+    ]
     while stack:
-        node_index, depth, parent_index = stack.pop()
+        root_slot, node_index, path, parent_index = stack.pop()
         if node_index <= 0 or node_index >= len(db.nodes):
             raise ValueError("database trie contains an out-of-range node")
         if node_index in depths:
             if parents[node_index] != parent_index:
                 raise ValueError("database trie node has multiple parents")
             continue
-        depths[node_index] = depth
+        depths[node_index] = len(path)
         parents[node_index] = parent_index
-        for child in reversed(db.nodes[node_index].children):
+        paths[node_index] = path
+        node_root_slots[node_index] = root_slot
+        contexts[(root_slot, path)] = node_index
+        for edge in reversed(range(len(db.nodes[node_index].children))):
+            child = db.nodes[node_index].children[edge]
             if child:
-                stack.append((child, depth + 1, node_index))
+                stack.append((root_slot, child, path + (edge,), node_index))
 
     selected: set[int] = set()
     for direction in (0, 1):
@@ -174,12 +184,22 @@ def _prune_database_nodes(db: Database,
         ))
         selected.update(candidates[:max_nodes_per_direction])
 
-    for index in selected:
+    # Parent and suffix dependencies must both survive pruning. Suffix
+    # contexts are one level shallower, so a shallow-to-deep pass closes the
+    # selected set without retaining orphan nodes or failing the whole merge.
+    for index in sorted(selected, key=lambda item: (depths[item], item)):
+        path = paths[index]
         parent_index = parents[index]
         if parent_index and parent_index not in selected:
-            raise ValueError(
-                "node pruning would orphan a child; parent sample count/order is inconsistent"
-            )
+            selected.discard(index)
+            continue
+        if path:
+            root_slot = node_root_slots[index]
+            suffix_root = (root_slot - (root_slot % SIZE_BUCKETS) +
+                           (path[0] % SIZE_BUCKETS))
+            suffix_index = contexts.get((suffix_root, path[1:]), 0)
+            if not suffix_index or suffix_index not in selected:
+                selected.discard(index)
 
     order = sorted(selected, key=lambda index: (depths[index], index))
     remap = {old_index: new_index
