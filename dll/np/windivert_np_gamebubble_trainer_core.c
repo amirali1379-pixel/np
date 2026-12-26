@@ -174,7 +174,8 @@ int wdnp_gbt_merge_databases(const wdnp_gbt_database*old_db,const wdnp_gbt_datab
  /* gbt_prune_merged performs the canonical depth/key reindex and rebuilds
   * every child and suffix link.  Do not build suffix links against the
   * temporary DFS order produced by gbt_merge_node. */
- out->training_block_count=old_db->training_block_count+new_db->training_block_count;
+ /* Python merge_database drops this diagnostic-only build counter. */
+ out->training_block_count=0;
  out->training_session_count=old_db->training_session_count+new_db->training_session_count;
  out->processed_trace_hash_count=old_db->processed_trace_hash_count+new_db->processed_trace_hash_count;
  out->processed_trace_hashes=(uint8_t*)malloc(out->processed_trace_hash_count*32u);if(!out->processed_trace_hashes)goto fail;
