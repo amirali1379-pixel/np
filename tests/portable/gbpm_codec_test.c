@@ -11,7 +11,7 @@ int main(int argc,char **argv){
   wdnp_gbt_free_database(&a);return 0;
  }
  if(argc==4&&!strcmp(argv[1],"build-save")){
-  wdnp_gbt_config cfg={200000,1,1,500};
+  wdnp_gbt_config cfg={200000,1,1,500,NULL,NULL};
   if(!wdnp_gbt_build_database((const char *const *)&argv[3],(size_t)(argc-3),&cfg,&a))return 12;
   if(!wdnp_gbt_save_database(&a,argv[2])){wdnp_gbt_free_database(&a);return 13;}
   wdnp_gbt_free_database(&a);return 0;
