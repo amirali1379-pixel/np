@@ -328,7 +328,7 @@ static int gbt_prune_merged(wdnp_gbt_database *db,wdnp_gbt_cancel_fn cancelled,v
    uint16_t sr=(uint16_t)(dst->root_slot-(dst->root_slot%WDNP_GBT_SIZE_BUCKETS)+(dst->edge[0]%WDNP_GBT_SIZE_BUCKETS));
    size_t suffix=find_compact_node(newnodes,i,sr,dst->edge+1,dst->depth-1);
    if(!parent||!suffix)goto fail;
-   if(!wdnp_gbt_child_set(&newnodes[parent],dst->edge[dst->depth-1],(uint32_t)i)){gbt_free_node_array(newnodes,new_capacity);free(newroots);goto fail;}
+   if(!wdnp_gbt_child_set(&newnodes[parent],dst->edge[dst->depth-1],(uint32_t)i))goto fail;
    dst->suffix_link=(uint32_t)suffix;
   }
  }
@@ -445,7 +445,11 @@ static int gbt_validate_db(const wdnp_gbt_database*d){
   n->sessions>n->bursts||n->bursts>n->sample_count||n->mode2_us>d->gap_split_us||n->mode2_permille>1000||
   ((n->mode2_us==0)!=(n->mode2_permille==0))||n->suffix_link>=i)return 0;
   if(n->depth==0){if(n->sample_count&&d->roots[n->root_slot]!=i)return 0;}else if(!n->suffix_link)return 0;
-  if(n->child_count>384u||(n->child_count&&!n->children))return 0;for(j=0;j<n->child_count;j++){uint32_t ch=n->children[j].node_index;if(n->children[j].edge>=384u||(j&&n->children[j-1].edge>=n->children[j].edge)||!ch||ch<=i||ch>=d->node_count)return 0;}
+  if(n->child_count>384u||(n->child_count&&!n->children))return 0;
+  for(j=0;j<n->child_count;j++){
+   uint32_t ch=n->children[j].node_index;
+   if(n->children[j].edge>=384u||(j&&n->children[j-1].edge>=n->children[j].edge)||!ch||ch<=i||ch>=d->node_count)return 0;
+  }
   for(j=0;j<n->gap_len;j++){if(!n->gap_values[j]||n->gap_values[j]>d->gap_split_us||!n->gap_counts[j])return 0;if(UINT64_MAX-sum<n->gap_counts[j])return 0;sum+=n->gap_counts[j];}
   (void)sum;
  }
