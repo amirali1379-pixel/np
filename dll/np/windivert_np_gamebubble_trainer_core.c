@@ -259,6 +259,7 @@ static int gbt_validate_db(const wdnp_gbt_database*d){
  (d->processed_trace_hash_count&&d->training_session_count!=d->processed_trace_hash_count)||
  (d->processed_trace_hash_count&&!d->processed_trace_hashes)||
  (d->raw_record_count&&!d->raw_records))return 0;
+ if(d->raw_record_count){for(i=0;i<d->raw_record_count;i++){const unsigned char*q=d->raw_records+i*GBPM_RAW_BYTES;if(!rd64(q)||!rd32(q+12)||rd32(q+16)>=d->training_session_count||q[20]>1||rd16(q+22)!=0)return 0;}}
  for(i=0;i<WDNP_GBT_ROOT_COUNT;i++)if(d->roots[i]>=d->node_count)return 0;
  for(i=1;i<d->node_count;i++){
   const wdnp_gbt_node*n=&d->nodes[i];uint64_t sum=0;

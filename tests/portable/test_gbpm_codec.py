@@ -56,6 +56,7 @@ def assert_equivalent(a, b):
     assert a.training_session_count == b.training_session_count
     assert set(a.processed_trace_hashes) == set(b.processed_trace_hashes)
     assert a.roots == b.roots
+    assert a.raw_records == b.raw_records
     assert len(a.nodes) == len(b.nodes)
     for x, y in zip(a.nodes, b.nodes):
         assert x.children == y.children
@@ -115,6 +116,14 @@ def main():
         gb.save_database(no_hist_db, no_hist)
         subprocess.run([str(exe), "load-save", str(no_hist)], check=True)
         assert_equivalent(no_hist_db, gb.load_database(no_hist))
+
+        # Raw sample payloads (24-byte GBPM records) round-trip through C.
+        raw_file = td / "python-raw-records.gbpm"
+        raw_db = make_db(traces[0])
+        raw_db.raw_records = [(1234567, 7, 120, 0, 0, 17, 0)]
+        gb.save_database(raw_db, raw_file)
+        subprocess.run([str(exe), "load-save", str(raw_file)], check=True)
+        assert_equivalent(raw_db, gb.load_database(raw_file))
 
         # Three successive native merges must match three Python merges at 900‰.
         c_current = td / "c-merge.gbpm"
