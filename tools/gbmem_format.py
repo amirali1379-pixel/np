@@ -588,7 +588,7 @@ def build_database(paths: Iterable[Path], gap_split_us: int = 200_000,
                 node = stats.get(key)
                 if node is not None:
                     if gap not in node.gaps:
-                        reserve = 2 * MAX_BUILD_CANDIDATES_PER_DIRECTION
+                        reserve = MAX_HISTOGRAM_ENTRIES // 2
                         soft_limit = max(0, MAX_HISTOGRAM_ENTRIES - reserve)
                         if histogram_entries >= soft_limit and node.gaps:
                             # Match native pressure-only 64-us quantization;

@@ -109,7 +109,7 @@ bad:
     return 0;
 }
 static int gbt_iter_trace_range(const char *path, wdnp_gbt_record **out,size_t *count,int *recovered,const wdnp_gbt_config *cfg,uint64_t offset,size_t limit,uint64_t *total_records){
- FILE *f;long file_size;unsigned char header[32],tail[24],chunk[4096u*20u];uint64_t body,records,base;size_t take;int footer=0;wdnp_gbt_record *items=NULL;
+ FILE *f;long file_size;unsigned char header[32],tail[24],chunk[4096u*20u];uint64_t body,records=0,base;size_t take;int footer=0;wdnp_gbt_record *items=NULL;
  if(!path||!out||!count||!limit)return 0;
  *out=NULL;*count=0;
  if(recovered)*recovered=0;
@@ -235,12 +235,12 @@ static size_t gbt_candidate_touch(wdnp_gbt_database*d,gbt_candidate_heap*h,uint1
  gbt_heap_down(d,h,dir,0);return idx;
 }
 static int add_gap(wdnp_gbt_node*n,uint64_t gap,size_t*entry_budget){
- size_t i,best=0,reserve=2u*WDNP_GBT_BUILD_CANDIDATES_PER_DIRECTION;
+ size_t i,best=0,reserve=WDNP_GBT_MAX_HISTOGRAM_ENTRIES/2u;
  uint64_t distance=UINT64_MAX,limit=WDNP_GBT_MAX_HISTOGRAM_ENTRIES>reserve?WDNP_GBT_MAX_HISTOGRAM_ENTRIES-reserve:0u;
  for(i=0;i<n->gap_len;i++)if(n->gap_values[i]==gap){n->gap_counts[i]++;n->sample_count++;return 1;}
  /* Preserve exact gaps until the global budget approaches its ceiling. Under
     pressure, quantize new samples to 64us and fold them into the nearest
-    existing per-node bin. The reserve permits one initial bin per candidate. */
+    existing per-node bin. The reserved half-budget is ample for one initial bin per candidate. */
  if(entry_budget&&*entry_budget>=limit&&n->gap_len){
   uint64_t quantized=((gap+32u)/64u)*64u;if(!quantized)quantized=64u;
   for(i=0;i<n->gap_len;i++){uint64_t d=n->gap_values[i]>quantized?n->gap_values[i]-quantized:quantized-n->gap_values[i];if(d<distance){distance=d;best=i;}}
