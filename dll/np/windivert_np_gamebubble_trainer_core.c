@@ -166,18 +166,20 @@ fail:
 }
 
 int wdnp_gbt_merge_databases(const wdnp_gbt_database*old_db,const wdnp_gbt_database*new_db,uint32_t decay,wdnp_gbt_database*out){
- gbt_merge_ctx c;size_t slot,i;if(!old_db||!new_db||!out||!gbt_hashes_disjoint(old_db,new_db)||old_db->training_session_count>UINT32_MAX-new_db->training_session_count||decay>1000u||old_db->gap_split_us!=new_db->gap_split_us||old_db->min_bursts!=new_db->min_bursts||old_db->min_sessions!=new_db->min_sessions||old_db->max_cv_permille!=new_db->max_cv_permille){fprintf(stderr,"GUARD oldhash=%zu newhash=%zu oldsess=%u newsess=%u oldnodes=%zu newnodes=%zu oldroot=%u newroot=%u\n",old_db?old_db->processed_trace_hash_count:0,new_db?new_db->processed_trace_hash_count:0,old_db?old_db->training_session_count:0,new_db?new_db->training_session_count:0,old_db?old_db->node_count:0,new_db?new_db->node_count:0,old_db?old_db->roots[278]:0,new_db?new_db->roots[278]:0);return 0;}
+ gbt_merge_ctx c;size_t slot,i;if(!old_db||!new_db||!out||!gbt_hashes_disjoint(old_db,new_db)||old_db->training_session_count>UINT32_MAX-new_db->training_session_count||decay>1000u||old_db->gap_split_us!=new_db->gap_split_us||old_db->min_bursts!=new_db->min_bursts||old_db->min_sessions!=new_db->min_sessions||old_db->max_cv_permille!=new_db->max_cv_permille)return 0;
  memset(out,0,sizeof(*out));out->gap_split_us=old_db->gap_split_us;out->min_bursts=old_db->min_bursts;out->min_sessions=old_db->min_sessions;out->max_cv_permille=old_db->max_cv_permille;
  out->roots=(uint32_t*)calloc(WDNP_GBT_ROOT_COUNT,sizeof(uint32_t));out->nodes=(wdnp_gbt_node*)calloc(256,sizeof(wdnp_gbt_node));if(!out->roots||!out->nodes)goto fail;out->node_capacity=256;out->node_count=1;c.old_db=old_db;c.new_db=new_db;c.out=out;c.decay=decay;
- for(slot=0;slot<WDNP_GBT_ROOT_COUNT;slot++){size_t x=gbt_merge_node(&c,old_db->roots[slot],new_db->roots[slot]);if((old_db->roots[slot]||new_db->roots[slot])&&!x){fprintf(stderr,"NODE slot=%zu old=%u new=%u\n",slot,old_db->roots[slot],new_db->roots[slot]);goto fail;}out->roots[slot]=(uint32_t)x;}
- for(i=1;i<out->node_count;i++){wdnp_gbt_node*d=&out->nodes[i];if(!d->depth){d->suffix_link=0;continue;}{size_t parent=find_compact_node(out->nodes,i+1,d->root_slot,d->edge,d->depth-1);uint16_t sr=(uint16_t)(d->root_slot-(d->root_slot%WDNP_GBT_SIZE_BUCKETS)+(d->edge[0]%WDNP_GBT_SIZE_BUCKETS));size_t suffix=find_compact_node(out->nodes,i+1,sr,d->edge+1,d->depth-1);if(!parent||!suffix)goto fail;out->nodes[parent].children[d->edge[d->depth-1]]=(uint32_t)i;d->suffix_link=(uint32_t)suffix;}}
+ for(slot=0;slot<WDNP_GBT_ROOT_COUNT;slot++){size_t x=gbt_merge_node(&c,old_db->roots[slot],new_db->roots[slot]);if((old_db->roots[slot]||new_db->roots[slot])&&!x)goto fail;out->roots[slot]=(uint32_t)x;}
+ /* gbt_prune_merged performs the canonical depth/key reindex and rebuilds
+  * every child and suffix link.  Do not build suffix links against the
+  * temporary DFS order produced by gbt_merge_node. */
  out->training_block_count=old_db->training_block_count+new_db->training_block_count;
  out->training_session_count=old_db->training_session_count+new_db->training_session_count;
  out->processed_trace_hash_count=old_db->processed_trace_hash_count+new_db->processed_trace_hash_count;
  out->processed_trace_hashes=(uint8_t*)malloc(out->processed_trace_hash_count*32u);if(!out->processed_trace_hashes)goto fail;
  memcpy(out->processed_trace_hashes,old_db->processed_trace_hashes,old_db->processed_trace_hash_count*32u);
  memcpy(out->processed_trace_hashes+old_db->processed_trace_hash_count*32u,new_db->processed_trace_hashes,new_db->processed_trace_hash_count*32u);
- if(!gbt_prune_merged(out)){fprintf(stderr,"PRUNE nodecount=%zu\n",out->node_count);goto fail;}
+ if(!gbt_prune_merged(out))goto fail;
  return 1;
 fail:wdnp_gbt_free_database(out);return 0;
 }
