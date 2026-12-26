@@ -18,8 +18,92 @@ static uint32_t rd32(const unsigned char*p){return (uint32_t)p[0]|((uint32_t)p[1
 static uint64_t rd64(const unsigned char*p){return (uint64_t)rd32(p)|((uint64_t)rd32(p+4)<<32);}
 uint32_t wdnp_gbt_size_bucket(uint32_t x){uint32_t b=0;while(x>1&&b<15){x>>=1;b++;}return b;}
 uint32_t wdnp_gbt_gap_bucket(uint64_t x){unsigned i;for(i=0;i<24;i++)if(x<=edges[i])return i;return 23;}
-static int gbt_iter_trace_ex(const char *path,wdnp_gbt_record **out,size_t *count,int *recovered,const wdnp_gbt_config *cfg){FILE*f;long sz;unsigned char h[32],tail[24];uint64_t body,n=0,i;int footer=0;wdnp_gbt_record*a=NULL;if(!path||!out||!count)return 0;*out=NULL;*count=0;if(recovered)*recovered=0;f=fopen(path,"rb");if(!f)return 0;if(fseek(f,0,SEEK_END)||((sz=ftell(f))<32)||fseek(f,0,SEEK_SET)||fread(h,1,32,f)!=32)goto bad;if(rd32(h)!=GBTR_MAGIC||rd16(h+4)!=1||rd16(h+6)!=32||rd32(h+8)!=20||rd32(h+12)||rd64(h+16)||rd64(h+24))goto bad;body=(uint64_t)sz-32;if(body>=24){if(fseek(f,sz-24,SEEK_SET)||fread(tail,1,24,f)!=24)goto bad;if(rd32(tail)==GBTR_FOOTER_MAGIC){if(rd32(tail+4)!=24)goto bad;footer=1;body-=24;if(body%20)goto bad;n=body/20;if(rd64(tail+8)!=n)goto bad;uint64_t dropped=rd64(tail+16);if(dropped&&recovered)*recovered=1;}}
-if(!footer){n=body/20;if(recovered)*recovered=1;}if(n>SIZE_MAX/sizeof(*a))goto bad;a=(wdnp_gbt_record*)calloc((size_t)n,sizeof(*a));if(n&&!a)goto bad;if(fseek(f,32,SEEK_SET))goto bad;for(i=0;i<n;i++){unsigned char r[20];if((i&4095u)==0&&cfg&&cfg->cancelled&&cfg->cancelled(cfg->cancel_context))goto bad;if(fread(r,1,20,f)!=20)goto bad;a[i].timestamp_us=rd64(r);a[i].flow_id=rd32(r+8);a[i].packet_size=rd32(r+12);a[i].direction=r[16];a[i].protocol=r[17];if(!a[i].timestamp_us||!a[i].packet_size||a[i].direction>1||rd16(r+18))goto bad;}fclose(f);*out=a;*count=(size_t)n;return 1;bad:free(a);fclose(f);return 0;}
+static int gbt_iter_trace_ex(const char *path, wdnp_gbt_record **out,
+                              size_t *count, int *recovered,
+                              const wdnp_gbt_config *cfg)
+{
+    FILE *f;
+    long file_size;
+    unsigned char header[32], tail[24], chunk[4096u * 20u];
+    uint64_t body, records = 0, base;
+    int footer = 0;
+    wdnp_gbt_record *items = NULL;
+
+    if (!path || !out || !count) return 0;
+    *out = NULL;
+    *count = 0;
+    if (recovered) *recovered = 0;
+    f = fopen(path, "rb");
+    if (!f) return 0;
+    if (fseek(f, 0, SEEK_END) || (file_size = ftell(f)) < 32 ||
+        fseek(f, 0, SEEK_SET) || fread(header, 1, 32, f) != 32)
+        goto bad;
+    if (rd32(header) != GBTR_MAGIC || rd16(header + 4) != 1 ||
+        rd16(header + 6) != 32 || rd32(header + 8) != 20 ||
+        rd32(header + 12) || rd64(header + 16) || rd64(header + 24))
+        goto bad;
+
+    body = (uint64_t)file_size - 32u;
+    if (body >= 24u) {
+        if (fseek(f, file_size - 24, SEEK_SET) ||
+            fread(tail, 1, 24, f) != 24)
+            goto bad;
+        if (rd32(tail) == GBTR_FOOTER_MAGIC) {
+            if (rd32(tail + 4) != 24u) goto bad;
+            footer = 1;
+            body -= 24u;
+            if (body % 20u) goto bad;
+            records = body / 20u;
+            if (rd64(tail + 8) != records) goto bad;
+            if (rd64(tail + 16) && recovered) *recovered = 1;
+        }
+    }
+    if (!footer) {
+        records = body / 20u;
+        if (recovered) *recovered = 1;
+    }
+    /* Refuse oversized traces before allocating their record arrays. */
+    if (records > WDNP_GBT_MAX_TOTAL_RECORDS ||
+        records > SIZE_MAX / sizeof(*items))
+        goto bad;
+    items = (wdnp_gbt_record *)calloc((size_t)records, sizeof(*items));
+    if (records && !items) goto bad;
+    if (fseek(f, 32, SEEK_SET)) goto bad;
+
+    /* Bounded 4096-record reads keep I/O scratch memory constant and make
+       cancellation latency independent of total trace length. */
+    for (base = 0; base < records; ) {
+        size_t batch = (size_t)((records - base) > 4096u
+                              ? 4096u : (records - base));
+        size_t j;
+        if (cfg && cfg->cancelled &&
+            cfg->cancelled(cfg->cancel_context))
+            goto bad;
+        if (fread(chunk, 20u, batch, f) != batch) goto bad;
+        for (j = 0; j < batch; ++j) {
+            const unsigned char *raw = chunk + j * 20u;
+            wdnp_gbt_record *item = &items[(size_t)base + j];
+            item->timestamp_us = rd64(raw);
+            item->flow_id = rd32(raw + 8);
+            item->packet_size = rd32(raw + 12);
+            item->direction = raw[16];
+            item->protocol = raw[17];
+            if (!item->timestamp_us || !item->packet_size ||
+                item->direction > 1 || rd16(raw + 18))
+                goto bad;
+        }
+        base += batch;
+    }
+    fclose(f);
+    *out = items;
+    *count = (size_t)records;
+    return 1;
+
+bad:
+    free(items);
+    fclose(f);
+    return 0;
+}
 int wdnp_gbt_iter_trace(const char*path,wdnp_gbt_record**out,size_t*count,int*recovered){return gbt_iter_trace_ex(path,out,count,recovered,NULL);}
 int wdnp_gbt_trace_drop_stats(const char*path,uint64_t*complete,uint64_t*dropped){FILE*f;long size;unsigned char tail[24];if(complete)*complete=0;if(dropped)*dropped=0;f=fopen(path,"rb");if(!f)return 0;if(fseek(f,0,SEEK_END)||(size=ftell(f))<56||fseek(f,-24,SEEK_END)||fread(tail,1,24,f)!=24){fclose(f);return 0;}fclose(f);if(rd32(tail)!=GBTR_FOOTER_MAGIC)return 0;if(complete)*complete=rd64(tail+8);if(dropped)*dropped=rd64(tail+16);return 1;}
 static int cmp_record(const void*x,const void*y){const wdnp_gbt_record*a=x,*b=y;if(a->session_index!=b->session_index)return a->session_index<b->session_index?-1:1;if(a->flow_id!=b->flow_id)return a->flow_id<b->flow_id?-1:1;if(a->direction!=b->direction)return a->direction<b->direction?-1:1;if(a->protocol!=b->protocol)return a->protocol<b->protocol?-1:1;if(a->timestamp_us!=b->timestamp_us)return a->timestamp_us<b->timestamp_us?-1:1;return 0;}
