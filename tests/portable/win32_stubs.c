@@ -221,6 +221,14 @@ int WdnpGbMemoryTrainFromTraceDirectoryEx(WDNP_GB_MEMORY *memory,
     (void)memory; (void)directory; (void)timeout; (void)stop_event;
     return 0;
 }
+int WdnpGbMemoryTrainFromTraceDirectoryEx2(WDNP_GB_MEMORY *memory,
+    const wchar_t *directory, uint32_t timeout, void *stop_event,
+    const wchar_t *active_trace_path)
+{
+    (void)memory; (void)directory; (void)timeout; (void)stop_event;
+    (void)active_trace_path;
+    return 0;
+}
 void WdnpGbMemoryGetDiagnostic(char *path, uint32_t path_chars,
     char *result, uint32_t result_chars, char *stage, uint32_t stage_chars,
     uint32_t *error, uint32_t *nodes, uint32_t *eligible)

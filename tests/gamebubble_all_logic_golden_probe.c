@@ -9,6 +9,7 @@
 #include "windivert_np_gamebubble.h"
 #include "windivert_np_core.h"
 #include "windivert_np_rtt.h"
+#include "windivert_np_gamebubble_memory_trainer.h"
 
 VOID WdnpCopy(PVOID d, const VOID *src, SIZE_T n) { memcpy(d, src, n); }
 UINT32 WdnpBe32(const UINT8 *p) {
@@ -463,4 +464,23 @@ int main(void)
     printf("PASS production golden trace packets=%llu selectors=0,1,2,3 directions=TX,RX traces=4\n",
            (unsigned long long)packets);
     return 0;
+}
+
+/* Pattern Memory is disabled in this Logic golden fixture. */
+BOOL WdnpGbMemoryTrainerBuildCandidateEx(
+    const WCHAR *trace_directory, const WCHAR *candidate_path,
+    const WCHAR *merge_database_path,
+    const WDNP_GBM_TRAINER_CONFIG *config,
+    HANDLE stop_event, const WCHAR *active_trace_path,
+    WDNP_GBM_TRAINER_RESULT *result)
+{
+    (void)trace_directory;
+    (void)candidate_path;
+    (void)merge_database_path;
+    (void)config;
+    (void)stop_event;
+    (void)active_trace_path;
+    if (result) memset(result, 0, sizeof(*result));
+    SetLastError(ERROR_NOT_SUPPORTED);
+    return FALSE;
 }

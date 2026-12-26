@@ -713,3 +713,5 @@ Deviations from this document:
 - هیچ فرمول پیش‌بینی Logic 0/1/2/3، مسیر QoS/NP یا رفتار Packet تغییر نکرده است.
 
 - اجرای توسعه‌یافتهٔ CI در run `51872622088`، تست Native/Python را PASS کرد اما کامپایل `windivert_np_gamebubble_memory.c` به‌علت نبودن `/I dll` در فرمان مستقل شکست خورد (`config/windivert_control_center.h`). این نقص فقط در فرمان CI بود؛ include path مطابق `$(ProjectDir)` به `/I dll` اصلاح شد. اجرای تأییدی بعد از این اصلاح هنوز Pending است.
+
+- اجرای تأییدی CI روی HEAD `f6665ab` سبز نشد: Pattern Memory Python tests PASS شدند، اما Portable GBTR replay به‌علت Stub قدیمی `WdnpGbMemoryTrainFromTraceDirectoryEx` و API جدید Ex2 لینک نشد؛ golden probeها نیز Stub Trainer را لازم داشتند. Stubهای تست به‌روزرسانی شدند تا Pattern Memory خاموش در Golden/Replay باقی بماند و Trainer واقعی جداگانه تست شود. کامپایل مستقل MSVC هم به‌خاطر مسیر Stub `config/windivert_control_center.h` متوقف شد؛ `/I tests/portable/win32-stubs` اضافه شد. CI تأییدی بعد از این اصلاحات Pending است.
