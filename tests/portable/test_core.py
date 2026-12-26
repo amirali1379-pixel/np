@@ -176,9 +176,21 @@ def main():
         overflow_actual = subprocess.check_output(
             [str(exe), *map(str, overflow_paths)], text=True
         ).splitlines()
-        assert parse_nodes(overflow_actual) == expected_nodes(overflow_db), (
-            "native/Python bounded Space-Saving differential mismatch"
-        )
+        overflow_native_nodes = parse_nodes(overflow_actual)
+        overflow_python_nodes = expected_nodes(overflow_db)
+        if overflow_native_nodes != overflow_python_nodes:
+            print("OVERFLOW_NODE_COUNTS native=%d python=%d" %
+                  (len(overflow_native_nodes), len(overflow_python_nodes)))
+            shown = 0
+            for index, (native_node, python_node) in enumerate(
+                    zip(overflow_native_nodes, overflow_python_nodes)):
+                if native_node != python_node:
+                    print("OVERFLOW_NODE_DIFF index=%d native=%r python=%r" %
+                          (index, native_node, python_node))
+                    shown += 1
+                    if shown >= 8:
+                        break
+            raise AssertionError("native/Python bounded Space-Saving differential mismatch")
 
         exact_counts = Counter()
         for _burst_id, _session_id, direction, protocol, rows in gb._collect_bursts(
