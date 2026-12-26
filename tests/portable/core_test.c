@@ -4,6 +4,7 @@
 
 int main(int argc, char **argv)
 {
+    if (sizeof(wdnp_gbt_node) > 256u) { fprintf(stderr, "node size too large: %zu\\n", sizeof(wdnp_gbt_node)); return 14; }
     wdnp_gbt_database db;
     wdnp_gbt_config config = {200000, 5, 2, 500, NULL, NULL};
     const char *paths[3];
