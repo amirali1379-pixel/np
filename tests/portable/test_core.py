@@ -205,7 +205,7 @@ def main():
             [str(stress_exe), *map(str, jitter_paths)], text=True
         ).strip()
         assert "PASS records=1500000" in jitter_output, jitter_output
-        jitter_rss = re.search(r"peak_rss_kb=(\\d+)", jitter_output)
+        jitter_rss = re.search(r"peak_rss_kb=(\d+)", jitter_output)
         assert jitter_rss and int(jitter_rss.group(1)) < 256 * 1024, jitter_output
         print("JITTER_" + jitter_output)
 
@@ -230,7 +230,7 @@ def main():
             [str(stress_exe), str(backlog_path)], text=True
         ).strip()
         assert "PASS records=4000000" in backlog_output, backlog_output
-        backlog_rss = re.search(r"peak_rss_kb=(\\d+)", backlog_output)
+        backlog_rss = re.search(r"peak_rss_kb=(\d+)", backlog_output)
         assert backlog_rss and int(backlog_rss.group(1)) < 256 * 1024, backlog_output
         print("BACKLOG_" + backlog_output)
 
