@@ -811,4 +811,7 @@ The complete WinDivert DLL Release|x64 build was not run in GitHub because the c
 - مسیر Python در `_prune_database_nodes` اصلاح شد تا Node فقط وقتی باقی بماند که Parent و Suffix context آن نیز در مجموعهٔ انتخاب‌شده باشند؛ وابستگی‌ها از عمق کم به زیاد بررسی می‌شوند.
 - تست جدید `tests/portable/full_merge_test.c` دو دیتابیس 8192-Node را سه دور پیاپی Merge می‌کند؛ پس از هر دور GBPM ذخیره و دوباره Load می‌شود و تعداد Node و `eligible_nodes > 0` بررسی می‌شود.
 - `tests/portable/test_core.py` همان سه دور را برای Python `merge_databases` نیز اجرا می‌کند و نتیجه را بعد از Save/Reload بررسی می‌کند.
-- وضعیت تأیید: تست CI پس از آخرین commit در حال انتظار است؛ تا دریافت نتیجهٔ سبز، این اصلاح را از نظر تست نهایی‌شده اعلام نمی‌کنیم.
+- اصلاح C در commit `c5b1d392b40f4fb41af7b019980d88a4c653942f` ثبت شده است؛ تغییر شامل حذف سقف 8193 و اصلاح Parent/Suffix prune است.
+- تست full-merge به انتهای `test_core.py` منتقل شد تا fixture بزرگ Python روی اندازه‌گیری peak RSS تست‌های قبلی اثر نگذارد.
+- تأیید CI روی commit کد `3625a4169fd55be5755441a2d293f6e970f2820a`: [GameBubble portable trainer core — PASS](https://github.com/amirali1379-pixel/np/actions/runs/51995501467). GCC C/Python differential، سه Merge کامل C و Python، Save/Reload پس از هر دور، GBPM v6 acceptance و MSVC Native trainer/memory compile همگی PASS شدند.
+- خروجی سه دور Native: `nodes=8192 eligible=8192` در هر سه دور. خروجی Python نیز سه دور Save/Reload را با `eligible_nodes > 0` PASS کرد. Stress عادی، jitter، backlog چهارمیلیونی و Top-K differential هم PASS ماندند.
