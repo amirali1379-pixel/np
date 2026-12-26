@@ -38,4 +38,8 @@ jobs:
           if errorlevel 1 exit /b 1
           python tests\portable\test_native_trainer.py %TEMP%\gbmt-native-test.exe
           if errorlevel 1 exit /b 1
+          cl /nologo /TC /W3 /I include /I include\np /I include\config /c dll\np\windivert_np_gamebubble_memory.c /Fo:%TEMP%\gbm-memory.obj
+          if errorlevel 1 exit /b 1
+          cl /nologo /TC /W3 /I include /I include\np /I include\config /c dll\np\windivert_np_gamebubble.c /Fo:%TEMP%\gamebubble.obj
+          if errorlevel 1 exit /b 1
           python tests\portable\check_native_wiring.py
