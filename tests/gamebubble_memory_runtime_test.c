@@ -417,7 +417,7 @@ int main(int argc, char **argv)
     char *stats = NULL;
     char diagnostic_path[MAX_PATH], diagnostic_result[32], diagnostic_stage[96];
     char training_database[MAX_PATH];
-    WCHAR training_directory[MAX_PATH];
+    WCHAR training_directory[MAX_PATH], archive_directory[MAX_PATH];
     WCHAR training_trace[MAX_PATH], retry_trace[MAX_PATH], second_trace[MAX_PATH];
     WCHAR csv_path[MAX_PATH], second_csv_path[MAX_PATH], junk_log[MAX_PATH];
     WCHAR quota_path[MAX_PATH], status_path[MAX_PATH];
@@ -695,6 +695,11 @@ int main(int argc, char **argv)
         "could not create second-round CSV sidecar");
     CHECK(launch_killed_trace_writer(second_trace),
         "capture writer child could not be killed after flushing complete records");
+    CHECK(_snwprintf_s(archive_directory, MAX_PATH, _TRUNCATE,
+        L"%ls\\archive", training_directory) >= 0 &&
+        (CreateDirectoryW(archive_directory, NULL) ||
+         GetLastError() == ERROR_ALREADY_EXISTS),
+        "could not create quota archive directory");
     CHECK(_snwprintf_s(quota_path, MAX_PATH, _TRUNCATE,
         L"%ls\\archive\\traffic-trace-quota-overflow.bin", training_directory) >= 0 &&
         create_sparse_overflow_file(quota_path),
